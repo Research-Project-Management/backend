@@ -38,7 +38,9 @@ async function main() {
     });
 
     if (existingPage) {
-      console.log(`⚠️ Existing "dataset" page found (${existingPage.id}). Cleaning old records...`);
+      console.log(
+        `⚠️ Existing "dataset" page found (${existingPage.id}). Cleaning old records...`,
+      );
       await prisma.pageNode.deleteMany({ where: { pageId: existingPage.id } });
       await prisma.pageDoc.deleteMany({ where: { pageId: existingPage.id } });
       await prisma.page.delete({ where: { id: existingPage.id } });
@@ -60,8 +62,14 @@ async function main() {
     console.log(`✨ Page created with ID: ${page.id}`);
 
     // Source dataset path: BERT dataset
-    const datasetDir = path.resolve(__dirname, '../../frontend/tests/fixtures/real-world-datasets/bert');
-    const tintDir = path.resolve(__dirname, '../../frontend/tests/fixtures/real-world-datasets/tint');
+    const datasetDir = path.resolve(
+      __dirname,
+      '../../frontend/tests/fixtures/real-world-datasets/bert',
+    );
+    const tintDir = path.resolve(
+      __dirname,
+      '../../frontend/tests/fixtures/real-world-datasets/tint',
+    );
 
     if (!fs.existsSync(datasetDir)) {
       throw new Error(`Dataset directory not found at: ${datasetDir}`);
@@ -127,7 +135,9 @@ async function main() {
         },
       });
 
-      console.log(`   [${idx + 1}/${fileEntries.length}] Inserted: ${file.name} (${lines.length} lines, ${sizeBytes} bytes)`);
+      console.log(
+        `   [${idx + 1}/${fileEntries.length}] Inserted: ${file.name} (${lines.length} lines, ${sizeBytes} bytes)`,
+      );
     }
 
     if (rootDocId) {
@@ -143,7 +153,9 @@ async function main() {
     console.log(`   - Page ID: ${page.id}`);
     console.log(`   - Page Title: ${page.title}`);
     console.log(`   - Total Files: ${fileEntries.length}`);
-    console.log(`   - Web URL: /projects/${project.id}/pages/${page.id} or /pages/${page.id}`);
+    console.log(
+      `   - Web URL: /projects/${project.id}/pages/${page.id} or /pages/${page.id}`,
+    );
   } catch (error) {
     console.error('❌ Error creating dataset page:', error);
     process.exitCode = 1;
@@ -153,4 +165,4 @@ async function main() {
   }
 }
 
-main();
+void main();
