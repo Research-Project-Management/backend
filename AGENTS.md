@@ -26,6 +26,8 @@ Run the fast verification gate on every change and fix all failures before repor
 
 ```sh
 pnpm run verify:quick
+# Or verify a single module (oxlint + AST gates + Jest):
+pnpm run verify:module <module> --fast   # run `pnpm run verify:module list` to see modules
 ```
 
 For cross-module refactors or before opening a PR, run the full check:

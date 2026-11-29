@@ -3,7 +3,7 @@
 /CLAUDE.md                                 @thanhngo92
 /lefthook.yml                              @thanhngo92
 /.oxlintrc.json                            @thanhngo92
-/.oxlintrc.staged.json                     @thanhngo92
+/.claude/**                                @thanhngo92
 /.dependency-cruiser.js                    @thanhngo92
 /.dependency-cruiser-known-violations.json @thanhngo92
 /.jscpd.json                               @thanhngo92

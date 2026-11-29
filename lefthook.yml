@@ -11,7 +11,7 @@ pre-commit:
         - 'dist/**'
         - 'prisma/**'
         - 'eslint.config.mjs'
-      run: pnpm exec oxlint --config .oxlintrc.staged.json --fix {staged_files}
+      run: pnpm exec oxlint --config .oxlintrc.json --fix {staged_files}
       stage_fixed: true
 
     - name: ast-gates (staged)

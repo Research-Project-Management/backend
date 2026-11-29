@@ -26,16 +26,16 @@
   "src/modules/integrations/providers/github.provider.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/catalog/domain/condition-evaluator.policy.ts": {
+  "src/modules/library/catalog/specifications/condition-evaluator.policy.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/catalog/domain/creator-tag.mapper.ts": {
+  "src/modules/library/catalog/mappers/creator-tag.mapper.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/catalog/domain/identifier-change.domain.ts": {
+  "src/modules/library/catalog/specifications/identifier-change.domain.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/catalog/domain/item-command.mapper.ts": {
+  "src/modules/library/catalog/mappers/item-command.mapper.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/catalog/domain/type-conversion.policy.ts": {
@@ -131,7 +131,7 @@
   "src/modules/library/core/domain/search-query.domain.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/core/domain/specification.domain.ts": {
+  "src/modules/library/core/specifications/specification.domain.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/core/domain/text.domain.ts": {
@@ -158,7 +158,7 @@
   "src/modules/library/extraction/controllers/attachment-storage.controller.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/extraction/domain/metadata-merge.policy.ts": {
+  "src/modules/library/extraction/specifications/metadata-merge.policy.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/extraction/providers/layout.extractor.ts": {
@@ -191,7 +191,7 @@
   "src/modules/library/ingestion/domain/deduplication.domain.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/ingestion/domain/duplicate-merge.domain.ts": {
+  "src/modules/library/ingestion/specifications/duplicate-merge.domain.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/ingestion/domain/enrichment-patch.mapper.ts": {

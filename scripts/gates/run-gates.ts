@@ -102,13 +102,19 @@ function scanFile(relPath: string, text: string, gates: Record<string, GateConfi
       }
     }
 
-    // 4. Empty `catch` without error name or reason comment
+    // 4. Empty `catch` without error name, reason comment, or wrapping >1 statement (`wide-try`)
     if (ts.isCatchClause(node) && isEmptyCatchBlock(node.block)) {
       const unnamed = node.variableDeclaration === undefined;
       const unexplained = !hasCatchReasonComment(node, source);
-      if (unnamed || unexplained) {
+      const wideTry =
+        ts.isTryStatement(node.parent) && node.parent.tryBlock.statements.length > 1;
+      if (unnamed || unexplained || wideTry) {
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        const defects = [unnamed ? 'unnamed' : '', unexplained ? 'unexplained' : '']
+        const defects = [
+          unnamed ? 'unnamed' : '',
+          unexplained ? 'unexplained' : '',
+          wideTry ? 'wide-try' : '',
+        ]
           .filter(Boolean)
           .join('+');
         gates['empty-catch'].findings.push({
@@ -145,6 +151,7 @@ function main(): void {
   const args = process.argv.slice(2);
   const updateBaseline = args.includes('--update-baseline');
   const prune = args.includes('--prune');
+  const strictStale = args.includes('--strict-stale');
   const fileArgs = args.filter((a) => !a.startsWith('--'));
 
   if ((updateBaseline || prune) && fileArgs.length > 0) {
@@ -178,7 +185,7 @@ function main(): void {
     'empty-catch': {
       id: 'empty-catch',
       baselineFile: resolve(baselineDir, 'empty-catch.json'),
-      remediation: 'Name the error (e.g. `catch (err)`) and add a brief comment explaining why ignoring it is safe.',
+      remediation: 'Keep the `try` block to 1 statement, name the error (`catch (_err)`), and add a brief reason comment.',
       findings: [],
     },
     'no-global': {
@@ -231,6 +238,11 @@ function main(): void {
       if (prune && gate.baselineFile && res.staleEntries > 0) {
         writeBaseline(gate.baselineFile, countFindings(gate.findings));
         console.log(`✔ ${gate.id}: 0 new violations (pruned ${res.staleEntries} retired legacy entries; ${res.totalObserved} remain)`);
+      } else if (strictStale && !scopedSet && res.staleEntries > 0) {
+        failed = true;
+        console.error(
+          `✖ Gate "${gate.id}" has ${res.staleEntries} stale baseline entr${res.staleEntries === 1 ? 'y' : 'ies'}. Run \`pnpm run verify:gates:prune\` to tighten the baseline.`,
+        );
       } else {
         const staleHint =
           !scopedSet && res.staleEntries > 0

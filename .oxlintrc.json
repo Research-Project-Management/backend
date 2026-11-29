@@ -43,7 +43,12 @@
     "typescript/no-misused-new": "error",
     "typescript/no-non-null-asserted-optional-chain": "error",
     "typescript/no-this-alias": "warn",
-    "typescript/prefer-as-const": "error"
+    "typescript/prefer-as-const": "error",
+    "typescript/no-base-to-string": "warn",
+    "typescript/no-redundant-type-constituents": "warn",
+    "typescript/unbound-method": "warn",
+    "typescript/no-misused-spread": "warn",
+    "typescript/restrict-template-expressions": "warn"
   },
   "overrides": [
     {
