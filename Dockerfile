@@ -18,7 +18,7 @@ FROM base AS dependencies
 WORKDIR /app
 COPY package.json pnpm-lock.yaml prisma.config.ts ./
 COPY prisma ./prisma
-RUN pnpm install
+RUN pnpm install --frozen-lockfile --ignore-scripts
 
 # ------------------------------------------------------------------------------
 # 3. Development Stage: Hot-reload, Prisma sync & 2-way volume mounting
