@@ -274,14 +274,19 @@ export class FilesUploadService {
       : inferMimeType({ filename: cleanFilename, headerBytes });
   }
 
-  private deleteKeyQuietly(storageKey: string, logFailure = false): void {
-    Promise.resolve(this.driver.delete(storageKey)).catch((err: unknown) => {
+  private async deleteKeyQuietly(
+    storageKey: string,
+    logFailure = false,
+  ): Promise<void> {
+    try {
+      await this.driver.delete(storageKey);
+    } catch (err: unknown) {
       if (logFailure) {
         this.logger.warn(
           `Failed to clean up staging object ${storageKey}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-    });
+    }
   }
 
   private async tryInstantDedup(
@@ -335,7 +340,7 @@ export class FilesUploadService {
         validateMagicBytes(headerBuffer, mimeType, cleanFilename);
     } catch (err: unknown) {
       if (getErrorStatus(err) === HttpStatus.BAD_REQUEST) {
-        this.deleteKeyQuietly(storageKey);
+        await this.deleteKeyQuietly(storageKey);
         throw err;
       }
     }
@@ -358,7 +363,7 @@ export class FilesUploadService {
     try {
       await this.quotaRepo.incrementUsage(params.spaceId, params.sizeBytes);
     } catch (quotaErr) {
-      this.deleteKeyQuietly(params.storageKey, true);
+      await this.deleteKeyQuietly(params.storageKey, true);
       throw quotaErr;
     }
     try {
