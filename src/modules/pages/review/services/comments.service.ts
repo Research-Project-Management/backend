@@ -26,7 +26,7 @@ import {
   encodeAnchorBase64,
   extractMentionUserIds,
   toCommentDto,
-} from '../domain/review.mapper';
+} from '../mappers/review.mapper';
 import {
   assertCanModifyItem,
   validateCommentLines,

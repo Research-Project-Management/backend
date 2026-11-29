@@ -18,14 +18,14 @@ import {
   cleanSingleIdentifier,
   normalizeItemIdentifiers,
   syncMetadataIdentifierAliases,
-} from '@/modules/library/catalog/domain/identifier-change.domain';
+} from '@/modules/library/catalog/specifications/identifier-change.domain';
 import {
   resolveCanonicalCommandFields,
   buildMetadataPartial,
   buildCommandCreateInput,
   buildCommandUpdateInput,
-} from '@/modules/library/catalog/domain/item-command.mapper';
-import { buildImportItemPayload } from '@/modules/library/catalog/domain/creator-tag.mapper';
+} from '@/modules/library/catalog/mappers/item-command.mapper';
+import { buildImportItemPayload } from '@/modules/library/catalog/mappers/creator-tag.mapper';
 import { LibraryFacade } from '@/modules/library/library.module';
 import { TransactionService } from '@/modules/library/sync';
 import { RedisCacheService } from '@/core';

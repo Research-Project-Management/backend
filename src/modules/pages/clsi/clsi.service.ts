@@ -30,7 +30,6 @@ import {
   PlannedFileSet,
   validatePlannedFileSet,
 } from './domain/file-set.planner';
-import { BoundedLruCache } from './domain/lru-cache';
 import {
   resolveCompileTimeout,
   resolveCompileTimeoutLimits,
@@ -54,9 +53,6 @@ export type { EditorLastBuildSummary };
 @Injectable()
 export class ClsiService implements OnModuleDestroy {
   private readonly logger = new Logger(ClsiService.name);
-  private readonly lastAutoSnapshotTimes = new BoundedLruCache<string, number>(
-    1000,
-  );
   private readonly inFlightCompiles = new Map<
     string,
     Promise<ClsiCompileResult>
@@ -78,7 +74,6 @@ export class ClsiService implements OnModuleDestroy {
   ) {}
 
   public onModuleDestroy(): void {
-    this.lastAutoSnapshotTimes.clear();
     this.inFlightCompiles.clear();
   }
 
@@ -467,32 +462,6 @@ export class ClsiService implements OnModuleDestroy {
       ...(summary ? { summary } : {}),
       ...(logArtifactUrl ? { logArtifactUrl } : {}),
     });
-
-    if (finalResult.success && this.snapshotService && spaceId !== 'default') {
-      const snapshotPageId =
-        scratchWorkspaceId !== spaceId ? scratchWorkspaceId : dtoPageId;
-      const snapshotKey = `${spaceId}:${snapshotPageId || 'root'}`;
-      const lastAt = this.lastAutoSnapshotTimes.get(snapshotKey) || 0;
-      if (Date.now() - lastAt >= 30_000) {
-        this.lastAutoSnapshotTimes.set(snapshotKey, Date.now());
-        void this.snapshotService
-          .createSnapshot(
-            spaceId,
-            {
-              summary: `Compilation milestone (${metricEngine})`,
-              isAutomatic: true,
-              pageId: snapshotPageId,
-            },
-            userId ?? null,
-            snapshotPageId,
-          )
-          .catch((err: unknown) => {
-            this.logger.debug(
-              `Post-compile auto-snapshot skipped for ${spaceId}: ${err}`,
-            );
-          });
-      }
-    }
   }
 
   private async resolveScratchCoordinates(

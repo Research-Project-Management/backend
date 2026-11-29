@@ -16,11 +16,8 @@ import { LibrarySyncAdapter } from './sync.service';
 import { DoiContentNegotiationService } from '@/modules/library/citation/services/doi-negotiation.service';
 import { QueryResolverService } from '@/modules/library/citation/services/query-resolver.service';
 import { IdentifierVo } from '../domain/value-objects.domain';
-import {
-  BibEntry,
-  buildBibEntryFromInput,
-  matchesCitationQuery,
-} from '../domain/bib-entry.domain';
+import { BibEntry, matchesCitationQuery } from '../domain/bib-entry.domain';
+import { buildBibEntryFromInput } from '../domain/bib-entry.mapper';
 import { IdentifierNotFoundException } from '../domain/citations.errors';
 import { BibtexParser } from '../domain/bibtex.domain';
 import {

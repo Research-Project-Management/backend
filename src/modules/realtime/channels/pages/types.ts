@@ -1,5 +1,7 @@
 import type * as Y from 'yjs';
 
+export type WsAccessLevel = 'member' | 'read' | 'write' | 'none';
+
 export interface CursorPosition {
   row: number;
   column: number;

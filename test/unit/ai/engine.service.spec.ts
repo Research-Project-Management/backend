@@ -22,8 +22,8 @@ function createMockRawResponse() {
   const emitter = new EventEmitter();
   const state = { writableEnded: false };
   const rawRes = Object.assign(emitter, {
-    writeHead: jest.fn(),
-    write: jest.fn(),
+    writeHead: jest.fn<void, [number, Record<string, unknown>?]>(),
+    write: jest.fn<boolean, [string]>(),
     get writableEnded() {
       return state.writableEnded;
     },
@@ -435,6 +435,60 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
       await streamPromise;
 
       expect(cancelSpy).toHaveBeenCalledWith('sp-1', 'chat-cancel-1');
+    });
+
+    it('falls back to INTERNAL_API_KEY when AI_INTERNAL_API_KEY is empty and omits HTTP/2-forbidden SSE headers', async () => {
+      const fallbackConfig = fromPartial<ConfigService>({
+        get: jest.fn((key: string) => {
+          if (key === 'FLUX_AI_URL') return 'http://127.0.0.1:18420';
+          if (key === 'AI_INTERNAL_API_KEY') return '   ';
+          if (key === 'INTERNAL_API_KEY') return 'fallback-shared-key';
+          return undefined;
+        }),
+      });
+      const http = new EngineHttpService(fallbackConfig);
+      expect(http.getInternalHeaders('tr-1')).toEqual({
+        'X-Trace-Id': 'tr-1',
+        'X-Internal-Key': 'fallback-shared-key',
+      });
+
+      const streamService = new EngineStreamService(http);
+      const sseBody = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            Buffer.from('event: run.finished\ndata: {"route":"direct"}\n\n'),
+          );
+          controller.close();
+        },
+      });
+      jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValue(new Response(sseBody, { status: 200 }));
+
+      const rawRes = createMockRawResponse();
+      const reply = fromPartial<FastifyReply>({
+        hijack: jest.fn(),
+        getHeaders: jest.fn(() => ({
+          Connection: 'keep-alive',
+          'Transfer-Encoding': 'chunked',
+        })),
+        request: { headers: {} },
+        raw: fromPartial<FastifyReply['raw']>(rawRes),
+      });
+
+      await streamService.pipeStream({
+        path: '/chat',
+        body: { messages: [] },
+        reply,
+      });
+
+      const writtenHeaders = rawRes.writeHead.mock.calls[0]?.[1];
+      expect(writtenHeaders).toBeDefined();
+      expect(writtenHeaders?.['Content-Type']).toBe(
+        'text/event-stream; charset=utf-8',
+      );
+      expect(writtenHeaders?.['Transfer-Encoding']).toBeUndefined();
+      expect(writtenHeaders?.Connection).toBeUndefined();
     });
   });
 });

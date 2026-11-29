@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { Prisma, User, RefreshToken } from '@prisma/client';
-import { IRefreshTokenRepository } from './types/auth.type';
 import * as crypto from 'crypto';
 
 @Injectable()
-export class AuthRepository implements IRefreshTokenRepository {
+export class AuthRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   private normalizeTokenHash(token: string): string {

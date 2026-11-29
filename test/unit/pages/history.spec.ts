@@ -496,5 +496,137 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
       expect(out.deletedOrphanBlobs).toBe(1);
       expect(releaseBlob).toHaveBeenCalledWith(BLOB_V2_ID);
     });
+
+    it('skips creating a duplicate snapshot in flushHistory when doc content is identical even if doc hash is unnormalized', async () => {
+      const saveSnapshot = jest.fn();
+      const sha256Hello =
+        '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824';
+      const latestSnap = Snapshot.create({
+        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
+        pageId: PAGE_A_ID,
+        version: 1,
+        files: new Map([
+          [
+            '/main.tex',
+            FileSnapshotVo.createDoc('/main.tex', DOC_ID, ['hello'], sha256Hello, true),
+          ],
+        ]),
+      });
+
+      const service = new SnapshotService(
+        {
+          getLatestVersion: jest.fn().mockResolvedValue(1),
+          findByVersion: jest.fn().mockResolvedValue(latestSnap),
+          saveSnapshot,
+        } as never,
+        {
+          collectCurrentState: jest.fn().mockResolvedValue(
+            new Map([
+              [
+                '/main.tex',
+                FileSnapshotVo.createDoc('/main.tex', DOC_ID, ['hello'], '', true),
+              ],
+            ]),
+          ),
+        } as never,
+      );
+
+      const res = await service.flushHistory(SPACE_ID, AUTHOR_ID, PAGE_A_ID);
+      expect(res).toEqual({ flushed: false, snapshot: null });
+      expect(saveSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('returns listVersions in newest-first (desc) order and deduplicates consecutive identical auto snapshots', async () => {
+      const deletedBatches: string[][] = [];
+      const repo = new HistoryRepository({
+        page: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: PAGE_A_ID,
+            spaceId: SPACE_ID,
+            deletedAt: null,
+          }),
+        },
+        pageSnapshot: {
+          findMany: jest.fn(async ({ orderBy }) => {
+            if (Array.isArray(orderBy)) {
+              return [
+                {
+                  id: 'snap-1',
+                  spaceId: SPACE_ID,
+                  pageId: PAGE_A_ID,
+                  isAutomatic: true,
+                  labels: [],
+                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V1 }],
+                },
+                {
+                  id: 'snap-2-dup',
+                  spaceId: SPACE_ID,
+                  pageId: PAGE_A_ID,
+                  isAutomatic: true,
+                  labels: [],
+                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V1 }],
+                },
+                {
+                  id: 'snap-3-labelled',
+                  spaceId: SPACE_ID,
+                  pageId: PAGE_A_ID,
+                  isAutomatic: true,
+                  labels: [{ id: 'lbl-1' }],
+                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V1 }],
+                },
+                {
+                  id: 'snap-4-changed',
+                  spaceId: SPACE_ID,
+                  pageId: PAGE_A_ID,
+                  isAutomatic: true,
+                  labels: [],
+                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V2 }],
+                },
+              ];
+            }
+            return [
+              {
+                id: 'snap-2',
+                spaceId: SPACE_ID,
+                pageId: PAGE_A_ID,
+                version: 2,
+                summary: null,
+                createdById: AUTHOR_ID,
+                isAutomatic: true,
+                totalBytes: 10,
+                createdAt: new Date('2026-11-28T12:00:00Z'),
+                labels: [],
+                _count: { files: 1 },
+              },
+              {
+                id: 'snap-1',
+                spaceId: SPACE_ID,
+                pageId: PAGE_A_ID,
+                version: 1,
+                summary: null,
+                createdById: AUTHOR_ID,
+                isAutomatic: true,
+                totalBytes: 10,
+                createdAt: new Date('2026-11-28T11:00:00Z'),
+                labels: [],
+                _count: { files: 1 },
+              },
+            ];
+          }),
+          deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
+            deletedBatches.push(where.id.in);
+            return { count: where.id.in.length };
+          }),
+        },
+      } as never);
+
+      const listed = await repo.listVersions(SPACE_ID, PAGE_A_ID);
+      expect(listed.map((v) => v.version)).toEqual([2, 1]);
+
+      const removed = await repo.deduplicateIdenticalAutoSnapshots(SPACE_ID);
+      expect(removed).toBe(1);
+      expect(deletedBatches).toEqual([['snap-2-dup']]);
+    });
   });
 });

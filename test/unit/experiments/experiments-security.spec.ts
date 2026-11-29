@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { DomainBadRequestError } from '@/core/errors/domain-error';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -16,7 +17,7 @@ import {
 } from '@/modules/files/domain/files.policy';
 import { FileDownloadedEvent } from '@/modules/experiments';
 import { StreamController } from '@/modules/experiments/controllers/stream.controller';
-import { ExperimentsAccessPolicy } from '@/modules/experiments/domain/access.policy';
+import { ExperimentsAccessPolicy } from '@/modules/experiments/services/access.policy';
 import { ExperimentNode, FileScope } from '@/modules/experiments/domain/node.domain';
 import { NodeRepository } from '@/modules/experiments/repositories/node.repository';
 import { StreamService } from '@/modules/experiments/services/stream.service';
@@ -57,7 +58,7 @@ describe('Experiments & File Security Suite', () => {
           'application/pdf',
           'paper.pdf',
         ),
-      ).toThrow(BadRequestException);
+      ).toThrow(DomainBadRequestError);
       expect(() =>
         validateMagicBytes(
           Buffer.from('%PDF-1.7 actual pdf content'),
@@ -68,7 +69,7 @@ describe('Experiments & File Security Suite', () => {
 
       expect(() =>
         validateMagicBytes(Buffer.from('not a real png'), 'image/png', 'fig.png'),
-      ).toThrow(BadRequestException);
+      ).toThrow(DomainBadRequestError);
       expect(() =>
         validateMagicBytes(
           Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
@@ -83,7 +84,7 @@ describe('Experiments & File Security Suite', () => {
           'application/octet-stream',
           'doc.bin',
         ),
-      ).toThrow(BadRequestException);
+      ).toThrow(DomainBadRequestError);
 
       for (const maliciousSvg of [
         '<svg><script>alert("xss")</script></svg>',
@@ -98,7 +99,7 @@ describe('Experiments & File Security Suite', () => {
             'image/svg+xml',
             'icon.svg',
           ),
-        ).toThrow(BadRequestException);
+        ).toThrow(DomainBadRequestError);
       }
 
       expect(() =>

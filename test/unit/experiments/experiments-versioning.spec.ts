@@ -14,7 +14,7 @@ import {
   BlobStatus,
   type StorageBlobRecord,
 } from '@/modules/files/types/files.type';
-import { ExperimentsAccessPolicy } from '@/modules/experiments/domain/access.policy';
+import { ExperimentsAccessPolicy } from '@/modules/experiments/services/access.policy';
 import { ExperimentNode, FileScope } from '@/modules/experiments/domain/node.domain';
 import { ExperimentVersion } from '@/modules/experiments/domain/version.domain';
 import { NodeRepository } from '@/modules/experiments/repositories/node.repository';

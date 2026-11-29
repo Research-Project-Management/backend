@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AccessService, Role, Permission } from '@/modules/project/access';
-import { DocstoreService } from '@/modules/pages/docstore';
+import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
 import { PrismaService, isUuid } from '@/core';
 import { RealtimeServiceUnavailableException } from '../../core/errors';
 import {
@@ -8,7 +8,7 @@ import {
   PagesRealtimeConfigService,
   resolvePersonalSpaceId,
 } from './config';
-import type { WsAccessLevel } from './guard';
+import type { WsAccessLevel } from './types';
 
 export type RealtimeAccessDecision = 'allowed' | 'denied' | 'unavailable';
 

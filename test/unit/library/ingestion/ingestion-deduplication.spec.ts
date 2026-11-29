@@ -14,7 +14,7 @@ import {
   applyMetadataAndProvenanceBackfill,
   computeMergedTopLevelAndPrimaryMeta,
   planMergedItemRelations,
-} from '@/modules/library/ingestion/domain/duplicate-merge.domain';
+} from '@/modules/library/ingestion/specifications/duplicate-merge.domain';
 import { DuplicateDetectorService } from '@/modules/library/ingestion/services/duplicate-detector.service';
 import { DuplicateMergerService } from '@/modules/library/ingestion/services/duplicate-merger.service';
 import {

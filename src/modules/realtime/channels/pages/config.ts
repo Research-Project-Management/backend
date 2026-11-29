@@ -1,4 +1,4 @@
-﻿import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SystemResourceGovernor } from '@/core/infrastructure/resource/system-resource-governor';
 import {
@@ -8,6 +8,9 @@ import {
   type RateLimitBudget,
 } from '../../core/config';
 import type { WsRateLimitPolicy } from '../../core/rate-limit';
+
+export const REALTIME_YJS_SERVICE = Symbol('REALTIME_YJS_SERVICE');
+export const REALTIME_PAGES_GATEWAY = Symbol('REALTIME_PAGES_GATEWAY');
 
 export const PAGES_EVENTS = {
   // Space / Project-level lifecycle & broadcast events
@@ -127,6 +130,7 @@ export function resolvePersonalSpaceId(
 
 export interface PagesYjsConfig {
   maxUpdateSizeBytes: number;
+  maxTextLengthBytes: number;
   maxDocumentSizeBytes: number;
   flushDebounceMs: number;
   maxFlushDelayMs: number;
@@ -156,8 +160,11 @@ export type PagesRateLimitBudgets = Record<PagesRateBucket, RateLimitBudget>;
 
 export const PAGES_REALTIME_DEFAULTS = {
   yjs: {
-    maxUpdateSizeBytes: 512 * 1024, // 512 KiB
-    maxDocumentSizeBytes: 20 * 1024 * 1024, // 20 MiB
+    maxUpdateSizeBytes: 512 * 1024, // 512 KiB per update frame
+    // 2 MiB plain UTF-8 text. Mirrors docstore LineArray.DEFAULT_MAX_DOC_LENGTH (Overleaf parity);
+    // kept as a literal so realtime config never imports pages/docstore at module load (avoids an import cycle).
+    maxTextLengthBytes: 2 * 1024 * 1024,
+    maxDocumentSizeBytes: 8 * 1024 * 1024, // 8 MiB Yjs binary state (4x headroom for CRDT metadata/tombstones)
     flushDebounceMs: 2_000,
     maxFlushDelayMs: 10_000,
     flushRetryDelayMs: 1_500,
@@ -198,6 +205,10 @@ export class PagesRealtimeConfigService {
       maxUpdateSizeBytes: this.parseNum(
         'REALTIME_MAX_YJS_UPDATE_SIZE_BYTES',
         PAGES_REALTIME_DEFAULTS.yjs.maxUpdateSizeBytes,
+      ),
+      maxTextLengthBytes: this.parseNum(
+        'REALTIME_MAX_TEXT_LENGTH_BYTES',
+        PAGES_REALTIME_DEFAULTS.yjs.maxTextLengthBytes,
       ),
       maxDocumentSizeBytes: this.parseNum(
         'REALTIME_MAX_DOCUMENT_SIZE_BYTES',

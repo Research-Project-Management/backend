@@ -48,15 +48,10 @@ export type {
 };
 
 export const CATALOG_FACADE = 'CATALOG_FACADE';
-export const CATALOG_READER_PORT = 'CATALOG_READER_PORT';
-export const CATALOG_WRITER_PORT = 'CATALOG_WRITER_PORT';
-export const CATALOG_COLLECTION_PORT = 'CATALOG_COLLECTION_PORT';
-export const CATALOG_TRASH_PORT = 'CATALOG_TRASH_PORT';
-export const CATALOG_IMPORT_EXPORT_PORT = 'CATALOG_IMPORT_EXPORT_PORT';
 export const ITEM_CACHE_INVALIDATOR = Symbol('ITEM_CACHE_INVALIDATOR');
 export type CatalogItemSummary = ItemDetail;
 
-export interface ICatalogReaderPort {
+export interface ICatalogFacade {
   getItem<T = ItemDetail>(
     userId: string,
     itemId: string,
@@ -192,9 +187,6 @@ export interface ICatalogReaderPort {
     fileId: string,
     scope?: { userId?: string; projectId?: string },
   ): Promise<{ id: string; itemId: string; metadata?: unknown } | null>;
-}
-
-export interface ICatalogWriterPort {
   createItem<T = ItemDetail, D = CreateItemData>(
     userId: string,
     data: D,
@@ -291,9 +283,6 @@ export interface ICatalogWriterPort {
     aiMetadataPatch: Record<string, unknown>,
     scope?: { userId?: string; projectId?: string },
   ): Promise<void>;
-}
-
-export interface ICatalogCollectionPort {
   listCollections(
     userId: string,
     projectId?: string,
@@ -339,9 +328,6 @@ export interface ICatalogCollectionPort {
     collectionId: string,
     projectId?: string,
   ): Promise<string[]>;
-}
-
-export interface ICatalogTrashPort {
   listTrash?(
     userId: string,
     options?: Record<string, unknown>,
@@ -353,9 +339,6 @@ export interface ICatalogTrashPort {
   ): Promise<unknown>;
   emptyTrash?(userId: string, projectId?: string): Promise<unknown>;
   purgeOldTrash?(retentionDays?: number, limit?: number): Promise<unknown>;
-}
-
-export interface ICatalogImportExportPort {
   importBibtex?(
     userId: string,
     content: string,
@@ -378,14 +361,6 @@ export interface ICatalogImportExportPort {
   ): Promise<unknown>;
   getAvailableCitationStyles?(): Promise<unknown>;
 }
-
-export interface ICatalogFacade
-  extends
-    ICatalogReaderPort,
-    ICatalogWriterPort,
-    ICatalogCollectionPort,
-    ICatalogTrashPort,
-    ICatalogImportExportPort {}
 
 export interface IItemCacheInvalidator {
   invalidateForWrite(params: {

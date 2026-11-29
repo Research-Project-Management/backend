@@ -4,7 +4,11 @@ import { PrismaModule, RedisModule } from '@/core';
 import { LiveCollaborationPort } from '@/modules/pages/core/ports/live-collaboration.port';
 
 import { RealtimeCoreModule } from '../../core/module';
-import { PagesRealtimeConfigService } from './config';
+import {
+  PagesRealtimeConfigService,
+  REALTIME_PAGES_GATEWAY,
+  REALTIME_YJS_SERVICE,
+} from './config';
 import { PagesGateway } from './gateway';
 import { WsAccessGuard } from './guard';
 import { YjsUpdateValidator } from './yjs/sync';
@@ -36,6 +40,14 @@ import {
       provide: LiveCollaborationPort,
       useExisting: LiveCollaborationAdapter,
     },
+    {
+      provide: REALTIME_YJS_SERVICE,
+      useExisting: YjsService,
+    },
+    {
+      provide: REALTIME_PAGES_GATEWAY,
+      useExisting: PagesGateway,
+    },
   ],
   exports: [
     PagesRealtimeConfigService,
@@ -47,6 +59,8 @@ import {
     YjsUpdateValidator,
     YjsService,
     LiveCollaborationPort,
+    REALTIME_YJS_SERVICE,
+    REALTIME_PAGES_GATEWAY,
   ],
 })
 export class RealtimePagesModule {}

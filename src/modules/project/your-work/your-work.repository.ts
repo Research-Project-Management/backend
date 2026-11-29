@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import {
-  IYourWorkRepository,
   ProjectMinimal,
   UserWorkItem,
   UserProfileData,
@@ -36,7 +35,7 @@ function mapUserMinimal(
 }
 
 @Injectable()
-export class YourWorkRepository implements IYourWorkRepository {
+export class YourWorkRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findUserWorkItems(

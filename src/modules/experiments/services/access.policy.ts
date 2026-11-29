@@ -5,7 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { isUuid } from '@/core';
-import { ExperimentNode } from './node.domain';
+import { ExperimentNode } from '../domain/node.domain';
 import { NodeRepository } from '../repositories/node.repository';
 
 export type ExperimentAction = 'read' | 'write' | 'delete' | 'share';

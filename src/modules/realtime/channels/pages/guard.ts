@@ -24,10 +24,10 @@ import {
   isPersonalSpaceAlias,
   resolvePersonalSpaceId,
 } from './config';
-import type { ClientSocketData } from './types';
+import type { ClientSocketData, WsAccessLevel } from './types';
 import { RealtimeAccessService } from './access';
 
-export type WsAccessLevel = 'member' | 'read' | 'write' | 'none';
+export type { WsAccessLevel };
 
 export const WS_ACCESS_LEVEL_KEY = 'ws:access_level';
 

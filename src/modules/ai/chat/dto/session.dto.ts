@@ -10,8 +10,8 @@ import {
 } from 'class-validator';
 
 export class SessionMessageInputDto {
-  @IsIn(['user', 'assistant', 'system'])
-  role!: 'user' | 'assistant' | 'system';
+  @IsIn(['user'])
+  role!: 'user';
 
   @IsString()
   content!: string;
@@ -22,15 +22,21 @@ export class SessionMessageInputDto {
 
   @IsOptional()
   @Allow()
-  sources?: unknown;
-
-  @IsOptional()
-  @Allow()
-  widgets?: unknown;
-
-  @IsOptional()
-  @Allow()
   selectionContext?: unknown;
+}
+
+export interface InternalSessionMessageInput {
+  role: 'user' | 'assistant';
+  content: string;
+  attachments?: unknown;
+  sources?: unknown;
+  widgets?: unknown;
+  selectionContext?: unknown;
+}
+
+export interface InternalAppendMessagesInput {
+  messages: InternalSessionMessageInput[];
+  documentIds?: string[];
 }
 
 export class CreateSessionDto {

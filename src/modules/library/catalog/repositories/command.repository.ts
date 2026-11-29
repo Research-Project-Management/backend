@@ -32,16 +32,16 @@ import {
 import {
   cleanSingleIdentifier,
   normalizeItemIdentifiers,
-} from '@/modules/library/catalog/domain/identifier-change.domain';
+} from '@/modules/library/catalog/specifications/identifier-change.domain';
 import {
   resolveExtraPlainText,
   extractNonColumnExtraFields,
   prepareNotesToCreate,
-} from '@/modules/library/catalog/domain/creator-tag.mapper';
+} from '@/modules/library/catalog/mappers/creator-tag.mapper';
 import {
   buildCommandCreateInput,
   buildCommandUpdateInput,
-} from '@/modules/library/catalog/domain/item-command.mapper';
+} from '@/modules/library/catalog/mappers/item-command.mapper';
 import { CommandBulkOperations } from './command-bulk.repository';
 import {
   resolveOrCreateTags,

@@ -42,7 +42,7 @@ export * from './domain/ingestion-run.domain';
 export * from './domain/deduplication.domain';
 export * from './domain/metadata-validation.policy';
 export * from './domain/enrichment-patch.mapper';
-export * from './domain/duplicate-merge.domain';
+export * from './specifications/duplicate-merge.domain';
 
 // Policies
 export * from './domain/normalization.policy';

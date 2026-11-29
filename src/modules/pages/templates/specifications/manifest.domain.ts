@@ -8,8 +8,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { InvalidTemplateError } from './errors';
-import { TemplateFileView, TemplateFileVo } from './file.domain';
+import { InvalidTemplateError } from '../domain/errors';
+import { TemplateFileView, TemplateFileVo } from '../domain/file.domain';
 import {
   assertCategory,
   assertCompiler,
@@ -22,7 +22,7 @@ import {
   TemplateCompiler,
   TemplateScope,
   toTemplateSlug,
-} from './policy';
+} from '../domain/policy';
 
 export interface TemplateSummaryView {
   readonly id: string;

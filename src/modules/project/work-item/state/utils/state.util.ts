@@ -1,7 +1,7 @@
 import { StateGroup, STATE_GROUPS } from '@/modules/project/work-item/state/types/state.types';
 
 /**
- * Declarative keyword rules for inferring StateGroup from state identifiers or names (OCP).
+ * Declarative keyword rules for inferring StateGroup from state identifiers or names.
  */
 export const STATE_GROUP_KEYWORD_RULES: ReadonlyArray<{
   group: StateGroup;

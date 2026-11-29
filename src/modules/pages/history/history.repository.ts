@@ -132,6 +132,7 @@ export class HistoryMapper {
     createdAt: Date;
     files?: unknown;
     fileCount?: number;
+    changedFiles?: string[];
     totalBytes?: number;
     _count?: { files?: number };
     labels?: PrismaLabelWithSnapshot[];
@@ -158,6 +159,7 @@ export class HistoryMapper {
       isAutomatic: record.isAutomatic,
       files: new Map(),
       fileCount: resolvedFileCount,
+      changedFiles: record.changedFiles ?? [],
       labels,
       createdAt: record.createdAt,
     });
@@ -607,11 +609,50 @@ export class HistoryRepository {
         totalBytes: true,
         createdAt: true,
         labels: true,
+        files: {
+          select: {
+            pathname: true,
+            contentHash: true,
+          },
+        },
         _count: { select: { files: true } },
       },
     });
 
-    return records.reverse().map((r) => HistoryMapper.toDomainHeader(r));
+    const toHashMap = (
+      files?: Array<{ pathname: string; contentHash: string }>,
+    ): Map<string, string> => {
+      const m = new Map<string, string>();
+      for (const f of files ?? []) {
+        m.set(f.pathname, (f.contentHash || '').trim().toLowerCase());
+      }
+      return m;
+    };
+
+    const fileMaps = records.map((r) => toHashMap(r.files));
+
+    return records.map((r, idx) => {
+      const currMap = fileMaps[idx];
+      const prevMap = idx < records.length - 1 ? fileMaps[idx + 1] : null;
+      const changedFiles: string[] = [];
+
+      if (!prevMap) {
+        for (const p of currMap.keys()) changedFiles.push(p);
+      } else {
+        for (const [p, hash] of currMap.entries()) {
+          if (prevMap.get(p) !== hash) changedFiles.push(p);
+        }
+        for (const p of prevMap.keys()) {
+          if (!currMap.has(p)) changedFiles.push(p);
+        }
+      }
+      changedFiles.sort();
+
+      return HistoryMapper.toDomainHeader({
+        ...r,
+        changedFiles,
+      });
+    });
   }
 
   public async saveLabel(label: VersionLabel): Promise<VersionLabel> {
@@ -799,6 +840,68 @@ export class HistoryRepository {
       },
     });
     return deletedBinaryCount + result.count;
+  }
+
+  /**
+   * Removes consecutive automatic, unlabelled snapshots whose file tree & content hashes
+   * are 100% identical to the immediately preceding kept snapshot in the same (spaceId, pageId).
+   * Strictly preserves manual snapshots (`isAutomatic: false`), labelled snapshots, and v1.
+   */
+  public async deduplicateIdenticalAutoSnapshots(
+    spaceId?: string,
+  ): Promise<number> {
+    const snapshots = await this.prisma.pageSnapshot.findMany({
+      where: spaceId ? { spaceId } : {},
+      orderBy: [{ spaceId: 'asc' }, { pageId: 'asc' }, { version: 'asc' }],
+      select: {
+        id: true,
+        spaceId: true,
+        pageId: true,
+        isAutomatic: true,
+        labels: { select: { id: true } },
+        files: {
+          select: {
+            pathname: true,
+            kind: true,
+            contentHash: true,
+          },
+        },
+      },
+    });
+
+    const prevFingerprintByScope = new Map<string, string>();
+    const idsToDelete: string[] = [];
+
+    for (const snap of snapshots) {
+      const scopeKey = `${snap.spaceId}:${snap.pageId ?? '*'}`;
+      const fingerprint = (snap.files ?? [])
+        .map(
+          (f) =>
+            `${f.pathname}|${f.kind}|${(f.contentHash || '').trim().toLowerCase()}`,
+        )
+        .sort()
+        .join('\n');
+
+      const prevFingerprint = prevFingerprintByScope.get(scopeKey);
+      const isDuplicateAuto =
+        prevFingerprint !== undefined &&
+        prevFingerprint === fingerprint &&
+        snap.isAutomatic &&
+        (!snap.labels || snap.labels.length === 0);
+
+      if (isDuplicateAuto) {
+        idsToDelete.push(snap.id);
+      } else {
+        prevFingerprintByScope.set(scopeKey, fingerprint);
+      }
+    }
+
+    if (idsToDelete.length === 0) return 0;
+
+    const deleted = await this.prisma.pageSnapshot.deleteMany({
+      where: { id: { in: idsToDelete } },
+    });
+    return deleted.count;
   }
 
   /**

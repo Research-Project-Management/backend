@@ -22,7 +22,7 @@ import {
   decodeAnchorBase64,
   encodeAnchorBase64,
   toSuggestionDto,
-} from '../domain/review.mapper';
+} from '../mappers/review.mapper';
 import { validateSuggestionRange } from '../domain/review.policy';
 import { TextRange } from '../domain/text-range.domain';
 import { REVIEW_EVENTS, emitReviewEvent } from '../review.events';

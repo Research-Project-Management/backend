@@ -209,10 +209,7 @@ export function mapArtifactsToWidgets(
     if (patches.length > 0) {
       widgets.push({
         type: 'editor_patches',
-        title:
-          patches.length === 1
-            ? 'Proposed LaTeX Edit'
-            : `Proposed LaTeX Edits (${patches.length})`,
+        title: patches.length === 1 ? 'Proposed LaTeX Edit' : 'Proposed LaTeX Edits',
         patches,
         ...(provenance.length > 0 ? { provenance } : {}),
       });

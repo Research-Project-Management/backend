@@ -39,7 +39,7 @@ import {
   IDENTIFIER_META_KEYS,
   RETRACTION_SURVIVAL_KEYS,
   buildMergeAuditTrail,
-} from '@/modules/library/ingestion/domain/duplicate-merge.domain';
+} from '@/modules/library/ingestion/specifications/duplicate-merge.domain';
 import {
   DuplicateMergeStepContext,
   rewireMergedItemRelations,

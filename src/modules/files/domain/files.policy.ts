@@ -1,9 +1,9 @@
 import * as path from 'path';
 import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+  DomainBadRequestError,
+  DomainForbiddenError,
+  DomainNotFoundError,
+} from '@/core/errors/domain-error';
 import {
   PUBLIC_OBJECT_ALLOWLIST_PREFIXES,
   SIGNED_OBJECT_PREFIXES,
@@ -64,13 +64,13 @@ export function validateMagicBytes(
 ): void {
   if (filename && isBlockedExtension(filename)) {
     const ext = path.extname(filename);
-    throw new BadRequestException(
+    throw new DomainBadRequestError(
       `File extension '${ext}' is strictly prohibited for security reasons`,
     );
   }
 
   if (!buffer || buffer.length === 0) {
-    throw new BadRequestException('Uploaded file buffer is empty');
+    throw new DomainBadRequestError('Uploaded file buffer is empty');
   }
 
   const normalizedMime = (mimeType || '').toLowerCase();
@@ -79,7 +79,7 @@ export function validateMagicBytes(
   // 1. PDF Verification: Must start with '%PDF-' (0x25, 0x50, 0x44, 0x46, 0x2D)
   if (normalizedMime === 'application/pdf' || ext === '.pdf') {
     if (buffer.length < 5) {
-      throw new BadRequestException('Invalid PDF file: buffer too short');
+      throw new DomainBadRequestError('Invalid PDF file: buffer too short');
     }
     const isPdfMagic =
       buffer[0] === 0x25 &&
@@ -89,7 +89,7 @@ export function validateMagicBytes(
       buffer[4] === 0x2d;
 
     if (!isPdfMagic) {
-      throw new BadRequestException(
+      throw new DomainBadRequestError(
         'File signature mismatch: Claimed PDF file does not have valid PDF magic bytes (%PDF-)',
       );
     }
@@ -99,7 +99,7 @@ export function validateMagicBytes(
   // 2. PNG Verification: 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
   if (normalizedMime === 'image/png' || ext === '.png') {
     if (buffer.length < 8) {
-      throw new BadRequestException('Invalid PNG file: buffer too short');
+      throw new DomainBadRequestError('Invalid PNG file: buffer too short');
     }
     const isPng =
       buffer[0] === 0x89 &&
@@ -112,7 +112,7 @@ export function validateMagicBytes(
       buffer[7] === 0x0a;
 
     if (!isPng) {
-      throw new BadRequestException(
+      throw new DomainBadRequestError(
         'File signature mismatch: Claimed PNG image does not have valid PNG magic bytes',
       );
     }
@@ -127,13 +127,13 @@ export function validateMagicBytes(
     ext === '.jpeg'
   ) {
     if (buffer.length < 3) {
-      throw new BadRequestException('Invalid JPEG file: buffer too short');
+      throw new DomainBadRequestError('Invalid JPEG file: buffer too short');
     }
     const isJpeg =
       buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
 
     if (!isJpeg) {
-      throw new BadRequestException(
+      throw new DomainBadRequestError(
         'File signature mismatch: Claimed JPEG image does not have valid JPEG magic bytes',
       );
     }
@@ -143,7 +143,7 @@ export function validateMagicBytes(
   // 4. WebP Verification: Starts with 'RIFF' and has 'WEBP' at bytes 8-11
   if (normalizedMime === 'image/webp' || ext === '.webp') {
     if (buffer.length < 12) {
-      throw new BadRequestException('Invalid WebP file: buffer too short');
+      throw new DomainBadRequestError('Invalid WebP file: buffer too short');
     }
     const isRiff =
       buffer[0] === 0x52 &&
@@ -157,7 +157,7 @@ export function validateMagicBytes(
       buffer[11] === 0x50;
 
     if (!isRiff || !isWebp) {
-      throw new BadRequestException(
+      throw new DomainBadRequestError(
         'File signature mismatch: Claimed WebP image does not have valid RIFF/WEBP magic bytes',
       );
     }
@@ -166,7 +166,7 @@ export function validateMagicBytes(
 
   // 5. Reject executable ELF / PE headers regardless of claimed type
   if (buffer.length >= 2 && buffer[0] === 0x4d && buffer[1] === 0x5a) {
-    throw new BadRequestException(
+    throw new DomainBadRequestError(
       'Security violation: Windows executable (MZ header) detected and rejected',
     );
   }
@@ -178,7 +178,7 @@ export function validateMagicBytes(
     buffer[2] === 0x4c &&
     buffer[3] === 0x46
   ) {
-    throw new BadRequestException(
+    throw new DomainBadRequestError(
       'Security violation: Linux executable (ELF header) detected and rejected',
     );
   }
@@ -198,7 +198,7 @@ export function validateMagicBytes(
       /<embed[\s>]/i.test(scanWindow) ||
       /<object[\s>]/i.test(scanWindow)
     ) {
-      throw new BadRequestException(
+      throw new DomainBadRequestError(
         'Security violation: SVG contains potentially malicious active content (script, event handler, or foreignObject)',
       );
     }
@@ -347,13 +347,13 @@ export function classifyObjectKey(rawKey: string): {
   isDerivative: boolean;
 } {
   if (!rawKey) {
-    throw new NotFoundException('Object key is required');
+    throw new DomainNotFoundError('Object key is required');
   }
 
   const key = decodeURIComponent(rawKey);
   const normalizedKey = key.replace(/\\/g, '/');
   if (normalizedKey.includes('..') || normalizedKey.startsWith('/')) {
-    throw new ForbiddenException(
+    throw new DomainForbiddenError(
       'Access to restricted storage path is forbidden',
     );
   }
@@ -366,7 +366,7 @@ export function classifyObjectKey(rawKey: string): {
   );
 
   if (!isPublicAsset && !isDerivative) {
-    throw new ForbiddenException(
+    throw new DomainForbiddenError(
       'Access to restricted storage path is forbidden',
     );
   }

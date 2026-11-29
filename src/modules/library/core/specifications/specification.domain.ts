@@ -675,7 +675,7 @@ interface ItemDenormalizedCountClient {
   };
 }
 
-import { isUuid } from './title.domain';
+import { isUuid } from '../domain/title.domain';
 
 /**
  * Shared repository helper to recount and synchronize denormalized `attachmentCount`,

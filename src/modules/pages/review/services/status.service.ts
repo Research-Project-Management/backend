@@ -25,7 +25,7 @@ import {
   toCommentDto,
   toSuggestionDto,
   type DocReviewWithRound,
-} from '../domain/review.mapper';
+} from '../mappers/review.mapper';
 import { resolveReviewTarget } from './review-target.resolver';
 
 @Injectable()

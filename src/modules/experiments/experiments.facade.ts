@@ -18,7 +18,7 @@ import {
 } from './experiments.type';
 import { NodeRepository } from './repositories/node.repository';
 import { FileScope } from './domain/node.domain';
-import { ExperimentsAccessPolicy } from './domain/access.policy';
+import { ExperimentsAccessPolicy } from './services/access.policy';
 import { ExperimentsService } from './services/experiments.service';
 import { TrashService } from './services/trash.service';
 import { UploadService } from './services/upload.service';

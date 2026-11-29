@@ -24,7 +24,12 @@ import {
 } from '@/modules/identity/auth';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
-import { QueryDto, ResumeDto } from '../dto/query.dto';
+import {
+  QueryDto,
+  ResumeDto,
+  RevertTurnDto,
+  RewindThreadDto,
+} from '../dto/query.dto';
 import { ChatService } from '../services/chat.service';
 import { SessionService } from '../services/session.service';
 
@@ -45,10 +50,12 @@ export class ChatController {
   @ApiOperation({ summary: 'AI service health check' })
   async health(@Res({ passthrough: true }) reply: FastifyReply) {
     const status = await this.engine.health();
-    if (status.status !== 'ok') {
+    const publicStatus: 'ok' | 'degraded' =
+      status.status === 'ok' ? 'ok' : 'degraded';
+    if (publicStatus !== 'ok') {
       reply.status(HttpStatus.SERVICE_UNAVAILABLE);
     }
-    return status;
+    return { status: publicStatus };
   }
 
   @Get('agents')
@@ -79,6 +86,7 @@ export class ChatController {
   }
 
   @Post(['chat/sync', 'editor-chat/sync'])
+  @UseGuards(VerifiedEmailGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Synchronous unified AI execution' })
   async execute(
@@ -103,6 +111,7 @@ export class ChatController {
   }
 
   @Post('chat/resume/sync')
+  @UseGuards(VerifiedEmailGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Resume interrupted HITL run synchronously' })
   async resumeSync(
@@ -131,7 +140,7 @@ export class ChatController {
     @CurrentUser('id') userId: string,
     @Param('traceId') traceId: string,
     @Query('spaceId') spaceId?: string,
-    @Body() body?: { entityIds?: string[] },
+    @Body() dto?: RevertTurnDto,
     @Headers('authorization') authorization?: string,
   ) {
     return this.chatService.revertTurn(
@@ -139,7 +148,7 @@ export class ChatController {
       traceId,
       spaceId,
       authorization,
-      body?.entityIds,
+      dto?.entityIds,
     );
   }
 
@@ -171,17 +180,17 @@ export class ChatController {
   async rewindThread(
     @CurrentUser('id') userId: string,
     @Param('chatId') chatId: string,
-    @Body() body: { checkpointId: string; revertTraceIds?: string[] },
+    @Body() dto: RewindThreadDto,
     @Query('spaceId') spaceId?: string,
     @Headers('authorization') authorization?: string,
   ) {
     return this.chatService.rewindThread(
       userId,
       chatId,
-      body?.checkpointId,
+      dto.checkpointId,
       spaceId,
       authorization,
-      body?.revertTraceIds,
+      dto.revertTraceIds,
     );
   }
 

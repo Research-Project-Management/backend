@@ -9,26 +9,13 @@ import {
   previewItemTypeConversion,
 } from '../domain/type-conversion.policy';
 
-export interface IItemTransformerPort {
-  getItemFieldValue(item: Record<string, unknown>, key: string): unknown;
-  findMatchingTargetField(
-    sourceKey: string,
-    targetFields: ItemFieldDefinition[],
-  ): string | undefined;
-  previewConversion(
-    rawItem: unknown,
-    targetType: string,
-    options?: { retainUnmappedInExtra?: boolean },
-  ): TypeConversionPreview;
-}
-
 /**
  * ItemTransformer — Deep Module for item metadata projections and conversions.
  * Delegates pure Zotero schema field lookups, Base Field remapping, and Unmapped Field
  * Tombstones (`__unmapped_*` preservation and restoration) to `type-conversion.policy.ts`.
  */
 @Injectable()
-export class ItemTransformer implements IItemTransformerPort {
+export class ItemTransformer {
   constructor(private readonly typesService: TypesService) {}
 
   /**

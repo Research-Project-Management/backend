@@ -71,7 +71,7 @@ export class YjsUpdateValidator {
         approxChars += anyItem.length;
       }
     }
-    if (approxChars * 4 + incomingUpdateBytes > maxDocumentSizeBytes) {
+    if (approxChars * 3 + incomingUpdateBytes > maxDocumentSizeBytes) {
       throw new RealtimeValidationFailedException(
         `Update rejected: would exceed document size limit of ${maxDocumentSizeBytes} bytes`,
       );
@@ -83,7 +83,20 @@ export class YjsUpdateValidator {
     maxDocumentSizeBytes: number = PAGES_REALTIME_DEFAULTS.yjs
       .maxDocumentSizeBytes,
     approxEncodedBytes: number = 0,
+    maxTextLengthBytes: number = PAGES_REALTIME_DEFAULTS.yjs.maxTextLengthBytes,
   ): void {
+    // 1. Plain-text UTF-8 cap (matches Docstore LineArray / Overleaf 2 MiB limit)
+    const yText = doc.getText('latex');
+    if (yText.length * 3 > maxTextLengthBytes) {
+      const textBytes = Buffer.byteLength(yText.toJSON(), 'utf8');
+      if (textBytes > maxTextLengthBytes) {
+        throw new RealtimeValidationFailedException(
+          `Document text length exceeded limit (${textBytes} > ${maxTextLengthBytes} bytes)`,
+        );
+      }
+    }
+
+    // 2. Binary Yjs state cap (protects RAM/Redis from CRDT metadata & tombstone bloat)
     if (maxDocumentSizeBytes > 1024) {
       let approxChars = 0;
       for (const item of doc.share.values()) {
@@ -93,7 +106,7 @@ export class YjsUpdateValidator {
         }
       }
       if (
-        approxChars * 4 + approxEncodedBytes <=
+        approxChars * 3 + approxEncodedBytes <=
         maxDocumentSizeBytes - 64 * 1024
       ) {
         return;
@@ -123,6 +136,13 @@ export class YjsSyncProtocol {
     );
   }
 
+  private get maxTextLengthBytes(): number {
+    return (
+      this.config?.getYjsConfig?.()?.maxTextLengthBytes ??
+      PAGES_REALTIME_DEFAULTS.yjs.maxTextLengthBytes
+    );
+  }
+
   private get maxDocumentSizeBytes(): number {
     return (
       this.config?.getYjsConfig?.()?.maxDocumentSizeBytes ??
@@ -141,6 +161,7 @@ export class YjsSyncProtocol {
   ): void {
     const doc = session.doc;
     const maxDocSize = this.maxDocumentSizeBytes;
+    const maxTextLength = this.maxTextLengthBytes;
     let approxChars = 0;
     for (const item of doc.share.values()) {
       const anyItem = item as unknown as { length?: number };
@@ -151,18 +172,23 @@ export class YjsSyncProtocol {
     const approxCumulative = (session.approxEncodedBytes ?? 0) + incomingBytes;
     if (
       maxDocSize <= 1024 ||
-      approxChars * 4 + approxCumulative > maxDocSize / 2
+      approxChars * 3 + incomingBytes > maxTextLength ||
+      approxChars * 3 + approxCumulative > maxDocSize / 2
     ) {
       const tempDoc = new Y.Doc();
-      tempDoc.getText('latex');
-      Y.applyUpdate(tempDoc, Y.encodeStateAsUpdate(doc));
-      applyAction(tempDoc);
-      this.validator.validatePostApplySize(
-        tempDoc,
-        maxDocSize,
-        approxCumulative,
-      );
-      tempDoc.destroy();
+      try {
+        tempDoc.getText('latex');
+        Y.applyUpdate(tempDoc, Y.encodeStateAsUpdate(doc));
+        applyAction(tempDoc);
+        this.validator.validatePostApplySize(
+          tempDoc,
+          maxDocSize,
+          approxCumulative,
+          maxTextLength,
+        );
+      } finally {
+        tempDoc.destroy();
+      }
     }
   }
 
@@ -226,6 +252,7 @@ export class YjsSyncProtocol {
           session.doc,
           this.maxDocumentSizeBytes,
           session.approxEncodedBytes,
+          this.maxTextLengthBytes,
         );
         const updateEncoder = encoding.createEncoder();
         const rawUpdate = this.extractRawUpdateIfPresent(rawBytes, msgType);
@@ -296,13 +323,19 @@ export class YjsSyncProtocol {
         msgType === syncProtocol.messageYjsUpdate
       ) {
         const innerUpdate = decoding.readVarUint8Array(dec);
-        this.assertPostApplySizeBeforeMutation(session, (tempDoc) => {
-          Y.applyUpdate(tempDoc, innerUpdate, origin);
-        });
+        this.assertPostApplySizeBeforeMutation(
+          session,
+          (tempDoc) => {
+            Y.applyUpdate(tempDoc, innerUpdate, origin);
+          },
+          innerUpdate.byteLength,
+        );
         Y.applyUpdate(session.doc, innerUpdate, origin);
         this.validator.validatePostApplySize(
           session.doc,
           this.maxDocumentSizeBytes,
+          0,
+          this.maxTextLengthBytes,
         );
         return;
       }
@@ -313,13 +346,19 @@ export class YjsSyncProtocol {
     }
 
     try {
-      this.assertPostApplySizeBeforeMutation(session, (tempDoc) => {
-        Y.applyUpdate(tempDoc, rawUpdate, origin);
-      });
+      this.assertPostApplySizeBeforeMutation(
+        session,
+        (tempDoc) => {
+          Y.applyUpdate(tempDoc, rawUpdate, origin);
+        },
+        rawUpdate.byteLength,
+      );
       Y.applyUpdate(session.doc, rawUpdate, origin);
       this.validator.validatePostApplySize(
         session.doc,
         this.maxDocumentSizeBytes,
+        0,
+        this.maxTextLengthBytes,
       );
     } catch (err: unknown) {
       if (err instanceof RealtimeException) {
@@ -361,17 +400,21 @@ export class YjsSyncProtocol {
         // Direct update bytes
       }
 
-      this.assertPostApplySizeBeforeMutation(session, (tempDoc) => {
-        try {
-          Y.applyUpdate(tempDoc, updateToApply, origin);
-        } catch (applyErr) {
-          if (updateToApply !== rawBytes) {
-            Y.applyUpdate(tempDoc, rawBytes, origin);
-          } else {
-            throw applyErr;
+      this.assertPostApplySizeBeforeMutation(
+        session,
+        (tempDoc) => {
+          try {
+            Y.applyUpdate(tempDoc, updateToApply, origin);
+          } catch (applyErr) {
+            if (updateToApply !== rawBytes) {
+              Y.applyUpdate(tempDoc, rawBytes, origin);
+            } else {
+              throw applyErr;
+            }
           }
-        }
-      });
+        },
+        updateToApply.byteLength,
+      );
 
       try {
         Y.applyUpdate(session.doc, updateToApply, origin);
@@ -387,6 +430,8 @@ export class YjsSyncProtocol {
       this.validator.validatePostApplySize(
         session.doc,
         this.maxDocumentSizeBytes,
+        0,
+        this.maxTextLengthBytes,
       );
 
       const encoder = encoding.createEncoder();

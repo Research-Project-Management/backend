@@ -23,7 +23,7 @@ import {
 import { ExperimentsFacade } from '@/modules/experiments';
 import { ExperimentsController } from '@/modules/experiments/controllers/experiments.controller';
 import { StreamController } from '@/modules/experiments/controllers/stream.controller';
-import { ExperimentsAccessPolicy } from '@/modules/experiments/domain/access.policy';
+import { ExperimentsAccessPolicy } from '@/modules/experiments/services/access.policy';
 import { crc32, ZipPackager } from '@/modules/experiments/domain/archive.domain';
 import { ExperimentNode, FileScope } from '@/modules/experiments/domain/node.domain';
 import { NodeRepository } from '@/modules/experiments/repositories/node.repository';

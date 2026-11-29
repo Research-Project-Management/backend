@@ -81,6 +81,9 @@ export class VersionListItemDto {
   @ApiProperty()
   fileCount!: number;
 
+  @ApiPropertyOptional({ type: [String] })
+  changedFiles?: string[];
+
   @ApiProperty({ type: [VersionLabelDto] })
   labels!: VersionLabelDto[];
 

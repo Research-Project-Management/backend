@@ -3,7 +3,6 @@ import { UserModule } from './user/user.module';
 import { AuthModule } from './auth/auth.module';
 import { AuditModule } from './audit/audit.module';
 import { IdentityFacade } from './identity.facade';
-import { IDENTITY_FACADE_TOKEN } from './core/interfaces/identity.interface';
 
 /**
  * Root Identity Module (@Global)
@@ -15,13 +14,7 @@ import { IDENTITY_FACADE_TOKEN } from './core/interfaces/identity.interface';
 @Global()
 @Module({
   imports: [UserModule, AuthModule, AuditModule],
-  providers: [
-    IdentityFacade,
-    {
-      provide: IDENTITY_FACADE_TOKEN,
-      useExisting: IdentityFacade,
-    },
-  ],
-  exports: [IdentityFacade, IDENTITY_FACADE_TOKEN, AuthModule],
+  providers: [IdentityFacade],
+  exports: [IdentityFacade, AuthModule],
 })
 export class IdentityModule {}

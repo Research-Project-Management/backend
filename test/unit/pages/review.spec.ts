@@ -13,6 +13,7 @@ import {
   CommentsService,
   REVIEW_EVENTS,
   ResolvedThreadError,
+  ReviewForbiddenError,
   StaleAnchorError,
   SuggestionsService,
   ThreadNotFoundError,
@@ -25,7 +26,7 @@ import { LinePatcher } from '@/modules/pages/review/domain/patcher.domain';
 import {
   extractMentionUserIds,
   toSuggestionDto,
-} from '@/modules/pages/review/domain/review.mapper';
+} from '@/modules/pages/review/mappers/review.mapper';
 import { TextRange } from '@/modules/pages/review/domain/text-range.domain';
 import { ReviewRepository } from '@/modules/pages/review/review.repository';
 import { Role } from '@/modules/project/access';
@@ -100,7 +101,7 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
           fromStatus: 'in_review',
           toStatus: 'locked',
         }),
-      ).toThrow(ForbiddenException);
+      ).toThrow(ReviewForbiddenError);
     });
   });
 

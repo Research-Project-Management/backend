@@ -126,6 +126,7 @@ export interface CreateSnapshotProps {
     | Map<string, FileSnapshotVo>
     | Record<string, FileSnapshotVo | FileSnapshotProps>;
   fileCount?: number;
+  changedFiles?: string[];
   labels?: VersionLabel[];
   createdAt?: Date;
 }
@@ -140,6 +141,7 @@ export class Snapshot {
   private readonly _isAutomatic: boolean;
   private readonly _files: Map<string, FileSnapshotVo>;
   private readonly _fileCountOverride?: number;
+  private readonly _changedFiles: string[];
   private readonly _labels: VersionLabel[];
   private readonly _createdAt: Date;
 
@@ -152,6 +154,7 @@ export class Snapshot {
     this._createdById = props.createdById ?? null;
     this._isAutomatic = props.isAutomatic ?? false;
     this._fileCountOverride = props.fileCount;
+    this._changedFiles = props.changedFiles ? [...props.changedFiles] : [];
     this._labels = props.labels ? [...props.labels] : [];
     this._createdAt = props.createdAt ?? new Date();
 
@@ -213,6 +216,9 @@ export class Snapshot {
     return this._fileCountOverride !== undefined
       ? this._fileCountOverride
       : this._files.size;
+  }
+  public get changedFiles(): string[] {
+    return [...this._changedFiles];
   }
   public get labels(): VersionLabel[] {
     return [...this._labels];

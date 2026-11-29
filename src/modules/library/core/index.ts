@@ -19,7 +19,7 @@ export * from './resilience/circuit-breaker';
 export * from './resilience/resilience-registry.service';
 
 // Domain
-export * from './domain/specification.domain';
+export * from './specifications/specification.domain';
 export * from './domain/identifier.domain';
 export * from './domain/author.domain';
 export * from './domain/creator-normalizer.domain';
@@ -33,7 +33,7 @@ export * from './domain/regex.domain';
 export * from './domain/renamer.domain';
 export * from './domain/field-harmonizer.domain';
 export * from './domain/reconciler.domain';
-export * from './domain/metadata-coalesce.policy';
+export * from './specifications/metadata-coalesce.policy';
 export * from './domain/item-provenance.domain';
 export * from './domain/search-query.domain';
 export * from './domain/item-bibliographic.mapper';

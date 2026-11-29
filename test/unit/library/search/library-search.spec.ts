@@ -14,7 +14,7 @@ import {
   SearchService,
   SearchEventsSubscriber,
 } from '@/modules/library/search/services/search.service';
-import { ConditionEvaluatorEngine } from '@/modules/library/catalog/domain/condition-evaluator.policy';
+import { ConditionEvaluatorEngine } from '@/modules/library/catalog/specifications/condition-evaluator.policy';
 import { SavedSearchesService } from '@/modules/library/catalog/services/saved-searches.service';
 import { SavedSearchesRepository } from '@/modules/library/catalog/repositories/saved-searches.repository';
 import { SavedSearchConditionGroup } from '@/modules/library/catalog/types/catalog.types';

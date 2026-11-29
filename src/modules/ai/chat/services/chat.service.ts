@@ -19,6 +19,8 @@ import type {
 import {
   buildEngineChatRequest,
   extractNormalizedMessages,
+  sanitizeClientContext,
+  sanitizeLlmOverride,
 } from '../domain/context.mapper';
 import { deriveInitialChatTitle } from '../domain/title.domain';
 import type { QueryDto, ResumeDto } from '../dto/query.dto';
@@ -35,6 +37,7 @@ interface PreparedChatTurn {
   chatId: string;
   title: string;
   spaceId: string;
+  ephemeral: boolean;
   userQuery: string;
   resolvedDocumentIds: string[];
   persistUserMsgPromise: Promise<unknown>;
@@ -66,11 +69,18 @@ export class ChatService {
       delegationToken,
       options,
     );
-    const initialFrames = [
-      encodeSseEvent({ type: 'meta', chatId: turn.chatId, title: turn.title }),
-    ];
+    const initialFrames = turn.ephemeral
+      ? []
+      : [
+          encodeSseEvent({
+            type: 'meta',
+            chatId: turn.chatId,
+            title: turn.title,
+          }),
+        ];
 
     const onComplete = async (result: StreamCompletionResult) => {
+      if (turn.ephemeral) return;
       await turn.persistUserMsgPromise;
       const hasWidgets = Boolean(result.widgets && result.widgets.length > 0);
       if (result.cancelled || (!result.content.trim() && !hasWidgets)) return;
@@ -114,8 +124,9 @@ export class ChatService {
     const response = await this.engine.chatSync(turn.engineRequest);
 
     if (
-      response.content.trim() ||
-      (response.widgets && response.widgets.length > 0)
+      !turn.ephemeral &&
+      (response.content.trim() ||
+        (response.widgets && response.widgets.length > 0))
     ) {
       await this.persistAssistantResponse({
         chatId: turn.chatId,
@@ -261,13 +272,20 @@ export class ChatService {
       chatId,
       rawSpaceId,
     );
-    return this.engine.rewindThread(
+    const rewound = await this.engine.rewindThread(
       chatId,
       scope.spaceId,
       cleanCheckpoint,
       authorization,
       revertTraceIds,
     );
+    await this.sessionService.syncRewoundThread(
+      userId,
+      chatId,
+      scope.spaceId,
+      rewound.message_count,
+    );
+    return rewound;
   }
 
   private async prepareChatTurn(
@@ -283,10 +301,11 @@ export class ChatService {
       throw new UnprocessableEntityException('Message content cannot be empty');
     }
 
+    const isEphemeral = dto.ephemeral === true;
     const turnAccess = await this.accessService.authorizeChatTurn({
       userId,
       spaceId: dto.spaceId,
-      chatId: dto.chatId,
+      chatId: isEphemeral ? undefined : dto.chatId,
       pageId: dto.pageId,
       documentIds: dto.documentIds ?? [],
       attachedSources: dto.context?.attached_sources,
@@ -314,42 +333,50 @@ export class ChatService {
           }
         : dto;
 
-    const { chatId, title } = await this.resolveOrEstablishChat({
-      userId,
-      spaceId: dto.spaceId || turnAccess.spaceId,
-      canonicalPageId: turnAccess.canonicalPageId,
-      rawPageId: dto.pageId,
-      existingChat: turnAccess.existingChat,
-      userQuery: lastUserMsg.content,
-      documentIds: scopedDocumentIds,
-      initialTitleHint: options?.initialTitleHint,
-    });
+    let chatId = '';
+    let title = '';
+    let persistUserMsgPromise: Promise<unknown> = Promise.resolve();
 
-    const userAttachments = lastUserMsg.attachments ?? lastUserMsg.sources;
-    const persistUserMsgPromise = this.sessionService
-      .appendMessagesFast(chatId, userId, turnAccess.spaceId, {
-        messages: [
-          {
-            role: 'user',
-            content: lastUserMsg.content,
-            ...(userAttachments !== undefined
-              ? { sources: userAttachments }
-              : {}),
-          },
-        ],
+    if (!isEphemeral) {
+      const established = await this.resolveOrEstablishChat({
+        userId,
+        spaceId: dto.spaceId || turnAccess.spaceId,
+        canonicalPageId: turnAccess.canonicalPageId,
+        rawPageId: dto.pageId,
+        existingChat: turnAccess.existingChat,
+        userQuery: lastUserMsg.content,
         documentIds: scopedDocumentIds,
-      })
-      .catch((err: unknown) => {
-        this.logger.warn(
-          `Could not persist user message: ${getErrorMessage(err)}`,
-        );
+        initialTitleHint: options?.initialTitleHint,
       });
+      chatId = established.chatId;
+      title = established.title;
+
+      const userAttachments = lastUserMsg.attachments ?? lastUserMsg.sources;
+      persistUserMsgPromise = this.sessionService
+        .appendMessagesFast(chatId, userId, turnAccess.spaceId, {
+          messages: [
+            {
+              role: 'user',
+              content: lastUserMsg.content,
+              ...(userAttachments !== undefined
+                ? { sources: userAttachments }
+                : {}),
+            },
+          ],
+          documentIds: scopedDocumentIds,
+        })
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `Could not persist user message: ${getErrorMessage(err)}`,
+          );
+        });
+    }
 
     const engineRequest = buildEngineChatRequest({
       userId,
       spaceId: turnAccess.spaceId,
       projectId: turnAccess.projectId,
-      chatId,
+      chatId: isEphemeral ? null : chatId,
       pageId: turnAccess.canonicalPageId ?? dto.pageId,
       documentIds: scopedDocumentIds,
       dto: effectiveDto,
@@ -363,6 +390,7 @@ export class ChatService {
       chatId,
       title,
       spaceId: turnAccess.spaceId,
+      ephemeral: isEphemeral,
       userQuery: lastUserMsg.content,
       resolvedDocumentIds: scopedDocumentIds,
       persistUserMsgPromise,
@@ -383,12 +411,46 @@ export class ChatService {
       documentIds: dto.documentIds,
     });
 
+    const sanitizedCtx = sanitizeClientContext(dto.context);
+    const rawModelId =
+      typeof dto.modelId === 'string' && dto.modelId.trim()
+        ? dto.modelId.trim()
+        : typeof sanitizedCtx.model_id === 'string' &&
+            sanitizedCtx.model_id.trim()
+          ? sanitizedCtx.model_id.trim()
+          : typeof sanitizedCtx.modelId === 'string' &&
+              sanitizedCtx.modelId.trim()
+            ? sanitizedCtx.modelId.trim()
+            : '';
+    delete sanitizedCtx.modelId;
+
+    const resumeContext: Record<string, unknown> = {
+      ...sanitizedCtx,
+      user_id: userId,
+    };
+    if (rawModelId && rawModelId !== 'auto') {
+      resumeContext.model_id = rawModelId;
+    } else {
+      delete resumeContext.model_id;
+    }
+    if (turnAccess.projectId) {
+      resumeContext.project_id = turnAccess.projectId;
+    }
+    const safeLlmOverride = sanitizeLlmOverride(turnAccess.llmOverride);
+    if (safeLlmOverride) {
+      resumeContext.llm_override = safeLlmOverride;
+    }
+    if (turnAccess.userProfile) {
+      resumeContext.user_profile = turnAccess.userProfile;
+    }
+
     return {
       decision: dto.decision,
       space_id: turnAccess.spaceId,
       chat_id: dto.chatId,
       page_id: turnAccess.canonicalPageId ?? dto.pageId ?? null,
       document_ids: turnAccess.resolvedDocumentIds,
+      context: resumeContext,
       ...(delegationToken ? { delegation_token: delegationToken } : {}),
     };
   }

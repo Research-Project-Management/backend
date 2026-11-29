@@ -10,7 +10,7 @@ import {
   isUuid,
 } from '@/modules/library/core';
 
-export interface ICommandBulkRepositoryPort {
+interface CommandBulkTarget {
   softDeleteMany(
     userId: string,
     itemIds: string[],
@@ -80,7 +80,7 @@ export interface ICommandBulkRepositoryPort {
   }>;
 }
 
-export interface IQueryBulkRepositoryPort {
+interface QueryBulkTarget {
   findByIds(
     userId: string,
     ids: string[],
@@ -742,7 +742,7 @@ export class CommandBulkOperations {
 }
 
 export async function executeBulkSoftDeleteInTx(params: {
-  command: ICommandBulkRepositoryPort;
+  command: CommandBulkTarget;
   userId: string;
   itemIds: string[];
   tx: Prisma.TransactionClient;
@@ -787,8 +787,8 @@ export async function executeBulkSoftDeleteInTx(params: {
 }
 
 export async function executeBulkRestoreInTx(params: {
-  command: ICommandBulkRepositoryPort;
-  query: IQueryBulkRepositoryPort;
+  command: CommandBulkTarget;
+  query: QueryBulkTarget;
   userId: string;
   itemIds: string[];
   tx: Prisma.TransactionClient;
@@ -869,7 +869,7 @@ export async function executeBulkRestoreInTx(params: {
 }
 
 export async function executeBulkPurgeInTx(params: {
-  command: ICommandBulkRepositoryPort;
+  command: CommandBulkTarget;
   userId: string;
   itemIds: string[];
   tx: Prisma.TransactionClient;
@@ -883,7 +883,7 @@ export async function executeBulkPurgeInTx(params: {
 }
 
 export async function executeEmptyTrashInTx(params: {
-  command: ICommandBulkRepositoryPort;
+  command: CommandBulkTarget;
   userId: string;
   tx: Prisma.TransactionClient;
   helpers: TransactionHelpers;
@@ -939,7 +939,7 @@ async function emitPurgeChangeAndOutbox(
 const executeBulkHardDeleteInTx = executeBulkPurgeInTx;
 
 export async function executePurgeExpiredTrashInTx(params: {
-  command: ICommandBulkRepositoryPort;
+  command: CommandBulkTarget;
   retentionDays: number;
   limit: number;
   tx: Prisma.TransactionClient;

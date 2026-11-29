@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ReviewBadRequestError, ReviewForbiddenError } from './review.errors';
 import type { ReviewRoundInfo } from '@/modules/pages/docstore';
 import { Role } from '@/modules/project/access';
 
@@ -42,19 +42,19 @@ export function assertReviewTransitionAllowed(candidate: {
     PRIVILEGED_TARGET_STATUSES.has(toStatus) &&
     !PRIVILEGED_ROLES.has(normalizedRole)
   ) {
-    throw new ForbiddenException(
+    throw new ReviewForbiddenError(
       'Only project owner or coordinator can set status to draft, submitted, or locked',
     );
   }
 
   if (toStatus === 'in_review' && !CONTRIBUTOR_OR_ABOVE.has(normalizedRole)) {
-    throw new ForbiddenException(
+    throw new ReviewForbiddenError(
       'Only project contributors or owners can request review',
     );
   }
 
   if (fromStatus === 'locked' && !PRIVILEGED_ROLES.has(normalizedRole)) {
-    throw new ForbiddenException(
+    throw new ReviewForbiddenError(
       'Document review is locked; only owner or coordinator can change it',
     );
   }
@@ -63,7 +63,7 @@ export function assertReviewTransitionAllowed(candidate: {
     fromStatus !== toStatus &&
     !(REVIEW_TRANSITIONS[fromStatus]?.includes(toStatus) ?? false)
   ) {
-    throw new BadRequestException(
+    throw new ReviewBadRequestError(
       `Invalid review transition: ${fromStatus} -> ${toStatus}`,
     );
   }
@@ -76,7 +76,7 @@ export function validateCommentLines(
   const startLine = line ?? 1;
   const endLine = lineEnd ?? startLine;
   if (startLine < 1 || endLine < startLine) {
-    throw new BadRequestException(
+    throw new ReviewBadRequestError(
       'Invalid comment range: startLine must be >= 1 and endLine >= startLine',
     );
   }
@@ -99,7 +99,7 @@ export function validateSuggestionRange(body: {
   const startCol = body.fromColumn ?? 0;
   const endCol = body.toColumn ?? 0;
   if (fromLine < 1 || toLine < fromLine || startCol < 0 || endCol < 0) {
-    throw new BadRequestException(
+    throw new ReviewBadRequestError(
       'Invalid suggestion range: startLine >= 1, endLine >= startLine, and columns >= 0 are required',
     );
   }
@@ -120,10 +120,6 @@ export function assertCanModifyItem(
   const isAuthor = authorId === userId;
   const isPrivileged = role === Role.COORDINATOR || role === Role.OWNER;
   if (!isAuthor && !isPrivileged) {
-    throw new ForbiddenException({
-      statusCode: 403,
-      code: 'ROLE_INSUFFICIENT',
-      message,
-    });
+    throw new ReviewForbiddenError(message, 'ROLE_INSUFFICIENT');
   }
 }

@@ -167,7 +167,7 @@ export class KnowledgeIngestService {
       userId,
       options?.spaceId,
     );
-    await this.accessService.verifyChatOwnership(userId, options?.chatId);
+    await this.accessService.verifyChatOwnership(userId, options?.chatId, scope);
 
     const sourceId = crypto.randomUUID();
     const res = await this.engine.ingestDocument({

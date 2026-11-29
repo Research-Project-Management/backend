@@ -24,6 +24,7 @@ export interface EngineResumeRequest {
   chat_id: string;
   page_id?: string | null;
   document_ids?: string[];
+  context?: Record<string, unknown>;
   trace_id?: string;
   delegation_token?: string;
 }

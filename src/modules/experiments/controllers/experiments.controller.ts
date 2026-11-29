@@ -24,14 +24,14 @@ import { FileScope, ExperimentNode } from '../domain/node.domain';
 import {
   ExperimentsAccessPolicy,
   normalizeExperimentProjectId,
-} from '../domain/access.policy';
+} from '../services/access.policy';
 import {
   buildPaginatedExperimentsResponse,
   formatBytes,
   mapExperimentNodeToDto,
   parsePagination,
   parseTypesQuery,
-} from '../domain/experiments.mapper';
+} from '../mappers/experiments.mapper';
 import {
   BatchFileIdsDto,
   BatchMoveDto,

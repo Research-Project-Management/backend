@@ -2,17 +2,27 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { isUUID } from 'class-validator';
 import { Prisma, Sticky } from '@prisma/client';
-import {
-  IStickyRepository,
-  StickyWithUser,
-  USER_MINIMAL_SELECT,
-} from './types/sticky-repository.interface';
 import { uuidv7 } from './utils/sticky.utils';
 
-export type { StickyWithUser };
+export const USER_MINIMAL_SELECT = {
+  id: true,
+  email: true,
+  profile: {
+    select: {
+      name: true,
+      avatar: true,
+    },
+  },
+} as const;
+
+export type StickyWithUser = Prisma.StickyGetPayload<{
+  include: {
+    user: { select: typeof USER_MINIMAL_SELECT };
+  };
+}>;
 
 @Injectable()
-export class StickyRepository implements IStickyRepository {
+export class StickyRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findStickyById(stickyId: string): Promise<StickyWithUser | null> {

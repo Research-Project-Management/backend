@@ -6,7 +6,7 @@ import {
   normalizeExactMatchCandidateInput,
   buildExactMatchOrClauses,
   evaluateExactMatchCandidates,
-} from '@/modules/library/catalog/domain/match-specifications.domain';
+} from '@/modules/library/catalog/specifications/match-specifications.domain';
 
 export type PrismaClientOrTx = Prisma.TransactionClient | PrismaService;
 

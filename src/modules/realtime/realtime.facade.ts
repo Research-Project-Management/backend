@@ -1,15 +1,25 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { LivePresenceUser } from '@/modules/pages/core/ports/live-collaboration.port';
-import { PAGES_EVENTS } from './channels/pages/config';
-import { PagesGateway } from './channels/pages/gateway';
+import {
+  PAGES_EVENTS,
+  REALTIME_PAGES_GATEWAY,
+  REALTIME_YJS_SERVICE,
+} from './channels/pages/config';
 import { RoomPresenceStore } from './channels/pages/presence';
-import { YjsService } from './channels/pages/yjs/engine';
 import type { CursorPosition, UserPresence } from './channels/pages/types';
 import {
   RealtimeEventBus,
   type ChatReactionBroadcastPayload,
 } from './core/bus';
 import { RealtimeControlClient } from './internal/client';
+
+interface RealtimeYjsFlusher {
+  flushProject(projectId: string): Promise<number>;
+}
+
+interface RealtimeProjectBroadcaster {
+  broadcastToProject(projectId: string, event: string, payload: unknown): void;
+}
 
 export interface RealtimeStats {
   status: 'ok' | 'degraded';
@@ -23,8 +33,12 @@ export class RealtimeFacade {
 
   constructor(
     @Optional() private readonly roomStore?: RoomPresenceStore,
-    @Optional() private readonly yjs?: YjsService,
-    @Optional() private readonly pagesGateway?: PagesGateway,
+    @Optional()
+    @Inject(REALTIME_YJS_SERVICE)
+    private readonly yjs?: RealtimeYjsFlusher,
+    @Optional()
+    @Inject(REALTIME_PAGES_GATEWAY)
+    private readonly pagesGateway?: RealtimeProjectBroadcaster,
     @Optional() private readonly realtimeBus?: RealtimeEventBus,
     @Optional() private readonly controlClient?: RealtimeControlClient,
   ) {}

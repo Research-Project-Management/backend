@@ -217,10 +217,11 @@ export class LatexmkEngine {
     let pdfGenerated = initialPdfGenerated;
 
     if (!pdfGenerated && altPdfGenerated) {
-      try {
-        await fs.copyFile(altPdfPath, pdfPath);
-        pdfGenerated = true;
-      } catch {}
+      // Best-effort promotion of the alternate PDF; a failed copy leaves pdfGenerated false
+      pdfGenerated = await fs.copyFile(altPdfPath, pdfPath).then(
+        () => true,
+        () => false,
+      );
     }
 
     return {

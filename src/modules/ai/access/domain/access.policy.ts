@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { DomainForbiddenError } from '@/core/errors/domain-error';
 import type { SpaceRecord } from '../types/access.type';
 
 export function assertPersonalSpaceOwnership(
@@ -11,7 +11,7 @@ export function assertPersonalSpaceOwnership(
     space.ownerUserId &&
     space.ownerUserId !== userId
   ) {
-    throw new ForbiddenException(errorMessage);
+    throw new DomainForbiddenError(errorMessage);
   }
 }
 

@@ -7,7 +7,6 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { AuthProvider, Prisma, ThemePreference, User } from '@prisma/client';
 import {
-  IUserRepository,
   OwnedProjectInfo,
   UpdateUserSettingsInput,
   UserSettingsEntity,
@@ -23,7 +22,7 @@ import {
 import { isUuid } from '@/core';
 
 @Injectable()
-export class UserRepository implements IUserRepository {
+export class UserRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   // ─── 1. User Queries & Identity Management ──────────────────────────────────

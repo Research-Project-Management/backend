@@ -218,11 +218,19 @@ export class ClsiRepository {
 
     for (const oldRelPath of Object.keys(manifest.files)) {
       if (!currentFileKeys.has(oldRelPath)) {
+        let oldFilePath: string | null = null;
         try {
-          const oldFilePath = SafePath.resolveSafePath(scratchDir, oldRelPath);
-          await fs.unlink(oldFilePath);
-          deleted++;
-        } catch {}
+          oldFilePath = SafePath.resolveSafePath(scratchDir, oldRelPath);
+        } catch (_err) {
+          // Unsafe or invalid path in a stale manifest entry: skip deletion
+        }
+        if (oldFilePath) {
+          const removed = await fs.unlink(oldFilePath).then(
+            () => true,
+            () => false,
+          );
+          if (removed) deleted++;
+        }
       }
     }
 

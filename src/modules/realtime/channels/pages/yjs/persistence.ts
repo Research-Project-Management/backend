@@ -5,11 +5,9 @@ import { applyTextEditsAndCapture } from './util';
 import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 import { RedisCacheService, RedisPubSubService } from '@/core';
-import {
-  DocNotFoundError,
-  DocstoreService,
-  LineArray,
-} from '@/modules/pages/docstore';
+import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
+import { DocNotFoundError } from '@/modules/pages/docstore/domain/doc.errors';
+import { LineArray } from '@/modules/pages/docstore/domain/line-array';
 import { PAGES_EVENTS, PAGES_REDIS_KEYS, PAGES_ROOMS } from '../config';
 import { mergeThreeWayText } from './merge';
 import {

@@ -1,4 +1,4 @@
-﻿import { BadRequestException } from '@nestjs/common';
+import { DomainBadRequestError } from '@/core/errors/domain-error';
 import {
   SchemaValidationResult,
   CreatorHarmonizationChange,
@@ -104,7 +104,7 @@ export function validateSchemaItemType(
 ): string {
   const normalized = normalizeCanonicalItemType(rawType, snapshot.itemTypes);
   if (!isSchemaValidItemType(normalized, snapshot)) {
-    throw new BadRequestException(
+    throw new DomainBadRequestError(
       `Invalid itemType '${rawType}'. Must be one of registered Zotero schema types.`,
     );
   }

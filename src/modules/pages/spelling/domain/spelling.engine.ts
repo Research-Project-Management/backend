@@ -4,7 +4,6 @@
  * with in-flight load deduplication, bounded LRU caching, and CPU DoS guardrails.
  */
 
-import { Injectable } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import nspell from 'nspell';
@@ -107,7 +106,6 @@ export function validateCustomWord(raw: string): string {
   return normalized;
 }
 
-@Injectable()
 export class SpellingEngine {
   private readonly spellers = new Map<string, NSpellInstance>();
   private readonly loadingSpellers = new Map<string, Promise<NSpellInstance>>();

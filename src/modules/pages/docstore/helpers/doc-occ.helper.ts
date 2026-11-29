@@ -7,8 +7,8 @@ import { ConflictException } from '@nestjs/common';
 import { PageDoc, PageNode } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
 import {
-  NodePathVo,
   PagesDomainError,
+  NodePathVo,
   getRecordSpaceId,
   isRecordDeleted,
 } from '@/modules/pages/core';

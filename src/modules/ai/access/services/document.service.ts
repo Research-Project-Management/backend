@@ -9,6 +9,7 @@ import {
   hasDirectFileOwnership,
 } from '../domain/access.policy';
 import type {
+  DocumentAccessScope,
   EnrichedAttachedSource,
   ResolvedChatDocuments,
   ResolvedPaperTarget,
@@ -83,12 +84,13 @@ export class DocumentAccessService {
 
   private async resolveLibraryItemsMap(
     ids: string[],
+    scope: DocumentAccessScope,
     knownFileRagIds?: ReadonlyMap<string, string | null>,
   ): Promise<Map<string, ResolvedLibrarySourceInfo>> {
     const itemInfoMap = new Map<string, ResolvedLibrarySourceInfo>();
     if (ids.length === 0) return itemInfoMap;
 
-    const items = await this.repo.findLibraryItemsWithAttachments(ids);
+    const items = await this.repo.findLibraryItemsWithAttachments(ids, scope);
     const pendingFileIds: string[] = [];
     const primaryAttByItem = new Map<
       string,
@@ -112,8 +114,10 @@ export class DocumentAccessService {
     const fileMetaById = new Map<string, string>();
     if (pendingFileIds.length > 0) {
       const uniqueFileIds = Array.from(new Set(pendingFileIds));
-      const storageFiles =
-        await this.repo.findStorageFilesMetadata(uniqueFileIds);
+      const storageFiles = await this.repo.findStorageFilesMetadata(
+        uniqueFileIds,
+        scope,
+      );
       for (const file of storageFiles) {
         const extracted = extractRagDocIdFromMetadata(file.metadata);
         if (extracted) {
@@ -148,9 +152,13 @@ export class DocumentAccessService {
   async resolveChatDocuments(
     documentIds: string[],
     rawSources?: unknown,
+    scope?: DocumentAccessScope,
   ): Promise<ResolvedChatDocuments> {
     const rawList: unknown[] = Array.isArray(rawSources) ? rawSources : [];
     if (documentIds.length === 0 && rawList.length === 0) {
+      return { resolvedDocumentIds: [], enrichedSources: [] };
+    }
+    if (!scope?.userId || !scope?.spaceId) {
       return { resolvedDocumentIds: [], enrichedSources: [] };
     }
 
@@ -159,7 +167,10 @@ export class DocumentAccessService {
     const knownFileRagIds = new Map<string, string | null>();
 
     if (documentIds.length > 0) {
-      const files = await this.repo.findStorageFilesMetadata(documentIds);
+      const files = await this.repo.findStorageFilesMetadata(
+        documentIds,
+        scope,
+      );
       for (const file of files) {
         foundFileIds.add(file.id);
         const ragDocId = extractRagDocIdFromMetadata(file.metadata);
@@ -193,6 +204,7 @@ export class DocumentAccessService {
 
     const itemInfoMap = await this.resolveLibraryItemsMap(
       Array.from(candidateIdSet),
+      scope,
       knownFileRagIds,
     );
 
@@ -240,9 +252,15 @@ export class DocumentAccessService {
       let ragDocId = inlineRagDocId;
 
       if (!ragDocId && primaryFileId) {
-        const [fileRow] = await this.repo.findStorageFilesMetadata([
-          primaryFileId,
-        ]);
+        const itemSpaceId = item.spaceId || userId;
+        const [fileRow] = await this.repo.findStorageFilesMetadata(
+          [primaryFileId],
+          {
+            userId,
+            spaceId: itemSpaceId,
+            isPersonalScope: !item.spaceId || item.spaceId === userId,
+          },
+        );
         ragDocId = extractRagDocIdFromMetadata(fileRow?.metadata);
       }
 
@@ -401,6 +419,7 @@ export class DocumentAccessService {
       const fileId =
         readTrimmedString(rec.file_id) ?? readTrimmedString(rec.fileId);
       const title = readTrimmedString(rec.title) ?? '';
+      if (kind !== 'upload' && !sourceId) continue;
       if (!sourceId && !itemId && !fileId && !title) continue;
 
       const rawSourceType =

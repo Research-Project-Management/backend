@@ -15,11 +15,11 @@ export {
 export {
   BibEntry,
   BibliographyFile,
-  buildBibEntryFromInput,
   matchesCitationQuery,
   type BibEntryProps,
   type BibValueFormat,
 } from './domain/bib-entry.domain';
+export { buildBibEntryFromInput } from './domain/bib-entry.mapper';
 export {
   BibtexParser,
   escapeLatex,

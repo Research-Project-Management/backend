@@ -30,7 +30,7 @@ export {
   type TemplateDetailView,
   type TemplateManifestProps,
   type TemplateSummaryView,
-} from './domain/manifest.domain';
+} from './specifications/manifest.domain';
 export {
   TEMPLATE_CATEGORIES,
   TEMPLATE_COMPILERS,

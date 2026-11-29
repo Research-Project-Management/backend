@@ -4,7 +4,6 @@ import { isUUID } from 'class-validator';
 import { Role } from './enums/role.enum';
 import {
   AuthzProjectContext,
-  IAccessRepository,
   MemberAccessContext,
 } from './types/access.type';
 import {
@@ -13,7 +12,7 @@ import {
 } from './constants/permission.constant';
 
 @Injectable()
-export class AccessRepository implements IAccessRepository {
+export class AccessRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**

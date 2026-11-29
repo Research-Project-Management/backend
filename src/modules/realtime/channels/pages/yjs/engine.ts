@@ -13,7 +13,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 
 import { RedisCacheService, RedisPubSubService, SystemResourceGovernor } from '@/core';
-import { DocstoreService } from '@/modules/pages/docstore';
+import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
 import {
   PAGES_REALTIME_DEFAULTS,
   PagesRealtimeConfigService,
@@ -487,7 +487,9 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     await Promise.all(
       docKeys.map((key) => {
         const s = this.activeDocs.get(key);
-        return s ? this.evictDoc(s.projectId, s.docId, options) : undefined;
+        return s
+          ? this.evictDoc(s.projectId, s.docId, options)
+          : Promise.resolve();
       }),
     );
   }

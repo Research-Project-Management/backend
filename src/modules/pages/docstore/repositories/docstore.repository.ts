@@ -11,20 +11,24 @@ import { PrismaService, isUuid } from '@/core';
 import {
   NodePathVo,
   ensureCanonicalPageId,
-  ensurePrismaFolderChain,
   filterRecordsByPageScope,
+  ensurePrismaFolderChain,
 } from '@/modules/pages/core';
 import { TextDoc } from '../domain/text-doc.entity';
 import { DocModifiedError, DocNotFoundError } from '../domain/doc.errors';
 import { DocRanges } from '../domain/doc-range';
 import {
   DocstoreMetrics,
-  CreateDocData,
+  CreateDocData as PureCreateDocData,
   UpdateDocData,
   PatchDocData,
 } from '../domain/doc.ports';
 
-export type { CreateDocData, UpdateDocData, PatchDocData };
+export type CreateDocData = PureCreateDocData & {
+  tx?: Prisma.TransactionClient;
+};
+
+export type { UpdateDocData, PatchDocData };
 
 function toInputJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;

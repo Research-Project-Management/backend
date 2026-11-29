@@ -33,11 +33,10 @@ export class EngineHttpService {
       this.configService.get<string>('FLUX_AI_URL'),
       'http://127.0.0.1:18420',
     ).replace(/\/+$/, '');
-    this.internalApiKey = (
-      this.configService.get<string>('AI_INTERNAL_API_KEY') ??
-      this.configService.get<string>('INTERNAL_API_KEY') ??
-      ''
-    ).trim();
+    this.internalApiKey =
+      (this.configService.get<string>('AI_INTERNAL_API_KEY')?.trim() ||
+        this.configService.get<string>('INTERNAL_API_KEY')?.trim()) ??
+      '';
   }
 
   getInternalHeaders(
@@ -106,19 +105,31 @@ export class EngineHttpService {
     signal: AbortSignal,
     traceId?: string,
     delegationToken?: string,
+    connectTimeoutMs: number = AI_ENGINE_TIMEOUTS_MS.STREAM_CONNECT,
   ): Promise<Response> {
-    return this.executeFetch({
-      path,
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-        ...this.getInternalHeaders(traceId, delegationToken),
-      },
-      body: JSON.stringify(body),
-      signal,
-      isStream: true,
-    });
+    const connectController = new AbortController();
+    const connectTimer = setTimeout(() => {
+      connectController.abort(new Error('AI stream connection timed out'));
+    }, connectTimeoutMs);
+    connectTimer.unref?.();
+
+    const combinedSignal = AbortSignal.any([signal, connectController.signal]);
+    try {
+      return await this.executeFetch({
+        path,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          ...this.getInternalHeaders(traceId, delegationToken),
+        },
+        body: JSON.stringify(body),
+        signal: combinedSignal,
+        isStream: true,
+      });
+    } finally {
+      clearTimeout(connectTimer);
+    }
   }
 
   private async executeFetch(params: {

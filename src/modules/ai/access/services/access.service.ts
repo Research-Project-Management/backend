@@ -37,8 +37,9 @@ export class AccessService {
   verifyChatOwnership(
     userId: string,
     chatId?: string,
+    expectedSpace?: string | ResolvedSpaceScope,
   ): Promise<ChatOwnershipRecord | null> {
-    return this.spaceAccess.verifyChatOwnership(userId, chatId);
+    return this.spaceAccess.verifyChatOwnership(userId, chatId, expectedSpace);
   }
 
   resolvePaperTarget(
@@ -53,10 +54,12 @@ export class AccessService {
     chatId: string,
     rawSpaceId?: string | null,
   ): Promise<ResolvedSpaceScope & { existingChat: ChatOwnershipRecord | null }> {
-    const [existingChat, scope] = await Promise.all([
-      this.spaceAccess.verifyChatOwnership(userId, chatId),
-      this.spaceAccess.resolveSpace(userId, rawSpaceId),
-    ]);
+    const scope = await this.spaceAccess.resolveSpace(userId, rawSpaceId);
+    const existingChat = await this.spaceAccess.verifyChatOwnership(
+      userId,
+      chatId,
+      scope,
+    );
     return {
       ...scope,
       existingChat,
@@ -75,32 +78,43 @@ export class AccessService {
       (params.documentIds && params.documentIds.length > 0) ||
       Array.isArray(params.attachedSources);
 
-    const [existingChat, resolvedDocs, scope, llmOverride, userProfile] =
-      await Promise.all([
-        this.spaceAccess.verifyChatOwnership(params.userId, params.chatId),
-        hasScopedDocs
-          ? this.documentAccess.resolveChatDocuments(
-              params.documentIds ?? [],
-              params.attachedSources,
-            )
-          : Promise.resolve<ResolvedChatDocuments>({
-              resolvedDocumentIds: [],
-              enrichedSources: [],
-            }),
-        params.pageId
-          ? this.spaceAccess.resolvePageScope(
-              params.userId,
-              params.pageId,
-              params.spaceId,
-            )
-          : this.spaceAccess.resolveSpace(params.userId, params.spaceId),
-        this.repo
-          ? this.repo.findUserLlmOverride(params.userId)
-          : Promise.resolve(null),
-        this.repo
-          ? this.repo.findUserProfile(params.userId)
-          : Promise.resolve(null),
-      ]);
+    const [scope, llmOverride, userProfile] = await Promise.all([
+      params.pageId
+        ? this.spaceAccess.resolvePageScope(
+            params.userId,
+            params.pageId,
+            params.spaceId,
+          )
+        : this.spaceAccess.resolveSpace(params.userId, params.spaceId),
+      this.repo
+        ? this.repo.findUserLlmOverride(params.userId)
+        : Promise.resolve(null),
+      this.repo
+        ? this.repo.findUserProfile(params.userId)
+        : Promise.resolve(null),
+    ]);
+
+    const [existingChat, resolvedDocs] = await Promise.all([
+      this.spaceAccess.verifyChatOwnership(
+        params.userId,
+        params.chatId,
+        scope,
+      ),
+      hasScopedDocs
+        ? this.documentAccess.resolveChatDocuments(
+            params.documentIds ?? [],
+            params.attachedSources,
+            {
+              userId: params.userId,
+              spaceId: scope.spaceId,
+              isPersonalScope: scope.projectId === null,
+            },
+          )
+        : Promise.resolve<ResolvedChatDocuments>({
+            resolvedDocumentIds: [],
+            enrichedSources: [],
+          }),
+    ]);
 
     const pageScope =
       params.pageId &&

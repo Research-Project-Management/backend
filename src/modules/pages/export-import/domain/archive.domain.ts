@@ -3,9 +3,10 @@ import {
   classifyEntryStorageType,
   isIgnoredSystemArtifactPath,
   isUnsafeArchivePath,
+  type EntryStorageType,
 } from './archive.policy';
 
-export type EntryStorageType = 'doc' | 'file';
+export type { EntryStorageType };
 
 export interface ArchiveManifestProps {
   projectId: string;

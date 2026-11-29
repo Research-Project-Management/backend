@@ -4,7 +4,7 @@ import { isUUID } from 'class-validator';
 import {
   asMetaObject,
   getEffectiveItemField,
-} from './duplicate-clustering.domain';
+} from '../domain/duplicate-clustering.domain';
 import {
   normalizeDoi,
   normalizeArxivId,

@@ -22,7 +22,7 @@ import { getFileContentPath } from '../experiments.type';
 import {
   ExperimentsAccessPolicy,
   normalizeExperimentProjectId,
-} from '../domain/access.policy';
+} from '../services/access.policy';
 import { ExperimentsService } from '../services/experiments.service';
 import { UploadService } from '../services/upload.service';
 import {

@@ -3,17 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   LibraryItemSource,
   CATALOG_FACADE,
-  CATALOG_READER_PORT,
-  CATALOG_WRITER_PORT,
-  CATALOG_COLLECTION_PORT,
-  CATALOG_TRASH_PORT,
-  CATALOG_IMPORT_EXPORT_PORT,
   ICatalogFacade,
-  ICatalogReaderPort,
-  ICatalogWriterPort,
-  ICatalogCollectionPort,
-  ICatalogTrashPort,
-  ICatalogImportExportPort,
   CatalogItemSummary,
   ItemsMapper,
 } from '@/modules/library/core';
@@ -41,27 +31,15 @@ import { ItemFieldDefinition } from '@/modules/library/core/types/schema.types';
 
 export {
   CATALOG_FACADE,
-  CATALOG_READER_PORT,
-  CATALOG_WRITER_PORT,
-  CATALOG_COLLECTION_PORT,
-  CATALOG_TRASH_PORT,
-  CATALOG_IMPORT_EXPORT_PORT,
   ItemsMapper,
 };
 export type {
   ICatalogFacade,
-  ICatalogReaderPort,
-  ICatalogWriterPort,
-  ICatalogCollectionPort,
-  ICatalogTrashPort,
-  ICatalogImportExportPort,
   CatalogItemSummary,
 };
 
 /**
- * Public Facade for Catalog Bounded Context.
- * Implements role-segregated Catalog ports (`ICatalogReaderPort`, `ICatalogWriterPort`,
- * `ICatalogCollectionPort`, `ICatalogTrashPort`, `ICatalogImportExportPort`).
+ * Public Facade for the Catalog Bounded Context.
  */
 @Injectable()
 export class CatalogFacade implements ICatalogFacade {

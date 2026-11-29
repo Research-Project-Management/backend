@@ -13,7 +13,7 @@ import {
   FILE_AUTHOR_SELECT,
   NodeMapper,
   parseFileOrderBy,
-} from '../domain/experiments.mapper';
+} from '../mappers/experiments.mapper';
 
 export type { ListExperimentsFilter, SharedNodeItem };
 

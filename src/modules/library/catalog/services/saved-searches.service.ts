@@ -9,7 +9,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { RedisCacheService } from '@/core';
 import { SavedSearchesRepository } from '@/modules/library/catalog/repositories/saved-searches.repository';
-import { ConditionEvaluatorEngine } from '@/modules/library/catalog/domain/condition-evaluator.policy';
+import { ConditionEvaluatorEngine } from '@/modules/library/catalog/specifications/condition-evaluator.policy';
 import {
   CreateSavedSearchDto,
   UpdateSavedSearchDto,

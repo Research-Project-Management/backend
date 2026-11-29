@@ -39,7 +39,7 @@ import { TrashMaintenanceService } from './services/trash-maintenance.service';
 
 // Engines & Mappers
 import { TreeEngine } from './domain/state.domain';
-import { ConditionEvaluatorEngine } from './domain/condition-evaluator.policy';
+import { ConditionEvaluatorEngine } from './specifications/condition-evaluator.policy';
 import { ItemsMapper } from '@/modules/library/core';
 import { ItemTransformer } from './services/item-transformer.service';
 

@@ -11,7 +11,7 @@ import { type IFilesPort, type StreamBlobTarget } from '@/modules/files/types/fi
 import { StreamBinaryOutput } from '../experiments.type';
 import { NodeRepository } from '../repositories/node.repository';
 import { ExperimentNode } from '../domain/node.domain';
-import { ExperimentsAccessPolicy } from '../domain/access.policy';
+import { ExperimentsAccessPolicy } from './access.policy';
 import { ZipPackager } from '../domain/archive.domain';
 import { ExperimentsCacheService } from './cache.service';
 

@@ -4,10 +4,11 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import * as crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { HistoryRepository } from '../history.repository';
 import { SnapshotCollectorAdapter } from '../adapters/collector.adapter';
-import { Snapshot } from '../domain/snapshot';
+import { FileSnapshotVo, Snapshot } from '../domain/snapshot';
 import { VersionLabel } from '../domain/label';
 import {
   VersionNotFoundException,
@@ -118,6 +119,7 @@ export class SnapshotService {
     spaceId: string,
     userId?: string | null,
     pageId?: string,
+    summary = 'Auto-saved history checkpoint',
   ): Promise<{ flushed: boolean; snapshot: SnapshotDetailDto | null }> {
     const currentFiles = await this.collector.collectCurrentState(
       spaceId,
@@ -137,40 +139,73 @@ export class SnapshotService {
         latestVersion,
         pageId,
       );
-      if (latestSnap && latestSnap.files.size === currentFiles.size) {
-        let identical = true;
-        for (const [pathname, vo] of currentFiles.entries()) {
-          const prev = latestSnap.files.get(pathname);
-          if (!prev || prev.hash !== vo.hash) {
-            identical = false;
-            break;
-          }
-        }
-        if (identical) {
-          return { flushed: false, snapshot: null };
-        }
+      if (latestSnap && this.areFileMapsIdentical(latestSnap.files, currentFiles)) {
+        return { flushed: false, snapshot: null };
       }
     }
 
     const created = await this.createSnapshot(
       spaceId,
-      { summary: 'Auto-saved history checkpoint', isAutomatic: true, pageId },
+      { summary, isAutomatic: true, pageId },
       userId,
       pageId,
     );
     return { flushed: true, snapshot: created };
   }
 
+  private areFileMapsIdentical(
+    prevFiles: Map<string, FileSnapshotVo>,
+    currentFiles: Map<string, FileSnapshotVo>,
+  ): boolean {
+    if (prevFiles.size !== currentFiles.size) return false;
+    for (const [pathname, curr] of currentFiles.entries()) {
+      const prev = prevFiles.get(pathname);
+      if (!prev || prev.type !== curr.type) return false;
+
+      if (curr.type === 'doc') {
+        const currHash = this.normalizeDocHash(curr);
+        const prevHash = this.normalizeDocHash(prev);
+        if (currHash !== prevHash) return false;
+      } else {
+        const currHash = (curr.hash || '').trim().toLowerCase();
+        const prevHash = (prev.hash || '').trim().toLowerCase();
+        if (currHash && prevHash) {
+          if (currHash !== prevHash) return false;
+        } else if (
+          curr.storageKey !== prev.storageKey ||
+          curr.sizeBytes !== prev.sizeBytes
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private normalizeDocHash(vo: FileSnapshotVo): string {
+    const candidate = (vo.hash || '').trim().toLowerCase();
+    if (/^[0-9a-f]{64}$/.test(candidate)) {
+      return candidate;
+    }
+    const text = (vo.lines ?? []).join('\n');
+    return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+  }
+
   public async compactAndGc(
     spaceId?: string,
     olderThanDays = 30,
   ): Promise<{ compactedSnapshots: number; deletedOrphanBlobs: number }> {
+    const deduplicatedSnapshots =
+      await this.repository.deduplicateIdenticalAutoSnapshots(spaceId);
     const compactedSnapshots = await this.repository.compactAutoSnapshots(
       spaceId,
       olderThanDays,
     );
     const deletedOrphanBlobs = await this.repository.gcOrphanBlobs();
-    return { compactedSnapshots, deletedOrphanBlobs };
+    return {
+      compactedSnapshots: deduplicatedSnapshots + compactedSnapshots,
+      deletedOrphanBlobs,
+    };
   }
 
   public async exportVersionZipStream(
@@ -313,6 +348,7 @@ export class SnapshotService {
           : null),
       isAutomatic: snapshot.isAutomatic,
       fileCount: snapshot.fileCount,
+      changedFiles: snapshot.changedFiles,
       labels: snapshot.labels.map((l) => l.toDto()),
       createdAt: snapshot.createdAt,
     };

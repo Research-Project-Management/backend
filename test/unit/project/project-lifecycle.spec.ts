@@ -1,4 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
+import { DomainBadRequestError } from '@/core/errors/domain-error';
 import { ProjectPriority, ProjectUpdateStatus } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { ArchiveRepository } from '@/modules/project/archive/archive.repository';
@@ -368,7 +369,7 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
       const archived = await archiveService.archive('proj-1', 'user-1');
       expect(archived.project.isArchived).toBe(true);
       await expect(archiveService.archive('proj-1', 'user-1')).rejects.toThrow(
-        BadRequestException,
+        DomainBadRequestError,
       );
 
       const scopedArchives = await archiveService.getProjectArchives('proj-1', {});

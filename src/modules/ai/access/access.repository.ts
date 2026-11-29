@@ -4,11 +4,35 @@ import { resolveDecryptedLlmOverride } from '@/modules/identity/user/utils/user.
 import { isValidUuid } from './domain/scope.mapper';
 import type {
   ChatOwnershipRecord,
+  DocumentAccessScope,
   LlmOverridePayload,
   PageLookupRecord,
   SpaceRecord,
   UserProfileContext,
 } from './types/access.type';
+
+function matchesScopedRecord(
+  record: {
+    spaceId?: string | null;
+    createdById?: string | null;
+    deletedAt?: Date | string | null;
+  },
+  scope: DocumentAccessScope,
+  isPersonalScope: boolean,
+): boolean {
+  if (record.deletedAt !== undefined && record.deletedAt !== null) {
+    return false;
+  }
+  const hasScopeMetadata =
+    record.spaceId !== undefined || record.createdById !== undefined;
+  if (!hasScopeMetadata) {
+    return true;
+  }
+  if (record.spaceId === scope.spaceId) {
+    return true;
+  }
+  return Boolean(isPersonalScope && record.createdById === scope.userId);
+}
 
 @Injectable()
 export class AccessRepository {
@@ -16,29 +40,25 @@ export class AccessRepository {
 
   async findPersonalSpace(userId: string): Promise<{ id: string } | null> {
     if (!this.prisma.space?.findFirst) return null;
-    return this.prisma.space
-      .findFirst({
-        where: {
-          OR: [{ id: userId }, { ownerUserId: userId, type: 'personal' }],
-        },
-        select: { id: true },
-      })
-      .catch(() => null);
+    return this.prisma.space.findFirst({
+      where: {
+        OR: [{ id: userId }, { ownerUserId: userId, type: 'personal' }],
+      },
+      select: { id: true },
+    });
   }
 
   async findSpaceByIdOrProjectId(alias: string): Promise<SpaceRecord | null> {
     if (!this.prisma.space?.findFirst || !isValidUuid(alias)) return null;
-    return this.prisma.space
-      .findFirst({
-        where: { OR: [{ id: alias }, { projectId: alias }] },
-        select: {
-          id: true,
-          type: true,
-          ownerUserId: true,
-          projectId: true,
-        },
-      })
-      .catch(() => null);
+    return this.prisma.space.findFirst({
+      where: { OR: [{ id: alias }, { projectId: alias }] },
+      select: {
+        id: true,
+        type: true,
+        ownerUserId: true,
+        projectId: true,
+      },
+    });
   }
 
   async findAccessibleProject(
@@ -47,26 +67,24 @@ export class AccessRepository {
   ): Promise<{ id: string; spaceId: string | null } | null> {
     if (!this.prisma.project?.findFirst) return null;
     const isUuid = isValidUuid(aliasOrId);
-    const project = await this.prisma.project
-      .findFirst({
-        where: {
-          OR: [
-            ...(isUuid ? [{ id: aliasOrId }] : []),
-            { identifier: aliasOrId },
-          ],
-          deletedAt: null,
-          AND: [
-            {
-              OR: [{ createdById: userId }, { members: { some: { userId } } }],
-            },
-          ],
-        },
-        select: {
-          id: true,
-          space: { select: { id: true } },
-        },
-      })
-      .catch(() => null);
+    const project = await this.prisma.project.findFirst({
+      where: {
+        OR: [
+          ...(isUuid ? [{ id: aliasOrId }] : []),
+          { identifier: aliasOrId },
+        ],
+        deletedAt: null,
+        AND: [
+          {
+            OR: [{ createdById: userId }, { members: { some: { userId } } }],
+          },
+        ],
+      },
+      select: {
+        id: true,
+        space: { select: { id: true } },
+      },
+    });
 
     if (!project) return null;
     return {
@@ -77,12 +95,10 @@ export class AccessRepository {
 
   async findChatOwnership(chatId: string): Promise<ChatOwnershipRecord | null> {
     if (!this.prisma.aiChat?.findFirst) return null;
-    const chat = await this.prisma.aiChat
-      .findFirst({
-        where: { id: chatId },
-        select: { id: true, createdById: true, spaceId: true, title: true },
-      })
-      .catch(() => null);
+    const chat = await this.prisma.aiChat.findFirst({
+      where: { id: chatId },
+      select: { id: true, createdById: true, spaceId: true, title: true },
+    });
     if (!chat) return null;
     return {
       id: chat.id,
@@ -98,12 +114,10 @@ export class AccessRepository {
 
   async findPageOrDoc(pageId: string): Promise<PageLookupRecord | null> {
     const page = this.prisma.page?.findFirst
-      ? await this.prisma.page
-          .findFirst({
-            where: { id: pageId, deletedAt: null },
-            select: { id: true, title: true, spaceId: true },
-          })
-          .catch(() => null)
+      ? await this.prisma.page.findFirst({
+          where: { id: pageId, deletedAt: null },
+          select: { id: true, title: true, spaceId: true },
+        })
       : null;
 
     if (page) {
@@ -115,18 +129,16 @@ export class AccessRepository {
     }
 
     const doc = this.prisma.pageDoc?.findFirst
-      ? await this.prisma.pageDoc
-          .findFirst({
-            where: { id: pageId, deletedAt: null },
-            select: {
-              id: true,
-              pageId: true,
-              spaceId: true,
-              lastKnownPath: true,
-              node: { select: { path: true } },
-            },
-          })
-          .catch(() => null)
+      ? await this.prisma.pageDoc.findFirst({
+          where: { id: pageId, deletedAt: null },
+          select: {
+            id: true,
+            pageId: true,
+            spaceId: true,
+            lastKnownPath: true,
+            node: { select: { path: true } },
+          },
+        })
       : null;
 
     if (!doc) return null;
@@ -140,82 +152,106 @@ export class AccessRepository {
 
   async findStorageFilesMetadata(
     ids: string[],
+    scope: DocumentAccessScope,
   ): Promise<Array<{ id: string; metadata: unknown }>> {
     if (!ids.length || !this.prisma.fileNode?.findMany) return [];
-    const rows = await this.prisma.fileNode
-      .findMany({
-        where: { id: { in: ids } },
-        select: { id: true, metadata: true },
-      })
-      .catch(() => []);
-    return Array.isArray(rows) ? rows : [];
+    const isPersonalScope =
+      scope.isPersonalScope ?? scope.spaceId === scope.userId;
+    const ownershipFilter = isPersonalScope
+      ? { OR: [{ spaceId: scope.spaceId }, { createdById: scope.userId }] }
+      : { spaceId: scope.spaceId };
+
+    const rows = await this.prisma.fileNode.findMany({
+      where: {
+        id: { in: ids },
+        deletedAt: null,
+        ...ownershipFilter,
+      },
+      select: {
+        id: true,
+        metadata: true,
+        spaceId: true,
+        createdById: true,
+        deletedAt: true,
+      },
+    });
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((row) => matchesScopedRecord(row, scope, isPersonalScope))
+      .map((row) => ({ id: row.id, metadata: row.metadata }));
   }
 
-  async findLibraryItemsWithAttachments(ids: string[]) {
+  async findLibraryItemsWithAttachments(
+    ids: string[],
+    scope: DocumentAccessScope,
+  ) {
     if (!ids.length || !this.prisma.libraryItem?.findMany) return [];
-    const rows = await this.prisma.libraryItem
-      .findMany({
-        where: { id: { in: ids } },
-        include: {
-          attachments: {
-            where: { deletedAt: null },
-            select: { fileId: true, metadata: true, attachmentType: true },
-          },
+    const isPersonalScope =
+      scope.isPersonalScope ?? scope.spaceId === scope.userId;
+    const ownershipFilter = isPersonalScope
+      ? { OR: [{ spaceId: scope.spaceId }, { createdById: scope.userId }] }
+      : { spaceId: scope.spaceId };
+
+    const rows = await this.prisma.libraryItem.findMany({
+      where: {
+        id: { in: ids },
+        deletedAt: null,
+        ...ownershipFilter,
+      },
+      include: {
+        attachments: {
+          where: { deletedAt: null },
+          select: { fileId: true, metadata: true, attachmentType: true },
         },
-      })
-      .catch(() => []);
-    return Array.isArray(rows) ? rows : [];
+      },
+    });
+    if (!Array.isArray(rows)) return [];
+    return rows.filter((row) =>
+      matchesScopedRecord(row, scope, isPersonalScope),
+    );
   }
 
   async findLibraryItemDetail(itemId: string) {
     if (!this.prisma.libraryItem?.findFirst) return null;
-    return this.prisma.libraryItem
-      .findFirst({
-        where: { id: itemId, deletedAt: null },
-        include: {
-          contributors: { orderBy: { orderIndex: 'asc' } },
-          attachments: {
-            where: { deletedAt: null },
-            orderBy: { createdAt: 'asc' },
-          },
+    return this.prisma.libraryItem.findFirst({
+      where: { id: itemId, deletedAt: null },
+      include: {
+        contributors: { orderBy: { orderIndex: 'asc' } },
+        attachments: {
+          where: { deletedAt: null },
+          orderBy: { createdAt: 'asc' },
         },
-      })
-      .catch(() => null);
+      },
+    });
   }
 
   async findStorageFileDetail(fileId: string, userId: string) {
     if (!this.prisma.fileNode?.findFirst) return null;
-    return this.prisma.fileNode
-      .findFirst({
-        where: { id: fileId, deletedAt: null },
-        include: {
-          sharedWith: { where: { userId } },
-        },
-      })
-      .catch(() => null);
+    return this.prisma.fileNode.findFirst({
+      where: { id: fileId, deletedAt: null },
+      include: {
+        sharedWith: { where: { userId } },
+      },
+    });
   }
 
   async findAttachmentParentItemId(
     attachmentId: string,
   ): Promise<string | null> {
     if (!this.prisma.attachment?.findFirst) return null;
-    const att = await this.prisma.attachment
-      .findFirst({
-        where: { id: attachmentId, deletedAt: null },
-        select: { itemId: true },
-      })
-      .catch(() => null);
+    const att = await this.prisma.attachment.findFirst({
+      where: { id: attachmentId, deletedAt: null },
+      select: { itemId: true },
+    });
     return att?.itemId ?? null;
   }
 
   async isProjectMember(projectId: string, userId: string): Promise<boolean> {
     if (!this.prisma.projectMember?.findFirst) return false;
-    const member = await this.prisma.projectMember
-      .findFirst({
-        where: { projectId, userId },
-        select: { userId: true },
-      })
-      .catch(() => null);
+    const member = await this.prisma.projectMember.findFirst({
+      where: { projectId, userId },
+      select: { userId: true },
+    });
     return member !== null;
   }
 

@@ -2,12 +2,14 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { getErrorStatus } from '@/core/errors/error-status.util';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import * as crypto from 'crypto';
@@ -332,7 +334,7 @@ export class FilesUploadService {
       if (headerBuffer.length > 0)
         validateMagicBytes(headerBuffer, mimeType, cleanFilename);
     } catch (err: unknown) {
-      if (err instanceof BadRequestException) {
+      if (getErrorStatus(err) === HttpStatus.BAD_REQUEST) {
         this.deleteKeyQuietly(storageKey);
         throw err;
       }

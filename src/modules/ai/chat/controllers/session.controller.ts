@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -93,6 +94,14 @@ export class SessionController {
     @CurrentUser('id') userId: string,
     @Body() dto: AppendMessagesDto,
   ) {
+    if (
+      !Array.isArray(dto?.messages) ||
+      dto.messages.some((m) => (m?.role as string) !== 'user')
+    ) {
+      throw new BadRequestException(
+        'Only user messages can be appended by client',
+      );
+    }
     return this.sessionService.appendMessages(chatId, userId, dto);
   }
 

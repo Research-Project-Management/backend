@@ -8,7 +8,205 @@ import type {
   UserProfileContext,
 } from '../../access/types/access.type';
 import type { QueryDto } from '../dto/query.dto';
-import { sanitizeMessageContent, sanitizeMessageRole } from './session.mapper';
+import { sanitizeMessageContent, sanitizeMessageRole } from '../mappers/session.mapper';
+
+const PRIVILEGED_CONTEXT_KEYS = new Set([
+  'llm_override',
+  'llmOverride',
+  'user_profile',
+  'userProfile',
+  'workspace_memory',
+  'workspaceMemory',
+  'space_id',
+  'spaceId',
+  'project_id',
+  'projectId',
+  'is_internal',
+  'isInternal',
+  'user_id',
+  'userId',
+]);
+
+const RESERVED_NON_PUBLIC_TLDS = new Set([
+  'local',
+  'localhost',
+  'internal',
+  'lan',
+  'home',
+  'corp',
+  'intranet',
+  'localdomain',
+  'docker',
+  'cluster',
+  'svc',
+  'invalid',
+  'test',
+  'example',
+  'onion',
+]);
+
+function isPrivateOrReservedIpv4(octets: number[]): boolean {
+  if (octets.length !== 4) return true;
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = octets;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isUnsafeIpv6(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().split('%')[0];
+  if (host === '::' || host === '::1' || host === '0:0:0:0:0:0:0:1' || host === '0:0:0:0:0:0:0:0') {
+    return true;
+  }
+  // Unique local fc00::/7 (fc.. or fd..) and link-local fe80::/10 (fe8.. - feb..)
+  if (/^f[cd][0-9a-f]{0,2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) {
+    return true;
+  }
+  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or normalized ::ffff:7f00:1)
+  if (host.startsWith('::ffff:')) {
+    const tail = host.slice('::ffff:'.length);
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(tail)) {
+      return isPrivateOrReservedIpv4(tail.split('.').map(Number));
+    }
+    const hexMatch = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hexMatch) {
+      const hi = Number.parseInt(hexMatch[1], 16);
+      const lo = Number.parseInt(hexMatch[2], 16);
+      return isPrivateOrReservedIpv4([
+        (hi >> 8) & 0xff,
+        hi & 0xff,
+        (lo >> 8) & 0xff,
+        lo & 0xff,
+      ]);
+    }
+    return true;
+  }
+  return false;
+}
+
+export function isSafeByokBaseUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_err) {
+    // Malformed URL cannot be used as BYOK endpoint
+    return false;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+
+  const rawHostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (!rawHostname) return false;
+
+  // Bracketed IPv6 literal from URL.hostname
+  if (rawHostname.startsWith('[') && rawHostname.endsWith(']')) {
+    const ipv6 = rawHostname.slice(1, -1);
+    return !isUnsafeIpv6(ipv6);
+  }
+  if (rawHostname.includes(':')) {
+    return !isUnsafeIpv6(rawHostname);
+  }
+
+  if (
+    rawHostname === 'localhost' ||
+    rawHostname.endsWith('.localhost') ||
+    rawHostname === 'host.docker.internal' ||
+    rawHostname.endsWith('.docker.internal')
+  ) {
+    return false;
+  }
+
+  // IPv4 literal check
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(rawHostname)) {
+    const octets = rawHostname.split('.').map(Number);
+    return !isPrivateOrReservedIpv4(octets);
+  }
+  // Reject partially numeric / octal-like hostnames whose final label is numeric
+  const labels = rawHostname.split('.');
+  if (labels.length < 2 || labels.some((label) => !label)) {
+    return false;
+  }
+
+  const tld = labels[labels.length - 1];
+  if (RESERVED_NON_PUBLIC_TLDS.has(tld)) {
+    return false;
+  }
+  if (!/^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/.test(tld)) {
+    return false;
+  }
+
+  return true;
+}
+
+export function sanitizeLlmOverride(
+  override?: LlmOverridePayload | null,
+): LlmOverridePayload | null {
+  if (!override || typeof override.api_key !== 'string') {
+    return null;
+  }
+  const apiKey = override.api_key.trim();
+  if (!apiKey) return null;
+
+  const model =
+    typeof override.model === 'string' && override.model.trim()
+      ? override.model.trim()
+      : undefined;
+  const rawBaseUrl =
+    typeof override.base_url === 'string' ? override.base_url.trim() : '';
+
+  if (rawBaseUrl && !isSafeByokBaseUrl(rawBaseUrl)) {
+    return null;
+  }
+
+  return {
+    api_key: apiKey,
+    ...(model ? { model } : {}),
+    ...(rawBaseUrl ? { base_url: rawBaseUrl } : {}),
+  };
+}
+
+export function sanitizeClientContext(
+  rawContext: unknown,
+): Record<string, unknown> {
+  if (
+    !rawContext ||
+    typeof rawContext !== 'object' ||
+    Array.isArray(rawContext)
+  ) {
+    return {};
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(
+    rawContext as Record<string, unknown>,
+  )) {
+    if (
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype' ||
+      PRIVILEGED_CONTEXT_KEYS.has(key)
+    ) {
+      continue;
+    }
+    clean[key] = value;
+  }
+  return clean;
+}
 
 interface NormalizedUserMessage {
   role: 'user' | 'assistant';
@@ -108,8 +306,7 @@ export function buildEngineChatRequest(params: {
   const documentIds = params.documentIds ?? dto.documentIds ?? [];
   const pageId = params.pageId ?? dto.pageId ?? null;
   const webSearchSites = dto.webSearchSites ?? [];
-  const rawContext =
-    dto.context && typeof dto.context === 'object' ? { ...dto.context } : {};
+  const rawContext = sanitizeClientContext(dto.context);
 
   const rawDocStructure = dto.documentStructure;
   const documentStructure = (
@@ -199,8 +396,26 @@ export function buildEngineChatRequest(params: {
   }
   if (documentStructure) context.document_structure = documentStructure;
   if (dto.useRag !== undefined) context.use_rag = dto.useRag;
-  if (params.llmOverride?.api_key) {
-    context.llm_override = params.llmOverride;
+  if (typeof dto.modelId === 'string' && dto.modelId.trim()) {
+    const cleanModelId = dto.modelId.trim();
+    if (cleanModelId !== 'auto') {
+      context.model_id = cleanModelId;
+    }
+  } else if (
+    typeof context.modelId === 'string' &&
+    context.modelId.trim() &&
+    !context.model_id
+  ) {
+    const cleanModelId = context.modelId.trim();
+    if (cleanModelId !== 'auto') {
+      context.model_id = cleanModelId;
+    }
+  }
+  delete context.modelId;
+
+  const safeLlmOverride = sanitizeLlmOverride(params.llmOverride);
+  if (safeLlmOverride) {
+    context.llm_override = safeLlmOverride;
   }
   if (params.userProfile) {
     context.user_profile = params.userProfile;

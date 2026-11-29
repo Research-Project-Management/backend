@@ -77,3 +77,15 @@ export class InvalidReplyError extends PagesDomainError {
     });
   }
 }
+
+export class ReviewForbiddenError extends PagesDomainError {
+  constructor(message: string, code: string = 'FORBIDDEN') {
+    super(message, { code, statusCode: 403 });
+  }
+}
+
+export class ReviewBadRequestError extends PagesDomainError {
+  constructor(message: string) {
+    super(message, { code: 'BAD_REQUEST', statusCode: 400 });
+  }
+}

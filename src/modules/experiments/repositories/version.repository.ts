@@ -5,7 +5,7 @@ import {
   mapVersionAuthor,
   VERSION_AUTHOR_SELECT,
   VersionMapper,
-} from '../domain/experiments.mapper';
+} from '../mappers/experiments.mapper';
 
 @Injectable()
 export class VersionRepository {

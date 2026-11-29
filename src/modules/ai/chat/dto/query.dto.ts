@@ -202,6 +202,15 @@ export class QueryDto {
   @IsOptional()
   intentHint?: string;
 
+  @FromSnake('model_id')
+  @IsString()
+  @IsOptional()
+  modelId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  ephemeral?: boolean;
+
   @NormalizeNull()
   @IsOptional()
   @Allow()
@@ -233,4 +242,35 @@ export class ResumeDto {
   @IsString({ each: true })
   @IsOptional()
   documentIds?: string[];
+
+  @FromSnake('model_id')
+  @IsString()
+  @IsOptional()
+  modelId?: string;
+
+  @NormalizeNull()
+  @IsOptional()
+  @Allow()
+  context?: Record<string, unknown>;
+}
+
+export class RevertTurnDto {
+  @FromSnake('entity_ids')
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  entityIds?: string[];
+}
+
+export class RewindThreadDto {
+  @FromSnake('checkpoint_id')
+  @IsString()
+  @IsNotEmpty()
+  checkpointId!: string;
+
+  @FromSnake('revert_trace_ids')
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  revertTraceIds?: string[];
 }

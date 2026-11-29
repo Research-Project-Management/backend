@@ -4,10 +4,9 @@ import { isUUID } from 'class-validator';
 import { DomainActivityEvent } from './events/activity.events';
 import { EntityType, ActivityEvent, Prisma } from '@prisma/client';
 import {
-  IActivityRepository,
   ActivityEventWithActor,
   ACTOR_MINIMAL_SELECT,
-} from './types/activity-repository.interface';
+} from './types/activity.types';
 
 type RawActivityEventWithActor = Prisma.ActivityEventGetPayload<{
   include: {
@@ -35,7 +34,7 @@ function mapActivityEvent(
 }
 
 @Injectable()
-export class ActivityRepository implements IActivityRepository {
+export class ActivityRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(event: DomainActivityEvent): Promise<ActivityEvent> {

@@ -21,6 +21,8 @@ export {
   validateSuggestionRange,
 } from './domain/review.policy';
 export {
+  ReviewBadRequestError,
+  ReviewForbiddenError,
   ChangeNotFoundError,
   InvalidChangeError,
   InvalidReplyError,

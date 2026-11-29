@@ -1,6 +1,6 @@
 import { Prisma, TagType } from '@prisma/client';
-import { isUuid } from './title.domain';
-import { normalizeTags } from './tag.domain';
+import { isUuid } from '../domain/title.domain';
+import { normalizeTags } from '../domain/tag.domain';
 import { resolveSpaceId } from './specification.domain';
 
 export async function resolveOrCreateAutomaticTagsInClient(

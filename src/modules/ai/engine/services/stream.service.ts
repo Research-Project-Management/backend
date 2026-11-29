@@ -3,6 +3,7 @@ import type { FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { getErrorMessage, isOriginAllowed } from '@/core';
+import { AI_ENGINE_TIMEOUTS_MS } from '../../ai.constant';
 import {
   encodeSseEvent,
   mapCitationToSourceItem,
@@ -170,11 +171,38 @@ export class EngineStreamService {
       upstreamResponse.body as unknown as NodeReadableStream,
     );
 
+    const heartbeatTimer = setInterval(() => {
+      if (!finalized && !clientDisconnected && !rawRes.writableEnded) {
+        rawRes.write(': ping\n\n');
+      }
+    }, AI_ENGINE_TIMEOUTS_MS.SSE_HEARTBEAT_INTERVAL);
+    heartbeatTimer.unref?.();
+
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const resetIdleTimer = () => {
+      if (idleTimer !== undefined) {
+        clearTimeout(idleTimer);
+      }
+      idleTimer = setTimeout(() => {
+        if (!finalized) {
+          abortController.abort(new Error('Upstream AI stream idle timeout'));
+          nodeStream.destroy(new Error('Upstream AI stream idle timeout'));
+        }
+      }, AI_ENGINE_TIMEOUTS_MS.STREAM_IDLE);
+      idleTimer.unref?.();
+    };
+    resetIdleTimer();
+
     await new Promise<void>((resolve) => {
       const finishStream = async () => {
         if (finalized) return;
         finalized = true;
         streamCompleted = true;
+        clearInterval(heartbeatTimer);
+        if (idleTimer !== undefined) {
+          clearTimeout(idleTimer);
+          idleTimer = undefined;
+        }
 
         for (const frame of parser.flush()) {
           applyTranslatedFrame(
@@ -205,6 +233,7 @@ export class EngineStreamService {
       };
 
       nodeStream.on('data', (chunk: Buffer | string) => {
+        resetIdleTimer();
         const buffer =
           typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
         for (const frame of parser.feed(buffer)) {
@@ -262,12 +291,21 @@ export class EngineStreamService {
     const headers: Record<string, string | string[]> = {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
-      'Transfer-Encoding': 'chunked',
     };
 
+    const forbiddenHopByHop = new Set([
+      'connection',
+      'keep-alive',
+      'transfer-encoding',
+      'upgrade',
+      'proxy-connection',
+    ]);
+
     for (const [key, value] of Object.entries(existing)) {
+      if (forbiddenHopByHop.has(key.toLowerCase())) {
+        continue;
+      }
       if (typeof value === 'string' || Array.isArray(value)) {
         headers[key] = value;
       } else if (typeof value === 'number') {

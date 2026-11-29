@@ -5,8 +5,9 @@
  * for project archiving and project-scoped archived items (work items & pages).
  */
 
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { DomainBadRequestError, DomainNotFoundError } from '@/core/errors/domain-error';
+/** Project member role (mirrors the persisted role values without importing Prisma). */
+type ProjectRole = 'owner' | 'coordinator' | 'contributor' | 'reviewer';
 import { calculateProjectPermissions } from '../../core/utils/permission.util';
 import {
   ArchivedPageSummary,
@@ -25,13 +26,13 @@ export function assertProjectArchiveTransition(
   targetArchived: boolean,
 ): asserts project is ProjectLookupSummary {
   if (!project) {
-    throw new NotFoundException(`Project with ID "${projectId}" not found`);
+    throw new DomainNotFoundError(`Project with ID "${projectId}" not found`);
   }
   if (targetArchived && project.isArchived) {
-    throw new BadRequestException('Project is already archived');
+    throw new DomainBadRequestError('Project is already archived');
   }
   if (!targetArchived && !project.isArchived) {
-    throw new BadRequestException('Project is not archived');
+    throw new DomainBadRequestError('Project is not archived');
   }
 }
 
@@ -41,15 +42,15 @@ export function assertProjectArchiveTransition(
 export function enrichArchivedProjectsForUser(
   projects: ProjectWithMembers[],
   userId: string,
-  membershipMap: Map<string, Role>,
+  membershipMap: Map<string, ProjectRole>,
 ): EnrichedProject[] {
   return projects.map((p) => {
     const yourRole =
       p.createdById === userId
-        ? Role.owner
+        ? 'owner'
         : membershipMap.get(p.id) ||
           p.members?.find((m) => m.userId === userId)?.role ||
-          Role.reviewer;
+          'reviewer';
     const permissions = calculateProjectPermissions(yourRole, p.isActive);
 
     return {

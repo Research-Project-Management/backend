@@ -138,18 +138,19 @@ export class DockerSandboxRunner implements ISandboxRunner {
     ];
 
     const cleanupContainer = async (): Promise<void> => {
-      try {
-        await this.localRunner.run('docker', ['kill', containerName], {
+      // Cleanup is best-effort: the container may already be stopped or removed
+      await this.localRunner
+        .run('docker', ['kill', containerName], {
           cwd: options.cwd,
           timeoutMs: 5000,
-        });
-      } catch {}
-      try {
-        await this.localRunner.run('docker', ['rm', '-f', containerName], {
+        })
+        .catch(() => undefined);
+      await this.localRunner
+        .run('docker', ['rm', '-f', containerName], {
           cwd: options.cwd,
           timeoutMs: 5000,
-        });
-      } catch {}
+        })
+        .catch(() => undefined);
     };
 
     let cleanupTriggered = false;

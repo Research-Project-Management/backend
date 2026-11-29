@@ -12,7 +12,7 @@ import { sanitizeFilename } from '@/modules/files/domain/files.policy';
 import { type IFilesPort } from '@/modules/files/types/files.type';
 import { NodeRepository } from '../repositories/node.repository';
 import { VersionRepository } from '../repositories/version.repository';
-import { ExperimentsAccessPolicy } from '../domain/access.policy';
+import { ExperimentsAccessPolicy } from './access.policy';
 import { ExperimentNode } from '../domain/node.domain';
 import { ExperimentVersion } from '../domain/version.domain';
 import { FileUploadedEvent } from '../domain/experiments.event';

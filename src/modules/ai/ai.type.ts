@@ -29,8 +29,3 @@ export interface AiAuthorizedScope {
   spaceId?: string;
   pageId?: string;
 }
-
-export interface IAiFacade {
-  generate(params: AiGenerateParams): Promise<AiGenerateResult>;
-  authorizeScope(params: AiAuthorizeScopeParams): Promise<AiAuthorizedScope>;
-}

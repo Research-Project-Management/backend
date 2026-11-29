@@ -100,19 +100,3 @@ export interface YourWorkActivityItem {
     name: string;
   };
 }
-
-export interface IYourWorkRepository {
-  findUserWorkItems(
-    projectId: string | undefined,
-    userId: string,
-  ): Promise<UserWorkItem[]>;
-  findUserProfile(userId: string): Promise<UserProfileData | null>;
-  findUserProjects(
-    projectId: string | undefined,
-    userId: string,
-  ): Promise<ProjectMinimal[]>;
-  checkProjectAccess(
-    projectId: string,
-    userId: string,
-  ): Promise<{ exists: boolean; hasAccess: boolean; project?: ProjectMinimal }>;
-}

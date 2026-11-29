@@ -85,12 +85,23 @@ export class SpaceAccessService {
   async verifyChatOwnership(
     userId: string,
     chatId?: string,
+    expectedSpace?: string | { spaceId: string },
   ): Promise<ChatOwnershipRecord | null> {
     if (!chatId || !isValidUuid(chatId)) return null;
     const chat = await this.repo.findChatOwnership(chatId);
-    if (chat && chat.createdById !== userId) {
+    if (!chat) return null;
+    if (chat.createdById !== userId) {
       throw new ForbiddenException(
         'You do not have access to this chat session',
+      );
+    }
+    const resolvedSpaceId =
+      typeof expectedSpace === 'string'
+        ? expectedSpace
+        : expectedSpace?.spaceId;
+    if (resolvedSpaceId && chat.spaceId !== resolvedSpaceId) {
+      throw new ForbiddenException(
+        'Chat session does not belong to the target workspace',
       );
     }
     return chat;

@@ -27,7 +27,7 @@ import { TemplateFileVo } from '../domain/file.domain';
 import {
   TemplateDetailView,
   TemplateManifest,
-} from '../domain/manifest.domain';
+} from '../specifications/manifest.domain';
 import { assertScope } from '../domain/policy';
 import { PublishTemplateDto } from '../dto/template.dto';
 import { TemplatesRepository } from '../templates.repository';

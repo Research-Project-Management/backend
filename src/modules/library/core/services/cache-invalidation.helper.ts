@@ -1,6 +1,6 @@
 import { LIBRARY_REDIS_KEYS } from '../config/library.config';
 import { IItemCacheInvalidator } from '../ports/catalog.port';
-import { normalizeProjectSpaceId } from '../domain/specification.domain';
+import { normalizeProjectSpaceId } from '../specifications/specification.domain';
 
 export interface IRawLibraryCache {
   del(key: string): Promise<unknown>;

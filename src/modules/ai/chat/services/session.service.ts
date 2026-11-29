@@ -19,12 +19,15 @@ import {
   formatChatSession,
   sanitizeMessageContent,
   sanitizeMessageRole,
-} from '../domain/session.mapper';
+} from '../mappers/session.mapper';
 import { sanitizeChatTitle } from '../domain/title.domain';
 import type {
   AppendMessagesDto,
   CreateSessionDto,
+  InternalAppendMessagesInput,
+  InternalSessionMessageInput,
   RenameSessionDto,
+  SessionMessageInputDto,
 } from '../dto/session.dto';
 import type {
   FormattedChatMessage,
@@ -44,26 +47,62 @@ export class SessionService {
     private readonly engine?: IAiEnginePort,
   ) {}
 
-  private async invalidateCache(
+  async invalidateCache(
     userId: string,
     chatId?: string,
     spaceId?: string | null,
   ): Promise<void> {
     if (!this.cache) return;
-    const keys: Promise<unknown>[] = [
-      this.cache.del(AI_REDIS_KEYS.userChats(userId, spaceId)),
-      this.cache.del(AI_REDIS_KEYS.userChats(userId, null)),
-    ];
-    if (chatId) {
-      keys.push(
-        this.cache.del(`${AI_REDIS_KEYS.chatSession(chatId)}:${userId}`),
-      );
+    let resolvedSpaceId: string | undefined;
+    try {
+      const resolved = await this.spaceAccess.resolveSpace(userId, spaceId);
+      resolvedSpaceId = resolved.spaceId;
+    } catch (_err) {
+      // Fall back to direct spaceId/userId keys if space resolution fails during cache cleanup
+      resolvedSpaceId = spaceId || userId;
     }
-    await Promise.all(keys).catch((err: unknown) => {
+
+    const keySet = new Set<string>([
+      AI_REDIS_KEYS.userChats(userId, resolvedSpaceId),
+      AI_REDIS_KEYS.userChats(userId, userId),
+      AI_REDIS_KEYS.userChats(userId, null),
+    ]);
+    if (spaceId) {
+      keySet.add(AI_REDIS_KEYS.userChats(userId, spaceId));
+    }
+    if (chatId) {
+      keySet.add(`${AI_REDIS_KEYS.chatSession(chatId)}:${userId}`);
+    }
+
+    await Promise.all(
+      Array.from(keySet).map((key) => this.cache!.del(key)),
+    ).catch((err: unknown) => {
       this.logger.warn(
         `Failed to invalidate AI session cache: ${getErrorMessage(err)}`,
       );
     });
+  }
+
+  async syncRewoundThread(
+    userId: string,
+    chatId: string,
+    spaceId: string,
+    keptMessageCount?: number,
+  ): Promise<void> {
+    if (
+      typeof keptMessageCount === 'number' &&
+      Number.isFinite(keptMessageCount) &&
+      keptMessageCount >= 0
+    ) {
+      await this.chatRepo
+        .truncateMessagesAfterCount(chatId, keptMessageCount)
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `Failed to truncate rewound AI messages for ${chatId}: ${getErrorMessage(err)}`,
+          );
+        });
+    }
+    await this.invalidateCache(userId, chatId, spaceId);
   }
 
   async getChats(
@@ -166,7 +205,7 @@ export class SessionService {
     });
 
     if (dto.messages && dto.messages.length > 0) {
-      const normalized = this.normalizeMessages(dto.messages);
+      const normalized = this.normalizeClientMessages(dto.messages);
       const updated = await this.chatRepo.createMessages(
         created.id,
         normalized,
@@ -240,7 +279,7 @@ export class SessionService {
       throw new UnprocessableEntityException('Messages array cannot be empty');
     }
 
-    const formatted = this.normalizeMessages(dto.messages);
+    const formatted = this.normalizeClientMessages(dto.messages);
 
     if (formatted.some((m) => !m.content || !m.content.trim())) {
       throw new UnprocessableEntityException('Message content cannot be empty');
@@ -268,13 +307,13 @@ export class SessionService {
     chatId: string,
     userId: string,
     spaceId: string,
-    dto: AppendMessagesDto,
+    dto: InternalAppendMessagesInput,
   ): Promise<void> {
     if (!dto.messages || dto.messages.length === 0) {
       return;
     }
 
-    const formatted = this.normalizeMessages(dto.messages);
+    const formatted = this.normalizeInternalMessages(dto.messages);
 
     if (formatted.some((m) => !m.content || !m.content.trim())) {
       return;
@@ -284,7 +323,24 @@ export class SessionService {
     await this.invalidateCache(userId, chatId, spaceId);
   }
 
-  private normalizeMessages(messages: AppendMessagesDto['messages']) {
+  private normalizeClientMessages(messages: SessionMessageInputDto[]) {
+    for (const m of messages) {
+      if ((m.role as string) !== 'user') {
+        throw new BadRequestException(
+          'Only user messages can be appended by client',
+        );
+      }
+    }
+    return messages.map((m) => ({
+      role: 'user' as const,
+      content: sanitizeMessageContent(m.content),
+      sources: m.attachments as Prisma.InputJsonValue | undefined,
+      widgets: undefined,
+      selectionContext: m.selectionContext as Prisma.InputJsonValue | undefined,
+    }));
+  }
+
+  private normalizeInternalMessages(messages: InternalSessionMessageInput[]) {
     return messages.map((m) => ({
       role: sanitizeMessageRole(m.role),
       content: sanitizeMessageContent(m.content),

@@ -25,12 +25,3 @@ export interface AuthzProjectContext {
   id: string;
   createdById: string;
 }
-
-export interface IAccessRepository {
-  findProjectContext(projectId: string): Promise<AuthzProjectContext | null>;
-  findMemberAccessContext(
-    projectId: string,
-    userId: string,
-  ): Promise<MemberAccessContext | null>;
-  findMemberRole(projectId: string, userId: string): Promise<Role | null>;
-}

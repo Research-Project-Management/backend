@@ -4,7 +4,7 @@ import {
   VALID_READING_TRANSITIONS,
   CollectionTreeNode,
 } from '@/modules/library/catalog/types/catalog.types';
-import { BadRequestException } from '@nestjs/common';
+import { DomainBadRequestError } from '@/core/errors/domain-error';
 import { collectDescendantCollectionIds } from '@/modules/library/core';
 
 export function isValidStateTransition(
@@ -508,7 +508,7 @@ export class TreeEngine {
 
   /**
    * Asserts that setting `candidateParentId` does not introduce a cycle.
-   * Throws BadRequestException if a cycle is detected.
+   * Throws DomainBadRequestError if a cycle is detected.
    */
   assertNoCycle(
     existingCollections: Array<Pick<RawCollectionItem, 'id' | 'parentId'>>,
@@ -518,7 +518,7 @@ export class TreeEngine {
     if (
       this.detectCycle(existingCollections, collectionId, candidateParentId)
     ) {
-      throw new BadRequestException(
+      throw new DomainBadRequestError(
         `Circular collection hierarchy detected: collection ${collectionId} cannot be a descendant of itself`,
       );
     }

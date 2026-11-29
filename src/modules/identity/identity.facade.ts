@@ -3,15 +3,13 @@ import { JwtService } from '@nestjs/jwt';
 import { UserService } from './user/user.service';
 import { UserRepository } from './user/user.repository';
 import { AuditService } from './audit/audit.service';
-import { IIdentityFacade } from './core/interfaces/identity.interface';
 import {
   IdentityAuthResult,
   IdentityUserSession,
 } from './core/types/identity.type';
 import { SecurityAuditLogEntry } from './audit/types/audit.type';
 
-// Re-export interface, types, constants and audit definitions for consumers
-export * from './core/interfaces/identity.interface';
+// Re-export types, constants and audit definitions for consumers
 export * from './core/types/identity.type';
 export * from './core/constants/identity.constant';
 export type { SecurityAuditLogEntry } from './audit/types/audit.type';
@@ -29,7 +27,7 @@ export {
  * domain-agnostic capabilities (authentication verification, user queries, security auditing).
  */
 @Injectable()
-export class IdentityFacade implements IIdentityFacade {
+export class IdentityFacade {
   constructor(
     private readonly userService: UserService,
     private readonly userRepository: UserRepository,

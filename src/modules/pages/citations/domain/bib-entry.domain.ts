@@ -1,11 +1,11 @@
-﻿/**
+/**
  * citations/domain/entities/bib-entry.entity.ts
  * Aggregate Entity representing an individual BibTeX bibliography entry.
  */
 
 import { randomUUID } from 'crypto';
 import { CitationKeyVo, AuthorListVo } from './value-objects.domain';
-import { toBibtexValue } from './bibtex.domain';
+import { toBibtexValue } from './bibtex-formatter.domain';
 
 /**
  * How field values should be treated when serializing:
@@ -207,5 +207,3 @@ export class BibliographyFile {
     };
   }
 }
-
-export { buildBibEntryFromInput } from './bib-entry.mapper';

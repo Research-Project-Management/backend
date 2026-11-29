@@ -7,7 +7,8 @@ import {
   ArchiveSizeExceededException,
   InvalidZipArchiveException,
 } from './archive.errors';
-import type { ArchiveEntryVo, EntryStorageType } from './archive.domain';
+
+export type EntryStorageType = 'doc' | 'file';
 
 export const MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_UNCOMPRESSED_PROJECT_BYTES = 500 * 1024 * 1024;
@@ -168,10 +169,10 @@ function isUtf8Buffer(buffer: Buffer): boolean {
   }
 }
 
-export function validateExtractedArchiveEntries(
-  entries: ArchiveEntryVo[],
+export function validateExtractedArchiveEntries<T extends { sizeBytes: number }>(
+  entries: T[],
   maxFiles = 2000,
-): ArchiveEntryVo[] {
+): T[] {
   if (entries.length === 0) {
     throw new InvalidZipArchiveException(
       'Provided ZIP archive contains no usable file entries.',

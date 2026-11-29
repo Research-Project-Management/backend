@@ -30,7 +30,7 @@ import {
   computeDesiredMergedIdentifierRecords,
   applyMetadataAndProvenanceBackfill,
   computeMergedTopLevelAndPrimaryMeta,
-} from '@/modules/library/ingestion/domain/duplicate-merge.domain';
+} from '@/modules/library/ingestion/specifications/duplicate-merge.domain';
 
 export type { ContributorShape };
 export {

@@ -28,7 +28,7 @@ import {
 import {
   ImportSourceItem,
   buildImportItemPayload,
-} from '@/modules/library/catalog/domain/creator-tag.mapper';
+} from '@/modules/library/catalog/mappers/creator-tag.mapper';
 import { executeEmptyTrashInTx } from '../repositories/command-bulk.repository';
 
 interface CslItemData {

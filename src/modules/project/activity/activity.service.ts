@@ -13,7 +13,7 @@ import { ACTIVITY_REDIS_KEYS } from './constants/redis-keys.constant';
 import {
   ActivityActor,
   ActivityEventWithActor,
-} from './types/activity-repository.interface';
+} from './types/activity.types';
 
 export interface FeedResult {
   items: ActivityEventWithActor[];

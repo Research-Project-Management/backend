@@ -15,8 +15,7 @@ export interface ReaderBootstrapOptions {
 /**
  * Document-Scoped BFF Bootstrap Service for the Reader Subsystem.
  *
- * Separated from `LibraryBootstrapService` (Workspace-Scoped) in accordance with
- * Single Responsibility Principle (SRP):
+ * Separated from `LibraryBootstrapService` (Workspace-Scoped) by request lifecycle:
  * - `LibraryBootstrapService`: Workspace-level collections, tags, savedSearches, counts, feeds.
  * - `ReaderBootstrapService`: Document-level item detail, active attachment, normalized annotations,
  *   fulltext document tree, explicit readingState, relations, notes, and scope permissions.

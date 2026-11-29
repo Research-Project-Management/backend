@@ -19,12 +19,12 @@ import { FileScope } from '../domain/node.domain';
 import {
   ExperimentsAccessPolicy,
   normalizeExperimentProjectId,
-} from '../domain/access.policy';
+} from '../services/access.policy';
 import {
   buildPaginatedExperimentsResponse,
   parsePagination,
   parseTypesQuery,
-} from '../domain/experiments.mapper';
+} from '../mappers/experiments.mapper';
 import { BatchFileIdsDto } from '../dto/experiments.dto';
 
 @ApiTags('Experiments')

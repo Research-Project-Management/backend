@@ -82,8 +82,7 @@ export const DIFF_FIELD_FORMATTERS: Readonly<Record<string, DiffFormatter>> = {
 };
 
 /**
- * Utility to generate concise diff summaries for work item property changes.
- * Open/Closed via DIFF_FIELD_FORMATTERS strategy registry.
+ * Generates concise diff summaries for work item property changes.
  */
 export function summarizeDiff(
   field: string,

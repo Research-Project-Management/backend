@@ -19,16 +19,16 @@ import {
   buildMyPublicationMetadata,
   calculateIdentifierChanges,
   normalizeItemIdentifiers,
-} from '@/modules/library/catalog/domain/identifier-change.domain';
+} from '@/modules/library/catalog/specifications/identifier-change.domain';
 import {
   ResolvedTag,
   buildTagTypeMap,
-} from '@/modules/library/catalog/domain/creator-tag.mapper';
+} from '@/modules/library/catalog/mappers/creator-tag.mapper';
 import {
   buildCommandCreateInput,
   extractUniqueCreateCollectionIds,
   resolveCreateDefaultTagType,
-} from '@/modules/library/catalog/domain/item-command.mapper';
+} from '@/modules/library/catalog/mappers/item-command.mapper';
 
 export async function resolveOrCreateTags(
   client: Prisma.TransactionClient | PrismaService,

@@ -34,7 +34,7 @@ import { AttachmentStorageController } from '@/modules/library/extraction/contro
 import {
   buildExtractedMetadataSyncPlan,
   sanitizeExtractedItemUpdateAgainstFreshState,
-} from '@/modules/library/extraction/domain/metadata-merge.policy';
+} from '@/modules/library/extraction/specifications/metadata-merge.policy';
 import { IdempotentConsumerService } from '@/modules/library/sync/services/idempotent-consumer.service';
 import { IFilesPort } from '@/modules/files/types/files.type';
 

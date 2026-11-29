@@ -8,7 +8,7 @@ import { FilesModule } from '@/modules/files/files.module';
 import { EXPERIMENTS_PORT } from './experiments.constant';
 import { NodeRepository } from './repositories/node.repository';
 import { VersionRepository } from './repositories/version.repository';
-import { ExperimentsAccessPolicy } from './domain/access.policy';
+import { ExperimentsAccessPolicy } from './services/access.policy';
 import { ExperimentsCacheService } from './services/cache.service';
 import { ExperimentsService } from './services/experiments.service';
 import { TrashService } from './services/trash.service';

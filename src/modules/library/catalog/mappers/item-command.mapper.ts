@@ -50,7 +50,7 @@ import {
   buildMyPublicationMetadata,
   applyMetadataProvenanceAndTelemetry,
   cleanExtraFromClearedIds,
-} from './identifier-change.domain';
+} from '../specifications/identifier-change.domain';
 
 interface CanonicalCommandFields {
   itemType: string;

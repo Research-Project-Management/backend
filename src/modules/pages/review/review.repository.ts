@@ -11,7 +11,7 @@ import {
   type ChangeWithDoc,
   type DocReviewWithRound,
   type ThreadWithReplies,
-} from './domain/review.mapper';
+} from './mappers/review.mapper';
 
 @Injectable()
 export class ReviewRepository {

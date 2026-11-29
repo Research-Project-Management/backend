@@ -27,6 +27,12 @@ export interface UserProfileContext {
   institution?: string;
 }
 
+export interface DocumentAccessScope {
+  userId: string;
+  spaceId: string;
+  isPersonalScope?: boolean;
+}
+
 export interface ResolvedChatDocuments {
   resolvedDocumentIds: string[];
   enrichedSources: EnrichedAttachedSource[];

@@ -5,14 +5,13 @@ import type {
   AiAuthorizeScopeParams,
   AiGenerateParams,
   AiGenerateResult,
-  IAiFacade,
 } from './ai.type';
 import { AccessService } from './access/services/access.service';
 import type { IAiEnginePort } from './engine/engine.port';
 import type { EngineMessage } from './engine/types/engine.type';
 
 @Injectable()
-export class AiFacade implements IAiFacade {
+export class AiFacade {
   constructor(
     @Inject(AI_ENGINE_PORT)
     private readonly engine: IAiEnginePort,

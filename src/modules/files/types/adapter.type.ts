@@ -30,8 +30,12 @@ export interface StorageLifecycleConfiguration {
   rules: StorageLifecycleRule[];
 }
 
-/** Core object CRUD + presigned read/write. */
-export interface IObjectStorage {
+/**
+ * Abstraction for physical object storage providers (AWS S3, Cloudflare R2, MinIO, Local Disk).
+ * Lifecycle management (`applyLifecycleRules` / `getLifecycleRules`) is an optional capability
+ * implemented by providers with server-side bucket rules (see {@link supportsBucketLifecycle}).
+ */
+export interface IStorageAdapter {
   put(
     key: string,
     data: Buffer | Readable,
@@ -72,10 +76,7 @@ export interface IObjectStorage {
    * presigned URLs (S3/R2). Enables 302 redirect offload by default.
    */
   readonly supportsDirectDownload?: boolean;
-}
 
-/** Resumable multipart upload capability. */
-export interface IPresignMultipartStorage {
   initiateMultipartUpload(
     key: string,
     options: { mimeType: string },
@@ -93,30 +94,20 @@ export interface IPresignMultipartStorage {
   ): Promise<{ location?: string; eTag?: string }>;
   abortMultipartUpload(key: string, uploadId: string): Promise<void>;
   listUploadedParts(key: string, uploadId: string): Promise<CompletedPart[]>;
+
+  applyLifecycleRules?(config?: StorageLifecycleConfiguration): Promise<void>;
+  getLifecycleRules?(): Promise<StorageLifecycleConfiguration | null>;
 }
 
-/** Bucket lifecycle management; only providers with real server-side rules (S3/R2) implement it. */
-export interface IBucketLifecycleDriver {
-  applyLifecycleRules(config?: StorageLifecycleConfiguration): Promise<void>;
-  getLifecycleRules(): Promise<StorageLifecycleConfiguration | null>;
-}
-
-/**
- * Abstraction for physical object storage providers (AWS S3, Cloudflare R2, MinIO, Local Disk).
- * Lifecycle management is an optional capability (see {@link supportsBucketLifecycle}).
- */
-export interface IStorageAdapter
-  extends
-    IObjectStorage,
-    IPresignMultipartStorage,
-    Partial<IBucketLifecycleDriver> {}
+export type StorageLifecycleAdapter = IStorageAdapter &
+  Required<Pick<IStorageAdapter, 'applyLifecycleRules' | 'getLifecycleRules'>>;
 
 export function supportsBucketLifecycle(
   adapter: unknown,
-): adapter is IBucketLifecycleDriver {
+): adapter is StorageLifecycleAdapter {
   return (
     !!adapter &&
-    typeof (adapter as Partial<IBucketLifecycleDriver>).applyLifecycleRules ===
+    typeof (adapter as Partial<IStorageAdapter>).applyLifecycleRules ===
       'function'
   );
 }

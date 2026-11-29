@@ -1,4 +1,3 @@
-import { Injectable } from '@nestjs/common';
 import { diffArrays, diffWordsWithSpace } from 'diff';
 import { FileSnapshotType, Snapshot } from './snapshot';
 
@@ -91,7 +90,6 @@ export interface TextDiffResult {
   deletions: number;
 }
 
-@Injectable()
 export class DiffEngine {
   /**
    * Compares two snapshots and identifies all added, deleted, modified, and renamed files.

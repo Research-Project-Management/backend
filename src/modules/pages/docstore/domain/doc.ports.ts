@@ -4,7 +4,6 @@
  */
 
 import { Readable } from 'stream';
-import { Prisma } from '@prisma/client';
 import { TextDoc } from './text-doc.entity';
 import { DocRanges } from './doc-range';
 
@@ -17,7 +16,6 @@ export interface CreateDocData {
   version?: number;
   ranges?: DocRanges;
   hash?: string;
-  tx?: Prisma.TransactionClient;
 }
 
 export interface UpdateDocData {

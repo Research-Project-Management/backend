@@ -29,7 +29,7 @@ import {
   TemplateDetailView,
   TemplateManifest,
   TemplateSummaryView,
-} from '../domain/manifest.domain';
+} from '../specifications/manifest.domain';
 import { QueryTemplatesDto, UpdateTemplateDto } from '../dto/template.dto';
 import { TemplatesRepository } from '../templates.repository';
 

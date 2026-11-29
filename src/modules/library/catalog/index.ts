@@ -39,7 +39,7 @@ export {
   syncCreatedIdentifiers,
   syncUpdatedIdentifiers,
 } from './repositories/command-relations.repository';
-export { disambiguateCitationKey } from '@/modules/library/core/domain/specification.domain';
+export { disambiguateCitationKey } from '@/modules/library/core/specifications/specification.domain';
 export * from './repositories/query.repository';
 export * from './repositories/collections.repository';
 export * from './repositories/tags.repository';
@@ -49,11 +49,11 @@ export * from './repositories/state.repository';
 
 // Domain
 export * from './domain/state.domain';
-export * from './domain/condition-evaluator.policy';
+export * from './specifications/condition-evaluator.policy';
 export * from './domain/notes.domain';
-export * from './domain/item-command.mapper';
-export * from './domain/creator-tag.mapper';
-export * from './domain/match-specifications.domain';
+export * from './mappers/item-command.mapper';
+export * from './mappers/creator-tag.mapper';
+export * from './specifications/match-specifications.domain';
 export * from './domain/type-conversion.policy';
 
 // DTOs & Types

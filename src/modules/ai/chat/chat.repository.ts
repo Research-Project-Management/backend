@@ -209,6 +209,40 @@ export class ChatRepository {
     return this.findChatById(chatId);
   }
 
+  async truncateMessagesAfterCount(
+    chatId: string,
+    keepCount: number,
+  ): Promise<number> {
+    if (!this.prisma.aiMessage?.findMany || !this.prisma.aiMessage?.deleteMany) {
+      return 0;
+    }
+    const safeKeep = Math.max(0, Math.trunc(keepCount));
+    const rows = await this.prisma.aiMessage.findMany({
+      where: { chatId },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (!Array.isArray(rows) || rows.length <= safeKeep) {
+      return 0;
+    }
+
+    const trailingIds = rows.slice(safeKeep).map((row) => row.id);
+    const deleted = await this.prisma.aiMessage.deleteMany({
+      where: { chatId, id: { in: trailingIds } },
+    });
+
+    if (this.prisma.aiChat?.update) {
+      await this.prisma.aiChat
+        .update({
+          where: { id: chatId },
+          data: { updatedAt: new Date() },
+        })
+        .catch(() => null);
+    }
+
+    return deleted.count;
+  }
+
   async deleteChat(chatId: string): Promise<AiChat> {
     return this.prisma.aiChat.delete({
       where: { id: chatId },

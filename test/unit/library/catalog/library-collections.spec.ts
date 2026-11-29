@@ -1,7 +1,5 @@
-import {
-  BadRequestException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { UnprocessableEntityException } from '@nestjs/common';
+import { DomainBadRequestError } from '@/core/errors/domain-error';
 import { CollectionsService } from '@/modules/library/catalog/services/collections.service';
 import { CollectionsRepository } from '@/modules/library/catalog/repositories/collections.repository';
 import { executeCopyCollectionSubtree } from '@/modules/library/catalog/repositories/collection-members.repository';
@@ -45,7 +43,7 @@ describe('Library Collections — Sanitization, Tree Invariants & Subtree Operat
     it('detects direct and multi-level cycles while permitting valid reparenting', () => {
       expect(treeEngine.detectCycle([], 'col-1', 'col-1')).toBe(true);
       expect(() => treeEngine.assertNoCycle([], 'col-1', 'col-1')).toThrow(
-        BadRequestException,
+        DomainBadRequestError,
       );
 
       const chain = [
@@ -55,7 +53,7 @@ describe('Library Collections — Sanitization, Tree Invariants & Subtree Operat
       ];
       expect(treeEngine.detectCycle(chain, 'col-A', 'col-C')).toBe(true);
       expect(() => treeEngine.assertNoCycle(chain, 'col-A', 'col-C')).toThrow(
-        BadRequestException,
+        DomainBadRequestError,
       );
       expect(treeEngine.detectCycle(chain, 'col-C', 'col-A')).toBe(false);
     });
@@ -152,7 +150,7 @@ describe('Library Collections — Sanitization, Tree Invariants & Subtree Operat
 
       await expect(
         service.updateCollection(mockUserId, 'col-A', { parentId: 'col-B' }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(DomainBadRequestError);
     });
 
     it('cascades collection deletion across subcollections with batched tombstones and outbox events', async () => {

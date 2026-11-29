@@ -6,7 +6,7 @@
  */
 
 import { TemplateFileVo } from './file.domain';
-import { TemplateManifest } from './manifest.domain';
+import { TemplateManifest } from '../specifications/manifest.domain';
 import { TemplateCategory, TemplateCompiler } from './policy';
 
 interface CatalogSeed {

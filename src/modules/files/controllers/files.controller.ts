@@ -5,7 +5,6 @@ import {
   Delete,
   Get,
   HttpCode,
-  HttpException,
   HttpStatus,
   Logger,
   Param,
@@ -16,6 +15,8 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import { getErrorStatus } from '@/core/errors/error-status.util';
+import { getErrorMessage } from '@/core/utils/error.util';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { BypassEnvelope, UserRateLimit, UserRateLimitGuard } from '@/core';
@@ -395,10 +396,10 @@ export class FilesController {
 
       return res.send(output.stream);
     } catch (err: unknown) {
-      const status =
-        err instanceof HttpException ? err.getStatus() : HttpStatus.NOT_FOUND;
+      const errorStatus = getErrorStatus(err);
+      const status = errorStatus ?? HttpStatus.NOT_FOUND;
       const message =
-        err instanceof HttpException ? err.message : 'Object not found';
+        errorStatus !== undefined ? getErrorMessage(err) : 'Object not found';
       if (status === Number(HttpStatus.NOT_FOUND)) {
         this.logger.warn(
           `Failed to stream object ${rawKey}: ${(err as Error)?.message}`,

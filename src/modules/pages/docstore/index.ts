@@ -42,7 +42,7 @@ export {
   formatPageByIdResponse,
   assertExpectedVersionAndRev,
   executeDocstoreUpdateWithOcc,
-} from './domain/doc-occ.helper';
+} from './helpers/doc-occ.helper';
 export { DocstoreRepository } from './repositories/docstore.repository';
 export {
   DocArchiveRepository,

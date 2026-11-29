@@ -22,7 +22,7 @@ import {
   buildExtractedMetadataSyncPlan,
   ExtractionSyncAttachmentInput,
   ExtractionSyncDocumentInput,
-} from '@/modules/library/extraction/domain/metadata-merge.policy';
+} from '@/modules/library/extraction/specifications/metadata-merge.policy';
 import type {
   ClaimedAttachmentRecord,
   FullTextOffloadDocument,

@@ -1,7 +1,7 @@
 import { FileNode as PrismaFile, Prisma } from '@prisma/client';
 import { getFileContentPath } from '../experiments.type';
-import { FileScope, normalizeFileScope, ExperimentNode } from './node.domain';
-import { ExperimentVersion, ExperimentVersionAuthor } from './version.domain';
+import { FileScope, normalizeFileScope, ExperimentNode } from '../domain/node.domain';
+import { ExperimentVersion, ExperimentVersionAuthor } from '../domain/version.domain';
 
 export const FILE_AUTHOR_SELECT = {
   id: true,
