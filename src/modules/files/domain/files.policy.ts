@@ -52,7 +52,7 @@ export function isBlockedExtension(filename: string): boolean {
 
 export function sanitizeFilename(filename: string): string {
   if (!filename) return 'unnamed-file';
-  const basename = path.basename(filename);
+  const basename = path.posix.basename(filename.replace(/\\/g, '/'));
   const sanitized = basename.replace(/[^a-zA-Z0-9._-]/g, '_');
   return sanitized.length > 0 ? sanitized : 'unnamed-file';
 }
