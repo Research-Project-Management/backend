@@ -10,7 +10,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { isUuid } from '@/core';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { type IFilesPort } from '@/modules/files/types/files.type';
-import { AccessService } from '@/modules/project/access';
+import { AccessService } from '@/modules/project/project/access';
 import {
   filterBuiltinTemplates,
   findBuiltinTemplate,

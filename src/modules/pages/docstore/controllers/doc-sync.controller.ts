@@ -24,7 +24,7 @@ import {
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { PrismaService, isUuid } from '@/core';
 import {
   LIVE_COLLABORATION_PORT,

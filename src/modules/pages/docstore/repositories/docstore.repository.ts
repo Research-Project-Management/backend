@@ -30,7 +30,31 @@ export type CreateDocData = PureCreateDocData & {
 
 export type { UpdateDocData, PatchDocData };
 
+function isPlainJsonReady(value: unknown): boolean {
+  if (value === null) return true;
+  const kind = typeof value;
+  if (kind === 'string' || kind === 'boolean') return true;
+  if (kind === 'number') return Number.isFinite(value as number);
+  if (kind !== 'object') return false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (!isPlainJsonReady(value[i])) return false;
+    }
+    return true;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const obj = value as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    const prop = obj[key];
+    if (prop === undefined || !isPlainJsonReady(prop)) return false;
+  }
+  return true;
+}
+
 function toInputJson(value: unknown): Prisma.InputJsonValue {
+  if (value === undefined) return {} as Prisma.InputJsonValue;
+  if (isPlainJsonReady(value)) return value as Prisma.InputJsonValue;
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 }
 
@@ -86,44 +110,23 @@ export class DocstoreRepository {
     });
   }
 
-  public async getDoc(
-    projectId: string,
-    docId: string,
-  ): Promise<TextDoc | null> {
-    if (!isUuid(projectId) || !isUuid(docId)) {
-      return null;
-    }
-
+  public async getDoc(projectId: string, docId: string): Promise<TextDoc | null> {
+    if (!isUuid(projectId) || !isUuid(docId)) return null;
     const record = await this.prisma.pageDoc.findFirst({
-      where: {
-        id: docId,
-        spaceId: projectId,
-      },
+      where: { id: docId, spaceId: projectId },
     });
-
     DocstoreMetrics.recordRead();
-    if (!record) return null;
-    return this.mapToEntity(record);
+    return record ? this.mapToEntity(record) : null;
   }
 
   public async getDocById(docId: string): Promise<TextDoc | null> {
-    if (!isUuid(docId)) {
-      return null;
-    }
-
-    const record = await this.prisma.pageDoc.findUnique({
-      where: { id: docId },
-    });
-
+    if (!isUuid(docId)) return null;
+    const record = await this.prisma.pageDoc.findUnique({ where: { id: docId } });
     DocstoreMetrics.recordRead();
-    if (!record) return null;
-    return this.mapToEntity(record);
+    return record ? this.mapToEntity(record) : null;
   }
 
-  public async getAllDocs(
-    projectId: string,
-    pageId?: string,
-  ): Promise<TextDoc[]> {
+  public async getAllDocs(projectId: string, pageId?: string): Promise<TextDoc[]> {
     const hasPageScope = Boolean(pageId && isUuid(pageId));
     const rawRecords = await this.prisma.pageDoc.findMany({
       where: {
@@ -131,37 +134,26 @@ export class DocstoreRepository {
         deletedAt: null,
         ...(hasPageScope ? { pageId } : {}),
       },
-      orderBy: {
-        lastKnownPath: 'asc',
-      },
+      orderBy: { lastKnownPath: 'asc' },
     });
-
     const records = hasPageScope
       ? filterRecordsByPageScope(rawRecords, pageId, projectId)
       : rawRecords;
-
     DocstoreMetrics.recordRead();
     return records.map((r) => this.mapToEntity(r));
   }
 
-  public async getAllDeletedDocs(
-    projectId: string,
-    pageId?: string,
-  ): Promise<TextDoc[]> {
-    const hasScopedPage =
-      typeof pageId === 'string' && pageId !== projectId && isUuid(pageId);
+  public async getAllDeletedDocs(projectId: string, pageId?: string): Promise<TextDoc[]> {
+    const hasScopedPage = typeof pageId === 'string' && pageId !== projectId && isUuid(pageId);
     const records = await this.prisma.pageDoc.findMany({
       where: {
         spaceId: projectId,
         deletedAt: { not: null },
         ...(hasScopedPage ? { pageId } : {}),
       },
-      orderBy: {
-        deletedAt: 'desc',
-      },
-      take: 100, // Matches Overleaf max_deleted_docs limit
+      orderBy: { deletedAt: 'desc' },
+      take: 100,
     });
-
     return records.map((r) => this.mapToEntity(r));
   }
 

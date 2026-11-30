@@ -31,7 +31,7 @@ import {
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import {
   AuthenticatedRequest,
   UserRateLimit,

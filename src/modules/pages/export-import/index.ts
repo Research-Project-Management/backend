@@ -21,20 +21,39 @@ export {
   ZipSlipSecurityException,
 } from './domain/archive.errors';
 export {
+  ArchiveTextCodec,
+  decodeArchiveTextBuffer,
+  trimIncompleteUtf8SampleEnd,
+  type ArchiveTextEncoding,
+} from './domain/text-encoding.codec';
+export {
+  isBlockedSsrfUrl,
+  isPrivateIpAddress,
+} from './domain/ssrf-url.policy';
+export {
   ARXIV_ALLOWED_EXTENSIONS,
   MAX_PROJECT_ENTRY_COUNT,
   MAX_SINGLE_FILE_BYTES,
   MAX_UNCOMPRESSED_PROJECT_BYTES,
   classifyEntryStorageType,
   isArxivAllowed,
-  isBlockedSsrfUrl,
   isIgnoredSystemArtifactPath,
-  isPrivateIpAddress,
   isUnsafeArchivePath,
   resolveExportProfile,
   validateExtractedArchiveEntries,
   type ExportProfile,
+  type ExportProfileSpec,
 } from './domain/archive.policy';
+export {
+  HydrationPlanner,
+  countPosixPathDepth,
+  extractLatexTitle,
+  inferArchiveMimeType,
+  splitNormalizedDocLines,
+  type HydrationPlan,
+  type HydrationPlanOptions,
+  type PlannedHydrationTask,
+} from './domain/hydration-planner.domain';
 export {
   convertLatexToDocxBuffer,
   convertLatexToHtml,
@@ -70,6 +89,7 @@ export {
   type PandocImportFormat,
 } from './adapters/pandoc.adapter';
 export { ZipAdapter } from './adapters/zip.adapter';
+export { PageProvisioningRepository } from './repositories/page-provisioning.repository';
 export { PageArchiveAggregatorAdapter } from './adapters/collector.adapter';
 export { PageArchiveHydratorAdapter } from './adapters/hydrator.adapter';
 export { ExportService } from './services/export.service';

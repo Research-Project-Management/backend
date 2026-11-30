@@ -18,7 +18,7 @@ import {
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { BatchResolveDto, CreateSuggestionDto } from '../dto/review.dto';
 import { SuggestionsService } from '../services/suggestions.service';
 
@@ -103,17 +103,19 @@ export class SuggestionsController {
   ) {
     const isAccept =
       body.action === 'accept' || body.action === 'accept_all';
-    const resolvedCount = await this.suggestionsService.batchResolve(
-      docId,
-      authSpace,
-      isAccept,
-      body.suggestionIds,
-      req?.user?.id || req?.user?.sub || null,
-    );
+    const { resolvedCount, skippedIds } =
+      await this.suggestionsService.batchResolve(
+        docId,
+        authSpace,
+        isAccept,
+        body.suggestionIds,
+        req?.user?.id || req?.user?.sub || null,
+      );
     return {
       ok: true,
       action: body.action,
       resolvedCount,
+      skippedIds,
       acceptedCount: isAccept ? resolvedCount : 0,
       rejectedCount: isAccept ? 0 : resolvedCount,
     };

@@ -29,7 +29,7 @@ import {
 } from './dto/label.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 
 const PERSONAL_LABEL_ALIASES = new Set([
   'personal',

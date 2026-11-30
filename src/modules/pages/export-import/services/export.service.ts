@@ -82,13 +82,12 @@ export class ExportService {
     query?: ExportZipQueryDto,
   ): Promise<ExportProjectZipStreamOutput> {
     if (query?.version && this.snapshotService) {
-      const versionResult =
-        await this.snapshotService.exportVersionZipStream(
-          projectId,
-          Number(query.version),
-          query.projectName,
-          query.pageId,
-        );
+      const versionResult = await this.snapshotService.exportVersionZipStream(
+        projectId,
+        Number(query.version),
+        query.projectName,
+        query.pageId,
+      );
       return {
         zipStream: versionResult.zipStream,
         projectName: versionResult.filename.replace(/\.zip$/i, ''),

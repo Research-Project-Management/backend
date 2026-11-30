@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto';
 import { InvalidChangeError } from './review.errors';
-import { TextRange } from './text-range.domain';
+import { TextRange, type TextRangeProps } from './text-range.domain';
 
 export type ChangeType = 'insert' | 'delete';
 export type ChangeStatus = 'pending' | 'accepted' | 'rejected';
@@ -131,6 +131,38 @@ export class TrackChange {
 
   public isPending(): boolean {
     return this._status === 'pending';
+  }
+
+  public withRange(range: TextRange | TextRangeProps): TrackChange {
+    const nextRange =
+      range instanceof TextRange ? range : TextRange.create(range);
+    if (
+      this._range.startLine === nextRange.startLine &&
+      this._range.startCol === nextRange.startCol &&
+      this._range.endLine === nextRange.endLine &&
+      this._range.endCol === nextRange.endCol
+    ) {
+      return this;
+    }
+    return new TrackChange({
+      id: this._id,
+      spaceId: this._spaceId,
+      pageId: this._pageId,
+      docId: this._docId,
+      groupId: this._groupId,
+      type: this._type,
+      status: this._status,
+      text: this._text,
+      range: nextRange,
+      anchorStart: this._anchorStart,
+      anchorEnd: this._anchorEnd,
+      baseDocRev: this._baseDocRev,
+      createdById: this._createdById,
+      resolvedById: this._resolvedById,
+      resolvedAt: this._resolvedAt,
+      createdAt: this._createdAt,
+      updatedAt: this._updatedAt,
+    });
   }
 
   public accept(resolvedBy?: string | null): void {

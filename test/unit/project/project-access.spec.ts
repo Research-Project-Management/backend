@@ -4,21 +4,21 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService } from '@/core';
 import { RedisCacheService } from '@/core/infrastructure/redis/cache.service';
 import { CacheInvalidationListener } from '@/core/infrastructure/redis/invalidation.listener';
-import { AccessService } from '@/modules/project/access/access.service';
-import { AccessConfigService } from '@/modules/project/access/config/access.config';
+import { AccessService } from '@/modules/project/project/access/access.service';
+import { AccessConfigService } from '@/modules/project/project/access/config/access.config';
 import {
   computeEffectivePermissions,
   evaluateMemberPermission,
   ROLE_PERMISSIONS,
-} from '@/modules/project/access/constants/permission.constant';
-import { Permission } from '@/modules/project/access/enums/permission.enum';
-import { Role } from '@/modules/project/access/enums/role.enum';
-import { ProjectAccessGuard } from '@/modules/project/access/guards/project-access.guard';
+} from '@/modules/project/project/access/constants/permission.constant';
+import { Permission } from '@/modules/project/project/access/enums/permission.enum';
+import { Role } from '@/modules/project/project/access/enums/role.enum';
+import { ProjectAccessGuard } from '@/modules/project/project/access/guards/project-access.guard';
 import {
   type PolicySubject,
   ResourceAccessPolicy,
-} from '@/modules/project/access/policies/resource-access.policy';
-import { ProjectResourceResolver } from '@/modules/project/access/resolvers/project-resource.resolver';
+} from '@/modules/project/project/access/policies/resource-access.policy';
+import { ProjectResourceResolver } from '@/modules/project/project/access/resolvers/project-resource.resolver';
 import {
   ALL_PERMISSIONS_MASK,
   decodeBitmaskToPermissions,
@@ -27,7 +27,7 @@ import {
   PERMISSION_TO_BIT,
   PermissionBitmaskUtil,
   ROLE_BASE_BITMASKS,
-} from '@/modules/project/access/utils/permission-bitmask.util';
+} from '@/modules/project/project/access/utils/permission-bitmask.util';
 
 describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Eviction', () => {
   describe('Permission Bitmask Engine & Role Matrix Parity', () => {

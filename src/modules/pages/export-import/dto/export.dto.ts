@@ -1,11 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsString,
-  IsBoolean,
-  IsOptional,
-  IsInt,
-  Min,
-} from 'class-validator';
+import { IsString, IsBoolean, IsOptional, IsInt, Min } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 
 export class ExportZipQueryDto {

@@ -27,7 +27,7 @@ import {
   ProjectAccessGuard,
   ProjectRoles,
   RequireOperator,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import {
   IngestionSubmissionDto,
   UnifiedIngestionDto,

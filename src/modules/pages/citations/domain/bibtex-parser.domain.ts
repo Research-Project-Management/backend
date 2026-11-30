@@ -10,27 +10,122 @@ import { CitationKeyVo } from './value-objects.domain';
 
 export type ConflictPolicy = 'overwrite' | 'skip' | 'rename';
 
+export interface UpsertBibBatchItem {
+  key: string;
+  bibString: string;
+  doi?: string;
+  title?: string;
+  isGeneratedKey?: boolean;
+}
+
 interface CitationJsRawBibtexEntry {
   type?: string;
   label?: string;
   properties?: Record<string, unknown>;
 }
 
+function normalizeDoiForCompare(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/^\{+|\}+$/g, '')
+    .replace(/^"+|"+$/g, '')
+    .trim()
+    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '')
+    .replace(/^doi:\s*/i, '')
+    .toLowerCase();
+}
+
+function normalizeTitleForCompare(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/[{}"]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function extractFieldFromBibSpan(spanText: string, field: 'doi' | 'title'): string {
+  const re = new RegExp(`\\b${field}\\s*=\\s*([{"])`, 'i');
+  const match = re.exec(spanText);
+  if (!match) return '';
+  const delim = match[1];
+  const valueStart = match.index + match[0].length;
+  if (delim === '"') {
+    const closeQuote = spanText.indexOf('"', valueStart);
+    return closeQuote >= 0 ? spanText.slice(valueStart, closeQuote) : '';
+  }
+  const closeBrace = BibtexParser.findMatchingClosingBrace(spanText, valueStart - 1);
+  return closeBrace >= valueStart ? spanText.slice(valueStart, closeBrace) : '';
+}
+
+function isDistinctScholarlyReference(
+  existing: { doi?: string; title?: string },
+  incoming: UpsertBibBatchItem,
+): boolean {
+  const exDoi = normalizeDoiForCompare(existing.doi);
+  const inDoi = normalizeDoiForCompare(incoming.doi);
+  if (exDoi && inDoi) {
+    return exDoi !== inDoi;
+  }
+  if (!incoming.isGeneratedKey) {
+    return false;
+  }
+  const exTitle = normalizeTitleForCompare(existing.title);
+  const inTitle = normalizeTitleForCompare(incoming.title);
+  if (exTitle && inTitle) {
+    return exTitle !== inTitle;
+  }
+  return Boolean(exDoi) !== Boolean(inDoi);
+}
+
+function alphaSuffix(indexOneBased: number): string {
+  let n = indexOneBased;
+  let out = '';
+  while (n > 0) {
+    n--;
+    out = String.fromCharCode(97 + (n % 26)) + out;
+    n = Math.floor(n / 26);
+  }
+  return out;
+}
+
+function nextAlphaDisambiguatedKey(
+  baseKey: string,
+  usedKeysLower: ReadonlySet<string>,
+): string {
+  let idx = 2; // 2 -> 'b', 3 -> 'c', ...
+  let candidate = `${baseKey}_${alphaSuffix(idx)}`;
+  while (usedKeysLower.has(candidate.toLowerCase())) {
+    idx++;
+    candidate = `${baseKey}_${alphaSuffix(idx)}`;
+  }
+  return candidate;
+}
+
+function rewriteBibEntryHeaderKey(bibString: string, nextKey: string): string {
+  return bibString.replace(
+    /^(@[a-zA-Z]+\s*[{(]\s*)([^,\s}()]+)(\s*,)/,
+    `$1${nextKey}$3`,
+  );
+}
+
 export class BibtexParser {
-  /**
-   * Parse a raw BibTeX string into an array of BibEntry entities using `@citation-js/plugin-bibtex`.
-   */
   public parse(rawBibtex: string): BibEntry[] {
     if (!rawBibtex || typeof rawBibtex !== 'string') return [];
 
     let rawEntries: CitationJsRawBibtexEntry[] = [];
     try {
       const stripped = BibtexParser.maskCommentsPreserveLength(rawBibtex);
-      const parsed = plugins.input.chainLink(stripped);
+      const parsed: unknown = plugins.input.chainLink(stripped);
       if (Array.isArray(parsed)) {
-        rawEntries = parsed as CitationJsRawBibtexEntry[];
+        rawEntries = parsed.filter(
+          (item): item is CitationJsRawBibtexEntry =>
+            Boolean(item) && typeof item === 'object',
+        );
       }
-    } catch {
+    } catch (err: unknown) {
+      // Malformed BibTeX input returns empty list safely
+      void err;
       return [];
     }
 
@@ -69,24 +164,19 @@ export class BibtexParser {
             fields,
           }),
         );
-      } catch {
-        // Skip entry if key is invalid
+      } catch (err: unknown) {
+        // Skip entry if key cannot be sanitized into valid BibTeX identifier
+        void err;
       }
     }
 
     return entries;
   }
 
-  /**
-   * Format an array of BibEntry entities into a standardized BibTeX string.
-   */
   public format(entries: BibEntry[]): string {
     return entries.map((e) => e.toBibtexString()).join('\n\n');
   }
 
-  /**
-   * Finds the closing brace corresponding to an opening brace at openBraceIdx.
-   */
   public static findMatchingClosingBrace(
     text: string,
     openBraceIdx: number,
@@ -102,20 +192,12 @@ export class BibtexParser {
         depth++;
       } else if (ch === '}') {
         depth--;
-        if (depth === 0) {
-          return i;
-        }
+        if (depth === 0) return i;
       }
     }
     return -1;
   }
 
-  /**
-   * Single-pass O(N) comment scanner that only treats unescaped '%' as a comment
-   * when outside braces (braceDepth === 0) and outside quotes, replacing comment
-   * characters with spaces so byte offsets remain identical.
-   * Preserves '%' inside URLs (e.g. %20) and abstracts (e.g. 20%).
-   */
   public static maskCommentsPreserveLength(text: string): string {
     if (!text) return '';
     const chunks: string[] = [];
@@ -146,9 +228,7 @@ export class BibtexParser {
         continue;
       }
       if (ch === '%' && braceDepth === 0 && !inQuotes) {
-        if (i > chunkStart) {
-          chunks.push(text.slice(chunkStart, i));
-        }
+        if (i > chunkStart) chunks.push(text.slice(chunkStart, i));
         let lineEnd = text.indexOf('\n', i);
         if (lineEnd === -1) lineEnd = text.length;
         chunks.push(' '.repeat(lineEnd - i));
@@ -159,39 +239,22 @@ export class BibtexParser {
       i++;
     }
 
-    if (chunkStart < text.length) {
-      chunks.push(text.slice(chunkStart));
-    }
+    if (chunkStart < text.length) chunks.push(text.slice(chunkStart));
     return chunks.join('');
   }
 
-  /**
-   * Single-pass O(N + M) batch upsert of BibTeX entries into an existing .bib text.
-   * Supports both @type{key, ...} and @type(key, ...) delimiters, preserves comments,
-   * and supports conflict resolution policies ('overwrite' | 'skip' | 'rename').
-   */
   public static upsertEntriesBatch(
     text: string,
-    entries: Array<{ key: string; bibString: string }>,
+    entries: UpsertBibBatchItem[],
     conflictPolicy: ConflictPolicy = 'overwrite',
   ): {
     text: string;
     conflicts: string[];
     renamedKeys: Record<string, string>;
+    resolvedKeys: string[];
   } {
     if (entries.length === 0) {
-      return { text, conflicts: [], renamedKeys: {} };
-    }
-
-    // Deduplicate incoming batch by normalized key (last-write-wins) while preserving order
-    const incomingOrder: string[] = [];
-    const incomingMap = new Map<string, { key: string; bibString: string }>();
-    for (const item of entries) {
-      const norm = item.key.trim().toLowerCase();
-      if (!incomingMap.has(norm)) {
-        incomingOrder.push(norm);
-      }
-      incomingMap.set(norm, item);
+      return { text, conflicts: [], renamedKeys: {}, resolvedKeys: [] };
     }
 
     const maskedText = BibtexParser.maskCommentsPreserveLength(text);
@@ -228,8 +291,56 @@ export class BibtexParser {
     }
 
     const usedKeys = new Set<string>(keyToSpans.keys());
+    const prepared: Array<{ item: UpsertBibBatchItem; inputIndex: number }> = [];
+    const seenBatchByKey = new Map<
+      string,
+      { item: UpsertBibBatchItem; prepIndex: number }
+    >();
+    const resolvedKeys = entries.map((e) => e.key);
     const conflicts: string[] = [];
     const renamedKeys: Record<string, string> = {};
+
+    // Pre-disambiguate intra-batch collisions when distinct references share a key
+    for (let idx = 0; idx < entries.length; idx++) {
+      const rawItem = entries[idx];
+      const item: UpsertBibBatchItem = {
+        ...rawItem,
+        doi: rawItem.doi ?? extractFieldFromBibSpan(rawItem.bibString, 'doi'),
+        title:
+          rawItem.title ?? extractFieldFromBibSpan(rawItem.bibString, 'title'),
+      };
+      const norm = item.key.trim().toLowerCase();
+      const prior = seenBatchByKey.get(norm);
+      if (prior) {
+        if (isDistinctScholarlyReference(prior.item, item)) {
+          const disambig = nextAlphaDisambiguatedKey(item.key, usedKeys);
+          usedKeys.add(disambig.toLowerCase());
+          renamedKeys[item.key] = disambig;
+          resolvedKeys[idx] = disambig;
+          const rewritten: UpsertBibBatchItem = {
+            ...item,
+            key: disambig,
+            bibString: rewriteBibEntryHeaderKey(item.bibString, disambig),
+          };
+          const prepIndex = prepared.length;
+          prepared.push({ item: rewritten, inputIndex: idx });
+          seenBatchByKey.set(disambig.toLowerCase(), {
+            item: rewritten,
+            prepIndex,
+          });
+          continue;
+        }
+        // Same reference in batch: last-write-wins at prior slot
+        prepared[prior.prepIndex] = { item, inputIndex: idx };
+        seenBatchByKey.set(norm, { item, prepIndex: prior.prepIndex });
+        continue;
+      }
+      usedKeys.add(norm);
+      const prepIndex = prepared.length;
+      prepared.push({ item, inputIndex: idx });
+      seenBatchByKey.set(norm, { item, prepIndex });
+    }
+
     const ops: Array<{
       start: number;
       end: number;
@@ -238,15 +349,16 @@ export class BibtexParser {
     }> = [];
     const toAppend: string[] = [];
 
-    for (const norm of incomingOrder) {
-      const item = incomingMap.get(norm)!;
+    for (const { item, inputIndex } of prepared) {
+      const norm = item.key.trim().toLowerCase();
       const spans = keyToSpans.get(norm);
       if (spans && spans.length > 0) {
-        conflicts.push(item.key);
         if (conflictPolicy === 'skip') {
+          conflicts.push(item.key);
           continue;
         }
         if (conflictPolicy === 'rename') {
+          conflicts.push(item.key);
           let suffix = 2;
           let candidate = `${item.key}_${suffix}`;
           while (usedKeys.has(candidate.toLowerCase())) {
@@ -255,14 +367,28 @@ export class BibtexParser {
           }
           usedKeys.add(candidate.toLowerCase());
           renamedKeys[item.key] = candidate;
-          const renamedBib = item.bibString.replace(
-            /^(@[a-zA-Z]+\s*[{(]\s*)([^,\s}()]+)(\s*,)/,
-            `$1${candidate}$3`,
-          );
-          toAppend.push(renamedBib);
+          resolvedKeys[inputIndex] = candidate;
+          toAppend.push(rewriteBibEntryHeaderKey(item.bibString, candidate));
           continue;
         }
-        // Default: 'overwrite'
+
+        // Default 'overwrite': auto-disambiguate (_b, _c) if existing span is a distinct work/DOI
+        const existingSpanText = text.slice(spans[0].start, spans[0].end);
+        const existingMeta = {
+          doi: extractFieldFromBibSpan(existingSpanText, 'doi'),
+          title: extractFieldFromBibSpan(existingSpanText, 'title'),
+        };
+        if (isDistinctScholarlyReference(existingMeta, item)) {
+          conflicts.push(item.key);
+          const candidate = nextAlphaDisambiguatedKey(item.key, usedKeys);
+          usedKeys.add(candidate.toLowerCase());
+          renamedKeys[item.key] = candidate;
+          resolvedKeys[inputIndex] = candidate;
+          toAppend.push(rewriteBibEntryHeaderKey(item.bibString, candidate));
+          continue;
+        }
+
+        conflicts.push(item.key);
         spans.forEach((span, idx) => {
           ops.push({
             start: span.start,
@@ -310,13 +436,9 @@ export class BibtexParser {
         : `${appendedBlock}\n`;
     }
 
-    return { text: patched, conflicts, renamedKeys };
+    return { text: patched, conflicts, renamedKeys, resolvedKeys };
   }
 
-  /**
-   * Finds the closing parenthesis corresponding to an opening parenthesis at openParenIdx
-   * (for @article(...) or @string(...) entries).
-   */
   public static findMatchingClosingParen(
     text: string,
     openParenIdx: number,

@@ -11,6 +11,7 @@ import {
 import type { IAiEnginePort } from '../engine.port';
 import type {
   EngineAgentInfo,
+  EngineAgentPresetInfo,
   EngineChatRequest,
   EngineChatResponse,
   EngineDeleteResponse,
@@ -19,10 +20,23 @@ import type {
   EngineIngestResponse,
   EngineKnowledgeSearchHit,
   EngineKnowledgeSearchInput,
+  EngineMcpDeleteResponse,
+  EngineMcpServerListResponse,
+  EngineMcpServerStatus,
+  EngineMcpUpsertInput,
+  EngineMemoryClearResponse,
+  EngineMemoryDeleteResponse,
+  EngineMemoryEntry,
+  EngineMemoryListResponse,
+  EngineModelCallRecord,
   EngineModelInfo,
   EngineResumeRequest,
+  EngineRunAcceptedResponse,
+  EngineSkillSummaryInfo,
+  EngineSlashCommandInfo,
   EngineThreadCheckpointsResponse,
   EngineThreadRewindResponse,
+  EngineThreadStateResponse,
   EngineTurnRevertResponse,
   StreamOptions,
 } from '../types/engine.type';
@@ -80,6 +94,13 @@ export class EngineService implements IAiEnginePort {
     return Array.isArray(res.models) ? res.models : [];
   }
 
+  private extractUserId(
+    context?: Record<string, unknown>,
+  ): string | undefined {
+    const raw = context?.user_id;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+  }
+
   async chatSync(request: EngineChatRequest): Promise<EngineChatResponse> {
     const { trace_id, delegation_token, ...payload } = request;
     const raw = await this.http.requestJson<Record<string, unknown>>(
@@ -90,6 +111,7 @@ export class EngineService implements IAiEnginePort {
         timeoutMs: AI_ENGINE_TIMEOUTS_MS.CHAT_SYNC,
         traceId: trace_id,
         delegationToken: delegation_token,
+        userId: this.extractUserId(payload.context),
       },
     );
     return this.normalizeChatResponse(raw);
@@ -107,15 +129,204 @@ export class EngineService implements IAiEnginePort {
       reply,
       traceId: trace_id,
       delegationToken: delegation_token,
+      userId: this.extractUserId(payload.context),
       options,
-      cancelContext: request.chat_id
-        ? {
-            spaceId: request.space_id,
-            chatId: request.chat_id,
-            onCancel: (spaceId, chatId) => this.cancelThread(spaceId, chatId),
-          }
-        : undefined,
     });
+  }
+
+  async followStream(
+    spaceId: string,
+    chatId: string,
+    reply: FastifyReply,
+    options?: { afterSeq?: number; lastEventId?: string },
+  ): Promise<void> {
+    const query = new URLSearchParams({
+      space_id: spaceId,
+      ...(options?.afterSeq && options.afterSeq > 0
+        ? { after_seq: String(options.afterSeq) }
+        : {}),
+    });
+    await this.streamService.pipeStream({
+      path: `/threads/${encodeURIComponent(chatId)}/events?${query.toString()}`,
+      method: 'GET',
+      extraHeaders: options?.lastEventId
+        ? { 'Last-Event-ID': options.lastEventId }
+        : undefined,
+      reply,
+    });
+  }
+
+  async getThreadState(
+    spaceId: string,
+    chatId: string,
+  ): Promise<EngineThreadStateResponse> {
+    const query = new URLSearchParams({ space_id: spaceId });
+    return this.http.requestJson<EngineThreadStateResponse>(
+      `/threads/${encodeURIComponent(chatId)}/state?${query.toString()}`,
+      { method: 'GET', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
+    );
+  }
+
+  async startRun(
+    chatId: string,
+    request: EngineChatRequest,
+    idempotencyKey?: string,
+  ): Promise<EngineRunAcceptedResponse> {
+    const { trace_id, delegation_token, ...payload } = request;
+    return this.http.requestJson<EngineRunAcceptedResponse>(
+      `/threads/${encodeURIComponent(chatId)}/runs`,
+      {
+        method: 'POST',
+        body: payload,
+        timeoutMs: AI_ENGINE_TIMEOUTS_MS.STREAM_CONNECT,
+        traceId: trace_id,
+        delegationToken: delegation_token,
+        userId: this.extractUserId(payload.context),
+        ...(idempotencyKey
+          ? { extraHeaders: { 'Idempotency-Key': idempotencyKey } }
+          : {}),
+      },
+    );
+  }
+
+  async resumeRun(
+    chatId: string,
+    request: EngineResumeRequest,
+    idempotencyKey?: string,
+  ): Promise<EngineRunAcceptedResponse> {
+    const { trace_id, delegation_token, ...payload } = request;
+    return this.http.requestJson<EngineRunAcceptedResponse>(
+      `/threads/${encodeURIComponent(chatId)}/runs/resume`,
+      {
+        method: 'POST',
+        body: payload,
+        timeoutMs: AI_ENGINE_TIMEOUTS_MS.STREAM_CONNECT,
+        traceId: trace_id,
+        delegationToken: delegation_token,
+        userId: this.extractUserId(payload.context),
+        ...(idempotencyKey
+          ? { extraHeaders: { 'Idempotency-Key': idempotencyKey } }
+          : {}),
+      },
+    );
+  }
+
+  async listSpaceMemory(spaceId: string): Promise<EngineMemoryListResponse> {
+    return this.http.requestJson<EngineMemoryListResponse>(
+      `/spaces/${encodeURIComponent(spaceId)}/memory`,
+      { method: 'GET', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
+    );
+  }
+
+  async upsertSpaceMemory(
+    spaceId: string,
+    key: string,
+    value: string,
+  ): Promise<EngineMemoryEntry> {
+    return this.http.requestJson<EngineMemoryEntry>(
+      `/spaces/${encodeURIComponent(spaceId)}/memory/${encodeURIComponent(key)}`,
+      {
+        method: 'PUT',
+        body: { value },
+        timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
+      },
+    );
+  }
+
+  async deleteSpaceMemory(
+    spaceId: string,
+    key: string,
+  ): Promise<EngineMemoryDeleteResponse> {
+    return this.http.requestJson<EngineMemoryDeleteResponse>(
+      `/spaces/${encodeURIComponent(spaceId)}/memory/${encodeURIComponent(key)}`,
+      { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
+    );
+  }
+
+  async clearSpaceMemory(spaceId: string): Promise<EngineMemoryClearResponse> {
+    return this.http.requestJson<EngineMemoryClearResponse>(
+      `/spaces/${encodeURIComponent(spaceId)}/memory`,
+      { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
+    );
+  }
+
+  async getTraceAudit(
+    spaceId: string,
+    traceId: string,
+  ): Promise<EngineModelCallRecord[]> {
+    return this.http.requestJson<EngineModelCallRecord[]>(
+      `/spaces/${encodeURIComponent(spaceId)}/traces/${encodeURIComponent(traceId)}/audit`,
+      { method: 'GET', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
+    );
+  }
+
+  async listCommands(): Promise<EngineSlashCommandInfo[]> {
+    const res = await this.http.requestJson<{
+      commands?: EngineSlashCommandInfo[];
+    }>('/commands', {
+      method: 'GET',
+      timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
+    });
+    return Array.isArray(res.commands) ? res.commands : [];
+  }
+
+  async listPresets(): Promise<EngineAgentPresetInfo[]> {
+    const res = await this.http.requestJson<{
+      presets?: EngineAgentPresetInfo[];
+    }>('/presets', {
+      method: 'GET',
+      timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
+    });
+    return Array.isArray(res.presets) ? res.presets : [];
+  }
+
+  async listSkills(): Promise<{
+    skills: EngineSkillSummaryInfo[];
+    digest: string;
+  }> {
+    const res = await this.http.requestJson<{
+      skills?: EngineSkillSummaryInfo[];
+      digest?: string;
+    }>('/skills', {
+      method: 'GET',
+      timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
+    });
+    return {
+      skills: Array.isArray(res.skills) ? res.skills : [],
+      digest: typeof res.digest === 'string' ? res.digest : '',
+    };
+  }
+
+  async listMcpServers(spaceId: string): Promise<EngineMcpServerListResponse> {
+    return this.http.requestJson<EngineMcpServerListResponse>(
+      `/spaces/${encodeURIComponent(spaceId)}/mcp`,
+      { method: 'GET', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
+    );
+  }
+
+  async upsertMcpServer(
+    spaceId: string,
+    slug: string,
+    input: EngineMcpUpsertInput,
+  ): Promise<EngineMcpServerStatus> {
+    return this.http.requestJson<EngineMcpServerStatus>(
+      `/spaces/${encodeURIComponent(spaceId)}/mcp/${encodeURIComponent(slug)}`,
+      {
+        method: 'PUT',
+        body: input,
+        timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
+      },
+    );
+  }
+
+  async deleteMcpServer(
+    spaceId: string,
+    slug: string,
+  ): Promise<EngineMcpDeleteResponse> {
+    return this.http.requestJson<EngineMcpDeleteResponse>(
+      `/spaces/${encodeURIComponent(spaceId)}/mcp/${encodeURIComponent(slug)}`,
+      { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
+    );
   }
 
   async resumeSync(request: EngineResumeRequest): Promise<EngineChatResponse> {
@@ -128,6 +339,7 @@ export class EngineService implements IAiEnginePort {
         timeoutMs: AI_ENGINE_TIMEOUTS_MS.CHAT_SYNC,
         traceId: trace_id,
         delegationToken: delegation_token,
+        userId: this.extractUserId(payload.context),
       },
     );
     return this.normalizeChatResponse(raw);
@@ -145,12 +357,8 @@ export class EngineService implements IAiEnginePort {
       reply,
       traceId: trace_id,
       delegationToken: delegation_token,
+      userId: this.extractUserId(payload.context),
       options,
-      cancelContext: {
-        spaceId: request.space_id,
-        chatId: request.chat_id,
-        onCancel: (spaceId, chatId) => this.cancelThread(spaceId, chatId),
-      },
     });
   }
 

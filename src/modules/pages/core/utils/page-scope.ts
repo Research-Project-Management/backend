@@ -354,30 +354,39 @@ export async function resolveCanonicalPageId(
   if (!candidateId || !isUuid(candidateId) || candidateId === spaceId) {
     return undefined;
   }
-  const page = await Promise.resolve(
-    prisma.page?.findUnique?.({
-      where: { id: candidateId },
-      select: { id: true, spaceId: true, deletedAt: true },
-    }),
-  ).catch(() => null);
+  const [page, doc, node] = await Promise.all([
+    prisma.page?.findUnique
+      ? Promise.resolve(
+          prisma.page.findUnique({
+            where: { id: candidateId },
+            select: { id: true, spaceId: true, deletedAt: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+    prisma.pageDoc?.findFirst
+      ? Promise.resolve(
+          prisma.pageDoc.findFirst({
+            where: { id: candidateId, spaceId, deletedAt: null },
+            select: { id: true, pageId: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+    prisma.pageNode?.findFirst
+      ? Promise.resolve(
+          prisma.pageNode.findFirst({
+            where: { id: candidateId, spaceId },
+            select: { pageId: true, docId: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
   if (page?.id && page.spaceId === spaceId && !page.deletedAt) {
     return page.id;
   }
-  const doc = await Promise.resolve(
-    prisma.pageDoc?.findFirst?.({
-      where: { id: candidateId, spaceId, deletedAt: null },
-      select: { id: true, pageId: true },
-    }),
-  ).catch(() => null);
   if (doc) {
     return (doc as { pageId?: string | null }).pageId || doc.id;
   }
-  const node = await Promise.resolve(
-    prisma.pageNode?.findFirst?.({
-      where: { id: candidateId, spaceId },
-      select: { pageId: true, docId: true },
-    }),
-  ).catch(() => null);
   if (node) {
     return (
       (node as { pageId?: string | null }).pageId || node.docId || undefined
@@ -391,39 +400,62 @@ export async function resolveProjectIdByEntityId(
   entityId: string,
 ): Promise<string | null> {
   if (!isUuid(entityId)) return null;
-  const page = await Promise.resolve(
-    prisma.page?.findUnique?.({
-      where: { id: entityId },
-      select: { spaceId: true },
-    }),
-  ).catch(() => null);
+  const [page, doc, node, space, project] = await Promise.all([
+    prisma.page?.findUnique
+      ? Promise.resolve(
+          prisma.page.findUnique({
+            where: { id: entityId },
+            select: { spaceId: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+    prisma.pageDoc?.findUnique
+      ? Promise.resolve(
+          prisma.pageDoc.findUnique({
+            where: { id: entityId },
+            select: { spaceId: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+    prisma.pageNode?.findFirst
+      ? Promise.resolve(
+          prisma.pageNode.findFirst({
+            where: {
+              OR: [
+                { id: entityId },
+                { docId: entityId },
+                { spaceId: entityId },
+              ],
+            },
+            select: { spaceId: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+    prisma.space?.findUnique
+      ? Promise.resolve(
+          prisma.space.findUnique({
+            where: { id: entityId },
+            select: { id: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+    prisma.project?.findUnique
+      ? Promise.resolve(
+          prisma.project.findUnique({
+            where: { id: entityId },
+            select: { id: true },
+          }),
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
   const pageSpaceId = getRecordSpaceId(page);
   if (pageSpaceId) return pageSpaceId;
-  const doc = await prisma.pageDoc.findUnique({
-    where: { id: entityId },
-    select: { spaceId: true },
-  });
   const docSpaceId = getRecordSpaceId(doc);
   if (docSpaceId) return docSpaceId;
-  const node = await prisma.pageNode.findFirst({
-    where: { OR: [{ id: entityId }, { docId: entityId }, { spaceId: entityId }] },
-    select: { spaceId: true },
-  });
   const nodeSpaceId = getRecordSpaceId(node);
   if (nodeSpaceId) return nodeSpaceId;
-  if (prisma.space?.findUnique) {
-    const space = await Promise.resolve(
-      prisma.space.findUnique({
-        where: { id: entityId },
-        select: { id: true },
-      }),
-    ).catch(() => null);
-    if (space?.id) return space.id;
-  }
-  const project = await prisma.project.findUnique({
-    where: { id: entityId },
-    select: { id: true },
-  });
+  if (space?.id) return space.id;
   return project?.id ?? null;
 }
 

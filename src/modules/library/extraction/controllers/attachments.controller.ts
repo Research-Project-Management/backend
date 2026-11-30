@@ -25,7 +25,7 @@ import {
   ProjectAccessGuard,
   ProjectRoles,
   ProjectRole,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import {
   CreateAttachmentDto,
   RenameAttachmentDto,

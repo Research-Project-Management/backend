@@ -12,18 +12,18 @@ import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import * as isoGit from 'isomorphic-git';
 import { LRUCache } from 'lru-cache';
+import { mapWithConcurrency } from '@/core';
 import { readPagesConfig } from '@/modules/pages/core';
 import { DEFAULT_BRANCH, MAIN_REF, RepoPathVo } from '../domain/policy';
-import {
-  EMPTY_TREE_OID,
-  runBlobGuards,
-  runTreeGuards,
-} from '../domain/pack.domain';
+import { EMPTY_TREE_OID, runBlobGuards, runTreeGuards } from '../domain/pack.domain';
+
+const DIFF_BLOB_CONCURRENCY = 8;
 
 export interface BlobEntry {
   readonly path: RepoPathVo;
-  readonly content: Buffer;
+  readonly content?: Buffer;
   readonly sha256?: string;
+  readonly oid?: string;
 }
 
 export interface GitAuthor {
@@ -86,9 +86,14 @@ class DirNode {
       return isoGit.writeTree({ fs, gitdir, tree: [] });
     }
 
+    const dirEntries = await Promise.all(
+      Array.from(this.dirs.entries()).map(async ([name, sub]) => ({
+        name,
+        subOid: await sub.writeToGit(gitdir),
+      })),
+    );
     const items: isoGit.TreeEntry[] = [];
-    for (const [name, sub] of this.dirs.entries()) {
-      const subOid = await sub.writeToGit(gitdir);
+    for (const { name, subOid } of dirEntries) {
       if (subOid !== EMPTY_TREE_OID) {
         items.push({ mode: '040000', path: name, oid: subOid, type: 'tree' });
       }
@@ -163,38 +168,19 @@ export class RepoAdapter {
     }
 
     await fsp.mkdir(gitdir, { recursive: true });
-    await isoGit.init({
-      fs,
-      dir: gitdir,
-      gitdir,
-      bare: true,
-      defaultBranch: DEFAULT_BRANCH,
-    });
-
-    const cfg = [
-      '[core]',
-      '\trepositoryformatversion = 0',
-      '\tfilemode = false',
-      '\tbare = true',
-      '\tautocrlf = false',
-      '[receive]',
-      '\tdenyNonFastForwards = true',
-      '\tdenyDeletes = true',
-      '[uploadpack]',
-      '\tallowFilter = true',
-      '',
-    ].join('\n');
+    await isoGit.init({ fs, dir: gitdir, gitdir, bare: true, defaultBranch: DEFAULT_BRANCH });
+    const cfg =
+      '[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = true\n\tautocrlf = false\n' +
+      '[receive]\n\tdenyNonFastForwards = true\n\tdenyDeletes = true\n[uploadpack]\n\tallowFilter = true\n';
     await fsp.writeFile(path.join(gitdir, 'config'), cfg, 'utf8');
     return gitdir;
   }
 
-  public async resolveRef(
-    repoId: string,
-    ref: string = MAIN_REF,
-  ): Promise<string | null> {
+  public async resolveRef(repoId: string, ref: string = MAIN_REF): Promise<string | null> {
     try {
       return await isoGit.resolveRef({ fs, gitdir: this.bareDir(repoId), ref });
-    } catch {
+    } catch (err: unknown) {
+      void err;
       return null;
     }
   }
@@ -226,34 +212,20 @@ export class RepoAdapter {
   }
 
   public async deleteRef(repoId: string, ref: string): Promise<void> {
-    await isoGit
-      .deleteRef({ fs, gitdir: this.bareDir(repoId), ref })
-      .catch(() => undefined);
+    await isoGit.deleteRef({ fs, gitdir: this.bareDir(repoId), ref }).catch(() => undefined);
   }
 
   public async setMainRef(repoId: string, oid: string | null): Promise<void> {
     const gitdir = this.bareDir(repoId);
     if (!oid) {
-      await isoGit
-        .deleteRef({ fs, gitdir, ref: MAIN_REF })
-        .catch(() => undefined);
+      await isoGit.deleteRef({ fs, gitdir, ref: MAIN_REF }).catch(() => undefined);
       this.merkleCache.delete(repoId);
       return;
     }
-    await isoGit.writeRef({
-      fs,
-      gitdir,
-      ref: MAIN_REF,
-      value: oid,
-      force: true,
-    });
+    await isoGit.writeRef({ fs, gitdir, ref: MAIN_REF, value: oid, force: true });
   }
 
-  public async isAncestor(
-    repoId: string,
-    ancestor: string,
-    descendant: string,
-  ): Promise<boolean> {
+  public async isAncestor(repoId: string, ancestor: string, descendant: string): Promise<boolean> {
     if (ancestor === descendant) return true;
     try {
       return await isoGit.isDescendent({
@@ -263,7 +235,8 @@ export class RepoAdapter {
         ancestor,
         cache: this.getIdxCache(repoId),
       });
-    } catch {
+    } catch (err: unknown) {
+      void err;
       return false;
     }
   }
@@ -273,51 +246,69 @@ export class RepoAdapter {
     files: BlobEntry[],
     message: string,
     author?: Partial<GitAuthor>,
-  ): Promise<{ headOid: string; treeOid: string }> {
+  ): Promise<{ headOid: string; treeOid: string; oidsByRepoPath: Map<string, string> }> {
     const gitdir = await this.ensureBare(repoId);
     const cache = this.getIdxCache(repoId);
     const parentOid = await this.resolveRef(repoId);
 
     let parentTree: string | null = null;
     if (parentOid) {
-      const parent = await isoGit
-        .readCommit({ fs, gitdir, oid: parentOid, cache })
-        .catch(() => null);
+      const parent = await isoGit.readCommit({ fs, gitdir, oid: parentOid, cache }).catch(() => null);
       parentTree = parent?.commit.tree ?? null;
     }
 
     const prev = this.merkleCache.get(repoId);
     const nextBlobs = new Map<string, string>();
+    const oidsByRepoPath = new Map<string, string>();
     const root = new DirNode();
+    const inflightByHash = new Map<string, Promise<string>>();
 
-    for (const file of files) {
-      const hash =
-        file.sha256 ?? createHash('sha256').update(file.content).digest('hex');
+    const resolvedFiles = await mapWithConcurrency(
+      files,
+      16,
+      async (file): Promise<{ file: BlobEntry; hash?: string; oid?: string }> => {
+        let oid = file.oid;
+        const hash =
+          file.sha256 ??
+          (file.content ? createHash('sha256').update(file.content).digest('hex') : undefined);
 
-      let oid = prev?.blobsByHash.get(hash);
-      if (oid) {
-        const exists = await isoGit
-          .readObject({ fs, gitdir, oid, format: 'deflated', cache })
-          .then(() => true)
-          .catch(() => false);
-        if (!exists) oid = undefined;
-      }
-      if (!oid) {
-        oid = await isoGit.writeBlob({ fs, gitdir, blob: file.content });
-      }
-      nextBlobs.set(hash, oid);
+        if (!oid && hash) oid = prev?.blobsByHash.get(hash);
+        if (oid) {
+          const exists = await isoGit
+            .readObject({ fs, gitdir, oid, format: 'deflated', cache })
+            .then(() => true)
+            .catch(() => false);
+          if (!exists) oid = undefined;
+        }
+        if (!oid) {
+          if (!file.content) return { file, hash };
+          if (hash) {
+            let pending = inflightByHash.get(hash);
+            if (!pending) {
+              pending = isoGit.writeBlob({ fs, gitdir, blob: file.content });
+              inflightByHash.set(hash, pending);
+            }
+            oid = await pending;
+          } else {
+            oid = await isoGit.writeBlob({ fs, gitdir, blob: file.content });
+          }
+        }
+        return { file, hash, oid };
+      },
+    );
+
+    for (const { file, hash, oid } of resolvedFiles) {
+      if (!oid) continue;
+      if (hash) nextBlobs.set(hash, oid);
+      oidsByRepoPath.set(file.path.repo, oid);
       root.insert(file.path.segments, oid);
     }
 
     const treeOid = await root.writeToGit(gitdir);
 
     if (parentOid && parentTree === treeOid) {
-      this.merkleCache.set(repoId, {
-        headOid: parentOid,
-        treeOid,
-        blobsByHash: nextBlobs,
-      });
-      return { headOid: parentOid, treeOid };
+      this.merkleCache.set(repoId, { headOid: parentOid, treeOid, blobsByHash: nextBlobs });
+      return { headOid: parentOid, treeOid, oidsByRepoPath };
     }
 
     const who = {
@@ -340,12 +331,8 @@ export class RepoAdapter {
     });
 
     await this.setMainRef(repoId, headOid);
-    this.merkleCache.set(repoId, {
-      headOid,
-      treeOid,
-      blobsByHash: nextBlobs,
-    });
-    return { headOid, treeOid };
+    this.merkleCache.set(repoId, { headOid, treeOid, blobsByHash: nextBlobs });
+    return { headOid, treeOid, oidsByRepoPath };
   }
 
   public recordPush(repoId: string, headOid: string, treeOid: string): void {
@@ -365,22 +352,11 @@ export class RepoAdapter {
     const gitdir = this.bareDir(repoId);
     const cache = this.getIdxCache(repoId);
 
-    const nextCommit = await isoGit.readCommit({
-      fs,
-      gitdir,
-      oid: newSha,
-      cache,
-    });
+    const nextCommit = await isoGit.readCommit({ fs, gitdir, oid: newSha, cache });
     const newTree = nextCommit.commit.tree;
-
     let oldTree: string | null = null;
     if (oldSha) {
-      const prevCommit = await isoGit.readCommit({
-        fs,
-        gitdir,
-        oid: oldSha,
-        cache,
-      });
+      const prevCommit = await isoGit.readCommit({ fs, gitdir, oid: oldSha, cache });
       oldTree = prevCommit.commit.tree;
     }
 
@@ -498,29 +474,39 @@ export class RepoAdapter {
       ...changes.filter((c) => c.status !== 'D'),
     ];
 
-    // Phase 3: Read blobs & run Chain of Responsibility blob guards
+    // Phase 3: Read blobs with bounded concurrency (8) & run Chain of Responsibility blob guards
+    const loadedEntries = await mapWithConcurrency(
+      ordered,
+      DIFF_BLOB_CONCURRENCY,
+      async (item): Promise<DiffEntry> => {
+        if (item.status === 'D') return item;
+        const { blob } = await isoGit.readBlob({
+          fs,
+          gitdir,
+          oid: item.oid!,
+          cache,
+        });
+        const content = Buffer.from(
+          blob.buffer,
+          blob.byteOffset,
+          blob.byteLength,
+        );
+        return { ...item, content };
+      },
+    );
+
     const entries: DiffEntry[] = [];
     let totalBytes = 0;
-
-    for (const item of ordered) {
-      if (item.status === 'D') {
-        entries.push(item);
-        continue;
+    for (const entry of loadedEntries) {
+      if (entry.content) {
+        totalBytes += entry.content.length;
+        runBlobGuards({
+          path: entry.path,
+          content: entry.content,
+          cumulativeBytes: totalBytes,
+        });
       }
-      const { blob } = await isoGit.readBlob({
-        fs,
-        gitdir,
-        oid: item.oid!,
-        cache,
-      });
-      const content = Buffer.from(
-        blob.buffer,
-        blob.byteOffset,
-        blob.byteLength,
-      );
-      totalBytes += content.length;
-      runBlobGuards({ path: item.path, content, cumulativeBytes: totalBytes });
-      entries.push({ ...item, content });
+      entries.push(entry);
     }
 
     return {

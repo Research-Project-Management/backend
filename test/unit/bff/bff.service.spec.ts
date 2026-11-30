@@ -6,9 +6,9 @@ import { BffService } from '@/modules/bff/bff.service';
 import type { EditorBootstrapService } from '@/modules/pages';
 import type { ChatService } from '@/modules/project/chat/services/chat.service';
 import type { ProjectChannelService } from '@/modules/project/chat/services/project-channel.service';
-import type { CoreService } from '@/modules/project/core/core.service';
-import type { OverviewService } from '@/modules/project/overview/overview.service';
-import type { YourWorkService } from '@/modules/project/your-work/your-work.service';
+import type { CoreService } from '@/modules/project/project/core/core.service';
+import type { OverviewService } from '@/modules/project/insight/overview/overview.service';
+import type { YourWorkService } from '@/modules/project/personal/your-work/your-work.service';
 
 describe('BffService Seam', () => {
   let service: BffService;

@@ -16,7 +16,7 @@ import {
   type ReviewRoundInfo,
 } from '@/modules/pages/docstore';
 import { PageService } from '@/modules/pages/page';
-import { Role } from '@/modules/project/access';
+import { Role } from '@/modules/project/project/access';
 import { assertReviewTransitionAllowed } from '../domain/review.policy';
 import { UpdateReviewStatusDto } from '../dto/status.dto';
 import { REVIEW_EVENTS, emitReviewEvent } from '../review.events';

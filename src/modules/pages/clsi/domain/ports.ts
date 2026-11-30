@@ -156,6 +156,8 @@ export interface DiscoveredOutputFile {
 export interface EngineRunOptions {
   cwd: string;
   mainFile: string;
+  jobname?: string;
+  latexmkrcFile?: string;
   timeoutMs?: number;
   stopOnFirstError?: boolean;
   draft?: boolean;
@@ -177,6 +179,8 @@ export interface EngineRunResult {
   pdfGenerated: boolean;
   synctexGenerated: boolean;
   timedOut?: boolean;
+  aborted?: boolean;
+  killed?: boolean;
   shellEscapeAdvisories?: string[];
 }
 
@@ -226,10 +230,12 @@ export interface AuxFileInfo {
 }
 
 export interface BuildStateRecord {
+  inProgress?: boolean;
   success: boolean;
   mainFile: string;
   engine: string;
   draft: boolean;
+  targetSlot?: string;
   timestamp: number;
 }
 

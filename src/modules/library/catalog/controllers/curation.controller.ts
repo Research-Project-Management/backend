@@ -22,7 +22,7 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CollectionsService } from '@/modules/library/catalog/services/collections.service';
 import { CollectionDeleteStrategy } from '@/modules/library/catalog/types/catalog.types';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 import {
   normalizeProjectSpaceId,
   INGESTION_FACADE,

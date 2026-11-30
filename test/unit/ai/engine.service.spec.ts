@@ -431,10 +431,12 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
       ]);
       expect(completedResult?.cancelled).toBe(false);
 
-      const hangingStream = new ReadableStream<Uint8Array>({
+      let streamCtrl: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const resumableStream = new ReadableStream<Uint8Array>({
         start(ctrl) {
+          streamCtrl = ctrl;
           ctrl.enqueue(
-            Buffer.from('event: text.delta\ndata: {"delta":"Partial"}\n\n'),
+            Buffer.from('event: text.delta\ndata: {"delta":"Part1-"}\n\n'),
           );
         },
       });
@@ -444,30 +446,47 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
         .mockResolvedValue(undefined);
       jest
         .spyOn(global, 'fetch')
-        .mockResolvedValue(new Response(hangingStream, { status: 200 }));
+        .mockResolvedValue(new Response(resumableStream, { status: 200 }));
 
-      const cancelRes = createMockRawResponse();
-      const cancelReply = fromPartial<FastifyReply>({
+      let detachedCompleted: StreamCompletionResult | undefined;
+      const detachedRes = createMockRawResponse();
+      const detachedReply = fromPartial<FastifyReply>({
         hijack: jest.fn(),
         getHeaders: jest.fn(() => ({})),
         request: { headers: {} },
-        raw: fromPartial<FastifyReply['raw']>(cancelRes),
+        raw: fromPartial<FastifyReply['raw']>(detachedRes),
       });
 
       const streamPromise = engine.chatStream(
         {
           messages: [{ role: 'user', content: 'Long run' }],
           space_id: 'sp-1',
-          chat_id: 'chat-cancel-1',
+          chat_id: 'chat-detach-1',
         },
-        cancelReply,
+        detachedReply,
+        {
+          onComplete: (result) => {
+            detachedCompleted = result;
+          },
+        },
       );
 
       await new Promise((r) => setTimeout(r, 20));
-      cancelRes.emit('close');
+      // Simulate browser F5 closing the HTTP socket mid-stream
+      detachedRes.emit('close');
+      streamCtrl!.enqueue(
+        Buffer.from('event: text.delta\ndata: {"delta":"Part2"}\n\n'),
+      );
+      streamCtrl!.enqueue(
+        Buffer.from('event: run.finished\ndata: {"route":"direct"}\n\n'),
+      );
+      streamCtrl!.close();
       await streamPromise;
 
-      expect(cancelSpy).toHaveBeenCalledWith('sp-1', 'chat-cancel-1');
+      // Upstream run is NOT cancelled on F5; backend drains and persists full response
+      expect(cancelSpy).not.toHaveBeenCalled();
+      expect(detachedCompleted?.content).toBe('Part1-Part2');
+      expect(detachedCompleted?.cancelled).toBe(false);
     });
 
     it('falls back to INTERNAL_API_KEY when AI_INTERNAL_API_KEY is empty and omits HTTP/2-forbidden SSE headers', async () => {

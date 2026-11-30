@@ -7,13 +7,6 @@ import { randomUUID } from 'crypto';
 import { CitationKeyVo, AuthorListVo } from './value-objects.domain';
 import { toBibtexValue } from './bibtex-formatter.domain';
 
-/**
- * How field values should be treated when serializing:
- * - 'latex' (default): values are already valid BibTeX/LaTeX (e.g. parsed from a .bib file)
- *   and are emitted verbatim to avoid double escaping.
- * - 'plain': values are plain text from external metadata (CrossRef/arXiv/DB) and are
- *   escaped + case-protected via toBibtexValue().
- */
 export type BibValueFormat = 'latex' | 'plain';
 
 export interface BibEntryProps {
@@ -23,6 +16,7 @@ export interface BibEntryProps {
   fields: Record<string, string>;
   rawBibtex?: string;
   valueFormat?: BibValueFormat;
+  isGeneratedKey?: boolean;
 }
 
 export class BibEntry {
@@ -37,6 +31,7 @@ export class BibEntry {
   public readonly journal?: string;
   public readonly doi?: string;
   public readonly valueFormat: BibValueFormat;
+  public readonly isGeneratedKey: boolean;
 
   constructor(props: BibEntryProps) {
     this._id = props.id;
@@ -46,6 +41,7 @@ export class BibEntry {
         : CitationKeyVo.create(props.key);
     this.entryType = props.entryType.trim().toLowerCase();
     this.valueFormat = props.valueFormat ?? 'latex';
+    this.isGeneratedKey = Boolean(props.isGeneratedKey);
 
     const normalizedFields = new Map<string, string>();
     for (const [k, v] of Object.entries(props.fields)) {
@@ -81,6 +77,24 @@ export class BibEntry {
       this._rawBibtex = this.generateBibtex();
     }
     return this._rawBibtex;
+  }
+
+  public withKey(nextKey: string | CitationKeyVo): BibEntry {
+    const keyVo =
+      nextKey instanceof CitationKeyVo ? nextKey : CitationKeyVo.create(nextKey);
+    if (keyVo.value === this.key.value) return this;
+    const fieldsObj: Record<string, string> = {};
+    for (const [k, v] of this.fields.entries()) {
+      fieldsObj[k] = v;
+    }
+    return new BibEntry({
+      id: this._id,
+      key: keyVo,
+      entryType: this.entryType,
+      fields: fieldsObj,
+      valueFormat: this.valueFormat,
+      isGeneratedKey: this.isGeneratedKey,
+    });
   }
 
   public getFieldValue(fieldName: string): string | undefined {
@@ -163,11 +177,6 @@ export function matchesCitationQuery(
   return entry.authors.some((a) => a.toLowerCase().includes(term));
 }
 
-/**
- * citations/domain/entities/bibliography-file.entity.ts
- * Entity modeling an entire parsed .bib file inside a page workspace.
- */
-
 export interface BibliographyFileProps {
   path: string;
   entries: BibEntry[];
@@ -184,7 +193,6 @@ export class BibliographyFile {
     this.entries = Object.freeze([...props.entries]);
     this.totalCount = this.entries.length;
 
-    // Detect duplicate keys within this file
     const seen = new Set<string>();
     const dupes = new Set<string>();
     for (const e of this.entries) {

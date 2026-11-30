@@ -10,12 +10,12 @@
  */
 
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { CoreService } from '@/modules/project/core/core.service';
-import type { EnrichedProject } from '@/modules/project/core/types/project.type';
-import { OverviewService } from '@/modules/project/overview/overview.service';
-import type { ProjectOverviewResponseDto } from '@/modules/project/overview/dto/project-overview-response.dto';
-import { YourWorkService } from '@/modules/project/your-work/your-work.service';
-import type { YourWorkSummaryDto } from '@/modules/project/your-work/dto/your-work.dto';
+import { CoreService } from '@/modules/project/project/core/core.service';
+import type { EnrichedProject } from '@/modules/project/project/core/types/project.type';
+import { OverviewService } from '@/modules/project/insight/overview/overview.service';
+import type { ProjectOverviewResponseDto } from '@/modules/project/insight/overview/dto/project-overview-response.dto';
+import { YourWorkService } from '@/modules/project/personal/your-work/your-work.service';
+import type { YourWorkSummaryDto } from '@/modules/project/personal/your-work/dto/your-work.dto';
 import { ChatService } from '@/modules/project/chat/services/chat.service';
 import { ProjectChannelService } from '@/modules/project/chat/services/project-channel.service';
 import {

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -42,12 +43,17 @@ export class EngineHttpService {
   getInternalHeaders(
     traceId?: string,
     delegationToken?: string,
+    userId?: string,
   ): Record<string, string> {
     const headers: Record<string, string> = {
       'X-Trace-Id': traceId?.trim() || crypto.randomUUID(),
     };
     if (this.internalApiKey) {
       headers['X-Internal-Key'] = this.internalApiKey;
+    }
+    const cleanUserId = userId?.trim();
+    if (cleanUserId) {
+      headers['X-User-Id'] = cleanUserId;
     }
     const cleanToken = delegationToken?.trim();
     if (cleanToken) {
@@ -61,18 +67,25 @@ export class EngineHttpService {
   async requestJson<T>(
     path: string,
     options: {
-      method?: 'GET' | 'POST' | 'DELETE';
+      method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
       body?: unknown;
       timeoutMs?: number;
       traceId?: string;
       delegationToken?: string;
+      userId?: string;
+      extraHeaders?: Record<string, string>;
       skipCircuitBreaker?: boolean;
     } = {},
   ): Promise<T> {
     const method = options.method ?? 'GET';
     const timeoutMs = options.timeoutMs ?? AI_ENGINE_TIMEOUTS_MS.DEFAULT;
     const headers: Record<string, string> = {
-      ...this.getInternalHeaders(options.traceId, options.delegationToken),
+      ...this.getInternalHeaders(
+        options.traceId,
+        options.delegationToken,
+        options.userId,
+      ),
+      ...(options.extraHeaders ?? {}),
     };
     let requestBody: BodyInit | undefined;
 
@@ -99,6 +112,26 @@ export class EngineHttpService {
     return jsonRes.value as T;
   }
 
+  async openGetStream(
+    path: string,
+    signal: AbortSignal,
+    traceId?: string,
+    extraHeaders?: Record<string, string>,
+    connectTimeoutMs: number = AI_ENGINE_TIMEOUTS_MS.STREAM_CONNECT,
+  ): Promise<Response> {
+    return this.openSseConnection({
+      path,
+      method: 'GET',
+      headers: {
+        ...this.getInternalHeaders(traceId),
+        Accept: 'text/event-stream',
+        ...(extraHeaders ?? {}),
+      },
+      signal,
+      connectTimeoutMs,
+    });
+  }
+
   async openStream(
     path: string,
     body: unknown,
@@ -106,26 +139,50 @@ export class EngineHttpService {
     traceId?: string,
     delegationToken?: string,
     connectTimeoutMs: number = AI_ENGINE_TIMEOUTS_MS.STREAM_CONNECT,
+    userId?: string,
   ): Promise<Response> {
+    return this.openSseConnection({
+      path,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...this.getInternalHeaders(traceId, delegationToken, userId),
+      },
+      body: JSON.stringify(body),
+      signal,
+      isStream: true,
+      connectTimeoutMs,
+    });
+  }
+
+  private async openSseConnection(params: {
+    path: string;
+    method: 'GET' | 'POST';
+    headers: Record<string, string>;
+    body?: string;
+    signal: AbortSignal;
+    isStream?: boolean;
+    connectTimeoutMs: number;
+  }): Promise<Response> {
     const connectController = new AbortController();
     const connectTimer = setTimeout(() => {
       connectController.abort(new Error('AI stream connection timed out'));
-    }, connectTimeoutMs);
+    }, params.connectTimeoutMs);
     connectTimer.unref?.();
 
-    const combinedSignal = AbortSignal.any([signal, connectController.signal]);
+    const combinedSignal = AbortSignal.any([
+      params.signal,
+      connectController.signal,
+    ]);
     try {
       return await this.executeFetch({
-        path,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream',
-          ...this.getInternalHeaders(traceId, delegationToken),
-        },
-        body: JSON.stringify(body),
+        path: params.path,
+        method: params.method,
+        headers: params.headers,
+        body: params.body,
         signal: combinedSignal,
-        isStream: true,
+        isStream: params.isStream,
       });
     } finally {
       clearTimeout(connectTimer);
@@ -134,7 +191,7 @@ export class EngineHttpService {
 
   private async executeFetch(params: {
     path: string;
-    method: 'GET' | 'POST' | 'DELETE';
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE';
     headers: Record<string, string>;
     body?: BodyInit;
     signal: AbortSignal;
@@ -177,7 +234,11 @@ export class EngineHttpService {
     if (!response.ok) {
       const detail = await this.extractErrorDetail(response);
       if (response.status >= 500) {
-        if (!skipCircuitBreaker) {
+        const isTenantBulkhead =
+          response.status === 503 &&
+          (detail.includes('space_concurrency_limit') ||
+            detail.includes('server_overloaded'));
+        if (!skipCircuitBreaker && !isTenantBulkhead) {
           this.circuitBreaker.recordFailure(detail);
         }
         const label = isStream ? 'AI stream' : 'AI service';
@@ -220,6 +281,8 @@ export class EngineHttpService {
         return new ForbiddenException(detail);
       case 404:
         return new NotFoundException(detail);
+      case 409:
+        return new ConflictException(detail);
       case 422:
         return new UnprocessableEntityException(detail);
       case 429:

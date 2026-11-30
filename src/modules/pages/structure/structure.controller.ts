@@ -33,7 +33,7 @@ import {
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { StructureService } from './structure.service';
 import {
   CreateNodeDto,

@@ -489,7 +489,7 @@ export const formatWorkItem = (
   };
 };
 
-import { deriveProjectPrefix } from '@/modules/project/core/utils/identifier.util';
+import { deriveProjectPrefix } from '@/modules/project/project/core/utils/identifier.util';
 
 export function calculateWorkItemAnalytics(items: unknown[]) {
   const byStateGroup: Record<string, number> = {

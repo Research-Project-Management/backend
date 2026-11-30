@@ -7,10 +7,7 @@
  * 4) Deterministic Hard Cap with accurate DiagnosticsSummary
  */
 
-import type {
-  CompilerDiagnostic,
-  DiagnosticsSummary,
-} from '../ports';
+import type { CompilerDiagnostic, DiagnosticsSummary } from '../ports';
 import {
   CASCADE_SUPPRESSION_MAP,
   FATAL_CASCADE_PATTERNS,

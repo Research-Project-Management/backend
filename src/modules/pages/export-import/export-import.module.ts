@@ -11,6 +11,7 @@ import { ZipAdapter } from './adapters/zip.adapter';
 import { PandocAdapter } from './adapters/pandoc.adapter';
 import { PageArchiveAggregatorAdapter } from './adapters/collector.adapter';
 import { PageArchiveHydratorAdapter } from './adapters/hydrator.adapter';
+import { PageProvisioningRepository } from './repositories/page-provisioning.repository';
 
 import { ExportService } from './services/export.service';
 import { ImportService } from './services/import.service';
@@ -31,6 +32,7 @@ import { ExportImportController } from './export-import.controller';
   providers: [
     ZipAdapter,
     PandocAdapter,
+    PageProvisioningRepository,
     PageArchiveAggregatorAdapter,
     PageArchiveHydratorAdapter,
     ExportService,

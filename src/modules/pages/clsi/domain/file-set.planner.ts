@@ -9,15 +9,16 @@ import { TexEngineDetector } from './compile.policy';
 import { SafePath } from './path.policy';
 import type { CompileValidationIssue } from './ports';
 
-type FileSource =
+export type FileSource =
   | {
       kind: 'db';
       docId: string;
       token: string;
       sizeBytes: number;
       inStorage: boolean;
+      hash?: string | null;
     }
-  | { kind: 'inline'; content: string; token: string };
+  | { kind: 'inline'; content: string; token: string; hash: string };
 
 interface ManifestNode {
   id: string;
@@ -34,6 +35,7 @@ interface ManifestDoc {
   path: string | null;
   rev: number;
   sizeBytes: number;
+  hash?: string | null;
   updatedAt: Date;
   inStorage?: boolean;
 }
@@ -62,6 +64,8 @@ export interface PlannedFileSet {
   fingerprint: string;
   /** True when the entry file is known to have content. */
   hasMainContent: boolean;
+  /** Pre-known content hashes keyed by normalized relative path for O(1) scratch sync. */
+  fileHashes?: Record<string, string>;
   /** Duplicate normalized virtual tree paths detected during planning. */
   conflictedPaths?: string[];
   /** Cached metadata from DB planning to avoid redundant DB queries during hydration/snapshots. */
@@ -78,17 +82,22 @@ const sha256 = (s: string) =>
 
 const sanitizeRelativePath = SafePath.normalizeRelPath;
 
-const inlineSource = (content: string): FileSource => ({
-  kind: 'inline',
-  content,
-  token: `i:${sha256(content)}`,
-});
+const inlineSource = (content: string): FileSource => {
+  const hash = sha256(content);
+  return {
+    kind: 'inline',
+    content,
+    token: `i:${hash}`,
+    hash,
+  };
+};
 
 const dbSource = (doc: ManifestDoc): FileSource => ({
   kind: 'db',
   docId: doc.id,
   sizeBytes: doc.sizeBytes,
   inStorage: !!doc.inStorage,
+  ...(doc.hash ? { hash: doc.hash } : {}),
   token: `d:${doc.id}:${doc.rev}:${doc.updatedAt.getTime()}:${doc.sizeBytes}`,
 });
 
@@ -242,6 +251,13 @@ export function planDbFileSet(input: FileSetInput): PlannedFileSet {
     files.set(mainFile, inlineSource(source));
   }
 
+  const fileHashes: Record<string, string> = {};
+  for (const [cleanPath, src] of files.entries()) {
+    if (src.hash) {
+      fileHashes[cleanPath] = src.hash;
+    }
+  }
+
   const binaryTokens = new Map<string, string>();
   for (const bf of input.binaryFiles || []) {
     const cleanPath =
@@ -251,6 +267,9 @@ export function planDbFileSet(input: FileSetInput): PlannedFileSet {
         cleanPath,
         `f:${bf.id}:${bf.hash || ''}:${bf.sizeBytes}:${bf.updatedAt?.getTime() ?? 0}`,
       );
+      if (bf.hash) {
+        fileHashes[cleanPath] = bf.hash;
+      }
     }
   }
 
@@ -259,6 +278,7 @@ export function planDbFileSet(input: FileSetInput): PlannedFileSet {
     files,
     fingerprint: fingerprintFileSet(files, binaryTokens),
     hasMainContent: !isEmpty(files.get(mainFile)),
+    fileHashes,
     ...(conflictedPaths.size > 0
       ? { conflictedPaths: Array.from(conflictedPaths) }
       : {}),
@@ -382,11 +402,18 @@ export function planInlineFileSet(input: {
   if (input.source && isEmpty(files.get(cleanMain))) {
     files.set(cleanMain, inlineSource(input.source));
   }
+  const fileHashes: Record<string, string> = {};
+  for (const [cleanPath, src] of files.entries()) {
+    if (src.hash) {
+      fileHashes[cleanPath] = src.hash;
+    }
+  }
   return {
     mainFile: cleanMain,
     files,
     fingerprint: fingerprintFileSet(files),
     hasMainContent: !isEmpty(files.get(cleanMain)),
+    fileHashes,
   };
 }
 

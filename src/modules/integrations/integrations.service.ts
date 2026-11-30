@@ -536,20 +536,25 @@ export class IntegrationsService {
     lines: string[],
     version: number,
   ): Promise<void> {
+    const policy = {
+      mode: 'overwrite',
+      reason: 'integration-sync',
+    } as const;
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
         type: 'manuscript.document.mutated',
         projectId: spaceId,
         docId,
         lines,
+        policy,
         version,
-        source: 'citations',
+        source: 'integration-sync',
         occurredAt: Date.now(),
       });
     } else {
       await this.liveCollab
-        ?.applyExternalText(spaceId, docId, lines.join('\n'))
-        .catch(() => {});
+        ?.applyExternalText(spaceId, docId, lines.join('\n'), policy)
+        .catch(() => false);
     }
   }
 

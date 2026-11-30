@@ -30,7 +30,7 @@ import {
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import { CitationsService } from './services/citations.service';

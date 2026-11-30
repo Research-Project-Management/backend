@@ -32,6 +32,7 @@ import {
 } from '../dto/query.dto';
 import { ChatService } from '../services/chat.service';
 import { SessionService } from '../services/session.service';
+import { ThreadService } from '../services/thread.service';
 
 @ApiTags('AI - Chat')
 @ApiBearerAuth('JWT-auth')
@@ -40,6 +41,7 @@ import { SessionService } from '../services/session.service';
 export class ChatController {
   constructor(
     private readonly chatService: ChatService,
+    private readonly threadService: ThreadService,
     private readonly sessionService: SessionService,
     @Inject(AI_ENGINE_PORT)
     private readonly engine: IAiEnginePort,
@@ -122,6 +124,36 @@ export class ChatController {
     return this.chatService.resumeSync(userId, dto, authorization);
   }
 
+  @Get('chat/:chatId/state')
+  @ApiOperation({ summary: 'Get active run state and sequence cursor for an AI chat thread' })
+  async getThreadState(
+    @CurrentUser('id') userId: string,
+    @Param('chatId') chatId: string,
+    @Query('spaceId') spaceId?: string,
+  ) {
+    return this.threadService.getThreadState(userId, chatId, spaceId);
+  }
+
+  @Get('chat/:chatId/events')
+  @BypassEnvelope()
+  @ApiOperation({ summary: 'Attach to an active or recently settled AI run stream via SSE' })
+  async followEvents(
+    @CurrentUser('id') userId: string,
+    @Param('chatId') chatId: string,
+    @Res() reply: FastifyReply,
+    @Query('spaceId') spaceId?: string,
+    @Query('afterSeq') afterSeq?: string,
+    @Headers('last-event-id') lastEventId?: string,
+  ) {
+    const parsedAfter =
+      afterSeq && /^\d+$/.test(afterSeq) ? Number.parseInt(afterSeq, 10) : 0;
+    return this.threadService.followEvents(userId, chatId, reply, {
+      spaceId,
+      afterSeq: parsedAfter,
+      lastEventId,
+    });
+  }
+
   @Post('chat/:chatId/cancel')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel an active AI generation stream' })
@@ -130,7 +162,7 @@ export class ChatController {
     @Param('chatId') chatId: string,
     @Query('spaceId') spaceId?: string,
   ) {
-    return this.chatService.cancel(userId, chatId, spaceId);
+    return this.threadService.cancel(userId, chatId, spaceId);
   }
 
   @Post('turns/:traceId/revert')
@@ -143,7 +175,7 @@ export class ChatController {
     @Body() dto?: RevertTurnDto,
     @Headers('authorization') authorization?: string,
   ) {
-    return this.chatService.revertTurn(
+    return this.threadService.revertTurn(
       userId,
       traceId,
       spaceId,
@@ -163,7 +195,7 @@ export class ChatController {
     const parsedLimit = limit
       ? Math.min(100, Math.max(1, Number(limit) || 20))
       : undefined;
-    return this.chatService.listCheckpoints(
+    return this.threadService.listCheckpoints(
       userId,
       chatId,
       spaceId,
@@ -184,7 +216,7 @@ export class ChatController {
     @Query('spaceId') spaceId?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    return this.chatService.rewindThread(
+    return this.threadService.rewindThread(
       userId,
       chatId,
       dto.checkpointId,

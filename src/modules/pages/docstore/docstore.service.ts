@@ -5,33 +5,29 @@
  */
 
 import { Injectable, Logger, Optional, Inject } from '@nestjs/common';
-import { Readable } from 'stream';
-import * as zlib from 'zlib';
-import { promisify } from 'util';
 import { mapWithConcurrency } from '@/core';
-
-const gunzipAsync = promisify(zlib.gunzip);
-const gzipAsync = promisify(zlib.gzip);
-import { IDocPersistor, DocstoreMetrics } from './domain/doc.ports';
-import { computeContentMd5, computeDocSha256 } from './domain/doc-hasher';
-import { DocstoreRepository } from './repositories/docstore.repository';
-import { TextDoc, NoopDiffChecker } from './domain/text-doc.entity';
-import { DocRanges } from './domain/doc-range';
+import { computeDocSha256 } from './domain/doc-hasher';
+import { DocModifiedError, DocNotFoundError } from './domain/doc.errors';
+import { DocstoreMetrics, IDocPersistor } from './domain/doc.ports';
 import { LineArray } from './domain/line-array';
-import {
-  DocNotFoundError,
-  DocModifiedError,
-  Md5MismatchError,
-  NullByteDetectedError,
-} from './domain/doc.errors';
+import { NoopDiffChecker, TextDoc } from './domain/text-doc.entity';
 import {
   CreateDocDto,
-  UpdateDocDto,
-  PatchDocDto,
   DocResponseDto,
+  PatchDocDto,
+  UpdateDocDto,
 } from './dto/doc.dto';
-
-const COLD_HYDRATION_CONCURRENCY = 8;
+import { DocstoreRepository } from './repositories/docstore.repository';
+import {
+  COLD_HYDRATION_CONCURRENCY,
+  type ColdArchiveContext,
+  archiveAllProjectDocsHelper,
+  archiveSingleDocHelper,
+  buildArchiveStorageKeyHelper,
+  encodeArchivePayloadHelper,
+  hydrateColdTierDocHelper,
+  peekArchivedDocHelper,
+} from './services/doc-cold-archive.helper';
 
 export interface PeekDocResult {
   doc: TextDoc;
@@ -59,9 +55,16 @@ export class DocstoreService {
     this.docPersistor = docPersistor ?? this.resolvePersistor(docRepository);
   }
 
-  private isDocPersistor(
-    repo: unknown,
-  ): repo is IDocPersistor {
+  private get coldContext(): ColdArchiveContext {
+    return {
+      logger: this.logger,
+      docRepository: this.docRepository,
+      docPersistor: this.docPersistor,
+      inflightUnarchives: this.inflightUnarchives,
+    };
+  }
+
+  private isDocPersistor(repo: unknown): repo is IDocPersistor {
     return (
       typeof repo === 'object' &&
       repo !== null &&
@@ -71,9 +74,7 @@ export class DocstoreService {
   }
 
   private resolvePersistor(repo: unknown): IDocPersistor {
-    if (this.isDocPersistor(repo)) {
-      return repo;
-    }
+    if (this.isDocPersistor(repo)) return repo;
     throw new Error('DocstoreService requires an IDocPersistor implementation');
   }
 
@@ -82,59 +83,15 @@ export class DocstoreService {
     docId: string,
     rev: number,
   ): string {
-    return `${projectId}/${docId}-${rev}.json`;
+    return buildArchiveStorageKeyHelper(projectId, docId, rev);
   }
 
-  private async readStreamToBuffer(stream: Readable): Promise<Buffer> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
-    return Buffer.concat(chunks);
-  }
-
-  private async decodeArchivedPayload(rawBuffer: Buffer): Promise<{
-    lines: string[];
-    ranges?: DocRanges;
-  }> {
-    let jsonStr: string;
-    if (
-      rawBuffer.length >= 2 &&
-      rawBuffer[0] === 0x1f &&
-      rawBuffer[1] === 0x8b
-    ) {
-      const decompressed = await gunzipAsync(rawBuffer);
-      jsonStr = decompressed.toString('utf8');
-    } else {
-      jsonStr = rawBuffer.toString('utf8');
-    }
-    const parsed = JSON.parse(jsonStr);
-    return {
-      lines: Array.isArray(parsed.lines) ? parsed.lines : [],
-      ranges: parsed.ranges,
-    };
-  }
-
-  /**
-   * Encodes document archive payload with optional Gzip compression (> 4KB threshold)
-   * to reduce cold-tier S3 storage footprint by ~80% while remaining fast for small files.
-   */
-  public async encodeArchivePayload(payloadJson: string): Promise<{
+  public encodeArchivePayload(payloadJson: string): Promise<{
     buffer: Buffer;
     sourceMd5: string;
     compressed: boolean;
   }> {
-    const rawBuffer = Buffer.from(payloadJson, 'utf8');
-    const shouldCompress =
-      process.env.DOCSTORE_ARCHIVE_GZIP !== 'false' &&
-      rawBuffer.byteLength >= 4096;
-    const finalBuffer = shouldCompress ? await gzipAsync(rawBuffer) : rawBuffer;
-    const sourceMd5 = computeContentMd5(finalBuffer);
-    return {
-      buffer: finalBuffer,
-      sourceMd5,
-      compressed: shouldCompress,
-    };
+    return encodeArchivePayloadHelper(payloadJson);
   }
 
   public mapToDto(doc: TextDoc): DocResponseDto {
@@ -162,75 +119,17 @@ export class DocstoreService {
     options?: { includeDeleted?: boolean },
   ): Promise<TextDoc> {
     const doc = await this.docRepository.getDoc(projectId, docId);
-
     if (!doc) {
       throw new DocNotFoundError(
         `Document ${docId} not found in project ${projectId}`,
       );
     }
-
     if (doc.deleted && !options?.includeDeleted) {
       throw new DocNotFoundError(`Document ${docId} has been deleted`);
     }
-
     if (doc.inStorage && doc.storageKey) {
-      const inflightKey = `${projectId}:${docId}`;
-      const existingInflight = this.inflightUnarchives.get(inflightKey);
-      if (existingInflight) {
-        return await existingInflight;
-      }
-
-      const storageKey = doc.storageKey;
-      const unarchiveTask = (async (): Promise<TextDoc> => {
-        this.logger.log(
-          `Hydrating cold-tier document ${docId} from key ${storageKey}`,
-        );
-        const stream = await this.docPersistor.getObjectStream(storageKey);
-        const expectedMd5 =
-          await this.docPersistor.getObjectMd5Hash(storageKey);
-
-        const rawBuffer = await this.readStreamToBuffer(stream);
-        const actualMd5 = computeContentMd5(rawBuffer);
-
-        if (expectedMd5 && actualMd5 !== expectedMd5) {
-          throw new Md5MismatchError(
-            'MD5 mismatch during document unarchival',
-            {
-              key: storageKey,
-              sourceMd5: expectedMd5,
-              actualMd5,
-            },
-          );
-        }
-
-        const decoded = await this.decodeArchivedPayload(rawBuffer);
-        const lines = decoded.lines;
-        const ranges = decoded.ranges || { changes: [], comments: [] };
-
-        const unarchived = await this.docRepository.unarchiveDoc(
-          projectId,
-          docId,
-          lines,
-          ranges,
-        );
-
-        if (this.docPersistor?.deleteObject) {
-          await Promise.resolve(
-            this.docPersistor.deleteObject(storageKey),
-          ).catch(() => undefined);
-        }
-
-        return unarchived;
-      })();
-
-      this.inflightUnarchives.set(inflightKey, unarchiveTask);
-      try {
-        return await unarchiveTask;
-      } finally {
-        this.inflightUnarchives.delete(inflightKey);
-      }
+      return hydrateColdTierDocHelper(this.coldContext, projectId, doc);
     }
-
     return doc;
   }
 
@@ -239,16 +138,11 @@ export class DocstoreService {
     pageId?: string,
   ): Promise<TextDoc[]> {
     const docs = await this.docRepository.getAllDocs(projectId, pageId);
-    return await mapWithConcurrency<TextDoc, TextDoc>(
+    return mapWithConcurrency<TextDoc, TextDoc>(
       docs,
       COLD_HYDRATION_CONCURRENCY,
-      async (doc: TextDoc) => {
-        if (doc.inStorage) {
-          const peeked = await this.peekDoc(projectId, doc.id);
-          return peeked.doc;
-        }
-        return doc;
-      },
+      async (doc: TextDoc) =>
+        doc.inStorage ? (await this.peekDoc(projectId, doc.id)).doc : doc,
     );
   }
 
@@ -263,8 +157,7 @@ export class DocstoreService {
 
   public async getDocById(docId: string): Promise<DocResponseDto | null> {
     const doc = await this.docRepository.getDocById(docId);
-    if (!doc) return null;
-    return this.mapToDto(doc);
+    return doc ? this.mapToDto(doc) : null;
   }
 
   public async peekDoc(
@@ -272,45 +165,12 @@ export class DocstoreService {
     docId: string,
   ): Promise<PeekDocResult> {
     const doc = await this.docRepository.getDoc(projectId, docId);
-
     if (!doc) {
       throw new DocNotFoundError(
         `Document ${docId} not found in project ${projectId}`,
       );
     }
-
-    if (!doc.inStorage) {
-      return { doc, status: 'active' };
-    }
-
-    if (!doc.storageKey) {
-      return { doc, status: 'archived' };
-    }
-
-    const stream = await this.docPersistor.getObjectStream(doc.storageKey);
-    const rawBuffer = await this.readStreamToBuffer(stream);
-    const decoded = await this.decodeArchivedPayload(rawBuffer);
-    const lines = decoded.lines;
-
-    const peekedDoc = new TextDoc({
-      id: doc.id,
-      projectId: doc.projectId,
-      path: doc.path,
-      lines,
-      rev: doc.rev,
-      version: doc.version,
-      ranges: decoded.ranges || doc.ranges,
-      hash: doc.hash,
-      sizeBytes: doc.sizeBytes,
-      inStorage: true,
-      storageKey: doc.storageKey,
-      deleted: doc.deleted,
-      deletedAt: doc.deletedAt,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    });
-
-    return { doc: peekedDoc, status: 'archived' };
+    return peekArchivedDocHelper(this.docPersistor, doc);
   }
 
   public async getAllDocs(
@@ -349,7 +209,6 @@ export class DocstoreService {
       hash,
       tx: dto.tx,
     });
-
     return this.mapToDto(doc);
   }
 
@@ -358,11 +217,8 @@ export class DocstoreService {
     docId: string,
     dto: UpdateDocDto,
   ): Promise<UpdateDocResult> {
-    const lines = dto.lines;
-    const version = dto.version;
-    const ranges = dto.ranges;
+    const { lines, version, ranges } = dto;
     const expectedRev = dto.expectedRev ?? dto.rev;
-
     LineArray.validateLinesSize(lines);
 
     let currentDoc = await this.docRepository.getDoc(projectId, docId);
@@ -372,8 +228,6 @@ export class DocstoreService {
       );
     }
 
-    // If the document is currently archived in cold-tier storage, unarchive/hydrate it first
-    // so optimistic concurrency, diff comparison, and `inStorage = false` state stay consistent.
     if (currentDoc.inStorage && currentDoc.storageKey) {
       currentDoc = await this.getDocEntity(projectId, docId, {
         includeDeleted: true,
@@ -384,17 +238,12 @@ export class DocstoreService {
       DocstoreMetrics.recordOccConflict();
       throw new DocModifiedError(
         `Optimistic concurrency conflict on doc ${docId}: expected rev ${expectedRev} but current is ${currentDoc.rev}`,
-        {
-          docId,
-          rev: expectedRev,
-          currentRev: currentDoc.rev,
-        },
+        { docId, rev: expectedRev, currentRev: currentDoc.rev },
       );
     }
 
     const resolvedVersion =
       version !== undefined ? version : (currentDoc.version ?? 0) + 1;
-
     const diff = NoopDiffChecker.checkDiff(
       currentDoc,
       lines,
@@ -406,15 +255,10 @@ export class DocstoreService {
         `Document ${docId} lines and ranges have not changed - skipping database write`,
       );
       DocstoreMetrics.recordNoopSkip();
-      return {
-        doc: currentDoc,
-        modified: false,
-        rev: currentDoc.rev,
-      };
+      return { doc: currentDoc, modified: false, rev: currentDoc.rev };
     }
 
     const hash = computeDocSha256(lines);
-
     const { doc, modified } = await this.docRepository.updateDoc(
       projectId,
       docId,
@@ -427,12 +271,7 @@ export class DocstoreService {
         currentDoc,
       },
     );
-
-    return {
-      doc,
-      modified,
-      rev: doc.rev,
-    };
+    return { doc, modified, rev: doc.rev };
   }
 
   public async patchDoc(
@@ -460,117 +299,40 @@ export class DocstoreService {
         deleted: true,
         deletedAt: new Date(),
       });
-    } else {
-      const existing = await this.docRepository
-        .getDoc(projectId, docId)
-        .catch(() => null);
-      await this.docRepository.destroyDoc(projectId, docId);
-      if (
-        existing?.inStorage &&
-        existing.storageKey &&
-        this.docPersistor?.deleteObject
-      ) {
-        await Promise.resolve(
-          this.docPersistor.deleteObject(existing.storageKey),
-        ).catch(() => undefined);
-      }
+      return;
+    }
+
+    const existing = await this.docRepository
+      .getDoc(projectId, docId)
+      .catch(() => null);
+    await this.docRepository.destroyDoc(projectId, docId);
+    if (
+      existing?.inStorage &&
+      existing.storageKey &&
+      this.docPersistor?.deleteObject
+    ) {
+      await Promise.resolve(
+        this.docPersistor.deleteObject(existing.storageKey),
+      ).catch(() => undefined);
     }
   }
 
-  private serializeArchivePayload(doc: TextDoc): string {
-    const payload = JSON.stringify({
-      lines: doc.lines,
-      ranges: doc.ranges,
-      schema_v: 1,
-    });
-    if (payload.indexOf('\u0000') !== -1) {
-      throw new NullByteDetectedError(
-        `Null byte detected when archiving doc ${doc.id}`,
-      );
-    }
-    return payload;
-  }
-
-  private async persistArchivedPayload(
-    projectId: string,
-    doc: TextDoc,
-    payload: string,
-    clearLines: boolean,
-  ): Promise<boolean> {
-    const key = this.buildArchiveStorageKey(projectId, doc.id, doc.rev);
-    const { buffer, sourceMd5 } = await this.encodeArchivePayload(payload);
-    const stream = Readable.from(buffer);
-
-    await this.docPersistor.sendStream(key, stream, { sourceMd5 });
-    const archived = await this.docRepository.markAsArchived(
+  public archiveDoc(projectId: string, docId: string): Promise<void> {
+    return archiveSingleDocHelper(
+      this.coldContext,
       projectId,
-      doc.id,
-      key,
-      doc.rev,
-      clearLines,
+      docId,
+      (json) => this.encodeArchivePayload(json),
+      (pid, did, rev) => this.buildArchiveStorageKey(pid, did, rev),
     );
-    if (!archived) {
-      await Promise.resolve(this.docPersistor.deleteObject(key)).catch(
-        () => {},
-      );
-      this.logger.warn(
-        `Skipped marking document ${doc.id} as archived due to concurrent rev modification`,
-      );
-    }
-    return archived;
   }
 
-  public async archiveDoc(projectId: string, docId: string): Promise<void> {
-    const doc = await this.docRepository.getDoc(projectId, docId);
-    if (!doc) {
-      throw new DocNotFoundError(docId);
-    }
-    if (doc.inStorage) return;
-
-    const payload = this.serializeArchivePayload(doc);
-    const clearLines = this.docPersistor.isDurableStorageConfigured
-      ? this.docPersistor.isDurableStorageConfigured()
-      : true;
-
-    const archived = await this.persistArchivedPayload(
+  public archiveAllDocs(projectId: string): Promise<number> {
+    return archiveAllProjectDocsHelper(
+      this.coldContext,
       projectId,
-      doc,
-      payload,
-      clearLines,
+      (json) => this.encodeArchivePayload(json),
+      (pid, did, rev) => this.buildArchiveStorageKey(pid, did, rev),
     );
-    if (archived) {
-      this.logger.log(`Archived single document ${docId} to S3 cold tier`);
-    }
-  }
-
-  public async archiveAllDocs(projectId: string): Promise<number> {
-    const docs = await this.docRepository.getAllDocs(projectId);
-    const clearLines = this.docPersistor.isDurableStorageConfigured
-      ? this.docPersistor.isDurableStorageConfigured()
-      : true;
-
-    const payloads = docs
-      .filter((doc) => !doc.inStorage)
-      .map((doc) => ({ doc, payload: this.serializeArchivePayload(doc) }));
-
-    const results = await mapWithConcurrency(
-      payloads,
-      COLD_HYDRATION_CONCURRENCY,
-      async ({ doc, payload }) => {
-        const archived = await this.persistArchivedPayload(
-          projectId,
-          doc,
-          payload,
-          clearLines,
-        );
-        return archived ? 1 : 0;
-      },
-    );
-
-    const count = results.reduce<number>((sum, v) => sum + v, 0);
-    this.logger.log(
-      `Archived ${count} documents for project ${projectId} to S3 cold tier`,
-    );
-    return count;
   }
 }

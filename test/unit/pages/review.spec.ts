@@ -29,7 +29,7 @@ import {
 } from '@/modules/pages/review/mappers/review.mapper';
 import { TextRange } from '@/modules/pages/review/domain/text-range.domain';
 import { ReviewRepository } from '@/modules/pages/review/review.repository';
-import { Role } from '@/modules/project/access';
+import { Role } from '@/modules/project/project/access';
 import {
   PAGES_REALTIME_DEFAULTS,
   PagesRealtimeConfigService,

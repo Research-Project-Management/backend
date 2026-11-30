@@ -144,13 +144,20 @@ export class SnapshotService {
       }
     }
 
-    const created = await this.createSnapshot(
-      spaceId,
-      { summary, isAutomatic: true, pageId },
-      userId,
+    const saved = await this.createSnapshotDirect({
+      projectId: spaceId,
       pageId,
-    );
-    return { flushed: true, snapshot: created };
+      summary,
+      createdById: userId,
+      isAutomatic: true,
+      files: currentFiles,
+    });
+    this.realtimeService?.broadcastSnapshotCreated(spaceId, {
+      version: saved.version,
+      summary: saved.summary,
+      label: saved.labels.length > 0 ? saved.labels[0].label : null,
+    });
+    return { flushed: true, snapshot: this.toDetailDto(saved) };
   }
 
   private areFileMapsIdentical(
@@ -259,6 +266,7 @@ export class SnapshotService {
     createdById?: string | null;
     isAutomatic?: boolean;
     label?: string | null;
+    files?: Map<string, FileSnapshotVo>;
   }): Promise<Snapshot> {
     const {
       projectId,
@@ -267,6 +275,7 @@ export class SnapshotService {
       createdById,
       isAutomatic = false,
       label,
+      files: precollectedFiles,
     } = input;
 
     if (label && label.trim()) {
@@ -280,7 +289,9 @@ export class SnapshotService {
       }
     }
 
-    const files = await this.collector.collectCurrentState(projectId, pageId);
+    const files =
+      precollectedFiles ??
+      (await this.collector.collectCurrentState(projectId, pageId));
     const maxAttempts = 3;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {

@@ -32,6 +32,12 @@ export {
   StaleAnchorError,
   ThreadNotFoundError,
 } from './domain/review.errors';
+export {
+  AnchorRelocator,
+  LineSpanMatcher,
+  SourceLineIndex,
+} from './domain/anchor-relocator.domain';
+export { LinePatcher } from './domain/patcher.domain';
 export { CommentsService } from './services/comments.service';
 export { SuggestionsService } from './services/suggestions.service';
 export { ReviewStatusService } from './services/status.service';

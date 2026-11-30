@@ -32,7 +32,7 @@ import {
   pickPreferredMergedState,
 } from '@/modules/library/catalog/domain/state.domain';
 import { RedisCacheService } from '@/core';
-import { AccessService, Permission } from '@/modules/project/access';
+import { AccessService, Permission } from '@/modules/project/project/access';
 import { ItemCacheCoordinator } from './item-cache.service';
 import { ReaderWriteBehindService } from './reader-write-behind.service';
 

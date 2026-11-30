@@ -110,6 +110,13 @@ export class CreateWorkItemDto {
   parentId?: string;
 
   @ApiPropertyOptional({
+    description: 'Milestone ID to assign this work item to',
+  })
+  @IsString()
+  @IsOptional()
+  milestoneId?: string | null;
+
+  @ApiPropertyOptional({
     description: 'Labels associated with the work item',
     type: [String],
   })
@@ -182,6 +189,13 @@ export class UpdateWorkItemDto {
   @IsString()
   @IsOptional()
   columnId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Milestone ID to assign this work item to (or null to unlink)',
+  })
+  @IsString()
+  @IsOptional()
+  milestoneId?: string | null;
 
   @ApiPropertyOptional({ description: 'Assignee identifier' })
   @IsString()

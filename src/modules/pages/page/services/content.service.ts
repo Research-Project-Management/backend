@@ -5,7 +5,6 @@
 
 import {
   BadRequestException,
-  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
@@ -18,11 +17,8 @@ import {
   LIVE_COLLABORATION_PORT,
   LiveCollaborationPort,
   NOOP_LIVE_COLLABORATION,
-  NodePathVo,
   PageDomainEventBus,
-  ensurePrismaFolderChain,
   getRecordSpaceId,
-  isPrismaUniqueConstraintError,
   isRecordDeleted,
   resolveActiveProjectId,
 } from '@/modules/pages/core';
@@ -34,6 +30,7 @@ import {
   ScopeRepository,
   assertExpectedVersionAndRev,
   executeDocstoreUpdateWithOcc,
+  hydratePageDocLines,
 } from '@/modules/pages/docstore';
 import { PageRepository } from '../page.repository';
 import {
@@ -41,198 +38,14 @@ import {
   type UpdatePageContentParams,
   type UpdatePageMetadataParams,
 } from '../types/page.types';
+import { applyPageMetadataAndTitleUpdates } from './page-title-sync.helper';
+
+export { applyPageMetadataAndTitleUpdates };
 export type {
   PageDocRanges,
   UpdatePageContentParams,
   UpdatePageMetadataParams,
 };
-
-const KNOWN_DOC_FILE_EXT_RE =
-  /\.(tex|rtex|rnw|bib|bst|sty|cls|tikz|pgf|ltx|def|cfg|clo|txt|md)$/i;
-
-export async function applyPageMetadataAndTitleUpdates(
-  prisma: PrismaService,
-  pageId: string,
-  record: {
-    spaceId?: string;
-    projectId?: string;
-    pageId?: string | null;
-    lastKnownPath?: string;
-    path?: string;
-    ranges: unknown;
-  },
-  body: UpdatePageMetadataParams,
-  eventEmitter?: EventEmitter2,
-): Promise<{ cleanTitle: string | undefined; existingRanges: PageDocRanges }> {
-  const recordProjectId = getRecordSpaceId(record);
-  const currentDocPath = record.lastKnownPath || record.path || 'document.tex';
-  const rawTitleTrimmed = body.title
-    ? body.title.trim().replace(/\\/g, '/')
-    : undefined;
-  const hasExplicitRootPrefix = Boolean(rawTitleTrimmed?.startsWith('/'));
-  const cleanTitle = rawTitleTrimmed
-    ? rawTitleTrimmed.replace(/^\/+|\/+$/g, '')
-    : undefined;
-
-  if (cleanTitle) {
-    let titleParsed: ReturnType<typeof NodePathVo.parse>;
-    try {
-      titleParsed = NodePathVo.parse(cleanTitle, cleanTitle);
-    } catch {
-      throw new BadRequestException(
-        `Invalid document title or path: ${cleanTitle}`,
-      );
-    }
-
-    const existingParsed = NodePathVo.parse(currentDocPath, 'document.tex');
-    const isExplicitPathChange =
-      titleParsed.segments.length > 1 || hasExplicitRootPrefix;
-
-    let isPageRootDoc =
-      existingParsed.leafName.toLowerCase() === 'main.tex' ||
-      Boolean(record.pageId && record.pageId === pageId);
-    if (!isPageRootDoc && prisma.page?.findFirst) {
-      const owningRootPage = await Promise.resolve(
-        prisma.page.findFirst({
-          where: {
-            spaceId: recordProjectId,
-            deletedAt: null,
-            OR: [{ id: pageId }, { rootDocId: pageId }],
-          },
-          select: { id: true },
-        }),
-      ).catch(() => null);
-      if (owningRootPage) {
-        isPageRootDoc = true;
-      }
-    }
-
-    // Never rename a Page's root PageNode (e.g. main.tex) when updating Page.title,
-    // and never treat dotted display titles like "Draft v1.2" as file extensions!
-    const isDisplayOnlyTitleUpdate =
-      isPageRootDoc ||
-      (!isExplicitPathChange &&
-        !KNOWN_DOC_FILE_EXT_RE.test(titleParsed.leafName) &&
-        /\.(tex|rtex|rnw)$/i.test(existingParsed.leafName));
-
-    const targetParsed = isExplicitPathChange
-      ? titleParsed
-      : existingParsed.parentPath && existingParsed.parentPath !== '/'
-        ? NodePathVo.parse(
-            `${existingParsed.parentPath}/${titleParsed.leafName}`,
-            titleParsed.leafName,
-          )
-        : titleParsed;
-
-    if (!isDisplayOnlyTitleUpdate) {
-      const runTitleSync = async (
-        db: Pick<PrismaService, 'pageDoc' | 'pageNode' | 'page'>,
-      ) => {
-        const parentId = await ensurePrismaFolderChain(
-          db,
-          recordProjectId,
-          targetParsed.folderChain,
-          record.pageId,
-        );
-        await db.pageNode?.updateMany({
-          where: {
-            spaceId: recordProjectId,
-            OR: [{ docId: pageId }, { id: pageId }],
-          },
-          data: {
-            name: targetParsed.leafName,
-            path: targetParsed.normalizedPath,
-            depth: targetParsed.depth,
-            ...(isExplicitPathChange || parentId !== null ? { parentId } : {}),
-          },
-        });
-        await db.pageDoc?.update({
-          where: { id: pageId },
-          data: { lastKnownPath: targetParsed.relativePath },
-        });
-      };
-
-      try {
-        if (typeof prisma.$transaction === 'function') {
-          await prisma.$transaction(async (tx) => {
-            const client = tx?.pageNode ? tx : prisma;
-            await runTitleSync(client);
-          });
-        } else {
-          await runTitleSync(prisma);
-        }
-        eventEmitter?.emit('pages.file-tree.change', {
-          projectId: recordProjectId,
-          change: {
-            action: 'rename',
-            node: {
-              id: pageId,
-              docId: pageId,
-              name: targetParsed.leafName,
-              path: targetParsed.normalizedPath,
-            },
-          },
-        });
-      } catch (err: unknown) {
-        if (isPrismaUniqueConstraintError(err)) {
-          throw new ConflictException(
-            `File path already exists: ${targetParsed.normalizedPath}`,
-          );
-        }
-        // Non-fatal fallback for lightweight mocks
-      }
-    }
-  }
-
-  const existingRanges = (record.ranges as PageDocRanges) || {};
-  const updatedRanges = {
-    ...existingRanges,
-    ...(body.status ? { status: body.status } : {}),
-    ...(body.description !== undefined
-      ? { description: body.description }
-      : {}),
-  };
-
-  if (body.status || body.description !== undefined) {
-    await prisma.pageDoc
-      .update({
-        where: { id: pageId },
-        data: { ranges: updatedRanges },
-      })
-      .catch(() => null);
-  }
-
-  const pageDataToUpdate: Prisma.PageUncheckedUpdateManyInput = {
-    ...(cleanTitle ? { title: cleanTitle } : {}),
-    ...(body.status ? { status: body.status } : {}),
-    ...(body.description !== undefined
-      ? { description: body.description }
-      : {}),
-    ...(body.compiler ? { compiler: body.compiler } : {}),
-    ...(body.texlive ? { texlive: body.texlive } : {}),
-    ...(body.spellLang ? { spellLang: body.spellLang } : {}),
-    ...(body.rootDocId ? { rootDocId: body.rootDocId } : {}),
-  };
-
-  if (Object.keys(pageDataToUpdate).length > 0 && prisma.page?.updateMany) {
-    const targetCanonicalPageId = record.pageId || undefined;
-    await Promise.resolve(
-      prisma.page.updateMany({
-        where: {
-          spaceId: recordProjectId,
-          OR: [
-            { id: pageId },
-            { rootDocId: pageId },
-            ...(targetCanonicalPageId ? [{ id: targetCanonicalPageId }] : []),
-          ],
-        },
-        data: pageDataToUpdate,
-      }),
-    ).catch(() => null);
-  }
-
-  return { cleanTitle, existingRanges };
-}
 
 @Injectable()
 export class PageContentService {
@@ -539,6 +352,21 @@ export class PageContentService {
       body.expectedVersion,
     );
 
+    const hasOcc =
+      body.expectedRev !== undefined || body.expectedVersion !== undefined;
+    let previousContent: string | undefined;
+    if (!record.inStorage && Array.isArray(record.lines)) {
+      previousContent = (record.lines as string[]).join('\n');
+    } else if (!record.inStorage && typeof record.lines === 'string') {
+      previousContent = record.lines;
+    } else if (hasOcc && record.inStorage) {
+      const priorLines = await hydratePageDocLines(
+        this.docstoreService,
+        record,
+      );
+      previousContent = priorLines.join('\n');
+    }
+
     let lines: string[];
     try {
       lines = body.lines
@@ -590,18 +418,23 @@ export class PageContentService {
             updatedAt: new Date().toISOString(),
           },
         });
-      } catch {
+      } catch (_err) {
         // Non-blocking real-time broadcast error ignored
       }
     }
 
     let liveSynced = false;
     if (hasNewContent && recordProjectId) {
+      const policy =
+        previousContent !== undefined
+          ? ({ mode: 'rebase', baseText: previousContent } as const)
+          : ({ mode: 'overwrite', reason: 'rest-force' } as const);
       await this.domainEventBus.publish({
         type: 'manuscript.document.mutated',
         projectId: recordProjectId,
         docId,
         lines: result.doc.lines || [''],
+        policy,
         rev: result.doc.rev,
         version: result.doc.version,
         source: 'rest-docstore',
@@ -636,7 +469,7 @@ export class PageContentService {
     authorizedProjectId?: string | { id: string } | null,
   ) {
     if (isUuid(pageId)) {
-      try {
+      await (async () => {
         const targetSpaceId = resolveActiveProjectId(authorizedProjectId);
         const directPage = targetSpaceId
           ? await this.pageRepo.findActivePageInSpace(targetSpaceId, pageId)
@@ -654,9 +487,7 @@ export class PageContentService {
         await this.pageRepo
           .updatePageThumbnail(canonicalPageId, pdfThumbnail, targetSpaceId)
           .catch(() => null);
-      } catch {
-        // Non-blocking thumbnail persistence
-      }
+      })().catch(() => null);
     }
 
     return {

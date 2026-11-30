@@ -11,33 +11,45 @@
 
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
+  type ExternalTextSyncPolicy,
   LIVE_COLLABORATION_PORT,
   LiveCollaborationPort,
   NOOP_LIVE_COLLABORATION,
 } from '../ports/live-collaboration.port';
 
-type PageMutationSource =
+type ExplicitPolicyMutationSource =
   | 'rest-docstore'
   | 'track-changes'
   | 'history-restore'
   | 'git-bridge'
   | 'search-replace'
   | 'citations'
-  | 'template-hydration'
-  | 'yjs-flush';
+  | 'integration-sync'
+  | 'template-hydration';
 
-interface PageDocumentMutatedEvent {
+export type PageMutationSource = ExplicitPolicyMutationSource | 'yjs-flush';
+
+interface PageDocumentMutatedBase {
   type: 'manuscript.document.mutated';
   projectId: string;
   docId: string;
   lines: string[];
   rev?: number;
   version?: number;
-  source: PageMutationSource;
   occurredAt: number;
 }
 
-interface PageNodesDeletedEvent {
+export type PageDocumentMutatedEvent =
+  | (PageDocumentMutatedBase & {
+      source: ExplicitPolicyMutationSource;
+      policy: ExternalTextSyncPolicy;
+    })
+  | (PageDocumentMutatedBase & {
+      source: 'yjs-flush';
+      policy?: ExternalTextSyncPolicy;
+    });
+
+export interface PageNodesDeletedEvent {
   type: 'manuscript.nodes.deleted';
   projectId: string;
   deletedDocIds: string[];
@@ -46,7 +58,7 @@ interface PageNodesDeletedEvent {
   occurredAt: number;
 }
 
-interface PageHistoryRestoredEvent {
+export interface PageHistoryRestoredEvent {
   type: 'manuscript.history.restored';
   projectId: string;
   pageId?: string;
@@ -58,8 +70,10 @@ interface PageHistoryRestoredEvent {
   occurredAt: number;
 }
 
-type PageDomainEvent =
-  PageDocumentMutatedEvent | PageNodesDeletedEvent | PageHistoryRestoredEvent;
+export type PageDomainEvent =
+  | PageDocumentMutatedEvent
+  | PageNodesDeletedEvent
+  | PageHistoryRestoredEvent;
 
 type PageDomainEventHandler<
   T extends PageDomainEvent = PageDomainEvent,
@@ -103,6 +117,7 @@ export class PageDomainEventBus {
             event.projectId,
             event.docId,
             (event.lines || ['']).join('\n'),
+            event.policy,
           );
         }
       },

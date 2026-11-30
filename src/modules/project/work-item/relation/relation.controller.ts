@@ -19,7 +19,7 @@ import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { RelationService } from './relation.service';
 import { AddRelationDto, RelationResponseDto } from './dto/relation.dto';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 
 @ApiTags('Work Item Relations')
 @ApiBearerAuth('JWT-auth')

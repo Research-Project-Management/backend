@@ -25,7 +25,7 @@ import {
   ProjectAccessGuard,
   ProjectRoles,
   ProjectRole,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { ExportsService } from '@/modules/library/citation/services/exports.service';
 
 

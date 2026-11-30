@@ -24,7 +24,7 @@ import {
 } from './dto/core.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 
 @ApiTags('Planning Work Items')
 @ApiBearerAuth('JWT-auth')

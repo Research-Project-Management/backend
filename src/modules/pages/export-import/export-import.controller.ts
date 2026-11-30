@@ -25,7 +25,7 @@ import {
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import {
   resolveActiveProjectId,
   resolvePageControllerCoordinates,
@@ -148,7 +148,8 @@ export class ExportImportController {
       explicitPageId,
       req,
     );
-    const resolvedPageId = explicitPageId || (pageId && isUuid(pageId) ? pageId : undefined);
+    const resolvedPageId =
+      explicitPageId || (pageId && isUuid(pageId) ? pageId : undefined);
     const effectiveQuery = resolvedPageId
       ? { ...query, pageId: resolvedPageId }
       : query;
@@ -180,7 +181,8 @@ export class ExportImportController {
   @Get('spaces/:spaceId/export/:format')
   @RequireRole(Role.REVIEWER)
   @ApiOperation({
-    summary: 'Export manuscript document in the specified format (tex, md, html, docx)',
+    summary:
+      'Export manuscript document in the specified format (tex, md, html, docx)',
   })
   public async exportProjectByFormat(
     @Param('spaceId') routeSpaceId: string,

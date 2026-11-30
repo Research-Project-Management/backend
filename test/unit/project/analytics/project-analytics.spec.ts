@@ -1,11 +1,11 @@
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { RedisCacheService } from '@/core';
-import { ActivityService } from '@/modules/project/activity/activity.service';
-import { AnalyticsRepository } from '@/modules/project/analytics/analytics.repository';
-import { AnalyticsService } from '@/modules/project/analytics/analytics.service';
-import { buildWorkItemTimeSeries } from '@/modules/project/analytics/domain/analytics.domain';
-import { YourWorkRepository } from '@/modules/project/your-work/your-work.repository';
-import { YourWorkService } from '@/modules/project/your-work/your-work.service';
+import { ActivityService } from '@/modules/project/insight/activity/activity.service';
+import { AnalyticsRepository } from '@/modules/project/insight/analytics/analytics.repository';
+import { AnalyticsService } from '@/modules/project/insight/analytics/analytics.service';
+import { buildWorkItemTimeSeries } from '@/modules/project/insight/analytics/domain/analytics.domain';
+import { YourWorkRepository } from '@/modules/project/personal/your-work/your-work.repository';
+import { YourWorkService } from '@/modules/project/personal/your-work/your-work.service';
 
 describe('Project Analytics & YourWork Aggregation Suite', () => {
   describe('AnalyticsService & Time Series Domain', () => {

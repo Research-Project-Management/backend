@@ -212,6 +212,49 @@ export class ProjectChannelService {
   /**
    * Delete a channel (default channel cannot be deleted).
    */
+  async updateChannel(
+    projectId: string,
+    channelId: string,
+    userId: string,
+    dto: { name?: string; topic?: string },
+  ) {
+    await this.checkProjectAdmin(projectId, userId);
+
+    const channel = await this.prisma.conversation.findUnique({
+      where: { id: channelId },
+    });
+
+    if (!channel || channel.projectId !== projectId) {
+      throw new NotFoundException('Channel not found in this project');
+    }
+
+    const nextName = dto.name !== undefined ? dto.name.trim() : undefined;
+    if (nextName !== undefined && !nextName) {
+      throw new BadRequestException('Channel name cannot be empty');
+    }
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: channelId },
+      data: {
+        ...(nextName !== undefined ? { name: nextName } : {}),
+        ...(dto.topic !== undefined ? { topic: dto.topic.trim() } : {}),
+      },
+      include: {
+        _count: { select: { members: true } },
+      },
+    });
+
+    return {
+      id: updated.id,
+      type: updated.type,
+      name: updated.name,
+      topic: updated.topic,
+      projectId: updated.projectId,
+      isDefault: updated.isDefault,
+      memberCount: updated._count?.members || 1,
+    };
+  }
+
   async deleteChannel(projectId: string, channelId: string, userId: string) {
     await this.checkProjectAdmin(projectId, userId);
 
@@ -224,9 +267,7 @@ export class ProjectChannelService {
     }
 
     if (channel.isDefault) {
-      throw new BadRequestException(
-        'Cannot delete the default #general channel',
-      );
+      throw new BadRequestException('Default #general channel cannot be deleted');
     }
 
     await this.prisma.conversation.delete({

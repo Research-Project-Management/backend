@@ -16,19 +16,107 @@ export interface LivePresenceUser {
   lastSeen: number;
 }
 
+export type ExternalTextOverwriteReason =
+  | 'history-restore'
+  | 'template-hydration'
+  | 'git-sync'
+  | 'integration-sync'
+  | 'rest-force';
+
+export type ExternalTextSyncPolicy =
+  | { readonly mode: 'rebase'; readonly baseText: string }
+  | { readonly mode: 'overwrite'; readonly reason: ExternalTextOverwriteReason };
+
+export type ApplyExternalTextOptions = ExternalTextSyncPolicy;
+
+export interface ResolvedRelativeRange {
+  startLine: number;
+  startCol: number;
+  endLine: number;
+  endCol: number;
+}
+
+export type ResolvedLineColRange = ResolvedRelativeRange;
+
+export interface RelativeRangeBatchItem {
+  readonly id: string;
+  readonly startAnchorBase64: string;
+  readonly endAnchorBase64?: string | null;
+  readonly anchorStart?: Uint8Array | null;
+  readonly anchorEnd?: Uint8Array | null;
+}
+
+function decodeBatchAnchorBytes(
+  direct: Uint8Array | null | undefined,
+  base64: string | null | undefined,
+): Uint8Array | null {
+  if (direct && direct.byteLength > 0) return direct;
+  if (!base64 || base64.length === 0) return null;
+  return new Uint8Array(Buffer.from(base64, 'base64'));
+}
+
 export abstract class LiveCollaborationPort {
   public readonly isNoop?: boolean;
 
   /**
    * Pushes externally-written full text into the live Y.Doc session (if one is
-   * open) and broadcasts the CRDT update to connected peers.
+   * open) according to an explicit rebase/overwrite policy and broadcasts the
+   * CRDT update to connected peers.
    * @returns true when a live session existed and was updated.
    */
   abstract applyExternalText(
     projectId: string,
     docId: string,
     text: string,
+    policy: ExternalTextSyncPolicy,
   ): Promise<boolean>;
+
+  /**
+   * Resolves Yjs RelativePosition anchor bytes against an active live Y.Doc session
+   * (or cold Redis CRDT snapshot), returning 0-based line/column coordinates or null.
+   */
+  abstract resolveRelativeRange(
+    projectId: string,
+    docId: string,
+    anchorStart: Uint8Array,
+    anchorEnd?: Uint8Array | null,
+    targetText?: string,
+  ): Promise<ResolvedRelativeRange | null>;
+
+  /**
+   * Resolves a batch of K Yjs RelativePosition anchor pairs against a single hydrated
+   * Y.Doc snapshot, single Myers diff pass, and single `LineOffsetsIndex` in O(B + N*D + K log L).
+   */
+  async resolveRelativeRangesBatch(
+    projectId: string,
+    docId: string,
+    items: ReadonlyArray<RelativeRangeBatchItem>,
+    targetText?: string,
+  ): Promise<Map<string, ResolvedLineColRange>> {
+    const out = new Map<string, ResolvedLineColRange>();
+    for (const item of items) {
+      const startBytes = decodeBatchAnchorBytes(
+        item.anchorStart,
+        item.startAnchorBase64,
+      );
+      if (!startBytes || startBytes.byteLength === 0) continue;
+      const endBytes = decodeBatchAnchorBytes(
+        item.anchorEnd,
+        item.endAnchorBase64,
+      );
+      const resolved = await this.resolveRelativeRange(
+        projectId,
+        docId,
+        startBytes,
+        endBytes,
+        targetText,
+      );
+      if (resolved) {
+        out.set(item.id, resolved);
+      }
+    }
+    return out;
+  }
 
   /** Users connected over WebSocket to the document (or the whole project if docId is null). */
   abstract getPresence(
@@ -59,9 +147,7 @@ export abstract class LiveCollaborationPort {
 /**
  * Null Object Pattern implementation of `LiveCollaborationPort`.
  * Safely absorbs live collaboration calls when the WebSocket gateway is not mounted
- * (e.g. CLI tools, isolated unit tests, or background workers), eliminating
- * scattered `this.moduleRef?.get(LiveCollaborationPort, { strict: false })` lookups
- * and null checks across services.
+ * (e.g. CLI tools, isolated unit tests, or background workers).
  */
 export class NoopLiveCollaborationAdapter extends LiveCollaborationPort {
   public readonly isNoop = true;
@@ -70,8 +156,28 @@ export class NoopLiveCollaborationAdapter extends LiveCollaborationPort {
     _projectId: string,
     _docId: string,
     _text: string,
+    _policy: ExternalTextSyncPolicy,
   ): Promise<boolean> {
     return false;
+  }
+
+  public async resolveRelativeRange(
+    _projectId: string,
+    _docId: string,
+    _anchorStart: Uint8Array,
+    _anchorEnd?: Uint8Array | null,
+    _targetText?: string,
+  ): Promise<ResolvedRelativeRange | null> {
+    return null;
+  }
+
+  public override async resolveRelativeRangesBatch(
+    _projectId: string,
+    _docId: string,
+    _items: ReadonlyArray<RelativeRangeBatchItem>,
+    _targetText?: string,
+  ): Promise<Map<string, ResolvedLineColRange>> {
+    return new Map();
   }
 
   public async getPresence(

@@ -48,6 +48,8 @@ export interface PageNodeProps {
   sizeBytes?: number;
   hash?: string | null;
   rev?: number | null;
+  docDeletedAt?: Date | null;
+  fileDeletedAt?: Date | null;
   sortOrder?: number;
   createdAt?: Date;
   updatedAt?: Date;
@@ -176,6 +178,18 @@ export class PageNodeEntity {
 
   public get rev(): number | null {
     return this.props.type === 'DOC' ? (this.props.rev ?? null) : null;
+  }
+
+  public get docDeletedAt(): Date | null {
+    return this.props.docDeletedAt ?? null;
+  }
+
+  public get fileDeletedAt(): Date | null {
+    return this.props.fileDeletedAt ?? null;
+  }
+
+  public isBackingAssetDeleted(): boolean {
+    return Boolean(this.props.docDeletedAt || this.props.fileDeletedAt);
   }
 
   public get sortOrder(): number {

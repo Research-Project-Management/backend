@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -56,6 +57,24 @@ export class ProjectChatController {
     @Body() dto: CreateProjectChannelDto,
   ) {
     return this.projectChannelService.createChannel(projectId, userId, dto);
+  }
+
+  @Patch('channels/:channelId')
+  @ApiOperation({
+    summary: 'Update channel name or topic (Owner / Coordinator only)',
+  })
+  async updateChannel(
+    @Param('projectId') projectId: string,
+    @Param('channelId') channelId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: Partial<CreateProjectChannelDto>,
+  ) {
+    return this.projectChannelService.updateChannel(
+      projectId,
+      channelId,
+      userId,
+      dto,
+    );
   }
 
   @Delete('channels/:channelId')

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CommentRepository } from './comment.repository';
-import { ResourceAccessPolicy, Role } from '@/modules/project/access';
+import { ResourceAccessPolicy, Role } from '@/modules/project/project/access';
 import {
   CreateCommentDto,
   UpdateCommentDto,

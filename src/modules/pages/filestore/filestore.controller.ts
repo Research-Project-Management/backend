@@ -27,7 +27,7 @@ import {
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';

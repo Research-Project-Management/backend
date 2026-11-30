@@ -1,20 +1,32 @@
 /**
  * modules/pages/clsi/services/wordcount.service.ts
- * Multi-file TeX word count service (TeXcount).
+ * Multi-file TeX word count service (TeXcount) with `{ textOnly: true }` hydration
+ * and per-document LRU caching keyed by immutable planned `docToken`s.
  */
 
 import { Injectable, Optional } from '@nestjs/common';
 import { ClsiWordCountDto } from '../dto/compile.dto';
 import { WordCountStats } from '../domain/ports';
+import { BoundedLruCache } from '../domain/lru-cache';
 import { TexWordCounter } from '../domain/word-count.engine';
 import { RemoteClsiClientAdapter } from '../adapters/remote-clsi.adapter';
 import { TexcountCliAdapter } from '../adapters/texcount.adapter';
 import { ClsiRuntimeAdapter } from '../adapters/clsi-runtime.adapter';
 import { CompileSourceService } from './compile-source.service';
+import {
+  TC_INCBIB_DIRECTIVE_RE,
+  type WordCountResult,
+  computeIncrementalProjectWordCount,
+} from './wordcount-incremental.helper';
 
 @Injectable()
 export class WordCountService {
+  private static readonly MAX_CACHED_FILE_COUNTS = 2000;
   private readonly wordCounter = new TexWordCounter();
+  private readonly fileCountCache = new BoundedLruCache<
+    string,
+    WordCountResult
+  >(WordCountService.MAX_CACHED_FILE_COUNTS);
 
   constructor(
     private readonly compileSource: CompileSourceService,
@@ -39,9 +51,7 @@ export class WordCountService {
         .catch(() => null);
       if (buf && buf.length > 0) {
         const text = buf.toString('utf8');
-        if (text.trim().length > 0) {
-          return text;
-        }
+        if (text.trim().length > 0) return text;
       }
     }
     return null;
@@ -54,15 +64,12 @@ export class WordCountService {
     includeBibOption?: boolean,
   ): Promise<void> {
     if (includeBibOption === false) return;
-    const hasExplicitBbl = Object.keys(stringFiles).some((fp) =>
-      fp.toLowerCase().endsWith('.bbl'),
-    );
-    if (hasExplicitBbl) return;
-
+    if (Object.keys(stringFiles).some((fp) => fp.toLowerCase().endsWith('.bbl'))) {
+      return;
+    }
     const hasIncBibDirective = Object.entries(stringFiles).some(
       ([fp, content]) =>
-        fp.toLowerCase().endsWith('.tex') &&
-        /^\s*%\s*TC:incbib\b/im.test(content),
+        fp.toLowerCase().endsWith('.tex') && TC_INCBIB_DIRECTIVE_RE.test(content),
     );
     if (includeBibOption !== true && !hasIncBibDirective) return;
 
@@ -108,28 +115,54 @@ export class WordCountService {
         try {
           const plan = await this.compileSource.planFiles(
             spaceId,
-            {
-              spaceId,
-              pageId: targetPageId,
-              files: dto.files,
-            },
+            { spaceId, pageId: targetPageId, files: dto.files },
             targetPageId,
           );
           rootFile = plan.mainFile || rootFile;
+
+          const needsFullHydration =
+            Boolean(this.remoteClient?.isEnabled()) ||
+            Boolean(this.texcountCli) ||
+            !(plan.files instanceof Map);
+
+          if (!needsFullHydration && plan.files.size > 0) {
+            const { stats } = await computeIncrementalProjectWordCount({
+              compileSource: this.compileSource,
+              wordCounter: this.wordCounter,
+              fileCountCache: this.fileCountCache,
+              readCompiledBblFromScratch: (id, rf) =>
+                this.readCompiledBblFromScratch(id, rf),
+              spaceId,
+              plan,
+              scratchTargetId,
+              rootFile,
+              includeBibOption: dto.includeBib,
+            });
+            if (dto.source && dto.source.trim().length > 0) {
+              const singleStats = this.wordCounter.count(
+                dto.source,
+                dto.filename || rootFile,
+                { includeBib: dto.includeBib },
+              );
+              return {
+                success: true,
+                stats: { ...singleStats, perFileStats: stats.perFileStats },
+              };
+            }
+            return { success: true, stats };
+          }
+
           const hydrated = await this.compileSource.hydrateFiles(
             spaceId,
             plan,
             scratchTargetId,
+            { textOnly: true },
           );
           for (const [filePath, val] of Object.entries(hydrated)) {
-            if (typeof val === 'string') {
-              stringFiles[filePath] = val;
-            }
+            if (typeof val === 'string') stringFiles[filePath] = val;
           }
         } catch {
-          if (dto.files) {
-            stringFiles = { ...dto.files };
-          }
+          if (dto.files) stringFiles = { ...dto.files };
         }
       } else if (dto.files) {
         stringFiles = { ...dto.files };
@@ -142,7 +175,10 @@ export class WordCountService {
         dto.includeBib,
       );
 
-      if (this.remoteClient?.isEnabled() && Object.keys(stringFiles).length > 0) {
+      if (
+        this.remoteClient?.isEnabled() &&
+        Object.keys(stringFiles).length > 0
+      ) {
         const remoteRes = await this.remoteClient.tryRemoteWordCount(
           {
             files: stringFiles,
@@ -202,17 +238,11 @@ export class WordCountService {
         );
         return {
           success: true,
-          stats: {
-            ...singleStats,
-            perFileStats: stats.perFileStats,
-          },
+          stats: { ...singleStats, perFileStats: stats.perFileStats },
         };
       }
 
-      return {
-        success: true,
-        stats,
-      };
+      return { success: true, stats };
     }
 
     if (!dto.source || !dto.source.trim()) {
@@ -262,7 +292,7 @@ export class WordCountService {
 
     const isSelectionScope =
       (dto.filename || '').toLowerCase() === 'selection.tex';
-    const hasSourceIncBib = /^%\s*TC:incbib\b/im.test(dto.source);
+    const hasSourceIncBib = TC_INCBIB_DIRECTIVE_RE.test(dto.source);
     const effectiveSingleIncludeBib =
       dto.includeBib !== undefined ? dto.includeBib : hasSourceIncBib;
 
@@ -273,41 +303,67 @@ export class WordCountService {
       try {
         const plan = await this.compileSource.planFiles(
           spaceId,
-          {
-            spaceId,
-            pageId: targetPageId,
-            files: dto.files,
-          },
+          { spaceId, pageId: targetPageId, files: dto.files },
           targetPageId,
         );
         projectMainFile = plan.mainFile || projectMainFile;
-        const hydrated = await this.compileSource.hydrateFiles(
-          spaceId,
-          plan,
-          scratchTargetId,
-        );
-        const stringFiles: Record<string, string> = {};
-        for (const [filePath, val] of Object.entries(hydrated)) {
-          if (typeof val === 'string') {
-            stringFiles[filePath] = val;
+
+        if (plan.files instanceof Map && plan.files.size > 0) {
+          const activeCleanPath = (dto.filename || projectMainFile).replace(
+            /^\/+/,
+            '',
+          );
+          const incremental = await computeIncrementalProjectWordCount({
+            compileSource: this.compileSource,
+            wordCounter: this.wordCounter,
+            fileCountCache: this.fileCountCache,
+            readCompiledBblFromScratch: (id, rf) =>
+              this.readCompiledBblFromScratch(id, rf),
+            spaceId,
+            plan,
+            scratchTargetId,
+            rootFile: projectMainFile,
+            includeBibOption: dto.includeBib,
+            ...(!isSelectionScope
+              ? {
+                  activeOverride: {
+                    cleanPath: activeCleanPath,
+                    source: dto.source,
+                    stats,
+                  },
+                }
+              : {}),
+          });
+          stats.perFileStats = incremental.stats.perFileStats;
+          hydratedProjectFiles = incremental.hydratedFiles;
+        } else {
+          const hydrated = await this.compileSource.hydrateFiles(
+            spaceId,
+            plan,
+            scratchTargetId,
+            { textOnly: true },
+          );
+          const stringFiles: Record<string, string> = {};
+          for (const [filePath, val] of Object.entries(hydrated)) {
+            if (typeof val === 'string') stringFiles[filePath] = val;
+          }
+          if (Object.keys(stringFiles).length > 0) {
+            await this.attachScratchBblIfNeeded(
+              stringFiles,
+              projectMainFile,
+              scratchTargetId,
+              dto.includeBib,
+            );
+            hydratedProjectFiles = stringFiles;
+            const projectStats = this.wordCounter.countProject(stringFiles, {
+              rootFile: projectMainFile,
+              includeBib: dto.includeBib,
+            });
+            stats.perFileStats = projectStats.perFileStats;
           }
         }
-        if (Object.keys(stringFiles).length > 0) {
-          await this.attachScratchBblIfNeeded(
-            stringFiles,
-            projectMainFile,
-            scratchTargetId,
-            dto.includeBib,
-          );
-          hydratedProjectFiles = stringFiles;
-          const projectStats = this.wordCounter.countProject(stringFiles, {
-            rootFile: projectMainFile,
-            includeBib: dto.includeBib,
-          });
-          stats.perFileStats = projectStats.perFileStats;
-        }
       } catch {
-        // Ignore hydration failure when counting single source
+        hydratedProjectFiles = null;
       }
     }
 
@@ -359,9 +415,6 @@ export class WordCountService {
       }
     }
 
-    return {
-      success: true,
-      stats,
-    };
+    return { success: true, stats };
   }
 }

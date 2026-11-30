@@ -51,8 +51,10 @@ model WorkItem {
   timeSpent        Float?           @default(0) @map("time_spent")
   completed        Boolean          @default(false)
   archivedAt       DateTime?        @map("archived_at") @db.Timestamptz(6)
-  projectId        String           @map("project_id") @db.Uuid
-  project          Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId        String            @map("project_id") @db.Uuid
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestoneId      String?           @map("milestone_id") @db.Uuid
+  milestone        ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
   createdById      String           @map("created_by_id") @db.Uuid
   createdBy        User             @relation("WorkItemCreator", fields: [createdById], references: [id], onDelete: Restrict)
   assigneeId       String?          @map("assignee_id") @db.Uuid
@@ -80,6 +82,7 @@ model WorkItem {
   @@index([projectId, parentWorkItemId, rank])
   @@index([projectId, completed, deletedAt])
   @@index([projectId, identifier])
+  @@index([projectId, sequenceNumber(sort: Desc)])
   @@index([assigneeId, deletedAt, archivedAt, updatedAt(sort: Desc)])
   @@index([createdById, deletedAt, updatedAt(sort: Desc)])
   @@map("work_items")

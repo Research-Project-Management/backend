@@ -1,9 +1,10 @@
 /**
  * history/adapters/collector.adapter.ts
- * Driven Cross-Context Adapter collecting current page trees and streaming snapshot ZIPs.
+ * Driven Cross-Context Adapter collecting current page trees (with batch prefetch +
+ * bounded-concurrency fallback) and streaming snapshot ZIPs.
  */
 
-import { Injectable, Inject, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Readable } from 'node:stream';
 import { mapWithConcurrency } from '@/core';
 import { FILES_PORT } from '@/modules/files/files.constant';
@@ -15,18 +16,19 @@ import {
   createZipStream,
   type ZipEntry,
 } from '@/modules/pages/core';
-import { DocstoreService } from '@/modules/pages/docstore';
+import { DocstoreService, type DocResponseDto } from '@/modules/pages/docstore';
 import {
   FilestoreService,
   IBinaryStoragePort,
+  type PageBinaryAsset,
 } from '@/modules/pages/filestore';
 import {
   StructureService,
   type PageNodeEntity,
 } from '@/modules/pages/structure';
-import { Snapshot, FileSnapshotVo } from '../domain/snapshot';
+import { FileSnapshotVo, Snapshot } from '../domain/snapshot';
 
-const COLLECT_CONCURRENCY = 6;
+export const COLLECT_CONCURRENCY = 12;
 const DEFAULT_MANUSCRIPT_BUCKET = 'manuscript-files';
 
 async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
@@ -37,6 +39,31 @@ async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+function toFileSnapshotVoFromAsset(
+  node: PageNodeEntity,
+  fileId: string,
+  fileMeta: PageBinaryAsset,
+): FileSnapshotVo {
+  const hashString = fileMeta.hash
+    ? typeof fileMeta.hash.getValue === 'function'
+      ? fileMeta.hash.getValue()
+      : String(fileMeta.hash)
+    : node.hash || '';
+  const storageKey = fileMeta.storageKey
+    ? typeof fileMeta.storageKey.getValue === 'function'
+      ? fileMeta.storageKey.getValue()
+      : String(fileMeta.storageKey)
+    : null;
+  return FileSnapshotVo.createFile(
+    node.path,
+    fileId,
+    hashString,
+    fileMeta.sizeBytes || node.sizeBytes || 0,
+    storageKey,
+    fileMeta.blobId ?? null,
+  );
+}
+
 @Injectable()
 export class SnapshotCollectorAdapter {
   private readonly logger = new Logger(SnapshotCollectorAdapter.name);
@@ -45,7 +72,7 @@ export class SnapshotCollectorAdapter {
   constructor(
     private readonly structureService: StructureService,
     private readonly docstoreService: DocstoreService,
-    private readonly filestoreService: FilestoreService,
+    @Optional() private readonly filestoreService?: FilestoreService,
     @Optional()
     @Inject(LIVE_COLLABORATION_PORT)
     liveCollab?: LiveCollaborationPort,
@@ -69,24 +96,55 @@ export class SnapshotCollectorAdapter {
       pageId,
     );
 
-    const docIds = nodes.filter((n) => n.docId).map((n) => n.docId as string);
+    const nonFolderNodes = nodes.filter((n) => !n.isFolder());
+    const docIds = nonFolderNodes
+      .filter((n) => n.isDoc() && Boolean(n.docId))
+      .map((n) => n.docId as string);
+    const hasFileNodes = nonFolderNodes.some(
+      (n) => n.type === 'FILE' && Boolean(n.fileId),
+    );
+
     await this.liveCollab.flushDocs(projectId, docIds).catch(() => []);
 
-    const filesMap = new Map<string, FileSnapshotVo>();
+    const prefetchedDocs = new Map<string, DocResponseDto>();
+    const prefetchedFiles = new Map<string, PageBinaryAsset>();
+
+    await Promise.all([
+      docIds.length > 0 && typeof this.docstoreService?.getAllDocs === 'function'
+        ? this.docstoreService
+            .getAllDocs(projectId, pageId)
+            .then((docs) => {
+              for (const doc of docs ?? []) {
+                const key = doc.id || doc._id;
+                if (key) prefetchedDocs.set(key, doc);
+              }
+            })
+            .catch(() => undefined)
+        : Promise.resolve(),
+      hasFileNodes && typeof this.filestoreService?.listFiles === 'function'
+        ? this.filestoreService
+            .listFiles(projectId, false, pageId)
+            .then((files) => {
+              for (const f of files ?? []) {
+                if (f.id) prefetchedFiles.set(f.id, f);
+              }
+            })
+            .catch(() => undefined)
+        : Promise.resolve(),
+    ]);
 
     const collected = await mapWithConcurrency<
       PageNodeEntity,
       FileSnapshotVo | null
     >(
-      nodes.filter((n) => !n.isFolder()),
+      nonFolderNodes,
       COLLECT_CONCURRENCY,
       async (node: PageNodeEntity): Promise<FileSnapshotVo | null> => {
         if (node.isDoc() && node.docId) {
           try {
-            const doc = await this.docstoreService.getDoc(
-              projectId,
-              node.docId,
-            );
+            const doc =
+              prefetchedDocs.get(node.docId) ??
+              (await this.docstoreService.getDoc(projectId, node.docId));
             return FileSnapshotVo.createDoc(
               node.path,
               node.docId,
@@ -101,28 +159,16 @@ export class SnapshotCollectorAdapter {
           }
         } else if (node.type === 'FILE' && node.fileId) {
           try {
-            const fileMeta = await this.filestoreService.getFileMetadata(
-              projectId,
-              node.fileId,
-            );
-            const hashString = fileMeta.hash
-              ? typeof fileMeta.hash.getValue === 'function'
-                ? fileMeta.hash.getValue()
-                : String(fileMeta.hash)
-              : node.hash || '';
-            const storageKey = fileMeta.storageKey
-              ? typeof fileMeta.storageKey.getValue === 'function'
-                ? fileMeta.storageKey.getValue()
-                : String(fileMeta.storageKey)
-              : null;
-            return FileSnapshotVo.createFile(
-              node.path,
-              node.fileId,
-              hashString,
-              fileMeta.sizeBytes || node.sizeBytes || 0,
-              storageKey,
-              fileMeta.blobId ?? null,
-            );
+            const fileMeta =
+              prefetchedFiles.get(node.fileId) ??
+              (this.filestoreService
+                ? await this.filestoreService.getFileMetadata(
+                    projectId,
+                    node.fileId,
+                  )
+                : null);
+            if (!fileMeta) return null;
+            return toFileSnapshotVoFromAsset(node, node.fileId, fileMeta);
           } catch (error) {
             this.logger.error(
               `Error collecting file ${node.fileId} at path ${node.path}: ${error}`,
@@ -132,10 +178,11 @@ export class SnapshotCollectorAdapter {
         return null;
       },
     );
+
+    const filesMap = new Map<string, FileSnapshotVo>();
     for (const vo of collected) {
       if (vo) filesMap.set(vo.path, vo);
     }
-
     return filesMap;
   }
 
@@ -184,7 +231,7 @@ export class SnapshotCollectorAdapter {
                 }
               }
 
-              if (fileId) {
+              if (fileId && this.filestoreService) {
                 const streamResult = await this.filestoreService.openReadStream(
                   projectId,
                   fileId,

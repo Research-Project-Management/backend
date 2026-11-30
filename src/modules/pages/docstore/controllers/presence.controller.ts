@@ -23,7 +23,7 @@ import {
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { AuthenticatedRequest } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import { PresenceService, HeartbeatBody } from '../services/presence.service';

@@ -1,4 +1,6 @@
+import { fromPartial } from '@total-typescript/shoehorn';
 import { PrismaService } from '@/core';
+import type { LiveCollaborationPort } from '@/modules/pages/core';
 import { EditorBootstrapService } from '@/modules/pages/bootstrap';
 import { DocstoreService } from '@/modules/pages/docstore';
 import { PageScaffoldService, PageService } from '@/modules/pages/page';
@@ -317,13 +319,13 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
         {} as DocstoreService,
         {} as PageScaffoldService,
         undefined,
-        {
+        fromPartial<LiveCollaborationPort>({
           applyExternalText: jest.fn(),
           flushDocs,
           flushDoc: jest.fn(),
           evictDoc: jest.fn(),
           getPresence: jest.fn(),
-        },
+        }),
         undefined,
         undefined,
         { acquireBlob, reserveQuota } as never,

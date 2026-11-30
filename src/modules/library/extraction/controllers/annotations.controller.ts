@@ -37,7 +37,7 @@ import {
   ProjectAccessGuard,
   ProjectRoles,
   ProjectRole,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { AnnotationsService } from '@/modules/library/extraction/services/annotations.service';
 
 @ApiTags('Annotations')

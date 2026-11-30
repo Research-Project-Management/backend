@@ -20,7 +20,7 @@ import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { ArchiveService } from './archive.service';
 import { BulkArchiveDto } from './dto/archive.dto';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 
 @ApiTags('work-items')
 @ApiBearerAuth('JWT-auth')

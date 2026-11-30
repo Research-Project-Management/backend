@@ -32,3 +32,18 @@ export class InvalidBibtexException extends PagesDomainError {
     });
   }
 }
+
+/**
+ * Thrown when concurrent bibliography mutations contend past the distributed lock retry budget.
+ */
+export class BibConcurrencyConflictException extends PagesDomainError {
+  constructor(public readonly filePath: string) {
+    super(
+      `Concurrent bibliography update in progress for '${filePath}'; please retry.`,
+      {
+        code: 'BIB_CONCURRENCY_CONFLICT',
+        statusCode: 409,
+      },
+    );
+  }
+}

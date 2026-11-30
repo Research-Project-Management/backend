@@ -1,14 +1,46 @@
 /**
  * modules/pages/clsi/domain/log-parser/diagnostic.model.ts
- * Domain models and TeX paren-tree path/line normalizers for compiler logs.
+ * Domain models and canonical TeX file-extension / path normalizers for compiler logs.
  */
 
 import { SafePath } from '../path.policy';
 
+export const TEX_LOG_EXTENSIONS = [
+  'tex',
+  'ltx',
+  'rtex',
+  'latex',
+  'sty',
+  'cls',
+  'bib',
+  'bbl',
+  'aux',
+  'toc',
+  'lof',
+  'lot',
+  'out',
+  'def',
+  'ldf',
+  'fd',
+  'cfg',
+  'dtx',
+  'ins',
+  'mkii',
+] as const;
+
+export const TEX_LOG_EXT_PATTERN = TEX_LOG_EXTENSIONS.join('|');
+
+export const LOG_FILE_EXTENSION_REGEX = new RegExp(
+  `\\.(?:${TEX_LOG_EXT_PATTERN})\\b`,
+  'i',
+);
+
 export class LogLineVo {
   private static readonly TEX_LINE_WRAP_LENGTH = 79;
-  private static readonly FRESH_RECORD_START_REGEX =
-    /^(?:!|l\.\d+|LaTeX(?: Font)? Warning:|Package [\w-]+ Warning:|Class [\w-]+ Warning:|(?:Over|Under)full \\(?:h|v)box|Runaway argument|(?:[a-zA-Z]:[\\/])?(?:\.{0,2}[\\/])?[^\s:!()]+\.(?:tex|bib|sty|cls|dtx|ins):\d+:)/;
+  private static readonly FRESH_RECORD_START_REGEX = new RegExp(
+    `^(?:!|l\\.\\d+|(?:LaTeX3?|LaTeX\\s+Font)\\s+Warning:|Package [\\w.-]+ Warning:|Class [\\w.-]+ Warning:|(?:Over|Under)full \\\\(?:h|v)box|Runaway argument|(?:[a-zA-Z]:[\\\\/]|\\/|\\.{1,2}[\\\\/])[^:!()\\r\\n]+\\.(?:${TEX_LOG_EXT_PATTERN}):\\d+:|[^\\s:!()]+\\.(?:${TEX_LOG_EXT_PATTERN}):\\d+:)`,
+    'i',
+  );
 
   /**
    * TeX engines hard-wrap log lines at 79 characters.
@@ -48,27 +80,68 @@ export class LogLineVo {
   }
 }
 
-export const LOG_FILE_EXTENSION_REGEX =
-  /\.(tex|sty|cls|bib|bbl|aux|toc|lof|lot|out|def|ldf|fd|cfg|dtx|ins)\b/i;
+const COMPILE_PATH_REGEX = /^\/?compile\/[a-zA-Z0-9_./-]+$/;
+
+function isFileParenContent(content: string): boolean {
+  return (
+    LOG_FILE_EXTENSION_REGEX.test(content) ||
+    COMPILE_PATH_REGEX.test(content.trim())
+  );
+}
 
 export function cleanNonFileParens(line: string): string {
-  if (line.length > 8192) {
-    return line.slice(0, 8192);
+  const bounded = line.length > 8192 ? line.slice(0, 8192) : line;
+  if (bounded.indexOf('(') === -1 || bounded.indexOf(')') === -1) {
+    return bounded;
   }
-  let result = line;
-  let prev = '';
-  let iterations = 0;
-  while (result !== prev && iterations < 8) {
-    prev = result;
-    iterations++;
-    result = result.replace(/\(([^()]*)\)/g, (fullMatch, content: string) => {
-      if (LOG_FILE_EXTENSION_REGEX.test(content)) {
-        return fullMatch;
+
+  const chunks: string[] = [];
+  const openStack: Array<{ chunkIdx: number; hasKeptChildParen: boolean }> = [];
+  const len = bounded.length;
+  let i = 0;
+
+  while (i < len) {
+    const code = bounded.charCodeAt(i);
+    if (code === 40) {
+      openStack.push({ chunkIdx: chunks.length, hasKeptChildParen: false });
+      chunks.push('(');
+      i++;
+    } else if (code === 41 && openStack.length > 0) {
+      const top = openStack.pop()!;
+      if (top.hasKeptChildParen) {
+        chunks.push(')');
+        if (openStack.length > 0) {
+          openStack[openStack.length - 1]!.hasKeptChildParen = true;
+        }
+      } else {
+        let inner = '';
+        for (let k = top.chunkIdx + 1; k < chunks.length; k++) {
+          inner += chunks[k]!;
+        }
+        if (isFileParenContent(inner)) {
+          chunks.push(')');
+          if (openStack.length > 0) {
+            openStack[openStack.length - 1]!.hasKeptChildParen = true;
+          }
+        } else {
+          chunks.length = top.chunkIdx;
+          chunks.push(' ');
+        }
       }
-      return ' ';
-    });
+      i++;
+    } else {
+      let j = i + 1;
+      while (j < len) {
+        const c = bounded.charCodeAt(j);
+        if (c === 40 || c === 41) break;
+        j++;
+      }
+      chunks.push(bounded.slice(i, j));
+      i = j;
+    }
   }
-  return result;
+
+  return chunks.join('');
 }
 
 export function normalizeLogFilePath(

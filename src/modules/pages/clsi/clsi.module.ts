@@ -1,8 +1,6 @@
 /**
  * modules/pages/clsi/clsi.module.ts
  * NestJS Module bundling CLSI controllers, workspace repository, and real engine/sandbox seams.
- * Pure in-process domain modules (log parser, synctex parser, engine detector, word counter,
- * fileset planner) are invoked directly without DI ceremony.
  */
 
 import { Module } from '@nestjs/common';
@@ -16,21 +14,28 @@ import { ClsiService } from './clsi.service';
 import { RemoteClsiClientAdapter } from './adapters/remote-clsi.adapter';
 import { CompileSourceService } from './services/compile-source.service';
 import { ClsiRepository } from './clsi.repository';
-import { DiskUsageCleaner } from './adapters/scratch-disk.adapter';
+import {
+  DiskUsageCleaner,
+  ScratchLockAdapter,
+} from './adapters/scratch-disk.adapter';
 import { CompileService } from './services/compile.service';
 import { LocalProcessRunner } from './sandbox/local.sandbox';
 import { DockerSandboxRunner } from './sandbox/docker.sandbox';
 import { LatexmkEngine } from './adapters/latexmk.adapter';
 import { ClsiHealthCheck } from './adapters/health.adapter';
 import { TexcountCliAdapter } from './adapters/texcount.adapter';
+import { CompileLogParser } from './domain/log-parser/tex-log.parser';
 import { ISandboxRunner } from './domain/ports';
 import {
-  parseSandboxConfig,
   buildSandboxProfileFromConfig,
-  extractSandboxEnvFromConfigService,
   ClsiSandboxConfig,
+  extractSandboxEnvFromConfigService,
+  parseSandboxConfig,
 } from './sandbox/sandbox.config';
-import { CompileLockService } from './services/compile-lock.service';
+import {
+  CompileLockService,
+  hasRemoteClsiConfig,
+} from './services/compile-lock.service';
 import { SynctexService } from './services/synctex.service';
 import { WordCountService } from './services/wordcount.service';
 import { OutputService } from './services/output.service';
@@ -46,6 +51,7 @@ const CLSI_SANDBOX_RUNNER = Symbol('CLSI_SANDBOX_RUNNER');
   providers: [
     RemoteClsiClientAdapter,
     CompileSourceService,
+    ScratchLockAdapter,
     {
       provide: CLSI_SANDBOX_CONFIG,
       useFactory: (configService: ConfigService): ClsiSandboxConfig => {
@@ -58,9 +64,11 @@ const CLSI_SANDBOX_RUNNER = Symbol('CLSI_SANDBOX_RUNNER');
     },
     {
       provide: ClsiRepository,
-      useFactory: (sandboxConfig: ClsiSandboxConfig) =>
-        new ClsiRepository(sandboxConfig.scratchDir),
-      inject: [CLSI_SANDBOX_CONFIG],
+      useFactory: (
+        sandboxConfig: ClsiSandboxConfig,
+        scratchLock: ScratchLockAdapter,
+      ) => new ClsiRepository(sandboxConfig.scratchDir, scratchLock),
+      inject: [CLSI_SANDBOX_CONFIG, ScratchLockAdapter],
     },
     {
       provide: CLSI_SANDBOX_RUNNER,
@@ -133,9 +141,18 @@ const CLSI_SANDBOX_RUNNER = Symbol('CLSI_SANDBOX_RUNNER');
     },
     {
       provide: CompileService,
-      useFactory: (workspace: ClsiRepository, latexmkEngine: LatexmkEngine) =>
-        new CompileService(workspace, latexmkEngine),
-      inject: [ClsiRepository, LatexmkEngine],
+      useFactory: (
+        workspace: ClsiRepository,
+        latexmkEngine: LatexmkEngine,
+        scratchLock: ScratchLockAdapter,
+      ) =>
+        new CompileService(
+          workspace,
+          latexmkEngine,
+          new CompileLogParser(),
+          scratchLock,
+        ),
+      inject: [ClsiRepository, LatexmkEngine, ScratchLockAdapter],
     },
     ClsiMetrics,
     ClsiRuntimeAdapter,
@@ -145,8 +162,9 @@ const CLSI_SANDBOX_RUNNER = Symbol('CLSI_SANDBOX_RUNNER');
         const rawMax = Number(
           configService.get<string>('CLSI_MAX_CONCURRENT_COMPILES'),
         );
-        const isRemoteProxy = Boolean(
-          (configService.get<string>('CLSI_URL') || '').trim(),
+        const isRemoteProxy = hasRemoteClsiConfig(
+          configService.get<string>('CLSI_URL'),
+          configService.get<string>('CLSI_URLS'),
         );
         return new CompileLockService({
           ...(Number.isFinite(rawMax) && rawMax >= 1

@@ -21,16 +21,14 @@ import { EngineHttpService } from './http.service';
 
 interface PipeStreamParams {
   path: string;
-  body: unknown;
+  method?: 'POST' | 'GET';
+  body?: unknown;
+  extraHeaders?: Record<string, string>;
   reply: FastifyReply;
   traceId?: string;
   delegationToken?: string;
+  userId?: string;
   options?: StreamOptions;
-  cancelContext?: {
-    spaceId: string;
-    chatId?: string | null;
-    onCancel: (spaceId: string, chatId: string) => Promise<void>;
-  };
 }
 
 @Injectable()
@@ -40,23 +38,32 @@ export class EngineStreamService {
   constructor(private readonly http: EngineHttpService) {}
 
   async pipeStream(params: PipeStreamParams): Promise<void> {
-    const { reply, options, cancelContext } = params;
+    const { reply, options } = params;
+    const isFollowOnly = params.method === 'GET';
     reply.hijack();
     const rawRes = reply.raw;
     const originHeader = reply.request?.headers?.origin;
     const origin = typeof originHeader === 'string' ? originHeader : '';
 
     const sseHeaders = this.buildSseHeaders(reply, origin);
-    rawRes.writeHead(200, sseHeaders);
-    if (rawRes.socket) {
-      rawRes.socket.setNoDelay(true);
-      rawRes.socket.setTimeout(0);
-    }
+    let headersSent = false;
+    const ensureSseHeaders = () => {
+      if (headersSent) return;
+      headersSent = true;
+      rawRes.writeHead(200, sseHeaders);
+      if (rawRes.socket) {
+        rawRes.socket.setNoDelay(true);
+        rawRes.socket.setTimeout(0);
+      }
+    };
 
-    if (options?.initialFrames) {
-      for (const frame of options.initialFrames) {
-        if (!rawRes.writableEnded) {
-          rawRes.write(frame);
+    if (!isFollowOnly) {
+      ensureSseHeaders();
+      if (options?.initialFrames) {
+        for (const frame of options.initialFrames) {
+          if (!rawRes.writableEnded) {
+            rawRes.write(frame);
+          }
         }
       }
     }
@@ -65,37 +72,38 @@ export class EngineStreamService {
     let streamCompleted = false;
     let clientDisconnected = false;
 
-    const triggerUpstreamCancel = () => {
-      if (cancelContext?.chatId) {
-        void cancelContext
-          .onCancel(cancelContext.spaceId, cancelContext.chatId)
-          .catch((err: unknown) => {
-            this.logger.debug(
-              `Non-fatal cancel notification failed: ${getErrorMessage(err)}`,
-            );
-          });
-      }
-    };
-
     rawRes.on('close', () => {
       if (!streamCompleted) {
         clientDisconnected = true;
-        abortController.abort();
-        triggerUpstreamCancel();
+        // Detach follow-only readers immediately, but keep stateful POST runs draining
+        // so background execution and DB persistence complete cleanly across browser F5.
+        if (isFollowOnly) {
+          abortController.abort();
+        }
       }
     });
 
     let upstreamResponse: Response;
     try {
-      upstreamResponse = await this.http.openStream(
-        params.path,
-        params.body,
-        abortController.signal,
-        params.traceId,
-        params.delegationToken,
-      );
+      upstreamResponse = isFollowOnly
+        ? await this.http.openGetStream(
+            params.path,
+            abortController.signal,
+            params.traceId,
+            params.extraHeaders,
+          )
+        : await this.http.openStream(
+            params.path,
+            params.body,
+            abortController.signal,
+            params.traceId,
+            params.delegationToken,
+            undefined,
+            params.userId,
+          );
     } catch (err: unknown) {
       if (!clientDisconnected && !rawRes.writableEnded) {
+        ensureSseHeaders();
         const message = getErrorMessage(err);
         this.logger.warn(`SSE upstream connection error: ${message}`);
         rawRes.write(encodeSseEvent({ type: 'error', message }));
@@ -104,6 +112,25 @@ export class EngineStreamService {
       }
       return;
     }
+
+    if (isFollowOnly && upstreamResponse.status === 204) {
+      streamCompleted = true;
+      if (!rawRes.writableEnded) {
+        rawRes.writeHead(204, {
+          ...(sseHeaders['Access-Control-Allow-Origin']
+            ? {
+                'Access-Control-Allow-Origin':
+                  sseHeaders['Access-Control-Allow-Origin'],
+                'Access-Control-Allow-Credentials': 'true',
+              }
+            : {}),
+        });
+        rawRes.end();
+      }
+      return;
+    }
+
+    ensureSseHeaders();
 
     if (!upstreamResponse.body) {
       streamCompleted = true;
@@ -161,7 +188,7 @@ export class EngineStreamService {
         sawTerminalFrame = true;
       }
       for (const frame of translated.clientFrames) {
-        if (!rawRes.writableEnded) {
+        if (!clientDisconnected && !rawRes.writableEnded) {
           rawRes.write(frame);
         }
       }
@@ -223,7 +250,7 @@ export class EngineStreamService {
           artifacts: finalArtifacts,
           widgets: finalWidgets,
           interrupts: finalInterrupts,
-          cancelled: cancelled || clientDisconnected,
+          cancelled,
         });
 
         if (!rawRes.writableEnded) {
@@ -262,7 +289,7 @@ export class EngineStreamService {
       });
 
       rawRes.once('close', () => {
-        if (!finalized) {
+        if (!finalized && isFollowOnly) {
           nodeStream.destroy();
         }
       });

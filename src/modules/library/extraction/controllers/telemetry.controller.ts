@@ -25,7 +25,7 @@ import {
   ProjectAccessGuard,
   ProjectRoles,
   ProjectRole,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { BenchmarkPayloadDto } from '@/modules/library/extraction/dto/attachments.dto';
 import { AttachmentsService } from '@/modules/library/extraction/services/attachments.service';
 import { WebSnapshotService } from '@/modules/library/extraction/services/web-snapshot.service';

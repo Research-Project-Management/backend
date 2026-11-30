@@ -1,7 +1,8 @@
 /**
  * modules/pages/clsi/domain/synctex.parser.ts
- * Pure in-process domain parser decompressing SyncTeX streams and resolving
- * forward/reverse coordinate mappings with indexed LRU caching.
+ * Pure in-process domain parser decompressing SyncTeX streams via a zero-split
+ * O(|S|) line iterator and resolving forward/reverse coordinates through an
+ * immutable GoF Flyweight Spatial Index (O(1) / O(log R)).
  */
 
 import * as crypto from 'crypto';
@@ -9,34 +10,45 @@ import * as zlib from 'zlib';
 import { promisify } from 'util';
 import { SyncPoint, ReverseSyncPoint } from './ports';
 import { BoundedLruCache } from './lru-cache';
-import { SafePath } from './path.policy';
+import {
+  normalizeSyncTexFilePath,
+  parseSyncTexEditOutput,
+  parseSyncTexViewOutput,
+  type SyncTexCliEditRecord,
+  type SyncTexCliViewRecord,
+} from './synctex-cli.parser';
+import {
+  type SyncTexInputFile,
+  type SyncTexRecord,
+  type SyncTexSpatialIndex,
+  buildSortedKeysArray,
+  findNearestLineRecord,
+  isDigitCode,
+  isRecordPrefixCode,
+  lowerBoundRecordY,
+  parseFastRecordLine,
+} from './synctex-spatial.index';
+
+export type {
+  SyncTexCliEditRecord,
+  SyncTexCliViewRecord,
+  SyncTexInputFile,
+  SyncTexRecord,
+  SyncTexSpatialIndex,
+};
 
 const gunzipAsync = promisify(zlib.gunzip);
 const MAX_CACHE_ENTRIES = 6;
-const MAX_SYNCTEX_DECOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MB max output to prevent gzip bombs
-const MAX_SYNCTEX_COMPRESSED_BYTES = 15 * 1024 * 1024; // 15 MB max input buffer
-
-export interface SyncTexInputFile {
-  tag: number;
-  path: string;
-}
-
-export interface SyncTexRecord {
-  tag: number;
-  line: number;
-  col: number;
-  page: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+const MAX_SYNCTEX_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
+const MAX_SYNCTEX_COMPRESSED_BYTES = 15 * 1024 * 1024;
 
 export interface ParsedSyncTexData {
   inputs: SyncTexInputFile[];
+  inputsByTag: Map<number, SyncTexInputFile>;
   records: SyncTexRecord[];
   recordsByTag: Map<number, SyncTexRecord[]>;
   recordsByPage: Map<number, SyncTexRecord[]>;
+  spatialIndex: SyncTexSpatialIndex;
   unit: number;
 }
 
@@ -47,11 +59,27 @@ export class SynctexParser {
   private lastRawRef: string | null = null;
   private lastParsedRef: ParsedSyncTexData | null = null;
 
+  public static normalizeSyncTexFilePath(
+    rawPath: string,
+    baseDir?: string,
+  ): string {
+    return normalizeSyncTexFilePath(rawPath, baseDir);
+  }
+
+  public parseViewOutput(cliOutput: string): SyncTexCliViewRecord[] {
+    return parseSyncTexViewOutput(cliOutput);
+  }
+
+  public parseEditOutput(
+    cliOutput: string,
+    baseDir?: string,
+  ): SyncTexCliEditRecord[] {
+    return parseSyncTexEditOutput(cliOutput, baseDir);
+  }
+
   private getCacheKey(synctexText: string): string {
     const len = synctexText.length;
     if (len > 4096) {
-      // Sample 16 evenly-spaced 64-char windows across the entire string plus length
-      // to guarantee sub-millisecond O(1) cache key generation without middle-edit collisions.
       const step = Math.floor((len - 64) / 15);
       let acc = `${len}`;
       for (let i = 0; i < 16; i++) {
@@ -60,10 +88,7 @@ export class SynctexParser {
       }
       return crypto.createHash('sha256').update(acc, 'utf8').digest('hex');
     }
-    return crypto
-      .createHash('sha256')
-      .update(synctexText, 'utf8')
-      .digest('hex');
+    return crypto.createHash('sha256').update(synctexText, 'utf8').digest('hex');
   }
 
   public async decompress(buffer: Buffer): Promise<string> {
@@ -77,19 +102,14 @@ export class SynctexParser {
     const isGzip =
       buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b;
     if (isGzip) {
-      try {
-        const decompressed = await gunzipAsync(buffer, {
-          maxOutputLength: MAX_SYNCTEX_DECOMPRESSED_BYTES,
-        });
-        return decompressed.toString('utf8');
-      } catch {
-        return '';
-      }
+      const decompressed = await gunzipAsync(buffer, {
+        maxOutputLength: MAX_SYNCTEX_DECOMPRESSED_BYTES,
+      }).catch(() => null);
+      return decompressed ? decompressed.toString('utf8') : '';
     }
-    if (buffer.length > MAX_SYNCTEX_DECOMPRESSED_BYTES) {
-      return '';
-    }
-    return buffer.toString('utf8');
+    return buffer.length > MAX_SYNCTEX_DECOMPRESSED_BYTES
+      ? ''
+      : buffer.toString('utf8');
   }
 
   public parseRecords(synctexText: string): ParsedSyncTexData {
@@ -104,101 +124,227 @@ export class SynctexParser {
       return existing;
     }
 
-    const lines = synctexText.split('\n');
     const inputs: SyncTexInputFile[] = [];
+    const inputsByTag = new Map<number, SyncTexInputFile>();
+    const inputsByNormalizedPath = new Map<string, number>();
+    const inputsByBasename = new Map<string, number[]>();
     const records: SyncTexRecord[] = [];
+    const containerFallbacks: SyncTexRecord[] = [];
     const recordsByTag = new Map<number, SyncTexRecord[]>();
     const recordsByPage = new Map<number, SyncTexRecord[]>();
+    const firstRecordByTagAndLine = new Map<number, Map<number, SyncTexRecord>>();
+    const firstRecordByLine = new Map<number, SyncTexRecord>();
+    const maxBoxHeightSpByPage = new Map<number, number>();
+
     let unit = 1;
     let currentPage = 1;
+    const totalLen = synctexText.length;
+    let lineStart = 0;
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line) continue;
+    while (lineStart < totalLen) {
+      const nlIdx = synctexText.indexOf('\n', lineStart);
+      let start = lineStart;
+      let end = nlIdx === -1 ? totalLen : nlIdx;
+      lineStart = nlIdx === -1 ? totalLen : nlIdx + 1;
 
-      if (line.startsWith('Unit:')) {
-        const parsedUnit = parseFloat(line.substring(5).trim());
-        if (!isNaN(parsedUnit) && parsedUnit > 0) unit = parsedUnit;
+      while (start < end && synctexText.charCodeAt(start) <= 32) start++;
+      while (end > start && synctexText.charCodeAt(end - 1) <= 32) end--;
+      if (start >= end) continue;
+
+      const ch = synctexText.charCodeAt(start);
+      if (ch === 85 && end - start > 5 && synctexText.startsWith('Unit:', start)) {
+        const parsedUnit = parseFloat(synctexText.slice(start + 5, end).trim());
+        if (!Number.isNaN(parsedUnit) && parsedUnit > 0) unit = parsedUnit;
         continue;
       }
 
-      if (line.startsWith('Input:')) {
-        const match = line.match(/^Input:(\d+):(.+)$/);
-        if (match && match[1] && match[2]) {
-          inputs.push({ tag: parseInt(match[1], 10), path: match[2].trim() });
+      if (ch === 73 && end - start > 7 && synctexText.startsWith('Input:', start)) {
+        let p = start + 6;
+        if (p < end && isDigitCode(synctexText.charCodeAt(p))) {
+          let tag = 0;
+          while (p < end && isDigitCode(synctexText.charCodeAt(p))) {
+            tag = tag * 10 + (synctexText.charCodeAt(p) - 48);
+            p++;
+          }
+          if (p < end && synctexText.charCodeAt(p) === 58 && p + 1 < end) {
+            const rawPath = synctexText.slice(p + 1, end).trim();
+            if (rawPath) {
+              const normalizedPath = normalizeSyncTexFilePath(rawPath);
+              const slash = normalizedPath.lastIndexOf('/');
+              const basename =
+                slash >= 0
+                  ? normalizedPath.slice(slash + 1) || normalizedPath
+                  : normalizedPath;
+              const entry: SyncTexInputFile = {
+                tag,
+                path: rawPath,
+                normalizedPath,
+                basename,
+              };
+              inputs.push(entry);
+              inputsByTag.set(tag, entry);
+              if (!inputsByNormalizedPath.has(normalizedPath)) {
+                inputsByNormalizedPath.set(normalizedPath, tag);
+              }
+              let baseTags = inputsByBasename.get(basename);
+              if (!baseTags) {
+                baseTags = [];
+                inputsByBasename.set(basename, baseTags);
+              }
+              baseTags.push(tag);
+            }
+          }
         }
         continue;
       }
 
-      if (line.startsWith('{')) {
-        const pageStr = line.slice(1).replace(/}.*$/, '').trim();
-        const pageNum = parseInt(pageStr, 10);
-        if (!isNaN(pageNum) && pageNum > 0) currentPage = pageNum;
+      if (ch === 123) {
+        let p = start + 1;
+        while (p < end && synctexText.charCodeAt(p) <= 32) p++;
+        let pageNum = 0;
+        let hasDigit = false;
+        while (p < end && isDigitCode(synctexText.charCodeAt(p))) {
+          hasDigit = true;
+          pageNum = pageNum * 10 + (synctexText.charCodeAt(p) - 48);
+          p++;
+        }
+        if (hasDigit && pageNum > 0) currentPage = pageNum;
         continue;
       }
 
-      if (/^[xkhvg]\d+,\d+/.test(line)) {
-        const typeMatch = line.match(
-          /^[xkhvg](\d+),(\d+)(?:,(\d+))?:(-?\d+),(-?\d+)(?::(-?\d+),(-?\d+))?/,
+      if (isRecordPrefixCode(ch)) {
+        const isContainer = ch === 91 || ch === 40;
+        const rec = parseFastRecordLine(
+          synctexText,
+          start,
+          end,
+          currentPage,
+          isContainer ? containerFallbacks.length : records.length,
         );
-        if (
-          typeMatch &&
-          typeMatch[1] &&
-          typeMatch[2] &&
-          typeMatch[4] &&
-          typeMatch[5]
-        ) {
-          const tag = parseInt(typeMatch[1], 10);
-          const lineNum = parseInt(typeMatch[2], 10);
-          const col = typeMatch[3] ? parseInt(typeMatch[3], 10) : 0;
-          const x = parseInt(typeMatch[4], 10);
-          const y = parseInt(typeMatch[5], 10);
-          const w = typeMatch[6] ? parseInt(typeMatch[6], 10) : 0;
-          const h = typeMatch[7] ? parseInt(typeMatch[7], 10) : 0;
+        if (!rec) continue;
+        if (isContainer) {
+          containerFallbacks.push(rec);
+          continue;
+        }
+        records.push(rec);
 
-          const record: SyncTexRecord = {
-            tag,
-            line: lineNum,
-            col,
-            page: currentPage,
-            x,
-            y,
-            w,
-            h,
-          };
+        let tagList = recordsByTag.get(rec.tag);
+        if (!tagList) {
+          tagList = [];
+          recordsByTag.set(rec.tag, tagList);
+        }
+        tagList.push(rec);
 
-          records.push(record);
+        let pageList = recordsByPage.get(currentPage);
+        if (!pageList) {
+          pageList = [];
+          recordsByPage.set(currentPage, pageList);
+        }
+        pageList.push(rec);
 
-          let tagList = recordsByTag.get(tag);
-          if (!tagList) {
-            tagList = [];
-            recordsByTag.set(tag, tagList);
-          }
-          tagList.push(record);
-
-          let pageList = recordsByPage.get(currentPage);
-          if (!pageList) {
-            pageList = [];
-            recordsByPage.set(currentPage, pageList);
-          }
-          pageList.push(record);
+        let tagLineMap = firstRecordByTagAndLine.get(rec.tag);
+        if (!tagLineMap) {
+          tagLineMap = new Map<number, SyncTexRecord>();
+          firstRecordByTagAndLine.set(rec.tag, tagLineMap);
+        }
+        if (!tagLineMap.has(rec.line)) tagLineMap.set(rec.line, rec);
+        if (!firstRecordByLine.has(rec.line)) firstRecordByLine.set(rec.line, rec);
+        if (rec.h > (maxBoxHeightSpByPage.get(currentPage) ?? 0)) {
+          maxBoxHeightSpByPage.set(currentPage, rec.h);
         }
       }
     }
 
+    if (records.length === 0 && containerFallbacks.length > 0) {
+      for (const rec of containerFallbacks) {
+        records.push(rec);
+        let tagList = recordsByTag.get(rec.tag);
+        if (!tagList) {
+          tagList = [];
+          recordsByTag.set(rec.tag, tagList);
+        }
+        tagList.push(rec);
+        let pageList = recordsByPage.get(rec.page);
+        if (!pageList) {
+          pageList = [];
+          recordsByPage.set(rec.page, pageList);
+        }
+        pageList.push(rec);
+        let tagLineMap = firstRecordByTagAndLine.get(rec.tag);
+        if (!tagLineMap) {
+          tagLineMap = new Map<number, SyncTexRecord>();
+          firstRecordByTagAndLine.set(rec.tag, tagLineMap);
+        }
+        if (!tagLineMap.has(rec.line)) tagLineMap.set(rec.line, rec);
+        if (!firstRecordByLine.has(rec.line)) firstRecordByLine.set(rec.line, rec);
+        if (rec.h > (maxBoxHeightSpByPage.get(rec.page) ?? 0)) {
+          maxBoxHeightSpByPage.set(rec.page, rec.h);
+        }
+      }
+    }
+
+    const sortedLinesByTag = new Map<number, Int32Array>();
+    for (const [tag, lineMap] of firstRecordByTagAndLine) {
+      sortedLinesByTag.set(tag, buildSortedKeysArray(lineMap));
+    }
+    const sortedAllLines = buildSortedKeysArray(firstRecordByLine);
+    const recordsByPageSortedY = new Map<number, readonly SyncTexRecord[]>();
+    for (const [page, pageList] of recordsByPage) {
+      recordsByPageSortedY.set(page, pageList.slice().sort((a, b) => a.y - b.y));
+    }
+
+    const spatialIndex: SyncTexSpatialIndex = Object.freeze({
+      inputsByNormalizedPath,
+      inputsByBasename,
+      firstRecordByTagAndLine,
+      sortedLinesByTag,
+      firstRecordByLine,
+      sortedAllLines,
+      recordsByPageSortedY,
+      maxBoxHeightSpByPage,
+    });
+
     const parsed: ParsedSyncTexData = {
       inputs,
+      inputsByTag,
       records,
       recordsByTag,
       recordsByPage,
+      spatialIndex,
       unit,
     };
-
     this.lruCache.set(cacheKey, parsed);
     this.lastRawRef = synctexText;
     this.lastParsedRef = parsed;
-
     return parsed;
+  }
+
+  private resolveTargetTag(
+    parsed: ParsedSyncTexData,
+    cleanFile: string,
+  ): number | null {
+    const { inputsByTag, spatialIndex } = parsed;
+    const direct = spatialIndex.inputsByNormalizedPath.get(cleanFile);
+    if (direct !== undefined) return direct;
+
+    const slash = cleanFile.lastIndexOf('/');
+    const basename =
+      slash >= 0 ? cleanFile.slice(slash + 1) || cleanFile : cleanFile;
+    const candidates = spatialIndex.inputsByBasename.get(basename);
+    if (!candidates || candidates.length === 0) return null;
+
+    const suffixNeedle = `/${cleanFile}`;
+    for (const tag of candidates) {
+      const inp = inputsByTag.get(tag);
+      if (
+        inp &&
+        (inp.normalizedPath.endsWith(suffixNeedle) ||
+          cleanFile.endsWith(`/${inp.normalizedPath}`))
+      ) {
+        return tag;
+      }
+    }
+    return candidates[0] ?? null;
   }
 
   public forwardLookup(
@@ -208,63 +354,44 @@ export class SynctexParser {
     _col?: number,
   ): SyncPoint | null {
     if (!synctexText) return null;
-    const { inputs, records, recordsByTag, unit } =
-      this.parseRecords(synctexText);
+    const parsed = this.parseRecords(synctexText);
+    const { inputs, records, spatialIndex, unit } = parsed;
     if (records.length === 0) return null;
 
-    const cleanFile = SafePath.normalizeRelPath(file);
-
-    let matchedInput = inputs.find((inp) => {
-      const cleanInp = SafePath.normalizeRelPath(inp.path);
-      return (
-        cleanInp === cleanFile ||
-        cleanInp.endsWith(`/${cleanFile}`) ||
-        cleanFile.endsWith(`/${cleanInp}`)
-      );
-    });
-
-    if (!matchedInput) {
-      const targetBasename = cleanFile.split('/').pop();
-      matchedInput = inputs.find((inp) => {
-        const cleanInp = SafePath.normalizeRelPath(inp.path);
-        return cleanInp.split('/').pop() === targetBasename;
-      });
-    }
-    const targetTag = matchedInput ? matchedInput.tag : null;
-
-    const searchRecords =
-      targetTag !== null && recordsByTag.has(targetTag)
-        ? recordsByTag.get(targetTag)!
-        : records;
-
-    let closestRecord: SyncTexRecord | null = null;
-    let minLineDiff = Infinity;
-
-    for (const record of searchRecords) {
-      if (targetTag !== null && record.tag !== targetTag) continue;
-      const diff = Math.abs(record.line - line);
-      if (diff < minLineDiff) {
-        minLineDiff = diff;
-        closestRecord = record;
-        if (diff === 0) break;
-      }
+    const cleanFile = normalizeSyncTexFilePath(file);
+    const targetTag = this.resolveTargetTag(parsed, cleanFile);
+    if (inputs.length > 0 && targetTag === null && cleanFile !== 'main.tex') {
+      return null;
     }
 
-    if (!closestRecord || minLineDiff > 50) return null;
+    const nearest =
+      targetTag !== null
+        ? spatialIndex.firstRecordByTagAndLine.has(targetTag)
+          ? findNearestLineRecord(
+              spatialIndex.firstRecordByTagAndLine.get(targetTag)!,
+              spatialIndex.sortedLinesByTag.get(targetTag)!,
+              line,
+            )
+          : null
+        : findNearestLineRecord(
+            spatialIndex.firstRecordByLine,
+            spatialIndex.sortedAllLines,
+            line,
+          );
 
-    const scaleFactor = (unit / 65536) * 0.996264;
-    const bestBlock = {
-      width: Math.round(closestRecord.w * scaleFactor),
-      height: Math.round(closestRecord.h * scaleFactor),
-    };
+    if (!nearest || nearest.diff > 50) return null;
+    const rec = nearest.record;
+    const scale = (unit / 65536) * 0.996264;
+    const width = Math.round(rec.w * scale);
+    const height = Math.round(rec.h * scale);
 
     return {
-      page: closestRecord.page,
-      x: Math.round(closestRecord.x * scaleFactor),
-      y: Math.round(closestRecord.y * scaleFactor),
-      width: bestBlock.width > 10 ? bestBlock.width : 220,
-      height: bestBlock.height > 2 ? bestBlock.height : 12,
-      precision: minLineDiff === 0 ? 'exact' : 'approximate',
+      page: rec.page,
+      x: Math.round(rec.x * scale),
+      y: Math.round(rec.y * scale),
+      width: width > 10 ? width : 220,
+      height: height > 2 ? height : 12,
+      precision: nearest.diff === 0 ? 'exact' : 'approximate',
     };
   }
 
@@ -275,48 +402,59 @@ export class SynctexParser {
     y: number,
   ): ReverseSyncPoint | null {
     if (!synctexText) return null;
-    const { inputs, records, recordsByPage, unit } =
+    const { inputsByTag, records, spatialIndex, unit } =
       this.parseRecords(synctexText);
     if (records.length === 0) return null;
 
-    const scaleFactor = (unit / 65536) * 0.996264;
-    const targetSpX = scaleFactor > 0 ? x / scaleFactor : x;
-    const targetSpY = scaleFactor > 0 ? y / scaleFactor : y;
+    const pageRecords = spatialIndex.recordsByPageSortedY.get(page);
+    if (!pageRecords || pageRecords.length === 0) return null;
 
-    const searchRecords = recordsByPage.get(page) || records;
+    const scale = (unit / 65536) * 0.996264;
+    const targetSpX = scale > 0 ? x / scale : x;
+    const targetSpY = scale > 0 ? y / scale : y;
 
+    const len = pageRecords.length;
+    const pivot = lowerBoundRecordY(pageRecords, targetSpY);
+    let left = pivot - 1;
+    let right = pivot;
     let closestRecord: SyncTexRecord | null = null;
     let minDistanceSq = Infinity;
+    let bestSeq = Infinity;
 
-    for (const record of searchRecords) {
-      if (record.page !== page) continue;
+    while (left >= 0 || right < len) {
+      const takeLeft =
+        right >= len ||
+        (left >= 0 &&
+          targetSpY - pageRecords[left]!.y <=
+            pageRecords[right]!.y - targetSpY);
+      const rec = takeLeft ? pageRecords[left--]! : pageRecords[right++]!;
+      const dyScaled = (rec.y - targetSpY) * 4;
+      const dySq = dyScaled * dyScaled;
+      if (dySq > minDistanceSq) break;
 
-      const spanWidth = Math.max(0, record.w);
-      const minX = record.x;
-      const maxX = record.x + spanWidth;
+      const minX = rec.x;
+      const maxX = rec.x + (rec.w > 0 ? rec.w : 0);
       const dx =
         targetSpX < minX
           ? minX - targetSpX
           : targetSpX > maxX
             ? targetSpX - maxX
             : 0;
-      const dy = (record.y - targetSpY) * 4;
-      const distSq = dx * dx + dy * dy;
-
-      if (distSq < minDistanceSq) {
+      const distSq = dx * dx + dySq;
+      const seq = rec.seq ?? 0;
+      if (
+        distSq < minDistanceSq ||
+        (distSq === minDistanceSq && seq < bestSeq)
+      ) {
         minDistanceSq = distSq;
-        closestRecord = record;
+        closestRecord = rec;
+        bestSeq = seq;
       }
     }
 
     if (!closestRecord) return null;
-
-    const matchedInput = inputs.find((inp) => inp.tag === closestRecord?.tag);
-    const rawFile = matchedInput ? matchedInput.path : 'main.tex';
-    const resolvedFile = SafePath.normalizeRelPath(rawFile);
-
     return {
-      file: resolvedFile,
+      file: inputsByTag.get(closestRecord.tag)?.normalizedPath || 'main.tex',
       line: closestRecord.line,
       column: closestRecord.col,
       precision: 'coordinate_match',

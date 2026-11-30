@@ -29,7 +29,7 @@ import {
   PresignAttachmentDto,
 } from './dto/attachment.dto';
 import { EntityType } from '@prisma/client';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 
 @ApiTags('Work Item Attachments')
 @ApiBearerAuth('JWT-auth')
@@ -198,6 +198,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attachments/presign')
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('contributor')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Generate presigned URL for direct attachment upload',
@@ -218,6 +220,8 @@ export class AttachmentController {
   }
 
   @Post(['attachments/upload', 'work-items/:workItemId/attachments/upload'])
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('contributor')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Multipart stream upload attachment directly' })
   async upload(@Req() req: FastifyRequest, @CurrentUser('id') userId: string) {

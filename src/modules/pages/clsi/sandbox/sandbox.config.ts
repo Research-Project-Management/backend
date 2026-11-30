@@ -67,7 +67,11 @@ export function parseSandboxConfig(
     options.isProduction ??
     (env.NODE_ENV === 'production' || defaultConfig.isProduction);
 
-  const remoteUrl = (env.CLSI_URL || '').trim() || undefined;
+  const firstListUrl = (env.CLSI_URLS || '')
+    .split(',')
+    .map((u) => u.trim())
+    .find(Boolean);
+  const remoteUrl = (env.CLSI_URL || '').trim() || firstListUrl || undefined;
 
   // Mode resolution
   let mode: SandboxMode;
@@ -180,6 +184,7 @@ export function extractSandboxEnvFromConfigService(configService?: {
       configService.get<string>('CLSI_DOCKER_IMAGE') ||
       undefined,
     CLSI_URL: configService.get<string>('CLSI_URL') || undefined,
+    CLSI_URLS: configService.get<string>('CLSI_URLS') || undefined,
     CLSI_SANDBOX_USER:
       configService.get<string>('CLSI_SANDBOX_USER') || undefined,
     CLSI_SANDBOX_MEMORY_MB:

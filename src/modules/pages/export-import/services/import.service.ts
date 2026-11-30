@@ -2,11 +2,13 @@ import * as dns from 'node:dns/promises';
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { ArchiveEntryVo, ImportSummaryVo } from '../domain/archive.domain';
 import {
-  isBlockedSsrfUrl,
-  isPrivateIpAddress,
   MAX_SINGLE_FILE_BYTES,
   validateExtractedArchiveEntries,
 } from '../domain/archive.policy';
+import {
+  isBlockedSsrfUrl,
+  isPrivateIpAddress,
+} from '../domain/ssrf-url.policy';
 import { resolveImportFormat } from '../domain/latex-import.domain';
 import { PageArchiveHydratorAdapter } from '../adapters/hydrator.adapter';
 import { ZipAdapter } from '../adapters/zip.adapter';
@@ -20,7 +22,10 @@ const MAX_REDIRECT_HOPS = 3;
 
 function stripArchiveExtension(fileName?: string): string | undefined {
   if (!fileName) return undefined;
-  const base = fileName.trim().replace(/\.(zip|docx|md|markdown)$/i, '').trim();
+  const base = fileName
+    .trim()
+    .replace(/\.(zip|docx|md|markdown)$/i, '')
+    .trim();
   if (!base || base.toLowerCase() === 'archive') return undefined;
   return base;
 }

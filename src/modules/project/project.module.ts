@@ -1,19 +1,19 @@
 import { Module } from '@nestjs/common';
-import { CoreModule } from './core/core.module';
-import { StateModule } from './state/state.module';
-import { MemberModule } from './member/member.module';
-import { InvitationModule } from './invitation/invitation.module';
-import { StatusUpdateModule } from './status-update/status-update.module';
-import { AccessModule } from './access/access.module';
-import { FavoriteModule } from './favorite/favorite.module';
-import { ArchiveModule } from './archive/archive.module';
+import { CoreModule } from './project/core/core.module';
+import { StateModule } from './project/state/state.module';
+import { MemberModule } from './project/member/member.module';
+import { InvitationModule } from './project/invitation/invitation.module';
+import { StatusUpdateModule } from './insight/status-update/status-update.module';
+import { AccessModule } from './project/access/access.module';
+import { ArchiveModule } from './project/archive/archive.module';
 import { WorkItemModule } from './work-item';
-import { StickyModule } from './sticky/sticky.module';
-import { AnalyticsModule } from './analytics/analytics.module';
-import { OverviewModule } from './overview/overview.module';
-import { YourWorkModule } from './your-work/your-work.module';
-import { ActivityModule } from './activity/activity.module';
+import { StickyModule } from './personal/sticky/sticky.module';
+import { AnalyticsModule } from './insight/analytics/analytics.module';
+import { OverviewModule } from './insight/overview/overview.module';
+import { YourWorkModule } from './personal/your-work/your-work.module';
+import { ActivityModule } from './insight/activity/activity.module';
 import { ChatModule } from './chat/chat.module';
+import { MilestoneModule } from './milestone/milestone.module';
 
 @Module({
   imports: [
@@ -23,9 +23,9 @@ import { ChatModule } from './chat/chat.module';
     MemberModule,
     InvitationModule,
     StatusUpdateModule,
-    FavoriteModule,
     ArchiveModule,
     WorkItemModule,
+    MilestoneModule,
     StickyModule,
     AnalyticsModule,
     OverviewModule,
@@ -40,9 +40,9 @@ import { ChatModule } from './chat/chat.module';
     MemberModule,
     InvitationModule,
     StatusUpdateModule,
-    FavoriteModule,
     ArchiveModule,
     WorkItemModule,
+    MilestoneModule,
     StickyModule,
     AnalyticsModule,
     OverviewModule,

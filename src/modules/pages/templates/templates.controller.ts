@@ -33,7 +33,7 @@ import {
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import {
   InstantiateTemplateDto,

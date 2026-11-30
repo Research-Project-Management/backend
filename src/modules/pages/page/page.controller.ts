@@ -26,7 +26,7 @@ import {
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { AuthenticatedRequest, isUuid } from '@/core';
 import { PageService } from './services/page.service';
 import {

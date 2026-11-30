@@ -1,6 +1,6 @@
 /**
  * modules/pages/clsi/services/output.service.ts
- * Output artifacts, bounded log reading, auxiliary downloads, ZIP packaging, and build summary.
+ * Output artifacts, target-isolated build summaries, auxiliary downloads, and ZIP packaging.
  */
 
 import * as path from 'path';
@@ -9,6 +9,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
 import { CompilerDiagnostic } from '../domain/ports';
+import { CompileTargetKey } from '../domain/compile-target.vo';
 import { ClsiRepository } from '../clsi.repository';
 import { createZipStream, type ZipEntry } from '@/modules/pages/core';
 import { CompileLogParser } from '../domain/log-parser/tex-log.parser';
@@ -38,15 +39,11 @@ export function createZipStreamFromDisk(files: ZipDiskEntry[]): Readable {
     path: entry.relPath,
     date: entry.date,
     getData: async () => {
-      try {
-        const stat = await fs.lstat(entry.fullPath);
-        if (stat.isSymbolicLink() || !stat.isFile()) {
-          return null;
-        }
-        return await fs.readFile(entry.fullPath);
-      } catch {
+      const stat = await fs.lstat(entry.fullPath).catch(() => null);
+      if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
         return null;
       }
+      return fs.readFile(entry.fullPath).catch(() => null);
     },
   }));
 
@@ -72,14 +69,17 @@ const ARTIFACT_MIME_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
-async function statScratchArtifacts(scratchDir: string) {
+async function statTargetScratchArtifacts(
+  scratchDir: string,
+  target: CompileTargetKey,
+) {
   const statSafe = (filename: string) =>
     fs.lstat(path.join(scratchDir, filename)).catch(() => null);
   const [pdfStat, logStat, synctexGzStat, synctexStat] = await Promise.all([
-    statSafe('output.pdf'),
-    statSafe('output.log'),
-    statSafe('output.synctex.gz'),
-    statSafe('output.synctex'),
+    statSafe(target.pdfFilename),
+    statSafe(target.logFilename),
+    statSafe(target.synctexGzFilename),
+    statSafe(target.synctexPlainFilename),
   ]);
   return { pdfStat, logStat, synctexGzStat, synctexStat };
 }
@@ -104,8 +104,10 @@ export class OutputService {
   public async syncCachedArtifactsToScratch(
     spaceId: string,
     result: CompilePipelineResult,
+    target: CompileTargetKey = CompileTargetKey.from(),
+    signal?: AbortSignal,
   ): Promise<void> {
-    return this.workspace.writeCachedArtifacts(spaceId, result);
+    return this.workspace.writeCachedArtifacts(spaceId, result, target, signal);
   }
 
   public async downloadAuxFile(
@@ -141,9 +143,29 @@ export class OutputService {
   ): Promise<EditorLastBuildSummary> {
     const scratchId = pageId || spaceId;
     const scratchDir = this.workspace.getScratchDir(scratchId);
-    const { pdfStat, logStat, synctexGzStat, synctexStat } =
-      await statScratchArtifacts(scratchDir);
+    const [primaryTarget, draftTarget] =
+      CompileTargetKey.candidatesForMainFile(defaultMainFile);
 
+    let activeTarget = primaryTarget;
+    let stats = await statTargetScratchArtifacts(scratchDir, primaryTarget);
+    if (
+      !isRegularNonEmptyFile(stats.pdfStat) &&
+      !isRegularNonEmptyFile(stats.logStat)
+    ) {
+      const draftStats = await statTargetScratchArtifacts(
+        scratchDir,
+        draftTarget,
+      );
+      if (
+        isRegularNonEmptyFile(draftStats.pdfStat) ||
+        isRegularNonEmptyFile(draftStats.logStat)
+      ) {
+        activeTarget = draftTarget;
+        stats = draftStats;
+      }
+    }
+
+    const { pdfStat, logStat, synctexGzStat, synctexStat } = stats;
     const hasPdf = isRegularNonEmptyFile(pdfStat);
     const hasLog = isRegularNonEmptyFile(logStat);
 
@@ -166,18 +188,18 @@ export class OutputService {
     let diagnostics: CompilerDiagnostic[] = [];
     if (hasLog) {
       const boundedLog = await readBoundedLogFile(
-        path.join(scratchDir, 'output.log'),
+        path.join(scratchDir, activeTarget.logFilename),
         MAX_PARSE_LOG_BYTES,
       );
       if (boundedLog?.content) {
         diagnostics = this.logParser
-          .parse(boundedLog.content, defaultMainFile)
+          .parse(boundedLog.content, activeTarget.mainFile)
           .slice(0, 50);
       }
     }
 
     const pdfArtifactUrl = hasPdf
-      ? `/api/v1/pages/clsi/pages/${encodeURIComponent(scratchId)}/artifacts/output.pdf`
+      ? `/api/v1/pages/clsi/pages/${encodeURIComponent(scratchId)}/artifacts/${encodeURIComponent(activeTarget.pdfFilename)}`
       : null;
 
     return {
@@ -199,33 +221,28 @@ export class OutputService {
     const diskEntries: ZipDiskEntry[] = [];
 
     const walk = async (currentDir: string, relDir: string) => {
-      try {
-        const dirEntries = await fs.readdir(currentDir, {
-          withFileTypes: true,
-        });
-        for (const entry of dirEntries) {
-          if (
-            entry.name === '.project-lock' ||
-            entry.name === '.clsi-manifest.json' ||
-            entry.name === '.clsi-build-state.json' ||
-            entry.name === '.latexmkrc' ||
-            entry.isSymbolicLink()
-          ) {
-            continue;
-          }
-          const fullPath = path.join(currentDir, entry.name);
-          const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
-          if (entry.isDirectory()) {
-            await walk(fullPath, relPath);
-          } else if (entry.isFile()) {
-            const stat = await fs.lstat(fullPath);
-            if (!stat.isSymbolicLink() && stat.isFile()) {
-              diskEntries.push({ fullPath, relPath, date: stat.mtime });
-            }
+      const dirEntries = await fs
+        .readdir(currentDir, { withFileTypes: true })
+        .catch(() => null);
+      if (!dirEntries) return;
+
+      for (const entry of dirEntries) {
+        if (
+          CompileTargetKey.isInternalStateFile(entry.name) ||
+          entry.isSymbolicLink()
+        ) {
+          continue;
+        }
+        const fullPath = path.join(currentDir, entry.name);
+        const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          await walk(fullPath, relPath);
+        } else if (entry.isFile()) {
+          const stat = await fs.lstat(fullPath).catch(() => null);
+          if (stat && !stat.isSymbolicLink() && stat.isFile()) {
+            diskEntries.push({ fullPath, relPath, date: stat.mtime });
           }
         }
-      } catch {
-        // Ignored
       }
     };
 
@@ -252,15 +269,22 @@ export class OutputService {
     spaceId: string;
     pageId?: string;
     scratchWorkspaceId: string;
+    target?: CompileTargetKey;
   }): Promise<CompilePipelineResult> {
-    const { result, responseMode, spaceId, pageId, scratchWorkspaceId } =
-      params;
+    const {
+      result,
+      responseMode,
+      spaceId,
+      pageId,
+      scratchWorkspaceId,
+      target = CompileTargetKey.from(),
+    } = params;
 
     const isAdhoc =
       !spaceId || spaceId.startsWith('adhoc-') || spaceId === 'default';
     const scratchDir = this.workspace.getScratchDir(scratchWorkspaceId);
     const { pdfStat, logStat, synctexGzStat, synctexStat } =
-      await statScratchArtifacts(scratchDir);
+      await statTargetScratchArtifacts(scratchDir, target);
 
     const basePrefix = !isAdhoc
       ? `/api/v1/pages/clsi/pages/${encodeURIComponent(pageId || scratchWorkspaceId)}/artifacts`
@@ -273,7 +297,7 @@ export class OutputService {
       result.outcome !== 'validation-problems' &&
       result.outcome !== 'clsi-unavailable' &&
       result.outcome !== 'terminated'
-        ? `${basePrefix}/output.log?v=${version}`
+        ? `${basePrefix}/${encodeURIComponent(target.logFilename)}?v=${version}`
         : undefined;
 
     const logMeta =
@@ -316,16 +340,16 @@ export class OutputService {
     }
 
     const pdfArtifactUrl = hasPdfOnDisk
-      ? `${basePrefix}/output.pdf?v=${version}`
+      ? `${basePrefix}/${encodeURIComponent(target.pdfFilename)}?v=${version}`
       : undefined;
     const synctexFilename = hasSynctexGz
-      ? 'output.synctex.gz'
+      ? target.synctexGzFilename
       : hasSynctexPlain
-        ? 'output.synctex'
+        ? target.synctexPlainFilename
         : null;
     const synctexArtifactUrl =
       synctexAvailable && synctexFilename
-        ? `${basePrefix}/${synctexFilename}?v=${version}`
+        ? `${basePrefix}/${encodeURIComponent(synctexFilename)}?v=${version}`
         : undefined;
 
     const enriched: CompilePipelineResult = {

@@ -300,13 +300,9 @@ export class BibBackendDetector {
     }
 
     if (scratchDir) {
-      try {
-        const entries = await fs.readdir(scratchDir);
-        if (entries.some((file) => file.endsWith('.bcf'))) {
-          return 'biber';
-        }
-      } catch {
-        // Directory may not exist yet
+      const entries = await fs.readdir(scratchDir).catch(() => null);
+      if (entries?.some((file) => file.endsWith('.bcf'))) {
+        return 'biber';
       }
     }
 
@@ -400,8 +396,9 @@ export class BibBackendDetector {
     scratchDir: string,
     options: LatexmkrcOptions,
     userCustomContent?: string,
+    rcFilename = '.latexmkrc',
   ): Promise<string> {
-    const filePath = path.join(scratchDir, '.latexmkrc');
+    const filePath = path.join(scratchDir, rcFilename);
     const securityConfig = this.generateLatexmkrc(options);
     let content = securityConfig;
     if (userCustomContent && userCustomContent.trim().length > 0) {

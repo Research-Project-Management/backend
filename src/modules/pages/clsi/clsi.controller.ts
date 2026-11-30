@@ -10,6 +10,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -26,7 +27,7 @@ import {
   NoProjectContext,
   RequireOperator,
   OperatorGuard,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
 import { ClsiService } from './clsi.service';
@@ -85,7 +86,11 @@ export class ClsiController {
     pageIdParam: string,
     resolvedSpace?: string | { id?: string },
     req?: FastifyRequest,
-  ): { authorizedSpaceId: string; candidatePageId: string; targetSpaceOrPageId: string } {
+  ): {
+    authorizedSpaceId: string;
+    candidatePageId: string;
+    targetSpaceOrPageId: string;
+  } {
     const authorizedSpaceId = this.resolveSpaceId(resolvedSpace, req);
     const candidatePageId = this.resolveReqPageId(req) || pageIdParam;
     return {
@@ -143,6 +148,7 @@ export class ClsiController {
     @CurrentUser('id') userId?: string,
     @ResolvedSpace() resolvedSpace?: string | { id?: string },
     @Req() req?: FastifyRequest,
+    @Query('mainFile') mainFile?: string,
   ) {
     const { authorizedSpaceId, candidatePageId } = this.resolvePageRouteScope(
       pageId,
@@ -153,6 +159,7 @@ export class ClsiController {
       candidatePageId,
       userId,
       authorizedSpaceId || undefined,
+      mainFile,
     );
     return { success: true, cancelled };
   }

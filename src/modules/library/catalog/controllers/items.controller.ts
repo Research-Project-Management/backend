@@ -17,7 +17,7 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectRoleGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectRoleGuard, ProjectRoles } from '@/modules/project/project/access';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import {
   CreateItemDto,

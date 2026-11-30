@@ -2,8 +2,8 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { buildMockUser } from '@test/factories';
 import { PrismaService } from '@/core';
-import { StickyRepository } from '@/modules/project/sticky/sticky.repository';
-import { StickyService } from '@/modules/project/sticky/sticky.service';
+import { StickyRepository } from '@/modules/project/personal/sticky/sticky.repository';
+import { StickyService } from '@/modules/project/personal/sticky/sticky.service';
 
 describe('StickyService', () => {
   let service: StickyService;

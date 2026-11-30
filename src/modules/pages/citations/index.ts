@@ -19,7 +19,10 @@ export {
   type BibEntryProps,
   type BibValueFormat,
 } from './domain/bib-entry.domain';
-export { buildBibEntryFromInput } from './domain/bib-entry.mapper';
+export {
+  buildBibEntryFromInput,
+  generateCanonicalAcademicCitekey,
+} from './domain/bib-entry.mapper';
 export {
   BibtexParser,
   escapeLatex,
@@ -30,6 +33,7 @@ export {
   type ToBibtexValueOptions,
 } from './domain/bibtex.domain';
 export {
+  BibConcurrencyConflictException,
   IdentifierNotFoundException,
   InvalidBibtexException,
 } from './domain/citations.errors';

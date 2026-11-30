@@ -1,51 +1,28 @@
 /**
  * modules/pages/structure/services/symbols-extractor.ts
- * Project-wide LaTeX symbol extraction and outline generation helpers.
+ * Metadata-first GoF Virtual Proxy for project-wide LaTeX symbols & outlines:
+ * resolves warm hits in O(F) from `PageNodeEntity` (hash, rev) with true LRU touch
+ * and hydrates `lines` from `DocstoreService` strictly for cache-miss documents.
  */
 
 import { Logger } from '@nestjs/common';
-import {
-  NodePathVo,
-  filterRecordsByPageScope,
-  parseBibtexEntries,
-} from '@/modules/pages/core';
-import { DocstoreService } from '@/modules/pages/docstore';
-import {
-  LatexOutlineEntryDto,
-  LatexOutlineExtractor,
-} from '../domain/latex-outline.extractor';
+import { mapWithConcurrency } from '@/core';
+import { NodePathVo, filterRecordsByPageScope } from '@/modules/pages/core';
+import { type DocResponseDto, DocstoreService } from '@/modules/pages/docstore';
+import { type LatexOutlineEntryDto, LatexOutlineExtractor } from '../domain/latex-outline.extractor';
+import { type CachedDocSymbols, extractSingleDocSymbols } from '../domain/latex-symbols.scanner';
 import { PageNodeEntity } from '../domain/node.entity';
 import type { StructureRepository } from '../structure.repository';
 import type {
-  ProjectSymbolLabelDto,
-  ProjectSymbolCitationDto,
-  ProjectSymbolCommandDto,
-  ProjectSymbolEnvironmentDto,
-  ProjectSymbolPackageDto,
-  ProjectSymbolOutlineDto,
-  ProjectSymbolsResponseDto,
+  ProjectSymbolCitationDto, ProjectSymbolCommandDto, ProjectSymbolEnvironmentDto,
+  ProjectSymbolLabelDto, ProjectSymbolOutlineDto, ProjectSymbolPackageDto, ProjectSymbolsResponseDto,
 } from '../dto/symbols.dto';
 
+export { extractSingleDocSymbols };
 export type {
-  ProjectSymbolLabelDto,
-  ProjectSymbolCitationDto,
-  ProjectSymbolCommandDto,
-  ProjectSymbolEnvironmentDto,
-  ProjectSymbolPackageDto,
-  ProjectSymbolOutlineDto,
-  ProjectSymbolsResponseDto,
+  CachedDocSymbols, ProjectSymbolLabelDto, ProjectSymbolCitationDto, ProjectSymbolCommandDto,
+  ProjectSymbolEnvironmentDto, ProjectSymbolPackageDto, ProjectSymbolOutlineDto, ProjectSymbolsResponseDto,
 };
-
-export interface CachedDocSymbols {
-  readonly labels: ProjectSymbolLabelDto[];
-  readonly citations: ProjectSymbolCitationDto[];
-  readonly customCommands: ProjectSymbolCommandDto[];
-  readonly customEnvironments: ProjectSymbolEnvironmentDto[];
-  readonly packages: ProjectSymbolPackageDto[];
-  readonly bibliographies: string[];
-  readonly includedFiles: string[];
-  readonly outline: ProjectSymbolOutlineDto[];
-}
 
 export interface ProjectSymbolsContext {
   readonly repository: StructureRepository;
@@ -59,350 +36,169 @@ export interface ProjectSymbolsContext {
   ) => Promise<PageNodeEntity | null>;
 }
 
-export function extractSingleDocSymbols(
-  filePath: string,
-  lines: string[],
-): CachedDocSymbols {
-  const lowerPath = filePath.toLowerCase();
-  const docLabels: ProjectSymbolLabelDto[] = [];
-  const docCitations: ProjectSymbolCitationDto[] = [];
-  const docCommands: ProjectSymbolCommandDto[] = [];
-  const docEnvs: ProjectSymbolEnvironmentDto[] = [];
-  const docPackages: ProjectSymbolPackageDto[] = [];
-  const docBibliographies: string[] = [];
-  const docIncludedFiles: string[] = [];
-  const docOutline: ProjectSymbolOutlineDto[] = [];
+const IMAGE_EXT_RE = /\.(png|jpe?g|pdf|eps|svg|gif|bmp|webp|tikz)$/i;
+const DEFAULT_OUTLINE_CACHE = new Map<string, CachedDocSymbols>();
+const DEFAULT_MAX_CACHE = 2000;
 
-  const SECTION_LEVELS: Record<string, number> = {
-    part: 0,
-    chapter: 1,
-    section: 2,
-    subsection: 3,
-    subsubsection: 4,
-    paragraph: 5,
-    subparagraph: 6,
-  };
+type BatchCapableDocstore = DocstoreService & {
+  getDocsByIds?: (projectId: string, docIds: string[]) => Promise<DocResponseDto[]>;
+};
 
-  if (lowerPath.endsWith('.bib')) {
-    docBibliographies.push(filePath);
-    const rawContent = lines.join('\n');
-    const parsedEntries = parseBibtexEntries(rawContent);
-    for (const entry of parsedEntries) {
-      docCitations.push({
-        key: entry.key,
-        type: entry.type,
-        title: entry.title,
-        author: entry.author,
-        year: entry.year,
-        journal: entry.journal,
-        booktitle: entry.booktitle,
-        publisher: entry.publisher,
-        doi: entry.doi,
-        url: entry.url,
-        abstract: entry.abstract,
-        volume: entry.volume,
-        number: entry.number,
-        pages: entry.pages,
-        file: filePath,
-        line: 1,
-      });
-    }
-    return {
-      labels: docLabels,
-      citations: docCitations,
-      customCommands: docCommands,
-      customEnvironments: docEnvs,
-      packages: docPackages,
-      bibliographies: docBibliographies,
-      includedFiles: docIncludedFiles,
-      outline: docOutline,
-    };
+function getLru(cache: Map<string, CachedDocSymbols>, key: string): CachedDocSymbols | undefined {
+  const hit = cache.get(key);
+  if (hit !== undefined) {
+    cache.delete(key);
+    cache.set(key, hit);
   }
-
-  if (
-    !lowerPath.endsWith('.tex') &&
-    !lowerPath.endsWith('.sty') &&
-    !lowerPath.endsWith('.cls') &&
-    !lowerPath.endsWith('.ltx')
-  ) {
-    return {
-      labels: docLabels,
-      citations: docCitations,
-      customCommands: docCommands,
-      customEnvironments: docEnvs,
-      packages: docPackages,
-      bibliographies: docBibliographies,
-      includedFiles: docIncludedFiles,
-      outline: docOutline,
-    };
-  }
-
-  let offset = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i] ?? '';
-    const lineNum = i + 1;
-    const cleanLine = LatexOutlineExtractor.stripComment(rawLine);
-
-    if (cleanLine.trim().length > 0) {
-      const labelRe = /\\label\s*\{\s*([^}]+?)\s*\}/g;
-      let m: RegExpExecArray | null;
-      while ((m = labelRe.exec(cleanLine)) !== null) {
-        const key = m[1].trim();
-        if (key) {
-          docLabels.push({
-            key,
-            file: filePath,
-            line: lineNum,
-            context: cleanLine.trim().slice(0, 120),
-          });
-        }
-      }
-
-      const cmdRe =
-        /\\(?:newcommand|renewcommand|providecommand|DeclareRobustCommand)\*?\s*\{?\s*(\\[a-zA-Z@]+)\s*\}?(?:\s*\[(\d+)\])?(?:\s*\[([^\]]*)\])?/g;
-      while ((m = cmdRe.exec(cleanLine)) !== null) {
-        const name = m[1].trim();
-        const argCount = m[2] ? parseInt(m[2], 10) : 0;
-        const hasDefault = m[3] !== undefined;
-        const defaultValue = m[3];
-        const signature =
-          argCount > 0
-            ? `${name}${hasDefault ? `[${defaultValue}]` : ''}${'{...}'.repeat(Math.max(0, argCount - (hasDefault ? 1 : 0)))}`
-            : name;
-        docCommands.push({
-          name,
-          argCount,
-          hasDefault,
-          defaultValue,
-          file: filePath,
-          line: lineNum,
-          signature,
-        });
-      }
-
-      const mathOpRe =
-        /\\DeclareMathOperator\*?\s*\{\s*(\\[a-zA-Z@]+)\s*\}\s*\{\s*([^}]*)\s*\}/g;
-      while ((m = mathOpRe.exec(cleanLine)) !== null) {
-        const name = m[1].trim();
-        docCommands.push({
-          name,
-          argCount: 0,
-          expansion: m[2]?.trim(),
-          file: filePath,
-          line: lineNum,
-          signature: name,
-        });
-      }
-
-      const defRe = /\\(?:g?def|edef|xdef)\s*(\\[a-zA-Z@]+)(?:#\d+)*/g;
-      while ((m = defRe.exec(cleanLine)) !== null) {
-        const name = m[1].trim();
-        docCommands.push({
-          name,
-          argCount: 0,
-          file: filePath,
-          line: lineNum,
-          signature: name,
-        });
-      }
-
-      const envRe =
-        /\\(?:newenvironment|renewenvironment)\*?\s*\{\s*([^}]+?)\s*\}(?:\s*\[(\d+)\])?/g;
-      while ((m = envRe.exec(cleanLine)) !== null) {
-        const name = m[1].trim();
-        const argCount = m[2] ? parseInt(m[2], 10) : 0;
-        docEnvs.push({
-          name,
-          argCount,
-          file: filePath,
-          line: lineNum,
-        });
-      }
-
-      const pkgRe =
-        /\\(?:usepackage|RequirePackage)\s*(?:\[([^\]]*)\])?\s*\{\s*([^}]+?)\s*\}/g;
-      while ((m = pkgRe.exec(cleanLine)) !== null) {
-        const options = m[1]?.trim();
-        const pkgList = m[2]
-          .split(',')
-          .map((p) => p.trim())
-          .filter(Boolean);
-        for (const pkgName of pkgList) {
-          docPackages.push({
-            name: pkgName,
-            options,
-            file: filePath,
-            line: lineNum,
-          });
-        }
-      }
-
-      const includeRe =
-        /\\(?:input|include|subfile|includeonly)\s*\{\s*([^}]+?)\s*\}/g;
-      while ((m = includeRe.exec(cleanLine)) !== null) {
-        const rawInc = m[1].trim();
-        if (rawInc) {
-          docIncludedFiles.push(
-            rawInc.endsWith('.tex') ? rawInc : `${rawInc}.tex`,
-          );
-        }
-      }
-
-      const bibCmdRe =
-        /\\(?:bibliography|addbibresource|nobibliography)\s*(?:\[[^\]]*\])?\s*\{\s*([^}]+?)\s*\}/g;
-      while ((m = bibCmdRe.exec(cleanLine)) !== null) {
-        const bibTargets = m[1]
-          .split(',')
-          .map((b) => b.trim())
-          .filter(Boolean);
-        for (const b of bibTargets) {
-          docBibliographies.push(b.endsWith('.bib') ? b : `${b}.bib`);
-        }
-      }
-
-      const secRe =
-        /\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?(?:\[[^\]]*\])?\{([^}]*)\}/g;
-      while ((m = secRe.exec(cleanLine)) !== null) {
-        const levelName = m[1];
-        const title = m[2].trim();
-        docOutline.push({
-          title: title || levelName,
-          level: SECTION_LEVELS[levelName] ?? 2,
-          levelName,
-          file: filePath,
-          line: lineNum,
-          from: offset + m.index,
-        });
-      }
-
-      const bibitemRe = /\\bibitem\s*(?:\[[^\]]*\])?\s*\{\s*([^}]+?)\s*\}/g;
-      while ((m = bibitemRe.exec(cleanLine)) !== null) {
-        const key = m[1].trim();
-        if (key) {
-          docCitations.push({
-            key,
-            type: 'bibitem',
-            title: key,
-            file: filePath,
-            line: lineNum,
-          });
-        }
-      }
-    }
-
-    offset += rawLine.length + 1;
-  }
-
-  return {
-    labels: docLabels,
-    citations: docCitations,
-    customCommands: docCommands,
-    customEnvironments: docEnvs,
-    packages: docPackages,
-    bibliographies: docBibliographies,
-    includedFiles: docIncludedFiles,
-    outline: docOutline,
-  };
+  return hit;
 }
 
-export async function loadProjectDocsContextHelper(
+function putLru(cache: Map<string, CachedDocSymbols>, max: number, key: string, val: CachedDocSymbols): void {
+  if (cache.has(key)) cache.delete(key);
+  else if (cache.size >= max) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, val);
+}
+
+function buildNodeCacheKey(node: PageNodeEntity, relPath: string): string | null {
+  if (!node.hash && node.rev === null) return null;
+  return `${node.docId || node.id}:${relPath}:${node.hash ?? ''}:${node.rev ?? 0}:${node.sizeBytes}`;
+}
+
+async function hydrateCachedProjectSymbols(
   ctx: ProjectSymbolsContext,
+  docSymbolsCache: Map<string, CachedDocSymbols>,
+  maxCacheEntries: number,
   projectId: string,
   pageId?: string,
   preloadedNodes?: PageNodeEntity[],
-): Promise<{
-  nodes: PageNodeEntity[];
-  allDocs: Awaited<ReturnType<DocstoreService['getAllDocs']>>;
-  docContentsMap: Map<string, string[]>;
-  docsToScan: Map<string, string[]>;
-  docHashByPath: Map<string, string>;
-  docIdByPath: Map<string, string>;
-  rootDocPath: string | null;
-}> {
-  const [nodes, rawDocs] = await Promise.all([
-    preloadedNodes
-      ? Promise.resolve(preloadedNodes)
-      : ctx.repository.getAllNodes(projectId, pageId),
-    ctx.docstoreService
-      ? ctx.docstoreService.getAllDocs(projectId, pageId).catch(() => [])
-      : Promise.resolve([]),
-  ]);
-  const allDocs = pageId
-    ? filterRecordsByPageScope(rawDocs, pageId, projectId)
-    : rawDocs;
+) {
+  const rawNodes = preloadedNodes ?? (await ctx.repository.getAllNodes(projectId, pageId));
+  const nodes = pageId ? filterRecordsByPageScope(rawNodes, pageId, projectId) : rawNodes;
 
-  const docContentsMap = new Map<string, string[]>();
-  const docHashByIdOrPath = new Map<string, string>();
-  const docIdByPath = new Map<string, string>();
-  for (const d of allDocs) {
-    const dId = d.id || d._id;
-    const hashTag = d.hash ? `${d.hash}:${d.rev ?? 0}` : '';
-    if (dId && Array.isArray(d.lines)) {
-      docContentsMap.set(dId, d.lines);
-      if (hashTag) docHashByIdOrPath.set(dId, hashTag);
-    }
-    if (d.path && Array.isArray(d.lines)) {
-      const cleanPath = NodePathVo.toRelative(d.path);
-      if (!docContentsMap.has(cleanPath)) {
-        docContentsMap.set(cleanPath, d.lines);
-      }
-      if (hashTag && !docHashByIdOrPath.has(cleanPath)) {
-        docHashByIdOrPath.set(cleanPath, hashTag);
-      }
-      if (dId && !docIdByPath.has(cleanPath)) {
-        docIdByPath.set(cleanPath, dId);
-      }
+  const docNodes = nodes.filter((n) => n.isDoc());
+  const symbolsByPath = new Map<string, CachedDocSymbols>();
+  const symbolsByDocId = new Map<string, { relPath: string; symbols: CachedDocSymbols }>();
+  const misses: Array<{ node: PageNodeEntity; relPath: string; cacheKey: string | null }> = [];
+
+  for (const node of docNodes) {
+    const relPath = NodePathVo.toRelative(node.path);
+    const cacheKey = buildNodeCacheKey(node, relPath);
+    const cached = cacheKey ? getLru(docSymbolsCache, cacheKey) : undefined;
+    if (cached) {
+      symbolsByPath.set(relPath, cached);
+      symbolsByDocId.set(node.docId || node.id, { relPath, symbols: cached });
+      symbolsByDocId.set(node.id, { relPath, symbols: cached });
+    } else {
+      misses.push({ node, relPath, cacheKey });
     }
   }
 
   let rootNode = nodes.find((n) => n.isRootDoc) ?? null;
-  if (!rootNode) {
-    rootNode = await ctx
-      .autoDetectRootDoc(projectId, docContentsMap, nodes, pageId)
-      .catch(() => null);
+  const needsRootDetection = !rootNode && nodes.some((n) => n.canBeRootDoc());
+  if (misses.length === 0 && !needsRootDetection && docNodes.length > 0) {
+    return {
+      nodes,
+      rootDocPath: rootNode ? NodePathVo.toRelative(rootNode.path) : null,
+      symbolsByPath,
+      symbolsByDocId,
+    };
   }
-  const rootDocPath = rootNode ? NodePathVo.toRelative(rootNode.path) : null;
 
-  const docsToScan = new Map<string, string[]>();
-  const docHashByPath = new Map<string, string>();
-  for (const node of nodes) {
-    if (!node.isDoc()) continue;
-    const relPath = NodePathVo.toRelative(node.path);
-    const lines =
-      (node.docId ? docContentsMap.get(node.docId) : undefined) ||
-      docContentsMap.get(node.id) ||
-      docContentsMap.get(relPath);
-    if (lines) {
-      docsToScan.set(relPath, lines);
-      if (node.docId) {
-        docIdByPath.set(relPath, node.docId);
+  const docstore = ctx.docstoreService as BatchCapableDocstore | undefined;
+  let fetchedDocs: DocResponseDto[] = [];
+  let loadedFullCollection = false;
+
+  if (docstore) {
+    const canFetchTargeted =
+      !needsRootDetection && docNodes.length > 0 && misses.length > 0 && misses.every((m) => Boolean(m.node.docId));
+    const missDocIds = canFetchTargeted ? Array.from(new Set(misses.map((m) => m.node.docId!))) : [];
+
+    if (canFetchTargeted && typeof docstore.getDocsByIds === 'function') {
+      fetchedDocs = await Promise.resolve(docstore.getDocsByIds(projectId, missDocIds)).catch(() => []);
+    } else if (canFetchTargeted && misses.length < docNodes.length && typeof docstore.getDoc === 'function') {
+      const partial = await mapWithConcurrency(missDocIds, 8, (id) =>
+        Promise.resolve(docstore.getDoc(projectId, id)).catch(() => null),
+      );
+      fetchedDocs = partial.filter((d): d is DocResponseDto => Boolean(d));
+      if (fetchedDocs.length === 0 && typeof docstore.getAllDocs === 'function') {
+        const raw = await docstore.getAllDocs(projectId, pageId).catch(() => []);
+        fetchedDocs = pageId ? filterRecordsByPageScope(raw, pageId, projectId) : raw;
+        loadedFullCollection = true;
       }
-      const h =
-        (node.docId ? docHashByIdOrPath.get(node.docId) : undefined) ||
-        docHashByIdOrPath.get(node.id) ||
-        docHashByIdOrPath.get(relPath) ||
-        node.hash ||
-        '';
-      if (h) docHashByPath.set(relPath, h);
+    } else if (typeof docstore.getAllDocs === 'function') {
+      const raw = await docstore.getAllDocs(projectId, pageId).catch(() => []);
+      fetchedDocs = pageId ? filterRecordsByPageScope(raw, pageId, projectId) : raw;
+      loadedFullCollection = true;
     }
   }
-  for (const d of allDocs) {
-    const relPath = NodePathVo.toRelative(d.path || '');
-    if (relPath && Array.isArray(d.lines) && !docsToScan.has(relPath)) {
-      docsToScan.set(relPath, d.lines);
-      const h = docHashByIdOrPath.get(relPath) || d.hash || '';
-      if (h) docHashByPath.set(relPath, h);
+
+  const linesByIdOrPath = new Map<string, string[]>();
+  const docTagByIdOrPath = new Map<string, string>();
+  for (const d of fetchedDocs) {
+    const dId = d.id || d._id;
+    const tag = d.hash ? `${d.hash}:${d.rev ?? 0}:${d.sizeBytes ?? 0}` : '';
+    if (dId && Array.isArray(d.lines)) {
+      linesByIdOrPath.set(dId, d.lines);
+      if (tag) docTagByIdOrPath.set(dId, tag);
+    }
+    if (d.path && Array.isArray(d.lines)) {
+      const cleanPath = NodePathVo.toRelative(d.path);
+      if (!linesByIdOrPath.has(cleanPath)) linesByIdOrPath.set(cleanPath, d.lines);
+      if (tag && !docTagByIdOrPath.has(cleanPath)) docTagByIdOrPath.set(cleanPath, tag);
+    }
+  }
+
+  if (needsRootDetection) {
+    rootNode = await ctx.autoDetectRootDoc(projectId, linesByIdOrPath, nodes, pageId).catch(() => null);
+  }
+
+  for (const { node, relPath, cacheKey } of misses) {
+    const docKey = node.docId || node.id;
+    const lines =
+      (node.docId ? linesByIdOrPath.get(node.docId) : undefined) ||
+      linesByIdOrPath.get(node.id) ||
+      linesByIdOrPath.get(relPath);
+    if (!lines) continue;
+
+    const fallbackTag =
+      (node.docId ? docTagByIdOrPath.get(node.docId) : undefined) ||
+      docTagByIdOrPath.get(relPath) ||
+      `${lines.length}:${lines[0]?.length ?? 0}:${lines[lines.length - 1] ?? ''}`;
+    const effectiveKey = cacheKey || `${docKey}:${relPath}:${fallbackTag}`;
+    const hit = getLru(docSymbolsCache, effectiveKey);
+    const symbols = hit ?? extractSingleDocSymbols(relPath, lines);
+    if (!hit) putLru(docSymbolsCache, maxCacheEntries, effectiveKey, symbols);
+
+    symbolsByPath.set(relPath, symbols);
+    symbolsByDocId.set(docKey, { relPath, symbols });
+    symbolsByDocId.set(node.id, { relPath, symbols });
+  }
+
+  if (loadedFullCollection) {
+    for (const d of fetchedDocs) {
+      const relPath = NodePathVo.toRelative(d.path || '');
+      if (!relPath || !Array.isArray(d.lines) || symbolsByPath.has(relPath)) continue;
+      const dId = d.id || d._id || relPath;
+      const tag =
+        docTagByIdOrPath.get(dId) ||
+        `${d.lines.length}:${d.lines[0]?.length ?? 0}:${d.lines[d.lines.length - 1] ?? ''}`;
+      const key = `${dId}:${relPath}:${tag}`;
+      const hit = getLru(docSymbolsCache, key);
+      const symbols = hit ?? extractSingleDocSymbols(relPath, d.lines);
+      if (!hit) putLru(docSymbolsCache, maxCacheEntries, key, symbols);
+      symbolsByPath.set(relPath, symbols);
+      symbolsByDocId.set(dId, { relPath, symbols });
     }
   }
 
   return {
     nodes,
-    allDocs,
-    docContentsMap,
-    docsToScan,
-    docHashByPath,
-    docIdByPath,
-    rootDocPath,
+    rootDocPath: rootNode ? NodePathVo.toRelative(rootNode.path) : null,
+    symbolsByPath,
+    symbolsByDocId,
   };
 }
 
@@ -414,8 +210,9 @@ export async function getProjectSymbolsHelper(
   pageId?: string,
   preloadedNodes?: PageNodeEntity[],
 ): Promise<ProjectSymbolsResponseDto> {
-  const { nodes, docsToScan, docHashByPath, docIdByPath, rootDocPath } =
-    await loadProjectDocsContextHelper(ctx, projectId, pageId, preloadedNodes);
+  const { nodes, rootDocPath, symbolsByPath } = await hydrateCachedProjectSymbols(
+    ctx, docSymbolsCache, maxCacheEntries, projectId, pageId, preloadedNodes,
+  );
 
   const labelsMap = new Map<string, ProjectSymbolLabelDto>();
   const citationsMap = new Map<string, ProjectSymbolCitationDto>();
@@ -425,81 +222,35 @@ export async function getProjectSymbolsHelper(
   const bibliographiesSet = new Set<string>();
   const includedFilesSet = new Set<string>();
   const imageFilesSet = new Set<string>();
-  const allFilesSet = new Set<string>(docsToScan.keys());
+  const allFilesSet = new Set<string>(symbolsByPath.keys());
   const outline: ProjectSymbolOutlineDto[] = [];
 
-  const IMAGE_EXT_RE = /\.(png|jpe?g|pdf|eps|svg|gif|bmp|webp|tikz)$/i;
-
-  // Collect all known file paths from structure tree
   for (const node of nodes) {
     if (node.isFolder()) continue;
     const relPath = NodePathVo.toRelative(node.path);
     if (!relPath) continue;
     allFilesSet.add(relPath);
-    if (IMAGE_EXT_RE.test(relPath)) {
-      imageFilesSet.add(relPath);
-    }
-    if (relPath.toLowerCase().endsWith('.bib')) {
-      bibliographiesSet.add(relPath);
-    }
+    if (IMAGE_EXT_RE.test(relPath)) imageFilesSet.add(relPath);
+    if (relPath.toLowerCase().endsWith('.bib')) bibliographiesSet.add(relPath);
   }
 
-  for (const [filePath, lines] of docsToScan.entries()) {
-    const docHash =
-      docHashByPath.get(filePath) ||
-      `${lines.length}:${lines[0]?.length ?? 0}:${lines[lines.length - 1] ?? ''}`;
-    const docIdTag = docIdByPath.get(filePath) || filePath;
-    const cacheKey = `${docIdTag}:${docHash}`;
-    let cached = docSymbolsCache.get(cacheKey);
-    if (!cached) {
-      cached = extractSingleDocSymbols(filePath, lines);
-      if (docSymbolsCache.size >= maxCacheEntries) {
-        const oldestKey = docSymbolsCache.keys().next().value;
-        if (oldestKey !== undefined) {
-          docSymbolsCache.delete(oldestKey);
-        }
-      }
-      docSymbolsCache.set(cacheKey, cached);
-    }
-
-    for (const lbl of cached.labels) {
-      if (!labelsMap.has(lbl.key)) labelsMap.set(lbl.key, lbl);
-    }
+  for (const cached of symbolsByPath.values()) {
+    for (const lbl of cached.labels) if (!labelsMap.has(lbl.key)) labelsMap.set(lbl.key, lbl);
     for (const cit of cached.citations) {
-      if (cit.type === 'bibitem') {
-        if (!citationsMap.has(cit.key)) citationsMap.set(cit.key, cit);
-      } else {
-        citationsMap.set(cit.key, cit);
-      }
+      if (cit.type !== 'bibitem' || !citationsMap.has(cit.key)) citationsMap.set(cit.key, cit);
     }
     for (const cmd of cached.customCommands) {
-      if (
-        cmd.signature === cmd.name &&
-        !cmd.expansion &&
-        commandsMap.has(cmd.name)
-      ) {
-        continue;
-      }
+      if (cmd.signature === cmd.name && !cmd.expansion && commandsMap.has(cmd.name)) continue;
       commandsMap.set(cmd.name, cmd);
     }
-    for (const env of cached.customEnvironments) {
-      envsMap.set(env.name, env);
-    }
-    for (const pkg of cached.packages) {
-      if (!packagesMap.has(pkg.name)) packagesMap.set(pkg.name, pkg);
-    }
-    for (const bib of cached.bibliographies) {
-      bibliographiesSet.add(bib);
-    }
-    for (const inc of cached.includedFiles) {
-      includedFilesSet.add(inc);
-    }
+    for (const env of cached.customEnvironments) envsMap.set(env.name, env);
+    for (const pkg of cached.packages) if (!packagesMap.has(pkg.name)) packagesMap.set(pkg.name, pkg);
+    for (const bib of cached.bibliographies) bibliographiesSet.add(bib);
+    for (const inc of cached.includedFiles) includedFilesSet.add(inc);
     outline.push(...cached.outline);
   }
 
-  const files = Array.from(allFilesSet);
   const imageFiles = Array.from(imageFilesSet);
-
   return {
     rootDocPath,
     labels: Array.from(labelsMap.values()),
@@ -510,7 +261,7 @@ export async function getProjectSymbolsHelper(
     bibliographies: Array.from(bibliographiesSet),
     includedFiles: Array.from(includedFilesSet),
     imageFiles,
-    files,
+    files: Array.from(allFilesSet),
     images: imageFiles,
     outline,
   };
@@ -521,77 +272,43 @@ export async function getProjectOutlineHelper(
   projectId: string,
   options?: { filePath?: string; docId?: string; content?: string },
   pageId?: string,
-): Promise<{
-  rootDocPath: string | null;
-  entries: LatexOutlineEntryDto[];
-  tree: LatexOutlineEntryDto[];
-}> {
+  docSymbolsCache: Map<string, CachedDocSymbols> = DEFAULT_OUTLINE_CACHE,
+  maxCacheEntries: number = DEFAULT_MAX_CACHE,
+): Promise<{ rootDocPath: string | null; entries: LatexOutlineEntryDto[]; tree: LatexOutlineEntryDto[] }> {
   if (options?.content !== undefined) {
     const targetFile = options.filePath || 'main.tex';
-    const entries = LatexOutlineExtractor.extractFromContent(
-      options.content,
-      targetFile,
-    );
-    return {
-      rootDocPath: targetFile,
-      entries,
-      tree: LatexOutlineExtractor.buildOutlineTree(entries),
-    };
+    const entries = LatexOutlineExtractor.extractFromContent(options.content, targetFile);
+    return { rootDocPath: targetFile, entries, tree: LatexOutlineExtractor.buildOutlineTree(entries) };
   }
 
-  const { nodes, docContentsMap, docsToScan, rootDocPath } =
-    await loadProjectDocsContextHelper(ctx, projectId, pageId);
+  const { rootDocPath, symbolsByPath, symbolsByDocId } = await hydrateCachedProjectSymbols(
+    ctx, docSymbolsCache, maxCacheEntries, projectId, pageId,
+  );
 
   if (options?.docId) {
-    const lines = docContentsMap.get(options.docId);
-    if (lines) {
-      const matchingNode = nodes.find(
-        (n) => n.docId === options.docId || n.id === options.docId,
-      );
-      const relPath = matchingNode
-        ? NodePathVo.toRelative(matchingNode.path)
-        : options.filePath || 'main.tex';
-      const entries = LatexOutlineExtractor.extractFromContent(
-        lines.join('\n'),
-        relPath,
-      );
-      return {
-        rootDocPath,
-        entries,
-        tree: LatexOutlineExtractor.buildOutlineTree(entries),
-      };
+    const matched = symbolsByDocId.get(options.docId);
+    if (matched) {
+      const entries = matched.symbols.outlineEntries;
+      return { rootDocPath, entries, tree: LatexOutlineExtractor.buildOutlineTree(entries) };
     }
   }
 
   if (options?.filePath) {
     const cleanFilter = NodePathVo.toRelative(options.filePath);
-    const matchedLines =
-      docsToScan.get(cleanFilter) ??
-      Array.from(docsToScan.entries()).find(
-        ([k]) => k === cleanFilter || k.endsWith(`/${cleanFilter}`),
-      )?.[1];
-    const entries = LatexOutlineExtractor.extractFromContent(
-      matchedLines ? matchedLines.join('\n') : '',
-      cleanFilter,
-    );
-    return {
-      rootDocPath,
-      entries,
-      tree: LatexOutlineExtractor.buildOutlineTree(entries),
-    };
+    let matched = symbolsByPath.get(cleanFilter);
+    if (!matched) {
+      const suffix = `/${cleanFilter}`;
+      for (const [k, v] of symbolsByPath.entries()) {
+        if (k === cleanFilter || k.endsWith(suffix)) { matched = v; break; }
+      }
+    }
+    const entries = matched ? matched.outlineEntries : [];
+    return { rootDocPath, entries, tree: LatexOutlineExtractor.buildOutlineTree(entries) };
   }
 
   const allEntries: LatexOutlineEntryDto[] = [];
-  for (const [relPath, lines] of docsToScan.entries()) {
-    if (!relPath.toLowerCase().endsWith('.tex')) continue;
-    allEntries.push(
-      ...LatexOutlineExtractor.extractFromContent(lines.join('\n'), relPath),
-    );
+  for (const [relPath, sym] of symbolsByPath.entries()) {
+    if (relPath.toLowerCase().endsWith('.tex')) allEntries.push(...sym.outlineEntries);
   }
-
-  return {
-    rootDocPath,
-    entries: allEntries,
-    tree: LatexOutlineExtractor.buildOutlineTree(allEntries),
-  };
+  return { rootDocPath, entries: allEntries, tree: LatexOutlineExtractor.buildOutlineTree(allEntries) };
 }

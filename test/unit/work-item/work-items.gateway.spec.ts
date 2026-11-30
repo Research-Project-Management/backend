@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common/constants';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { Server, Socket } from 'socket.io';
-import { Role } from '@/modules/project/access';
+import { Role } from '@/modules/project/project/access';
 import { WorkItemsEventsBridge } from '@/modules/realtime/adapters/work-items';
 import {
   WORK_ITEMS_EVENTS,

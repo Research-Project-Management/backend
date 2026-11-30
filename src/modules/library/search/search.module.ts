@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { CoreModule } from '@/core';
+import { AccessModule } from '@/modules/project/project/access';
 
 // Presentation
 import { SearchController } from './controllers/search.controller';
@@ -26,7 +27,7 @@ import { SearchRepository } from './repositories/search.repository';
  */
 @Global()
 @Module({
-  imports: [CoreModule],
+  imports: [CoreModule, AccessModule],
   controllers: [SearchController],
   providers: [
     SearchFacade,

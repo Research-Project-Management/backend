@@ -17,7 +17,7 @@ import {
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { SavedSearchesService } from '@/modules/library/catalog/services/saved-searches.service';
 import {

@@ -32,7 +32,9 @@ export {
 } from './domain/text-extensions';
 export { PageDomainEventBus } from './events/event-bus.service';
 export {
+  type ApplyExternalTextOptions,
   type LivePresenceUser,
+  type ResolvedRelativeRange,
   LiveCollaborationPort,
   LIVE_COLLABORATION_PORT,
   NoopLiveCollaborationAdapter,

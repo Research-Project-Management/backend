@@ -1,12 +1,11 @@
 /**
  * modules/pages/clsi/adapters/clsi-runtime.adapter.ts
  * Unified execution seam for Local vs Remote CLSI routing.
- * Encapsulates Remote-first compilation (with Circuit Breaker + local fallback),
- * SyncTeX remote forwarding, artifact read/list fallback, scratch cleanup, and health probing.
  */
 
 import { Injectable } from '@nestjs/common';
 import { AuxFileInfo, ReverseSyncPoint, SyncPoint } from '../domain/ports';
+import { CompileTargetKey } from '../domain/compile-target.vo';
 import { CompilePageDto } from '../dto/compile.dto';
 import { ForwardSyncDto, ReverseSyncDto } from '../dto/synctex.dto';
 import { ClsiRepository } from '../clsi.repository';
@@ -23,8 +22,10 @@ export interface ClsiRuntimeCompileParams {
   targetPageId?: string;
   scratchWorkspaceId: string;
   mainFile: string;
+  target?: CompileTargetKey;
   source: string;
   mergedFiles: Record<string, string | Buffer>;
+  fileHashes?: Record<string, string>;
   dto: CompilePageDto;
   engine?: string;
   texLiveVersion: string;
@@ -62,8 +63,10 @@ export class ClsiRuntimeAdapter {
       targetPageId,
       scratchWorkspaceId,
       mainFile,
+      target,
       source,
       mergedFiles,
+      fileHashes,
       dto,
       engine,
       texLiveVersion,
@@ -72,6 +75,10 @@ export class ClsiRuntimeAdapter {
       signal,
       onLogChunk,
     } = params;
+
+    const resolvedTarget =
+      target ??
+      CompileTargetKey.from({ mainFile, engine, draft: dto.draft });
 
     const remoteResult = await this.remoteClient.tryRemoteClsiCompile({
       spaceId,
@@ -90,6 +97,8 @@ export class ClsiRuntimeAdapter {
       await this.workspace.writeCachedArtifacts(
         scratchWorkspaceId,
         remoteResult,
+        resolvedTarget,
+        signal,
       );
       return remoteResult;
     }
@@ -125,6 +134,7 @@ export class ClsiRuntimeAdapter {
       timeoutMs: effectiveTimeoutMs,
       source,
       files: mergedFiles,
+      fileHashes,
       signal,
       onLogChunk,
     });
@@ -138,6 +148,16 @@ export class ClsiRuntimeAdapter {
     }
 
     return localResult;
+  }
+
+  public async cancelCompile(
+    scratchId: string,
+    mainFile?: string,
+  ): Promise<boolean> {
+    if (!this.remoteClient.isEnabled()) return false;
+    return this.remoteClient
+      .tryRemoteCancelCompile(scratchId, mainFile)
+      .catch(() => false);
   }
 
   public async tryRemoteForwardSync(

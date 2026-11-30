@@ -7,7 +7,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import { IdentityFacade } from '@/modules/identity/identity.facade';
-import { AccessService } from '@/modules/project/access';
+import { AccessService } from '@/modules/project/project/access';
 import { ProjectRole } from './domain/policy';
 
 export interface TokenRecord {

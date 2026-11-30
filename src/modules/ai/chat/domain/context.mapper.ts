@@ -1,31 +1,28 @@
 import type {
   EngineChatRequest,
   EngineMessage,
+  EngineResumeRequest,
 } from '../../engine/types/engine.type';
 import { AI_CONTEXT_CHAR_LIMITS } from '../../ai.constant';
 import type {
+  EnrichedAttachedSource,
   LlmOverridePayload,
   UserProfileContext,
 } from '../../access/types/access.type';
-import type { QueryDto } from '../dto/query.dto';
+import type {
+  ClientTurnContextDto,
+  QueryDto,
+  ResumeDto,
+} from '../dto/query.dto';
 import { sanitizeMessageContent, sanitizeMessageRole } from '../mappers/session.mapper';
 
-const PRIVILEGED_CONTEXT_KEYS = new Set([
-  'llm_override',
-  'llmOverride',
-  'user_profile',
-  'userProfile',
-  'workspace_memory',
-  'workspaceMemory',
-  'space_id',
-  'spaceId',
-  'project_id',
-  'projectId',
-  'is_internal',
-  'isInternal',
-  'user_id',
-  'userId',
-]);
+export function resolveRequestedModelId(
+  modelId?: string | null,
+): string | undefined {
+  if (typeof modelId !== 'string') return undefined;
+  const trimmed = modelId.trim();
+  return trimmed && trimmed !== 'auto' ? trimmed : undefined;
+}
 
 const RESERVED_NON_PUBLIC_TLDS = new Set([
   'local',
@@ -181,31 +178,54 @@ export function sanitizeLlmOverride(
   };
 }
 
-export function sanitizeClientContext(
-  rawContext: unknown,
+function cleanStringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return items.length > 0 ? items : undefined;
+}
+
+export function extractClientTurnOptions(
+  raw?: ClientTurnContextDto | null,
 ): Record<string, unknown> {
-  if (
-    !rawContext ||
-    typeof rawContext !== 'object' ||
-    Array.isArray(rawContext)
-  ) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {};
   }
-  const clean: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(
-    rawContext as Record<string, unknown>,
-  )) {
-    if (
-      key === '__proto__' ||
-      key === 'constructor' ||
-      key === 'prototype' ||
-      PRIVILEGED_CONTEXT_KEYS.has(key)
-    ) {
-      continue;
-    }
-    clean[key] = value;
+  const out: Record<string, unknown> = {};
+  const autonomy =
+    typeof raw.autonomy_level === 'string'
+      ? raw.autonomy_level.trim().toLowerCase()
+      : '';
+  if (
+    autonomy === 'supervised' ||
+    autonomy === 'balanced' ||
+    autonomy === 'autonomous'
+  ) {
+    out.autonomy_level = autonomy;
   }
-  return clean;
+  if (typeof raw.plan_mode === 'boolean') {
+    out.plan_mode = raw.plan_mode;
+  }
+  if (typeof raw.preset_id === 'string' && raw.preset_id.trim()) {
+    out.preset_id = raw.preset_id.trim();
+  }
+  if (typeof raw.search_mode === 'string' && raw.search_mode.trim()) {
+    out.search_mode = raw.search_mode.trim();
+  }
+  if (typeof raw.scope_type === 'string' && raw.scope_type.trim()) {
+    out.scope_type = raw.scope_type.trim();
+  }
+  const sourceTypes = cleanStringList(raw.source_types);
+  if (sourceTypes) out.source_types = sourceTypes;
+  const allowedDomains = cleanStringList(raw.allowed_domains);
+  if (allowedDomains) out.allowed_domains = allowedDomains;
+  const blockedDomains = cleanStringList(raw.blocked_domains);
+  if (blockedDomains) out.blocked_domains = blockedDomains;
+  const targetUrls = cleanStringList(raw.target_urls);
+  if (targetUrls) out.target_urls = targetUrls;
+  return out;
 }
 
 interface NormalizedUserMessage {
@@ -283,6 +303,7 @@ export function buildEngineChatRequest(params: {
   chatId?: string | null;
   pageId?: string | null;
   documentIds?: string[];
+  enrichedSources?: EnrichedAttachedSource[];
   dto: QueryDto;
   prependSystemMessage?: string;
   delegationToken?: string;
@@ -306,7 +327,7 @@ export function buildEngineChatRequest(params: {
   const documentIds = params.documentIds ?? dto.documentIds ?? [];
   const pageId = params.pageId ?? dto.pageId ?? null;
   const webSearchSites = dto.webSearchSites ?? [];
-  const rawContext = sanitizeClientContext(dto.context);
+  const clientTurnOptions = extractClientTurnOptions(dto.context);
 
   const rawDocStructure = dto.documentStructure;
   const documentStructure = (
@@ -352,9 +373,12 @@ export function buildEngineChatRequest(params: {
   );
 
   const context: Record<string, unknown> = {
-    ...rawContext,
+    ...clientTurnOptions,
     user_id: params.userId,
   };
+  if (params.enrichedSources && params.enrichedSources.length > 0) {
+    context.attached_sources = params.enrichedSources;
+  }
   if (pageId) context.page_id = pageId;
   if (params.projectId) context.project_id = params.projectId;
   if (documentIds.length > 0) context.document_ids = documentIds;
@@ -396,22 +420,6 @@ export function buildEngineChatRequest(params: {
   }
   if (documentStructure) context.document_structure = documentStructure;
   if (dto.useRag !== undefined) context.use_rag = dto.useRag;
-  if (typeof dto.modelId === 'string' && dto.modelId.trim()) {
-    const cleanModelId = dto.modelId.trim();
-    if (cleanModelId !== 'auto') {
-      context.model_id = cleanModelId;
-    }
-  } else if (
-    typeof context.modelId === 'string' &&
-    context.modelId.trim() &&
-    !context.model_id
-  ) {
-    const cleanModelId = context.modelId.trim();
-    if (cleanModelId !== 'auto') {
-      context.model_id = cleanModelId;
-    }
-  }
-  delete context.modelId;
 
   const safeLlmOverride = sanitizeLlmOverride(params.llmOverride);
   if (safeLlmOverride) {
@@ -429,6 +437,7 @@ export function buildEngineChatRequest(params: {
     documentIds.length > 0,
     allowedDomains.length > 0,
   );
+  const requestedModelId = resolveRequestedModelId(dto.modelId);
 
   return {
     messages: engineMessages,
@@ -438,6 +447,48 @@ export function buildEngineChatRequest(params: {
     page_id: pageId,
     document_ids: documentIds,
     intent_hint: resolvedIntent,
+    ...(requestedModelId ? { model_id: requestedModelId } : {}),
+    context,
+    ...(params.delegationToken
+      ? { delegation_token: params.delegationToken }
+      : {}),
+  };
+}
+
+export function buildEngineResumeRequest(params: {
+  userId: string;
+  spaceId: string;
+  projectId?: string | null;
+  chatId: string;
+  pageId?: string | null;
+  documentIds: string[];
+  dto: ResumeDto;
+  delegationToken?: string;
+  llmOverride?: LlmOverridePayload | null;
+  userProfile?: UserProfileContext | null;
+}): EngineResumeRequest {
+  const context: Record<string, unknown> = {
+    user_id: params.userId,
+  };
+  if (params.projectId) {
+    context.project_id = params.projectId;
+  }
+  const safeLlmOverride = sanitizeLlmOverride(params.llmOverride);
+  if (safeLlmOverride) {
+    context.llm_override = safeLlmOverride;
+  }
+  if (params.userProfile) {
+    context.user_profile = params.userProfile;
+  }
+  const requestedModelId = resolveRequestedModelId(params.dto.modelId);
+
+  return {
+    decision: params.dto.decision,
+    space_id: params.spaceId,
+    chat_id: params.chatId,
+    page_id: params.pageId ?? null,
+    document_ids: params.documentIds,
+    ...(requestedModelId ? { model_id: requestedModelId } : {}),
     context,
     ...(params.delegationToken
       ? { delegation_token: params.delegationToken }

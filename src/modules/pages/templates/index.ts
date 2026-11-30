@@ -10,6 +10,7 @@ export {
   UpdateTemplateDto,
 } from './dto/template.dto';
 export {
+  BUILTIN_CATALOG_INDEX,
   BUILTIN_TEMPLATES,
   filterBuiltinTemplates,
   findBuiltinTemplate,

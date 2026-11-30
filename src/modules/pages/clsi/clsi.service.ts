@@ -1,15 +1,10 @@
 /**
  * modules/pages/clsi/clsi.service.ts
- * Deep module orchestrating CLSI compile operations, caching, SyncTeX coordinate
- * resolution, and academic word counts.
+ * Deep module orchestrating CLSI compile operations, multi-target isolation,
+ * caching, SyncTeX coordinate resolution, and academic word counts.
  */
 
-import {
-  Injectable,
-  Logger,
-  Optional,
-  OnModuleDestroy,
-} from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { FastifyReply } from 'fastify';
 import * as crypto from 'crypto';
@@ -22,6 +17,7 @@ import { SnapshotService } from '@/modules/pages/history';
 import { CompilePageDto, ClsiWordCountDto } from './dto/compile.dto';
 import { ForwardSyncDto, ReverseSyncDto } from './dto/synctex.dto';
 import { WordCountStats } from './domain/ports';
+import { CompileTargetKey } from './domain/compile-target.vo';
 import {
   DiskUsageCleaner,
   DiskUsageOptions,
@@ -46,9 +42,16 @@ import {
   type EditorLastBuildSummary,
   OutputService,
 } from './services/output.service';
+import {
+  type EnrichedCompileProgressPayload,
+  broadcastPostCompileProgress,
+  flushPreCompileWorkspace,
+  resolveWorkspaceScratchCoordinates,
+  tryResolveCachedCompileResult,
+} from './services/clsi-orchestrator.helper';
 
 export type ClsiCompileResult = CompilePipelineResult;
-export type { EditorLastBuildSummary };
+export type { EditorLastBuildSummary, EnrichedCompileProgressPayload };
 
 @Injectable()
 export class ClsiService implements OnModuleDestroy {
@@ -119,6 +122,14 @@ export class ClsiService implements OnModuleDestroy {
           ? `adhoc-${userId}`
           : `adhoc-${crypto.randomUUID()}`;
     const scratchWorkspaceId = targetPageId || effectiveSpaceId;
+    const initialTarget = CompileTargetKey.from({
+      mainFile: dto.mainFile,
+      engine: requestedEngine,
+      draft: dto.draft,
+    });
+    const compileGroup = initialTarget.compileGroupKey(scratchWorkspaceId);
+    let activeMainFile = initialTarget.mainFile;
+
     const effectiveTimeoutMs = resolveCompileTimeout(
       {
         requestedMs: dto.timeoutMs,
@@ -131,40 +142,31 @@ export class ClsiService implements OnModuleDestroy {
     const metricEngine = requestedEngine || 'pdflatex';
 
     return await this.compileLock.runWithLock(
-      scratchWorkspaceId,
+      compileGroup,
       userId,
       async (signal, onLogChunk) => {
-        if (effectiveSpaceId && !effectiveSpaceId.startsWith('adhoc-')) {
-          try {
-            const pageDocIds = await this.compileSource.getPageDocIds(
-              effectiveSpaceId,
-              targetPageId || dto.pageId,
-            );
-            if (this.workspaceCollector) {
-              if (pageDocIds.length > 0) {
-                await this.workspaceCollector.flushDocs(
-                  effectiveSpaceId,
-                  pageDocIds,
-                );
-              }
-            } else if (this.realtimeService && !targetPageId) {
-              await this.realtimeService.flushProjectBeforeCompile(
-                effectiveSpaceId,
-              );
-            }
-          } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : String(err);
-            this.logger.warn(
-              `Pre-compile flush barrier encountered an error for space ${effectiveSpaceId}: ${msg}`,
-            );
-          }
-        }
+        await flushPreCompileWorkspace({
+          effectiveSpaceId,
+          targetPageId,
+          dtoPageId: dto.pageId,
+          compileSource: this.compileSource,
+          workspaceCollector: this.workspaceCollector,
+          realtimeService: this.realtimeService,
+          logger: this.logger,
+        });
 
         const plan = await this.compileSource.planFiles(
           effectiveSpaceId.startsWith('adhoc-') ? 'default' : effectiveSpaceId,
           dto,
           targetPageId,
         );
+        activeMainFile = plan.mainFile;
+        const target = CompileTargetKey.from({
+          mainFile: plan.mainFile,
+          engine: requestedEngine,
+          draft: dto.draft,
+        });
+
         if (!effectiveSpaceId.startsWith('adhoc-') || plan.files.size > 0) {
           const validationIssues = validatePlannedFileSet(plan);
           if (validationIssues.length > 0) {
@@ -180,64 +182,39 @@ export class ClsiService implements OnModuleDestroy {
             };
           }
         }
+
         const cacheKey = PAGES_CACHE_KEYS.clsiCompile(
           this.hashSource(
-            [
-              effectiveSpaceId,
+            target.cacheIdentity({
+              spaceId: effectiveSpaceId,
               scratchWorkspaceId,
-              plan.fingerprint,
-              plan.mainFile,
-              requestedEngine || 'auto',
+              fingerprint: plan.fingerprint,
               texLiveVersion,
-              dto.draft ?? false,
-              dto.syntaxOnly ?? false,
-              dto.stopOnFirstError ?? false,
-            ].join('|'),
+              syntaxOnly: dto.syntaxOnly,
+              stopOnFirstError: dto.stopOnFirstError,
+            }),
           ),
         );
-        const cacheable = !!(
-          dto.useCache &&
-          !dto.forceClean &&
-          plan.hasMainContent
+        const cacheable = Boolean(
+          dto.useCache && !dto.forceClean && plan.hasMainContent,
         );
 
         if (cacheable && this.cache) {
-          const cacheLookupStart = Date.now();
-          const cached = await this.cache
-            .get<ClsiCompileResult>(cacheKey)
-            .catch((err: unknown) => {
-              this.logger.warn(
-                `CLSI Redis cache read failed (degrading to live compile): ${err instanceof Error ? err.message : String(err)}`,
-              );
-              return null;
-            });
-          if (
-            cached &&
-            cached.success &&
-            (cached.diagnosticsSummary?.totalErrors ?? 0) === 0
-          ) {
-            await this.outputService.syncCachedArtifactsToScratch(
-              scratchWorkspaceId,
-              cached,
-            );
-            this.metrics.record({
-              engine: metricEngine,
-              durationMs: Math.max(1, Date.now() - cacheLookupStart),
-              success: true,
-              isCached: true,
-              isTimeout: false,
-              pdfSizeBytes: cached.pdf
-                ? Buffer.byteLength(cached.pdf, 'base64')
-                : (cached.pdfSizeBytes ?? 0),
-            });
-            return await this.outputService.formatCompileResultForClient({
-              result: cached,
-              responseMode: dto.responseMode,
-              spaceId: effectiveSpaceId,
-              pageId: targetPageId,
-              scratchWorkspaceId,
-            });
-          }
+          const hit = await tryResolveCachedCompileResult({
+            cache: this.cache,
+            cacheKey,
+            scratchWorkspaceId,
+            effectiveSpaceId,
+            targetPageId,
+            responseMode: dto.responseMode,
+            metricEngine,
+            target,
+            signal,
+            outputService: this.outputService,
+            metrics: this.metrics,
+            logger: this.logger,
+          });
+          if (hit) return hit;
         }
 
         if (cacheable) {
@@ -250,6 +227,7 @@ export class ClsiService implements OnModuleDestroy {
               spaceId: effectiveSpaceId,
               pageId: targetPageId,
               scratchWorkspaceId,
+              target,
             });
           }
         }
@@ -257,6 +235,7 @@ export class ClsiService implements OnModuleDestroy {
         const compilePromise = this.runScheduledCompile({
           spaceId: effectiveSpaceId,
           plan,
+          target,
           dto,
           engine: requestedEngine,
           cacheKey,
@@ -290,9 +269,15 @@ export class ClsiService implements OnModuleDestroy {
         ...(this.realtimeService && !effectiveSpaceId.startsWith('adhoc-')
           ? {
               onLogFlush: (logs: string[]) => {
+                const progress: EnrichedCompileProgressPayload = {
+                  status: 'compiling',
+                  logs,
+                  mainFile: activeMainFile,
+                  ...(userId ? { triggeredByUserId: userId } : {}),
+                };
                 this.realtimeService?.broadcastCompileProgress(
                   effectiveSpaceId,
-                  { status: 'compiling', logs },
+                  progress,
                 );
               },
             }
@@ -302,34 +287,16 @@ export class ClsiService implements OnModuleDestroy {
   }
 
   private async runScheduledCompile(params: {
-    spaceId: string;
-    plan: PlannedFileSet;
-    dto: CompilePageDto;
-    engine: string | undefined;
-    cacheKey: string;
-    effectiveTimeoutMs: number;
-    metricEngine: string;
-    texLiveVersion: string;
-    signal: AbortSignal;
-    onLogChunk: (chunk: string) => void;
-    userId?: string;
-    scratchWorkspaceId: string;
-    targetPageId?: string;
+    spaceId: string; plan: PlannedFileSet; target: CompileTargetKey;
+    dto: CompilePageDto; engine: string | undefined; cacheKey: string;
+    effectiveTimeoutMs: number; metricEngine: string; texLiveVersion: string;
+    signal: AbortSignal; onLogChunk: (chunk: string) => void; userId?: string;
+    scratchWorkspaceId: string; targetPageId?: string;
   }): Promise<ClsiCompileResult> {
     const {
-      spaceId,
-      plan,
-      dto,
-      engine,
-      cacheKey,
-      effectiveTimeoutMs,
-      metricEngine,
-      texLiveVersion,
-      signal,
-      onLogChunk,
-      userId,
-      scratchWorkspaceId,
-      targetPageId,
+      spaceId, plan, target, dto, engine, cacheKey, effectiveTimeoutMs,
+      metricEngine, texLiveVersion, signal, onLogChunk, userId,
+      scratchWorkspaceId, targetPageId,
     } = params;
     const mainFile = plan.mainFile;
     const dbSpaceId = spaceId.startsWith('adhoc-') ? 'default' : spaceId;
@@ -356,8 +323,10 @@ export class ClsiService implements OnModuleDestroy {
       targetPageId,
       scratchWorkspaceId,
       mainFile,
+      target,
       source,
       mergedFiles,
+      fileHashes: plan.fileHashes,
       dto,
       engine,
       texLiveVersion,
@@ -398,14 +367,14 @@ export class ClsiService implements OnModuleDestroy {
       spaceId,
       pageId: targetPageId,
       scratchWorkspaceId,
+      target,
     });
 
     if (!spaceId.startsWith('adhoc-')) {
-      this.dispatchPostCompileEffects({
+      broadcastPostCompileProgress({
+        realtimeService: this.realtimeService,
         spaceId,
-        scratchWorkspaceId,
-        dtoPageId: dto.pageId,
-        metricEngine,
+        mainFile,
         userId,
         finalResult,
         formatted,
@@ -415,102 +384,53 @@ export class ClsiService implements OnModuleDestroy {
     return formatted;
   }
 
-  /**
-   * Non-blocking post-compile side-effect hook: decouples the critical PDF response path
-   * from realtime progress broadcasts and throttled automatic History checkpoints.
-   */
-  private dispatchPostCompileEffects(params: {
-    spaceId: string;
-    scratchWorkspaceId: string;
-    dtoPageId?: string;
-    metricEngine: string;
-    userId?: string;
-    finalResult: CompilePipelineResult;
-    formatted: CompilePipelineResult;
-  }): void {
-    const {
-      spaceId,
-      scratchWorkspaceId,
-      dtoPageId,
-      metricEngine,
-      userId,
-      finalResult,
-      formatted,
-    } = params;
-
-    const summary = finalResult.diagnosticsSummary
-      ? {
-          totalErrors: finalResult.diagnosticsSummary.totalErrors,
-          totalWarnings: finalResult.diagnosticsSummary.totalWarnings,
-          totalBadboxes: finalResult.diagnosticsSummary.totalBadboxes,
-        }
-      : undefined;
-    const summaryLine = finalResult.success
-      ? `[CLSI] Compilation succeeded in ${finalResult.durationMs}ms`
-      : `[CLSI] Compilation failed: ${finalResult.error || 'See compiler logs'}`;
-
-    const pdfUrl =
-      formatted.success && 'pdfArtifactUrl' in formatted
-        ? formatted.pdfArtifactUrl
-        : undefined;
-    const logArtifactUrl = formatted.logMeta?.logArtifactUrl;
-
-    this.realtimeService?.broadcastCompileProgress(spaceId, {
-      status: finalResult.success ? 'success' : 'failed',
-      logs: [summaryLine],
-      ...(pdfUrl ? { pdfUrl } : {}),
-      ...(summary ? { summary } : {}),
-      ...(logArtifactUrl ? { logArtifactUrl } : {}),
-    });
-  }
-
-  private async resolveScratchCoordinates(
-    spaceId?: string,
-    pageId?: string,
-  ): Promise<{
-    effectiveSpaceId: string;
-    targetPageId?: string;
-    scratchId: string;
-  }> {
-    const authorizedSpaceId =
-      spaceId && spaceId !== 'default' && spaceId !== pageId
-        ? spaceId
-        : undefined;
-    const { spaceId: resolvedSpaceId, pageId: resolvedPageId } =
-      await this.compileSource.resolvePageCompileContext(
-        {
-          spaceId: authorizedSpaceId || spaceId,
-          pageId: pageId || spaceId,
-        },
-        authorizedSpaceId,
-      );
-    const effectiveSpaceId =
-      resolvedSpaceId && resolvedSpaceId !== 'default'
-        ? resolvedSpaceId
-        : spaceId || pageId || 'default';
-    const targetPageId =
-      resolvedPageId ||
-      (pageId && pageId !== effectiveSpaceId ? pageId : undefined);
-    const scratchId = targetPageId || pageId || effectiveSpaceId;
-    return { effectiveSpaceId, targetPageId, scratchId };
-  }
-
   public async cancelCompile(
     pageOrSpaceId: string,
     userId?: string,
     authorizedSpaceId?: string,
+    mainFile?: string,
   ): Promise<boolean> {
     const { effectiveSpaceId, scratchId } =
-      await this.resolveScratchCoordinates(authorizedSpaceId, pageOrSpaceId);
-    const cancelledPrimary = this.compileLock.cancel(scratchId, userId);
-    if (cancelledPrimary) return true;
-    if (pageOrSpaceId && pageOrSpaceId !== scratchId) {
-      if (this.compileLock.cancel(pageOrSpaceId, userId)) return true;
+      await resolveWorkspaceScratchCoordinates(
+        this.compileSource,
+        authorizedSpaceId,
+        pageOrSpaceId,
+      );
+    const targetKey = mainFile
+      ? CompileTargetKey.from({ mainFile }).compileGroupKey(scratchId)
+      : scratchId;
+
+    let cancelledLocal = this.compileLock.cancel(targetKey, userId);
+    if (
+      !cancelledLocal &&
+      !mainFile &&
+      pageOrSpaceId &&
+      pageOrSpaceId !== scratchId
+    ) {
+      cancelledLocal = this.compileLock.cancel(pageOrSpaceId, userId);
     }
-    if (effectiveSpaceId && effectiveSpaceId !== scratchId) {
-      return this.compileLock.cancel(effectiveSpaceId, userId);
+    if (
+      !cancelledLocal &&
+      !mainFile &&
+      effectiveSpaceId &&
+      effectiveSpaceId !== scratchId
+    ) {
+      cancelledLocal = this.compileLock.cancel(effectiveSpaceId, userId);
     }
-    return false;
+
+    if (
+      this.runtime.isRemoteEnabled() &&
+      (cancelledLocal ||
+        !this.compileLock.hasActiveLockForOtherUser(targetKey, userId))
+    ) {
+      const cancelledRemote = await this.runtime.cancelCompile(
+        scratchId,
+        mainFile,
+      );
+      return cancelledLocal || cancelledRemote;
+    }
+
+    return cancelledLocal;
   }
 
   public async forwardSync(dto: ForwardSyncDto, authorizedSpaceId?: string) {
@@ -524,43 +444,23 @@ export class ClsiService implements OnModuleDestroy {
   public async getWordCount(
     dto: ClsiWordCountDto,
     authorizedSpaceId?: string,
-  ): Promise<{
-    success: boolean;
-    stats?: WordCountStats;
-    error?: string;
-  }> {
+  ): Promise<{ success: boolean; stats?: WordCountStats; error?: string }> {
     return await this.wordCountService.count(dto, authorizedSpaceId);
   }
 
   public async listAuxFiles(spaceId: string, pageId?: string) {
-    const { scratchId } = await this.resolveScratchCoordinates(spaceId, pageId);
+    const { scratchId } = await resolveWorkspaceScratchCoordinates(this.compileSource, spaceId, pageId);
     const files = await this.runtime.listAuxFiles(scratchId);
     return { files };
   }
 
-  public async downloadAuxFile(
-    spaceId: string,
-    filename: string,
-    res: FastifyReply,
-    pageId?: string,
-  ) {
-    const { effectiveSpaceId, scratchId } =
-      await this.resolveScratchCoordinates(spaceId, pageId);
-    return await this.outputService.downloadAuxFile(
-      effectiveSpaceId,
-      filename,
-      res,
-      scratchId,
-    );
+  public async downloadAuxFile(spaceId: string, filename: string, res: FastifyReply, pageId?: string) {
+    const { effectiveSpaceId, scratchId } = await resolveWorkspaceScratchCoordinates(this.compileSource, spaceId, pageId);
+    return await this.outputService.downloadAuxFile(effectiveSpaceId, filename, res, scratchId);
   }
 
-  public async readAuxFileBuffer(
-    spaceId: string,
-    filename: string,
-    pageId?: string,
-  ): Promise<Buffer | null> {
-    const scratchId = pageId || spaceId;
-    return await this.runtime.readAuxFile(scratchId, filename, true);
+  public async readAuxFileBuffer(spaceId: string, filename: string, pageId?: string): Promise<Buffer | null> {
+    return await this.runtime.readAuxFile(pageId || spaceId, filename, true);
   }
 
   public async getLastBuildSummary(
@@ -568,11 +468,7 @@ export class ClsiService implements OnModuleDestroy {
     defaultMainFile = 'main.tex',
     pageId?: string,
   ): Promise<EditorLastBuildSummary> {
-    return await this.outputService.getLastBuildSummary(
-      spaceId,
-      defaultMainFile,
-      pageId,
-    );
+    return await this.outputService.getLastBuildSummary(spaceId, defaultMainFile, pageId);
   }
 
   public async getHealthReport() {
@@ -595,26 +491,14 @@ export class ClsiService implements OnModuleDestroy {
     return this.diskUsageCleaner.enforceDiskQuota(options);
   }
 
-  public async cleanScratch(
-    spaceId: string,
-    pageId?: string,
-  ): Promise<{ success: boolean; spaceId: string }> {
-    const { scratchId } = await this.resolveScratchCoordinates(spaceId, pageId);
+  public async cleanScratch(spaceId: string, pageId?: string): Promise<{ success: boolean; spaceId: string }> {
+    const { scratchId } = await resolveWorkspaceScratchCoordinates(this.compileSource, spaceId, pageId);
     await this.runtime.cleanScratch(scratchId);
     return { success: true, spaceId: scratchId };
   }
 
-  public async downloadAllArtifactsZip(
-    spaceId: string,
-    res: FastifyReply,
-    pageId?: string,
-  ): Promise<void> {
-    const { effectiveSpaceId, scratchId } =
-      await this.resolveScratchCoordinates(spaceId, pageId);
-    return await this.outputService.downloadAllArtifactsZip(
-      effectiveSpaceId,
-      res,
-      scratchId,
-    );
+  public async downloadAllArtifactsZip(spaceId: string, res: FastifyReply, pageId?: string): Promise<void> {
+    const { effectiveSpaceId, scratchId } = await resolveWorkspaceScratchCoordinates(this.compileSource, spaceId, pageId);
+    return await this.outputService.downloadAllArtifactsZip(effectiveSpaceId, res, scratchId);
   }
 }

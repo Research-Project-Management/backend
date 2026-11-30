@@ -1,11 +1,10 @@
 /**
  * modules/pages/clsi/domain/path.policy.ts
- * Path Traversal Guard preventing directory traversal, prefix collisions,
- * and symlink breakouts.
+ * Pure domain Path Traversal Policy preventing directory traversal, control characters,
+ * reserved prototype segments, and prefix collisions. Zero filesystem I/O.
  */
 
 import * as path from 'path';
-import * as fs from 'fs/promises';
 import { UnsafePathException } from './errors';
 
 export class SafePath {
@@ -25,7 +24,9 @@ export class SafePath {
       .trim()
       .replace(/\\/g, '/')
       .replace(/^(\.\/)+/, '')
-      .replace(/^\/+/, '');
+      .replace(/^\/+/, '')
+      .replace(/\/(?:\.\/)+/g, '/')
+      .replace(/\/{2,}/g, '/');
   }
 
   /**
@@ -35,10 +36,10 @@ export class SafePath {
   public static isSafeCompileEntryPath(cleanRelPath: string): boolean {
     return Boolean(
       cleanRelPath &&
-        !cleanRelPath.startsWith('-') &&
-        !cleanRelPath.startsWith('/') &&
-        !cleanRelPath.includes('..') &&
-        !this.hasControlChar(cleanRelPath),
+      !cleanRelPath.startsWith('-') &&
+      !cleanRelPath.startsWith('/') &&
+      !cleanRelPath.includes('..') &&
+      !this.hasControlChar(cleanRelPath),
     );
   }
 
@@ -57,7 +58,12 @@ export class SafePath {
       throw new UnsafePathException('Invalid file path: null byte detected');
     }
 
-    // Reject Windows UNC paths or drive letters before normalization
+    if (this.hasControlChar(filePath)) {
+      throw new UnsafePathException(
+        'Invalid file path: control character detected',
+      );
+    }
+
     if (/^[a-zA-Z]:/.test(filePath) || filePath.startsWith('\\\\')) {
       throw new UnsafePathException(
         `Security Violation: Absolute paths are not allowed (${filePath})`,
@@ -93,6 +99,21 @@ export class SafePath {
       );
     }
 
+    const segments = trimmedNormalized.split('/');
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg === '__proto__' || seg === 'constructor' || seg === 'prototype') {
+        throw new UnsafePathException(
+          `Security Violation: Reserved prototype segment in file path (${filePath})`,
+        );
+      }
+      if (seg && seg.length > 255) {
+        throw new UnsafePathException(
+          'Invalid file path: segment exceeds 255 characters',
+        );
+      }
+    }
+
     return normalized;
   }
 
@@ -116,76 +137,5 @@ export class SafePath {
     }
 
     return resolved;
-  }
-
-  /**
-   * Asynchronously validates that the target path and all existing ancestor directories
-   * resolve within the real physical path of baseDir (preventing symlink breakout).
-   */
-  public static async assertSafeWorkspacePath(
-    baseDir: string,
-    relativePath: string,
-  ): Promise<string> {
-    const resolvedTarget = this.resolveSafePath(baseDir, relativePath);
-    const resolvedBase = path.resolve(baseDir);
-
-    let realBase: string;
-    try {
-      realBase = await fs.realpath(baseDir);
-    } catch {
-      // If baseDir does not exist yet, resolveSafePath is sufficient
-      return resolvedTarget;
-    }
-
-    const realBaseWithSep = realBase.endsWith(path.sep)
-      ? realBase
-      : realBase + path.sep;
-
-    // Check if the target itself exists and is a symlink or resolves outside
-    try {
-      const realTarget = await fs.realpath(resolvedTarget);
-      if (!realTarget.startsWith(realBaseWithSep)) {
-        throw new UnsafePathException(
-          `Security Violation: Symlink points outside workspace (${relativePath})`,
-        );
-      }
-    } catch (err: unknown) {
-      if (err instanceof UnsafePathException) throw err;
-      const lstat = await fs.lstat(resolvedTarget).catch(() => null);
-      if (lstat?.isSymbolicLink()) {
-        throw new UnsafePathException(
-          `Security Violation: Dangling symlink detected (${relativePath})`,
-        );
-      }
-      // Target does not exist yet, check deepest existing ancestor
-      let currentDir = path.dirname(resolvedTarget);
-      while (currentDir.length >= resolvedBase.length) {
-        try {
-          const realAncestor = await fs.realpath(currentDir);
-          if (
-            realAncestor !== realBase &&
-            !realAncestor.startsWith(realBaseWithSep)
-          ) {
-            throw new UnsafePathException(
-              `Security Violation: Directory symlink points outside workspace (${relativePath})`,
-            );
-          }
-          break;
-        } catch (ancestorErr: unknown) {
-          if (ancestorErr instanceof UnsafePathException) throw ancestorErr;
-          const ancestorLstat = await fs.lstat(currentDir).catch(() => null);
-          if (ancestorLstat?.isSymbolicLink()) {
-            throw new UnsafePathException(
-              `Security Violation: Dangling directory symlink detected (${relativePath})`,
-            );
-          }
-          const parent = path.dirname(currentDir);
-          if (parent === currentDir) break;
-          currentDir = parent;
-        }
-      }
-    }
-
-    return resolvedTarget;
   }
 }

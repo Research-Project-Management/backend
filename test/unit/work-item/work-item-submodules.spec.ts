@@ -6,7 +6,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { EntityType } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
-import { DomainActivityEvent } from '@/modules/project/activity/events/activity.events';
+import { DomainActivityEvent } from '@/modules/project/insight/activity/events/activity.events';
 import { ArchiveRepository } from '@/modules/project/work-item/archive/archive.repository';
 import { ArchiveService } from '@/modules/project/work-item/archive/archive.service';
 import { AssignmentRepository } from '@/modules/project/work-item/assignment/assignment.repository';

@@ -6,19 +6,27 @@ import { ChatRepository } from './chat.repository';
 import { ChatController } from './controllers/chat.controller';
 import { PaperController } from './controllers/paper.controller';
 import { SessionController } from './controllers/session.controller';
+import { WorkspaceController } from './controllers/workspace.controller';
 import { ChatService } from './services/chat.service';
 import { PaperChatService } from './services/paper.service';
 import { SessionService } from './services/session.service';
+import { ThreadService } from './services/thread.service';
 import { TitleService } from './services/title.service';
 
 @Module({
   imports: [EngineModule, AccessModule],
-  controllers: [ChatController, PaperController, SessionController],
+  controllers: [
+    ChatController,
+    PaperController,
+    SessionController,
+    WorkspaceController,
+  ],
   providers: [
     ChatRepository,
     SessionService,
     TitleService,
     ChatService,
+    ThreadService,
     PaperChatService,
     VerifiedEmailGuard,
   ],

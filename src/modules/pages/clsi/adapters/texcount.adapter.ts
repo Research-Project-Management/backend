@@ -17,6 +17,7 @@ import type {
 } from '../domain/ports';
 import { SafePath } from '../domain/path.policy';
 import { TexWordCounter } from '../domain/word-count.engine';
+import { assertSafeWorkspacePath } from './workspace-path.guard';
 
 const execFileAsync = promisify(execFile);
 
@@ -289,7 +290,7 @@ export class TexcountCliAdapter {
       }
 
       for (const [rel, content] of Object.entries(preparedFiles)) {
-        const abs = await SafePath.assertSafeWorkspacePath(tmpDir, rel);
+        const abs = await assertSafeWorkspacePath(tmpDir, rel);
         await fs.mkdir(path.dirname(abs), { recursive: true });
         await fs.writeFile(abs, content, 'utf8');
       }
@@ -388,7 +389,9 @@ export class TexcountCliAdapter {
     } catch {
       return null;
     } finally {
-      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      await fs
+        .rm(tmpDir, { recursive: true, force: true })
+        .catch(() => undefined);
     }
   }
 }

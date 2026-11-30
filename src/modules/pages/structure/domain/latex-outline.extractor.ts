@@ -41,6 +41,23 @@ const HEADING_PRIORITY: Record<string, number> = {
 
 const MAX_MULTILINE_SCAN_LINES = 12;
 
+const BEGIN_COMMENT_RE = /\\begin\{comment\}/;
+const END_COMMENT_RE = /\\end\{comment\}/;
+const BEGIN_VERBATIM_RE = /\\begin\{(?:verbatim|lstlisting|minted)\*?\}/;
+const END_VERBATIM_RE = /\\end\{(?:verbatim|lstlisting|minted)\*?\}/;
+const FLOAT_START_RE = /\\begin\{(figure|table)\*?\}/;
+const END_FIGURE_RE = /\\end\{figure\*?\}/;
+const END_TABLE_RE = /\\end\{table\*?\}/;
+const CAPTION_SEARCH_RE = /\\caption\*?\s*(?:\[[^\]]*\])?\s*\{/;
+const LABEL_MATCH_RE = /\\label\s*\{\s*([^}]+)\s*\}/;
+const NEXT_LINE_LABEL_RE = /^\s*\\label\s*\{\s*([^}]+)\s*\}/;
+const APPENDIX_RE = /\\appendix\b|\\begin\{appendices\}/;
+const ABSTRACT_RE = /\\begin\{abstract\}/;
+const FRAME_START_RE = /\\begin\{frame\}(?:\s*<[^>]*>)?(?:\s*\[[^\]]*\])?\s*\{/;
+const FRAME_TITLE_RE = /\\frametitle(?:\s*<[^>]*>)?(?:\s*\[[^\]]*\])?\s*\{/;
+const SECTION_SCAN_RE =
+  /\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(\*)?\s*(?:\[([^\]]*)\])?\s*\{/g;
+
 export class LatexOutlineExtractor {
   /**
    * Returns true if the character at `index` is preceded by an odd number of backslashes.
@@ -48,18 +65,19 @@ export class LatexOutlineExtractor {
    */
   public static isEscaped(str: string, index: number): boolean {
     let backslashes = 0;
-    for (let i = index - 1; i >= 0 && str[i] === '\\'; i--) {
+    for (let i = index - 1; i >= 0 && str.charCodeAt(i) === 92; i--) {
       backslashes++;
     }
-    return backslashes % 2 === 1;
+    return (backslashes & 1) === 1;
   }
 
   /**
    * Strips an unescaped `%` comment from a single LaTeX source line.
    */
   public static stripComment(rawLine: string): string {
+    if (rawLine.indexOf('%') === -1) return rawLine;
     for (let c = 0; c < rawLine.length; c++) {
-      if (rawLine[c] === '%' && !this.isEscaped(rawLine, c)) {
+      if (rawLine.charCodeAt(c) === 37 && !this.isEscaped(rawLine, c)) {
         return rawLine.slice(0, c);
       }
     }
@@ -69,40 +87,30 @@ export class LatexOutlineExtractor {
   public static cleanLatexTitle(raw: string): string {
     if (!raw) return '';
     let text = raw.trim();
-    // Strip inline math delimiters while keeping content
     text = text.replace(/\$([^$]+)\$/g, '$1');
-    // Remove non-visual annotation macros first
     text = text.replace(
       /\\(?:cite[a-zA-Z]*|ref|eqref|pageref|autoref|cref|Cref|label|footnote)\*?\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}/g,
       '',
     );
-    // Unwrap nested formatting commands (e.g. \textbf{Foo \emph{Bar}})
     for (let pass = 0; pass < 6; pass++) {
       const next = text.replace(
-        /\\(?:textbf|textit|emph|texttt|textsc|textrm|textsf|underline|mbox|hbox|textrm|textnormal|mathrm|mathbf|mathit|mathcal|text|texorpdfstring)\*?\s*\{([^{}]*)\}/g,
+        /\\(?:textbf|textit|emph|texttt|textsc|textrm|textsf|underline|mbox|hbox|textnormal|mathrm|mathbf|mathit|mathcal|text|texorpdfstring)\*?\s*\{([^{}]*)\}/g,
         '$1',
       );
       if (next === text) break;
       text = next;
     }
-    // Unescape common LaTeX special characters before stripping unknown macros
     text = text.replace(/\\([&%_#$])/g, '$1');
     text = text.replace(/\\([{}])/g, '$1');
     text = text.replace(/\\textbackslash\b\s*/g, '\\');
-    // Strip remaining LaTeX control sequences
     text = text.replace(/\\[a-zA-Z@]+\*?\s*/g, '');
     text = text.replace(/[{}]/g, '');
     text = text.replace(/~/g, ' ');
-    text = text.replace(/\s+/g, ' ').trim();
-    return text;
+    return text.replace(/\s+/g, ' ').trim();
   }
 
-  /**
-   * Extracts balanced `{...}` content starting at `openBraceIndex` on `lines[startLineIdx]`,
-   * seamlessly spanning multiple lines (up to MAX_MULTILINE_SCAN_LINES) while ignoring comments.
-   */
   private static extractMultiLineBalancedBraces(
-    lines: string[],
+    lines: readonly string[],
     startLineIdx: number,
     openBraceIndex: number,
   ): { content: string; endLineIdx: number; endIndex: number } | null {
@@ -122,23 +130,17 @@ export class LatexOutlineExtractor {
           ? firstClean
           : this.stripComment(lines[lineIdx] ?? '');
       const startCol = lineIdx === startLineIdx ? openBraceIndex + 1 : 0;
-      if (lineIdx > startLineIdx) {
-        buf += ' ';
-      }
+      if (lineIdx > startLineIdx) buf += ' ';
 
       for (let col = startCol; col < cleanLine.length; col++) {
-        const ch = cleanLine[col];
+        const ch = cleanLine[col]!;
         if (ch === '{' && !this.isEscaped(cleanLine, col)) {
           depth++;
           buf += ch;
         } else if (ch === '}' && !this.isEscaped(cleanLine, col)) {
           depth--;
           if (depth === 0) {
-            return {
-              content: buf,
-              endLineIdx: lineIdx,
-              endIndex: col + 1,
-            };
+            return { content: buf, endLineIdx: lineIdx, endIndex: col + 1 };
           }
           buf += ch;
         } else {
@@ -146,7 +148,6 @@ export class LatexOutlineExtractor {
         }
       }
     }
-
     return null;
   }
 
@@ -155,7 +156,14 @@ export class LatexOutlineExtractor {
     file?: string,
   ): LatexOutlineEntryDto[] {
     if (!content) return [];
-    const lines = content.split('\n');
+    return this.extractFromLines(content.split('\n'), file);
+  }
+
+  public static extractFromLines(
+    lines: readonly string[],
+    file?: string,
+  ): LatexOutlineEntryDto[] {
+    if (lines.length === 0) return [];
     const entries: LatexOutlineEntryDto[] = [];
 
     let inCommentEnv = false;
@@ -167,43 +175,38 @@ export class LatexOutlineExtractor {
       label?: string;
     } | null = null;
 
-    const sectionRegex =
-      /\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)(\*)?\s*(?:\[([^\]]*)\])?\s*\{/g;
-    const frameStartRegex =
-      /\\begin\{frame\}(?:\s*<[^>]*>)?(?:\s*\[[^\]]*\])?\s*\{/;
-    const frameTitleRegex =
-      /\\frametitle(?:\s*<[^>]*>)?(?:\s*\[[^\]]*\])?\s*\{/;
-
     for (let i = 0; i < lines.length; i++) {
       const rawLine = lines[i] ?? '';
+      if (rawLine.indexOf('\\') === -1) continue;
+
       const lineNum = i + 1;
       const cleanLine = this.stripComment(rawLine);
+      if (cleanLine.indexOf('\\') === -1) continue;
       const trimmed = cleanLine.trim();
       if (!trimmed) continue;
 
-      if (/\\begin\{comment\}/.test(trimmed)) {
+      if (BEGIN_COMMENT_RE.test(trimmed)) {
         inCommentEnv = true;
         continue;
       }
-      if (/\\end\{comment\}/.test(trimmed)) {
+      if (END_COMMENT_RE.test(trimmed)) {
         inCommentEnv = false;
         continue;
       }
       if (inCommentEnv) continue;
 
-      if (/\\begin\{(?:verbatim|lstlisting|minted)\*?\}/.test(trimmed)) {
+      if (BEGIN_VERBATIM_RE.test(trimmed)) {
         inVerbatimEnv = true;
         continue;
       }
-      if (/\\end\{(?:verbatim|lstlisting|minted)\*?\}/.test(trimmed)) {
+      if (END_VERBATIM_RE.test(trimmed)) {
         inVerbatimEnv = false;
         continue;
       }
       if (inVerbatimEnv) continue;
 
-      // Track figure / table float environments
-      const floatStart = trimmed.match(/\\begin\{(figure|table)\*?\}/);
-      if (floatStart && floatStart[1]) {
+      const floatStart = FLOAT_START_RE.exec(trimmed);
+      if (floatStart?.[1]) {
         currentFloat = {
           type: floatStart[1] as 'figure' | 'table',
           startLine: lineNum,
@@ -211,7 +214,7 @@ export class LatexOutlineExtractor {
       }
 
       if (currentFloat) {
-        const capIdx = cleanLine.search(/\\caption\*?\s*(?:\[[^\]]*\])?\s*\{/);
+        const capIdx = cleanLine.search(CAPTION_SEARCH_RE);
         if (capIdx !== -1) {
           const braceIdx = cleanLine.indexOf('{', capIdx);
           if (braceIdx !== -1) {
@@ -225,11 +228,13 @@ export class LatexOutlineExtractor {
             }
           }
         }
-        const labelMatch = cleanLine.match(/\\label\s*\{\s*([^}]+)\s*\}/);
-        if (labelMatch && labelMatch[1]) {
+        const labelMatch = LABEL_MATCH_RE.exec(cleanLine);
+        if (labelMatch?.[1]) {
           currentFloat.label = labelMatch[1].trim();
         }
-        if (new RegExp(`\\\\end\\{${currentFloat.type}\\*?\\}`).test(trimmed)) {
+        const endFloatRe =
+          currentFloat.type === 'figure' ? END_FIGURE_RE : END_TABLE_RE;
+        if (endFloatRe.test(trimmed)) {
           entries.push({
             level: currentFloat.type,
             title:
@@ -244,8 +249,7 @@ export class LatexOutlineExtractor {
         }
       }
 
-      // Check \appendix or \begin{appendices}
-      if (/\\appendix\b|\\begin\{appendices\}/.test(trimmed)) {
+      if (APPENDIX_RE.test(trimmed)) {
         entries.push({
           level: 'appendix',
           title: 'Appendix',
@@ -254,8 +258,7 @@ export class LatexOutlineExtractor {
         });
       }
 
-      // Check \begin{abstract}
-      if (/\\begin\{abstract\}/.test(trimmed)) {
+      if (ABSTRACT_RE.test(trimmed)) {
         entries.push({
           level: 'abstract',
           title: 'Abstract',
@@ -264,9 +267,8 @@ export class LatexOutlineExtractor {
         });
       }
 
-      // Check Beamer \begin{frame}{Title} or \frametitle{Title} with balanced/multi-line braces
       const frameMatch =
-        frameStartRegex.exec(cleanLine) ?? frameTitleRegex.exec(cleanLine);
+        FRAME_START_RE.exec(cleanLine) ?? FRAME_TITLE_RE.exec(cleanLine);
       if (frameMatch) {
         const openBraceIdx = frameMatch.index + frameMatch[0].lastIndexOf('{');
         const extracted = this.extractMultiLineBalancedBraces(
@@ -291,11 +293,10 @@ export class LatexOutlineExtractor {
         }
       }
 
-      // Check standard sectioning commands (supports multiple per line & multi-line titles)
-      sectionRegex.lastIndex = 0;
+      SECTION_SCAN_RE.lastIndex = 0;
       let secMatch: RegExpExecArray | null;
       let maxEndLineIdx = i;
-      while ((secMatch = sectionRegex.exec(cleanLine)) !== null) {
+      while ((secMatch = SECTION_SCAN_RE.exec(cleanLine)) !== null) {
         if (!secMatch[1]) continue;
         const level = secMatch[1] as LatexOutlineLevel;
         const starred = Boolean(secMatch[2]);
@@ -313,25 +314,23 @@ export class LatexOutlineExtractor {
           : cleanLine.slice(openBraceIdx + 1).replace(/\}.*$/, '');
         const title = this.cleanLatexTitle(rawTitle) || level;
         const endLineIdx = extracted ? extracted.endLineIdx : i;
-        if (endLineIdx > maxEndLineIdx) {
-          maxEndLineIdx = endLineIdx;
-        }
+        if (endLineIdx > maxEndLineIdx) maxEndLineIdx = endLineIdx;
 
-        // Check for \label on end line or immediate next line
         let label: string | undefined;
         const endCleanLine =
           endLineIdx === i
             ? cleanLine
             : this.stripComment(lines[endLineIdx] ?? '');
-        const sameLineLabel = endCleanLine.match(/\\label\s*\{\s*([^}]+)\s*\}/);
-        if (sameLineLabel && sameLineLabel[1]) {
+        const sameLineLabel = LABEL_MATCH_RE.exec(endCleanLine);
+        if (sameLineLabel?.[1]) {
           label = sameLineLabel[1].trim();
         } else if (endLineIdx + 1 < lines.length) {
-          const nextLineLabel = this.stripComment(
-            lines[endLineIdx + 1] ?? '',
-          ).match(/^\s*\\label\s*\{\s*([^}]+)\s*\}/);
-          if (nextLineLabel && nextLineLabel[1]) {
-            label = nextLineLabel[1].trim();
+          const nextRaw = lines[endLineIdx + 1] ?? '';
+          if (nextRaw.indexOf('\\') !== -1) {
+            const nextLineLabel = NEXT_LINE_LABEL_RE.exec(
+              this.stripComment(nextRaw),
+            );
+            if (nextLineLabel?.[1]) label = nextLineLabel[1].trim();
           }
         }
 
@@ -346,17 +345,15 @@ export class LatexOutlineExtractor {
         });
 
         if (extracted && extracted.endLineIdx === i) {
-          sectionRegex.lastIndex = Math.max(
-            sectionRegex.lastIndex,
+          SECTION_SCAN_RE.lastIndex = Math.max(
+            SECTION_SCAN_RE.lastIndex,
             extracted.endIndex,
           );
         } else if (extracted && extracted.endLineIdx > i) {
           break;
         }
       }
-      if (maxEndLineIdx > i) {
-        i = maxEndLineIdx;
-      }
+      if (maxEndLineIdx > i) i = maxEndLineIdx;
     }
 
     return entries;
@@ -374,7 +371,7 @@ export class LatexOutlineExtractor {
 
       if (priority === undefined) {
         if (stack.length > 0) {
-          const parent = stack[stack.length - 1].node;
+          const parent = stack[stack.length - 1]!.node;
           if (!parent.children) parent.children = [];
           parent.children.push(node);
         } else {
@@ -383,14 +380,14 @@ export class LatexOutlineExtractor {
         continue;
       }
 
-      while (stack.length > 0 && stack[stack.length - 1].priority >= priority) {
+      while (stack.length > 0 && stack[stack.length - 1]!.priority >= priority) {
         stack.pop();
       }
 
       if (stack.length === 0) {
         root.push(node);
       } else {
-        const parent = stack[stack.length - 1].node;
+        const parent = stack[stack.length - 1]!.node;
         if (!parent.children) parent.children = [];
         parent.children.push(node);
       }

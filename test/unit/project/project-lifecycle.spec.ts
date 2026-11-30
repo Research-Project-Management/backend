@@ -2,17 +2,15 @@ import { NotFoundException } from '@nestjs/common';
 import { DomainBadRequestError } from '@/core/errors/domain-error';
 import { ProjectPriority, ProjectUpdateStatus } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
-import { ArchiveRepository } from '@/modules/project/archive/archive.repository';
-import { ArchiveService } from '@/modules/project/archive/archive.service';
-import { CoreRepository } from '@/modules/project/core/core.repository';
-import { FavoriteRepository } from '@/modules/project/favorite/favorite.repository';
-import { FavoriteService } from '@/modules/project/favorite/favorite.service';
-import { OverviewRepository } from '@/modules/project/overview/overview.repository';
-import { OverviewService } from '@/modules/project/overview/overview.service';
-import { StateRepository } from '@/modules/project/state/state.repository';
-import { StateService } from '@/modules/project/state/state.service';
-import { StatusUpdateRepository } from '@/modules/project/status-update/status-update.repository';
-import { StatusUpdateService } from '@/modules/project/status-update/status-update.service';
+import { ArchiveRepository } from '@/modules/project/project/archive/archive.repository';
+import { ArchiveService } from '@/modules/project/project/archive/archive.service';
+import { CoreRepository } from '@/modules/project/project/core/core.repository';
+import { OverviewRepository } from '@/modules/project/insight/overview/overview.repository';
+import { OverviewService } from '@/modules/project/insight/overview/overview.service';
+import { StateRepository } from '@/modules/project/project/state/state.repository';
+import { StateService } from '@/modules/project/project/state/state.service';
+import { StatusUpdateRepository } from '@/modules/project/insight/status-update/status-update.repository';
+import { StatusUpdateService } from '@/modules/project/insight/status-update/status-update.service';
 import { LabelRepository } from '@/modules/project/work-item/label/label.repository';
 import { LabelService } from '@/modules/project/work-item/label/label.service';
 
@@ -319,21 +317,8 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
     });
   });
 
-  describe('FavoriteService, ArchiveService & LabelService', () => {
-    it('toggles favorites, archives active projects, lists project-scoped archives, and manages taxonomy labels', async () => {
-      const favRepo = fromPartial<jest.Mocked<FavoriteRepository>>({
-        isFavorite: jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
-        addFavorite: jest.fn(),
-        removeFavorite: jest.fn(),
-        projectExists: jest.fn().mockResolvedValue(true),
-      });
-      const favService = new FavoriteService(favRepo);
-      await expect(favService.toggleFavorite('proj-1', 'user-1')).resolves.toEqual({
-        isFavorite: true,
-      });
-      await expect(favService.toggleFavorite('proj-1', 'user-1')).resolves.toEqual({
-        isFavorite: false,
-      });
+  describe('ArchiveService & LabelService', () => {
+    it('archives active projects, lists project-scoped archives, and manages taxonomy labels', async () => {
 
       const archiveRepo = fromPartial<jest.Mocked<ArchiveRepository>>({
         findProjectById: jest

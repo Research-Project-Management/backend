@@ -6,32 +6,33 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Readable } from 'node:stream';
 import { PageFile as PrismaPageFile } from '@prisma/client';
-import { PrismaService, isUuid } from '@/core';
+import { PrismaService } from '@/core';
 import {
-  NodePathVo,
   ensureCanonicalPageId,
-  ensurePrismaFolderChain,
   filterRecordsByPageScope,
-  resolveCanonicalPageId,
 } from '@/modules/pages/core';
+import {
+  ContentHasherAdapter,
+  LocalDiskBinaryStorageAdapter,
+  PlatformBinaryStorageAdapter,
+} from './adapters/filestore.adapters';
+import {
+  ContentHash,
+  PageBinaryAsset,
+  StorageKey,
+} from './domain/file.entity';
 import { IBinaryStoragePort } from './domain/filestore.ports';
+import {
+  assertUploadPathAvailableHelper,
+  resolveFilestorePageIdHelper,
+  syncFileNodeHelper,
+} from './filestore-node-sync.helper';
 import {
   StorageObjectMetadata,
   StorageRangeOptions,
   StorageUploadOptions,
   StreamHashResult,
 } from './types/filestore.types';
-import {
-  PageBinaryAsset,
-  ContentHash,
-  StorageKey,
-} from './domain/file.entity';
-import { DuplicateFileException } from './domain/filestore.errors';
-import {
-  ContentHasherAdapter,
-  PlatformBinaryStorageAdapter,
-  LocalDiskBinaryStorageAdapter,
-} from './adapters/filestore.adapters';
 
 export {
   ContentHasherAdapter,
@@ -114,7 +115,7 @@ export class FilestoreRepository {
     this.hasher = hasher ?? new ContentHasherAdapter();
   }
 
-  public async hashStream(stream: Readable): Promise<StreamHashResult> {
+  public hashStream(stream: Readable): Promise<StreamHashResult> {
     return this.hasher.hashStream(stream);
   }
 
@@ -122,7 +123,7 @@ export class FilestoreRepository {
     return StorageKey.fromHash(hash, prefix);
   }
 
-  public async sendStream(
+  public sendStream(
     bucket: string,
     key: string,
     stream: Readable,
@@ -131,7 +132,7 @@ export class FilestoreRepository {
     return this.storage.sendStream(bucket, key, stream, options);
   }
 
-  public async getObjectStream(
+  public getObjectStream(
     bucket: string,
     key: string,
     range?: StorageRangeOptions,
@@ -139,14 +140,14 @@ export class FilestoreRepository {
     return this.storage.getObjectStream(bucket, key, range);
   }
 
-  public async getObjectMetadata(
+  public getObjectMetadata(
     bucket: string,
     key: string,
   ): Promise<StorageObjectMetadata> {
     return this.storage.getObjectMetadata(bucket, key);
   }
 
-  public async getSignedDownloadUrl(
+  public getSignedDownloadUrl(
     bucket: string,
     key: string,
     expiresInSeconds: number,
@@ -154,14 +155,11 @@ export class FilestoreRepository {
     return this.storage.getSignedDownloadUrl(bucket, key, expiresInSeconds);
   }
 
-  public async checkObjectExists(
-    bucket: string,
-    key: string,
-  ): Promise<boolean> {
+  public checkObjectExists(bucket: string, key: string): Promise<boolean> {
     return this.storage.checkObjectExists(bucket, key);
   }
 
-  public async deleteObject(bucket: string, key: string): Promise<void> {
+  public deleteObject(bucket: string, key: string): Promise<void> {
     return this.storage.deleteObject(bucket, key);
   }
 
@@ -207,7 +205,7 @@ export class FilestoreRepository {
     });
 
     if (options?.syncStructureNode !== false) {
-      await this.syncFileNode({
+      await syncFileNodeHelper(this.prisma, this.logger, {
         ...data,
         pageId: effectivePageId,
       });
@@ -216,237 +214,27 @@ export class FilestoreRepository {
     return PageBinaryAssetMapper.toDomain(upserted);
   }
 
-  private async syncFileNode(data: {
-    id: string;
-    spaceId: string;
-    projectId: string;
-    pageId: string;
-    lastKnownPath: string;
-    sizeBytes: number;
-    hash: string;
-    deleted: boolean;
-  }): Promise<void> {
-    if (!this.prisma?.pageNode) {
-      return;
-    }
-
-    try {
-      if (data.deleted) {
-        await this.prisma.pageNode.deleteMany?.({
-          where: {
-            spaceId: data.spaceId,
-            fileId: data.id,
-          },
-        });
-        return;
-      }
-
-      const parsed = NodePathVo.parse(
-        data.lastKnownPath || 'unnamed.bin',
-        'unnamed.bin',
-      );
-
-      const existingByFileId = await this.prisma.pageNode.findFirst?.({
-        where: {
-          spaceId: data.spaceId,
-          fileId: data.id,
-        },
-      });
-
-      if (existingByFileId) {
-        const pathChanged = existingByFileId.path !== parsed.normalizedPath;
-        const nextParentId = pathChanged
-          ? await ensurePrismaFolderChain(
-              this.prisma,
-              data.spaceId,
-              parsed.folderChain,
-              data.pageId,
-            )
-          : undefined;
-        await this.prisma.pageNode.updateMany?.({
-          where: { id: existingByFileId.id, spaceId: data.spaceId },
-          data: {
-            ...(data.pageId && existingByFileId.pageId !== data.pageId
-              ? { pageId: data.pageId }
-              : {}),
-            ...(pathChanged
-              ? {
-                  name: parsed.leafName,
-                  path: parsed.normalizedPath,
-                  depth: parsed.depth,
-                  parentId: nextParentId ?? null,
-                }
-              : {}),
-          },
-        });
-        return;
-      }
-
-      const parentId = await ensurePrismaFolderChain(
-        this.prisma,
-        data.spaceId,
-        parsed.folderChain,
-        data.pageId,
-      );
-
-      const existingByPath =
-        (await this.prisma.pageNode.findUnique?.({
-          where: {
-            pageId_path: {
-              pageId: data.pageId,
-              path: parsed.normalizedPath,
-            },
-          },
-        })) ??
-        (await this.prisma.pageNode.findFirst?.({
-          where: {
-            spaceId: data.spaceId,
-            pageId: data.pageId,
-            path: parsed.normalizedPath,
-          },
-        }));
-
-      if (existingByPath) {
-        if (existingByPath.type === 'FILE') {
-          if (existingByPath.fileId && existingByPath.fileId !== data.id) {
-            await this.prisma.pageFile?.updateMany?.({
-              where: {
-                id: existingByPath.fileId,
-                spaceId: data.spaceId,
-                deletedAt: null,
-              },
-              data: { deletedAt: new Date() },
-            });
-          }
-          await this.prisma.pageNode.updateMany?.({
-            where: { id: existingByPath.id, spaceId: data.spaceId },
-            data: {
-              fileId: data.id,
-            },
-          });
-        }
-        return;
-      }
-
-      if (this.prisma.pageNode.create) {
-        await this.prisma.pageNode.create({
-          data: {
-            spaceId: data.spaceId,
-            pageId: data.pageId,
-            parentId,
-            type: 'FILE',
-            name: parsed.leafName,
-            path: parsed.normalizedPath,
-            depth: parsed.depth,
-            fileId: data.id,
-            sortOrder: 0,
-          },
-        });
-      }
-    } catch (err) {
-      this.logger.warn(
-        `Failed to sync PageNode for file '${data.id}' in space '${data.spaceId}': ${(err as Error).message}`,
-      );
-    }
-  }
-
-  public async assertUploadPathAvailable(
+  public assertUploadPathAvailable(
     projectId: string,
     relativePath: string,
     pageId?: string | null,
   ): Promise<void> {
-    if (!this.prisma.pageNode?.findFirst) return;
-    const parsed = NodePathVo.parse(relativePath);
-    const effectivePageId = await ensureCanonicalPageId(
+    return assertUploadPathAvailableHelper(
       this.prisma,
       projectId,
+      relativePath,
       pageId,
-      { autoCreate: false },
     );
-    const pageFilter = effectivePageId ? { pageId: effectivePageId } : {};
-
-    const existingAtTarget = await Promise.resolve(
-      this.prisma.pageNode.findFirst({
-        where: {
-          spaceId: projectId,
-          ...pageFilter,
-          path: parsed.normalizedPath,
-        },
-        select: { id: true, type: true },
-      }),
-    ).catch(() => null);
-    if (existingAtTarget && existingAtTarget.type !== 'FILE') {
-      throw new DuplicateFileException(relativePath, projectId);
-    }
-
-    if (parsed.folderChain.length > 0) {
-      const blockingAncestor = await Promise.resolve(
-        this.prisma.pageNode.findFirst({
-          where: {
-            spaceId: projectId,
-            ...pageFilter,
-            path: { in: parsed.folderChain.map((seg) => seg.path) },
-            type: { not: 'FOLDER' },
-          },
-          select: { id: true, type: true },
-        }),
-      ).catch(() => null);
-      if (blockingAncestor) {
-        throw new DuplicateFileException(relativePath, projectId);
-      }
-    }
   }
 
-  public async resolvePageId(
+  public resolvePageId(
     projectId: string,
     candidatePageId?: string | null,
   ): Promise<string | undefined> {
-    const trimmedCandidate = candidatePageId?.trim() || undefined;
-    if (!trimmedCandidate || !isUuid(trimmedCandidate)) {
-      return await ensureCanonicalPageId(this.prisma, projectId, undefined, {
-        autoCreate: false,
-      });
-    }
-
-    if (this.prisma.page?.findUnique) {
-      const page = await Promise.resolve(
-        this.prisma.page.findUnique({
-          where: { id: trimmedCandidate },
-          select: { id: true, spaceId: true, deletedAt: true },
-        }),
-      ).catch(() => null);
-      if (page?.id && !page.deletedAt) {
-        if (!page.spaceId || page.spaceId === projectId) {
-          return page.id;
-        }
-        return undefined;
-      }
-    }
-
-    if (this.prisma.pageDoc?.findFirst) {
-      const doc = await Promise.resolve(
-        this.prisma.pageDoc.findFirst({
-          where: { id: trimmedCandidate, spaceId: projectId },
-          select: { id: true, pageId: true },
-        }),
-      ).catch(() => null);
-      if (doc) {
-        return (doc as { pageId?: string | null }).pageId ?? undefined;
-      }
-    }
-
-    const canonical = await resolveCanonicalPageId(
+    return resolveFilestorePageIdHelper(
       this.prisma,
       projectId,
-      trimmedCandidate,
-    ).catch(() => undefined);
-    if (canonical) return canonical;
-
-    return await ensureCanonicalPageId(
-      this.prisma,
-      projectId,
-      trimmedCandidate,
-      { autoCreate: false },
+      candidatePageId,
     );
   }
 
@@ -470,14 +258,9 @@ export class FilestoreRepository {
     projectId: string,
     ids: string[],
   ): Promise<PageBinaryAsset[]> {
-    if (!ids.length || !this.prisma?.pageFile?.findMany) {
-      return [];
-    }
+    if (!ids.length || !this.prisma?.pageFile?.findMany) return [];
     const records = await this.prisma.pageFile.findMany({
-      where: {
-        spaceId: projectId,
-        id: { in: ids },
-      },
+      where: { spaceId: projectId, id: { in: ids } },
     });
     return records.map(PageBinaryAssetMapper.toDomain);
   }
@@ -489,7 +272,6 @@ export class FilestoreRepository {
   ): Promise<boolean | null> {
     if (!this.prisma?.pageFile?.updateMany) return null;
     const trimmedPageId = pageId?.trim() || undefined;
-    const now = new Date();
     const result = await this.prisma.pageFile.updateMany({
       where: {
         id: fileId,
@@ -497,14 +279,11 @@ export class FilestoreRepository {
         ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
         deletedAt: null,
       },
-      data: { deletedAt: now },
+      data: { deletedAt: new Date() },
     });
     if (result.count > 0 && this.prisma.pageNode?.deleteMany) {
       await this.prisma.pageNode.deleteMany({
-        where: {
-          spaceId: projectId,
-          fileId,
-        },
+        where: { spaceId: projectId, fileId },
       });
     }
     return result.count > 0;
@@ -518,10 +297,7 @@ export class FilestoreRepository {
     const trimmedPageId = pageId?.trim() || undefined;
     if (this.prisma?.pageNode?.deleteMany) {
       await this.prisma.pageNode.deleteMany({
-        where: {
-          spaceId: projectId,
-          fileId,
-        },
+        where: { spaceId: projectId, fileId },
       });
     }
     if (this.prisma?.pageFile?.deleteMany) {
@@ -573,14 +349,10 @@ export class FilestoreRepository {
     const extensions = ['.png', '.jpg', '.jpeg', '.pdf', '.svg', '.eps'];
 
     const candidates: string[] = [cleanPath];
-    if (leafName !== cleanPath) {
-      candidates.push(leafName);
-    }
+    if (leafName !== cleanPath) candidates.push(leafName);
     for (const ext of extensions) {
       candidates.push(`${cleanPath}${ext}`);
-      if (leafName !== cleanPath) {
-        candidates.push(`${leafName}${ext}`);
-      }
+      if (leafName !== cleanPath) candidates.push(`${leafName}${ext}`);
     }
 
     const records = await this.prisma.pageFile.findMany({
@@ -594,15 +366,18 @@ export class FilestoreRepository {
     const scopedRecords = pageId
       ? filterRecordsByPageScope(records, pageId, projectId)
       : records;
+    if (scopedRecords.length === 0) return null;
 
-    if (scopedRecords.length === 0) {
-      return null;
+    const byPath = new Map<string, PrismaPageFile & { name?: string }>();
+    for (const rec of scopedRecords) {
+      const key = rec.lastKnownPath ?? (rec as { name?: string }).name;
+      if (key && !byPath.has(key)) {
+        byPath.set(key, rec);
+      }
     }
 
     for (const candidate of candidates) {
-      const match = scopedRecords.find(
-        (r) => (r.lastKnownPath ?? (r as { name?: string }).name) === candidate,
-      );
+      const match = byPath.get(candidate);
       if (match) {
         return PageBinaryAssetMapper.toDomain(match);
       }
@@ -617,11 +392,7 @@ export class FilestoreRepository {
   ): Promise<boolean> {
     if (!this.prisma?.pageFile?.updateMany) return false;
     const result = await this.prisma.pageFile.updateMany({
-      where: {
-        id: fileId,
-        spaceId: projectId,
-        deletedAt: { not: null },
-      },
+      where: { id: fileId, spaceId: projectId, deletedAt: { not: null } },
       data: { deletedAt: null },
     });
     return result.count > 0;
@@ -645,11 +416,7 @@ export class FilestoreRepository {
     return scopedRecords.map(PageBinaryAssetMapper.toDomain);
   }
 
-  public async countReferencesByHash(hash: string): Promise<number> {
-    return await this.prisma.pageFile.count({
-      where: {
-        hash,
-      },
-    });
+  public countReferencesByHash(hash: string): Promise<number> {
+    return this.prisma.pageFile.count({ where: { hash } });
   }
 }

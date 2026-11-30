@@ -26,7 +26,9 @@ export function resolveImportFormat(
   return null;
 }
 
-export function extractDocxMediaEntries(entries: ArchiveEntryVo[]): ArchiveEntryVo[] {
+export function extractDocxMediaEntries(
+  entries: ArchiveEntryVo[],
+): ArchiveEntryVo[] {
   return entries
     .filter((e) => e.path.startsWith('word/media/') && !e.isDirectory)
     .map((img) => {
@@ -250,7 +252,9 @@ export function transpileMarkdownToLatex(
     }
     const h3Match = line.match(/^###\s+(.*)$/);
     if (h3Match) {
-      latexBody.push(`\\subsubsection{${transpileInlineMarkdown(h3Match[1])}}\n`);
+      latexBody.push(
+        `\\subsubsection{${transpileInlineMarkdown(h3Match[1])}}\n`,
+      );
       continue;
     }
     const h4Match = line.match(/^####\s+(.*)$/);
@@ -281,7 +285,9 @@ export function transpileMarkdownToLatex(
 
   return {
     mainTex,
-    entries: [ArchiveEntryVo.create('main.tex', Buffer.from(mainTex, 'utf8'), false)],
+    entries: [
+      ArchiveEntryVo.create('main.tex', Buffer.from(mainTex, 'utf8'), false),
+    ],
     detectedTitle: title,
     warnings: [],
   };
@@ -297,7 +303,10 @@ const DOCX_ITALIC_RE =
   /<w:i(?:\s+w:val="(?!0|false|none)[^"]*")?\s*\/>|<w:i>(?:1|true)<\/w:i>/i;
 const DOCX_UNDERLINE_RE = /<w:u(?:\s+w:val="(?!0|false|none)[^"]*")?\s*\/>/i;
 
-function formatDocxFigure(relsMap: Map<string, string>, rId: string): string | null {
+function formatDocxFigure(
+  relsMap: Map<string, string>,
+  rId: string,
+): string | null {
   const target = relsMap.get(rId);
   if (!target) return null;
   const rawPath = target.startsWith('media/')
@@ -316,7 +325,10 @@ function extractPlainTextFromParagraph(pXml: string): string {
   return out.trim();
 }
 
-function parseRunsInParagraph(pXml: string, relsMap: Map<string, string>): string {
+function parseRunsInParagraph(
+  pXml: string,
+  relsMap: Map<string, string>,
+): string {
   const parts: string[] = [];
   DOCX_RUN_OR_BLIP_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -372,7 +384,9 @@ export function transpileDocxEntriesToLatex(
     );
   }
 
-  const relsEntry = entries.find((e) => e.path === 'word/_rels/document.xml.rels');
+  const relsEntry = entries.find(
+    (e) => e.path === 'word/_rels/document.xml.rels',
+  );
   const relsMap = new Map<string, string>();
   if (relsEntry) {
     const relsXml = relsEntry.data.toString('utf8');

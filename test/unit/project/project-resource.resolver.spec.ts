@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService } from '@/core';
-import { ProjectResourceResolver } from '@/modules/project/access/resolvers/project-resource.resolver';
+import { ProjectResourceResolver } from '@/modules/project/project/access/resolvers/project-resource.resolver';
 
 describe('ProjectResourceResolver', () => {
   const projectAId = 'a0000000-0000-4000-8000-000000000001';

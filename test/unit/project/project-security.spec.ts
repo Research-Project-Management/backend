@@ -7,16 +7,16 @@ import { InvitationStatus, Role } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
 import type { AuthenticatedUser } from '@/modules/identity/identity.facade';
-import { CoreRepository } from '@/modules/project/core/core.repository';
+import { CoreRepository } from '@/modules/project/project/core/core.repository';
 import {
   ALLOWED_PROJECT_MODULES,
   sanitizeModules,
-} from '@/modules/project/core/core.service';
-import { deriveProjectPrefix } from '@/modules/project/core/utils/identifier.util';
-import { InvitationRepository } from '@/modules/project/invitation/invitation.repository';
-import { InvitationService } from '@/modules/project/invitation/invitation.service';
-import { MemberRepository } from '@/modules/project/member/member.repository';
-import { MemberService } from '@/modules/project/member/member.service';
+} from '@/modules/project/project/core/core.service';
+import { deriveProjectPrefix } from '@/modules/project/project/core/utils/identifier.util';
+import { InvitationRepository } from '@/modules/project/project/invitation/invitation.repository';
+import { InvitationService } from '@/modules/project/project/invitation/invitation.service';
+import { MemberRepository } from '@/modules/project/project/member/member.repository';
+import { MemberService } from '@/modules/project/project/member/member.service';
 
 describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Governance', () => {
   describe('InvitationService - Zero-Trust joinByCode & createInvitation', () => {

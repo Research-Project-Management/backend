@@ -1,25 +1,50 @@
 /**
  * citations/citations.repository.ts
  * Direct @Injectable() Repository for Pages Citations & Bibliography.
- *
- * Encapsulates:
- * - Page-scoped .bib file discovery and upsert (via StructureService & DocstoreService)
- * - BibTeX AST parsing & formatting
  */
 
 import { Injectable, Logger, Optional, Inject } from '@nestjs/common';
-import { DistributedLockService } from '@/core';
+import { DistributedLockService, PrismaService } from '@/core';
 import {
   LIVE_COLLABORATION_PORT,
   LiveCollaborationPort,
   NodePathVo,
   PageDomainEventBus,
+  ensureCanonicalPageId,
 } from '@/modules/pages/core';
 import { DocstoreService } from '@/modules/pages/docstore';
 import { PageNodeEntity, StructureService } from '@/modules/pages/structure';
 
 import { BibEntry, BibliographyFile } from '../domain/bib-entry.domain';
 import { BibtexParser, ConflictPolicy } from '../domain/bibtex.domain';
+import { BibConcurrencyConflictException } from '../domain/citations.errors';
+
+const MAX_LOCK_WAIT_MS = 3_000;
+const LOCK_TTL_MS = 10_000;
+const MAX_OCC_ATTEMPTS = 8;
+
+function formatErr(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function readRecordId(record: unknown): string | undefined {
+  if (!record || typeof record !== 'object') return undefined;
+  if ('_id' in record && typeof record._id === 'string') return record._id;
+  if ('id' in record && typeof record.id === 'string') return record.id;
+  return undefined;
+}
+
+function readRecordVersion(record: unknown): number {
+  if (
+    record &&
+    typeof record === 'object' &&
+    'version' in record &&
+    typeof record.version === 'number'
+  ) {
+    return record.version;
+  }
+  return 1;
+}
 
 @Injectable()
 export class CitationsRepository {
@@ -40,32 +65,35 @@ export class CitationsRepository {
     private readonly domainEventBus?: PageDomainEventBus,
     @Optional()
     private readonly lockService?: DistributedLockService,
+    @Optional()
+    private readonly prisma?: PrismaService,
   ) {
     this.bibParser = bibParser ?? new BibtexParser();
   }
-
-  // ─── Project .bib File Aggregation & Upsert ─────────────────────────────────
 
   private async notifyDocMutated(
     spaceId: string,
     docId: string,
     lines: string[],
     version: number,
+    currentText: string,
   ): Promise<void> {
+    const policy = { mode: 'rebase', baseText: currentText } as const;
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
         type: 'manuscript.document.mutated',
         projectId: spaceId,
         docId,
         lines,
+        policy,
         version,
         source: 'citations',
         occurredAt: Date.now(),
       });
     } else {
       await this.liveCollab
-        ?.applyExternalText(spaceId, docId, lines.join('\n'))
-        .catch(() => {});
+        ?.applyExternalText(spaceId, docId, lines.join('\n'), policy)
+        .catch(() => false);
     }
   }
 
@@ -73,6 +101,58 @@ export class CitationsRepository {
     return typeof node.isDoc === 'function'
       ? node.isDoc()
       : node.type !== 'FOLDER' && node.type !== 'FILE';
+  }
+
+  /**
+   * Canonicalizes `pageId` BEFORE building the Redis lock resource key so callers
+   * passing `undefined`, `rootDocId`, or `pageId` contend on the exact same mutex.
+   */
+  private async resolveCanonicalLockPageId(
+    spaceId: string,
+    candidatePageId?: string,
+  ): Promise<{ lockPageId: string; effectivePageId?: string }> {
+    const trimmed = candidatePageId?.trim() || undefined;
+
+    if (this.prisma?.page) {
+      const resolved = await ensureCanonicalPageId(
+        this.prisma,
+        spaceId,
+        trimmed,
+        { autoCreate: false },
+      ).catch(() => trimmed);
+      if (resolved) {
+        return {
+          lockPageId: resolved,
+          effectivePageId: resolved === spaceId && !trimmed ? undefined : resolved,
+        };
+      }
+    }
+
+    if (this.structureService) {
+      const allNodes = await this.structureService
+        .getAllNodes(spaceId)
+        .catch(() => []);
+      if (trimmed) {
+        const matched = allNodes.find(
+          (n) => n.pageId === trimmed || n.docId === trimmed || n.id === trimmed,
+        );
+        if (matched?.pageId) {
+          return { lockPageId: matched.pageId, effectivePageId: matched.pageId };
+        }
+        return { lockPageId: trimmed, effectivePageId: trimmed };
+      }
+      const distinctPageIds = new Set(
+        allNodes
+          .map((n) => n.pageId)
+          .filter((pid): pid is string => typeof pid === 'string' && pid.length > 0),
+      );
+      if (distinctPageIds.size === 1) {
+        const [onlyPageId] = distinctPageIds;
+        return { lockPageId: onlyPageId, effectivePageId: onlyPageId };
+      }
+    }
+
+    return { lockPageId: trimmed ?? 'default', effectivePageId: trimmed };
   }
 
   public async collectBibFiles(
@@ -104,7 +184,6 @@ export class CitationsRepository {
           Boolean(node.docId),
       );
 
-      // Read-your-writes consistency: flush active in-memory Yjs buffers for bib files before reading
       if (this.liveCollab && validBibNodes.length > 0) {
         const bibDocIds = validBibNodes.map((n) => n.docId);
         await this.liveCollab.flushDocs(spaceId, bibDocIds).catch(() => []);
@@ -122,7 +201,7 @@ export class CitationsRepository {
             });
           } catch (err: unknown) {
             this.logger.warn(
-              `Failed to read doc ${node.docId} for ${node.path}: ${(err as Error)?.message}`,
+              `Failed to read doc ${node.docId} for ${node.path}: ${formatErr(err)}`,
             );
             return null;
           }
@@ -134,7 +213,7 @@ export class CitationsRepository {
       }
     } catch (err: unknown) {
       this.logger.error(
-        `Error scanning bib nodes for project ${spaceId}: ${(err as Error)?.message}`,
+        `Error scanning bib nodes for project ${spaceId}: ${formatErr(err)}`,
       );
     }
 
@@ -147,7 +226,12 @@ export class CitationsRepository {
     targetFilename = 'references.bib',
     pageId?: string,
     conflictPolicy: ConflictPolicy = 'overwrite',
-  ): Promise<{ filePath: string; docId?: string; conflicts: string[] }> {
+  ): Promise<{
+    filePath: string;
+    docId?: string;
+    conflicts: string[];
+    resolvedKeys: string[];
+  }> {
     const scopedPageId = pageId?.trim() || undefined;
     const cleanFilename = NodePathVo.toRelative(
       targetFilename.replace(/^(\.\/)+/, ''),
@@ -159,17 +243,20 @@ export class CitationsRepository {
       !this.structureService ||
       !this.docstoreService
     ) {
-      return { filePath: cleanPath, conflicts: [] };
+      return { filePath: cleanPath, conflicts: [], resolvedKeys: [] };
     }
 
-    const lockResource = `citation:bib:${spaceId}:${scopedPageId ?? 'default'}:${cleanPath}`;
+    const { lockPageId, effectivePageId } =
+      await this.resolveCanonicalLockPageId(spaceId, scopedPageId);
+    const lockResource = `citation:bib:${spaceId}:${lockPageId}:${cleanPath}`;
+
     const executeWrite = () =>
       this.appendEntriesWithOccRetry(
         spaceId,
         entries,
         cleanFilename,
         cleanPath,
-        scopedPageId,
+        effectivePageId,
         conflictPolicy,
       );
 
@@ -177,35 +264,37 @@ export class CitationsRepository {
       return executeWrite();
     }
 
-    const maxLockAttempts = 4;
-    for (let attempt = 0; attempt < maxLockAttempts; attempt++) {
+    const deadline = Date.now() + MAX_LOCK_WAIT_MS;
+    let attempt = 0;
+    while (Date.now() <= deadline) {
       const lockedResult = await this.lockService.withLock(
         lockResource,
-        10_000,
+        LOCK_TTL_MS,
         () => executeWrite(),
       );
       if (lockedResult !== null) {
         return lockedResult;
       }
-      if (attempt < maxLockAttempts - 1) {
-        const delayMs = 80 * (attempt + 1) + Math.floor(Math.random() * 60);
-        await new Promise((r) => setTimeout(r, delayMs));
-      }
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      const backoffMs = Math.min(
+        remainingMs,
+        Math.min(160, 25 * (attempt + 1)) + Math.floor(Math.random() * 40),
+      );
+      attempt++;
+      await new Promise((r) => setTimeout(r, backoffMs));
     }
 
-    // Fallback to OCC retry if lock remained contested
-    return executeWrite();
+    // Never fall through unlocked when a distributed lock is configured
+    throw new BibConcurrencyConflictException(cleanPath);
   }
 
   private isConflictError(err: unknown): boolean {
     if (!err || typeof err !== 'object') return false;
-    const status =
-      (err as { status?: number; statusCode?: number }).status ??
-      (err as { status?: number; statusCode?: number }).statusCode;
-    if (status === 409) return true;
-    const msg = (
-      err instanceof Error ? err.message : String(err)
-    ).toLowerCase();
+    const status = 'status' in err ? err.status : undefined;
+    const statusCode = 'statusCode' in err ? err.statusCode : undefined;
+    if (status === 409 || statusCode === 409) return true;
+    const msg = formatErr(err).toLowerCase();
     return (
       msg.includes('conflict') ||
       msg.includes('revision') ||
@@ -222,11 +311,15 @@ export class CitationsRepository {
     cleanPath: string,
     pageId?: string,
     conflictPolicy: ConflictPolicy = 'overwrite',
-  ): Promise<{ filePath: string; docId?: string; conflicts: string[] }> {
-    const maxAttempts = 3;
+  ): Promise<{
+    filePath: string;
+    docId?: string;
+    conflicts: string[];
+    resolvedKeys: string[];
+  }> {
     let lastError: unknown;
 
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    for (let attempt = 0; attempt < MAX_OCC_ATTEMPTS; attempt++) {
       try {
         return await this.appendEntriesOnce(
           spaceId,
@@ -238,11 +331,11 @@ export class CitationsRepository {
         );
       } catch (err: unknown) {
         lastError = err;
-        if (this.isConflictError(err) && attempt < maxAttempts - 1) {
+        if (this.isConflictError(err) && attempt < MAX_OCC_ATTEMPTS - 1) {
           const backoffMs =
-            50 * Math.pow(2, attempt) + Math.floor(Math.random() * 50);
+            Math.min(90, 20 * (attempt + 1)) + Math.floor(Math.random() * 35);
           this.logger.warn(
-            `OCC/create conflict on ${cleanPath} (attempt ${attempt + 1}/${maxAttempts}), retrying in ${backoffMs}ms`,
+            `OCC/create conflict on ${cleanPath} (attempt ${attempt + 1}/${MAX_OCC_ATTEMPTS}), retrying in ${backoffMs}ms`,
           );
           await new Promise((r) => setTimeout(r, backoffMs));
           continue;
@@ -261,8 +354,20 @@ export class CitationsRepository {
     cleanPath: string,
     pageId?: string,
     conflictPolicy: ConflictPolicy = 'overwrite',
-  ): Promise<{ filePath: string; docId?: string; conflicts: string[] }> {
+  ): Promise<{
+    filePath: string;
+    docId?: string;
+    conflicts: string[];
+    resolvedKeys: string[];
+  }> {
     const conflicts: string[] = [];
+    const batchItems = entries.map((entry) => ({
+      key: entry.key.value,
+      bibString: entry.toBibtexString(),
+      doi: entry.doi,
+      title: entry.title,
+      isGeneratedKey: entry.isGeneratedKey,
+    }));
 
     const nodes = await this.structureService!.getAllNodes(
       spaceId,
@@ -285,25 +390,23 @@ export class CitationsRepository {
       await (
         this.liveCollab?.flushDoc?.(spaceId, docId) ??
         this.liveCollab?.flushDocs?.(spaceId, [docId])
-      )?.catch(() => {});
+      )?.catch((flushErr: unknown) => {
+        void flushErr;
+      });
 
       const doc = await this.docstoreService!.getDoc(spaceId, docId);
       const currentLines = doc.lines || [];
       const currentText = currentLines.join('\n');
 
-      const { text: updatedText, conflicts: batchConflicts } =
-        BibtexParser.upsertEntriesBatch(
-          currentText,
-          entries.map((entry) => ({
-            key: entry.key.value,
-            bibString: entry.toBibtexString(),
-          })),
-          conflictPolicy,
-        );
+      const {
+        text: updatedText,
+        conflicts: batchConflicts,
+        resolvedKeys,
+      } = BibtexParser.upsertEntriesBatch(currentText, batchItems, conflictPolicy);
       conflicts.push(...batchConflicts);
 
       if (updatedText === currentText) {
-        return { filePath: targetNode.path, docId, conflicts };
+        return { filePath: targetNode.path, docId, conflicts, resolvedKeys };
       }
 
       const nextLines = updatedText.split('\n');
@@ -314,17 +417,21 @@ export class CitationsRepository {
         expectedRev: doc.rev,
       });
 
-      await this.notifyDocMutated(spaceId, docId, nextLines, nextVersion);
+      await this.notifyDocMutated(
+        spaceId,
+        docId,
+        nextLines,
+        nextVersion,
+        currentText,
+      );
 
-      return { filePath: targetNode.path, docId, conflicts };
+      return { filePath: targetNode.path, docId, conflicts, resolvedKeys };
     }
 
-    const { text: initialText } = BibtexParser.upsertEntriesBatch(
+    const { text: initialText, resolvedKeys } = BibtexParser.upsertEntriesBatch(
       '',
-      entries.map((entry) => ({
-        key: entry.key.value,
-        bibString: entry.toBibtexString(),
-      })),
+      batchItems,
+      conflictPolicy,
     );
     const entryLines = initialText.replace(/\n$/, '').split('\n');
 
@@ -333,9 +440,7 @@ export class CitationsRepository {
       lines: entryLines,
       ...(pageId ? { pageId } : {}),
     });
-    const createdDocId =
-      (createdDoc as { _id?: string; id?: string })._id ||
-      (createdDoc as { _id?: string; id?: string }).id;
+    const createdDocId = readRecordId(createdDoc);
 
     let newNode: PageNodeEntity;
     try {
@@ -351,7 +456,7 @@ export class CitationsRepository {
         },
         pageId,
       );
-    } catch (err) {
+    } catch (err: unknown) {
       if (createdDocId) {
         if (typeof this.docstoreService!.deleteDoc === 'function') {
           await this.docstoreService!.deleteDoc(spaceId, createdDocId).catch(
@@ -371,10 +476,16 @@ export class CitationsRepository {
         spaceId,
         createdDocId,
         entryLines,
-        (createdDoc as { version?: number }).version ?? 1,
+        readRecordVersion(createdDoc),
+        '',
       );
     }
 
-    return { filePath: newNode.path, docId: createdDocId, conflicts };
+    return {
+      filePath: newNode.path,
+      docId: createdDocId,
+      conflicts,
+      resolvedKeys,
+    };
   }
 }

@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   Logger,
@@ -14,13 +15,13 @@ import { encodeSseEvent } from '../../engine/domain/stream.mapper';
 import type {
   EngineChatRequest,
   EngineChatResponse,
+  EngineResumeRequest,
   StreamCompletionResult,
 } from '../../engine/types/engine.type';
 import {
   buildEngineChatRequest,
+  buildEngineResumeRequest,
   extractNormalizedMessages,
-  sanitizeClientContext,
-  sanitizeLlmOverride,
 } from '../domain/context.mapper';
 import { deriveInitialChatTitle } from '../domain/title.domain';
 import type { QueryDto, ResumeDto } from '../dto/query.dto';
@@ -83,7 +84,7 @@ export class ChatService {
       if (turn.ephemeral) return;
       await turn.persistUserMsgPromise;
       const hasWidgets = Boolean(result.widgets && result.widgets.length > 0);
-      if (result.cancelled || (!result.content.trim() && !hasWidgets)) return;
+      if (!result.content.trim() && !hasWidgets) return;
 
       await this.persistAssistantResponse({
         chatId: turn.chatId,
@@ -176,7 +177,8 @@ export class ChatService {
 
     return this.engine.resumeStream(engineRequest, reply, {
       onComplete: async (result) => {
-        if (result.cancelled) return;
+        const hasWidgets = Boolean(result.widgets && result.widgets.length > 0);
+        if (!result.content.trim() && !hasWidgets) return;
         await this.persistResumedAssistantMessage({
           chatId: dto.chatId,
           userId,
@@ -215,77 +217,23 @@ export class ChatService {
     return response;
   }
 
-  async cancel(userId: string, chatId: string, rawSpaceId?: string) {
-    const scope = await this.accessService.authorizeChatAccess(
-      userId,
-      chatId,
-      rawSpaceId,
-    );
-    await this.engine.cancelThread(scope.spaceId, chatId);
-    return { chatId, spaceId: scope.spaceId, status: 'cancelling' as const };
-  }
-
-  async revertTurn(
-    userId: string,
-    traceId: string,
-    rawSpaceId?: string,
-    authorization?: string,
-    entityIds?: string[],
-  ) {
-    const scope = await this.accessService.resolveSpace(userId, rawSpaceId);
-    return this.engine.revertTurn(
-      traceId,
-      scope.spaceId,
-      authorization,
-      entityIds,
-    );
-  }
-
-  async listCheckpoints(
-    userId: string,
+  private async assertThreadNotBusy(
+    spaceId: string,
     chatId: string,
-    rawSpaceId?: string,
-    limit?: number,
-  ) {
-    const scope = await this.accessService.authorizeChatAccess(
-      userId,
-      chatId,
-      rawSpaceId,
-    );
-    return this.engine.listThreadCheckpoints(chatId, scope.spaceId, limit);
-  }
-
-  async rewindThread(
-    userId: string,
-    chatId: string,
-    checkpointId: string,
-    rawSpaceId?: string,
-    authorization?: string,
-    revertTraceIds?: string[],
-  ) {
-    const cleanCheckpoint = (checkpointId || '').trim();
-    if (!cleanCheckpoint) {
-      throw new UnprocessableEntityException('checkpointId is required');
+  ): Promise<void> {
+    let state: { status?: string } | null = null;
+    try {
+      state = await this.engine.getThreadState(spaceId, chatId);
+    } catch (_err) {
+      // Fail-open when thread-state probe is unavailable; engine enforces lease on /chat.
+      return;
     }
-    const scope = await this.accessService.authorizeChatAccess(
-      userId,
-      chatId,
-      rawSpaceId,
-    );
-    const rewound = await this.engine.rewindThread(
-      chatId,
-      scope.spaceId,
-      cleanCheckpoint,
-      authorization,
-      revertTraceIds,
-    );
-    await this.sessionService.syncRewoundThread(
-      userId,
-      chatId,
-      scope.spaceId,
-      rewound.message_count,
-    );
-    return rewound;
+    if (state?.status === 'running') {
+      throw new ConflictException({
+        error: 'thread_busy',
+        message: 'Another run is already in progress for this chat.',
+      });
+    }
   }
 
   private async prepareChatTurn(
@@ -320,19 +268,6 @@ export class ChatService {
     }
     const scopedDocumentIds = Array.from(scopedDocSet);
 
-    const effectiveDto: QueryDto =
-      enrichedSources.length > 0
-        ? {
-            ...dto,
-            context: {
-              ...(dto.context && typeof dto.context === 'object'
-                ? dto.context
-                : {}),
-              attached_sources: enrichedSources,
-            },
-          }
-        : dto;
-
     let chatId = '';
     let title = '';
     let persistUserMsgPromise: Promise<unknown> = Promise.resolve();
@@ -350,6 +285,10 @@ export class ChatService {
       });
       chatId = established.chatId;
       title = established.title;
+
+      if (turnAccess.existingChat) {
+        await this.assertThreadNotBusy(turnAccess.spaceId, chatId);
+      }
 
       const userAttachments = lastUserMsg.attachments ?? lastUserMsg.sources;
       persistUserMsgPromise = this.sessionService
@@ -379,7 +318,8 @@ export class ChatService {
       chatId: isEphemeral ? null : chatId,
       pageId: turnAccess.canonicalPageId ?? dto.pageId,
       documentIds: scopedDocumentIds,
-      dto: effectiveDto,
+      enrichedSources,
+      dto,
       prependSystemMessage: options?.prependSystemMessage,
       delegationToken,
       llmOverride: turnAccess.llmOverride,
@@ -398,11 +338,46 @@ export class ChatService {
     };
   }
 
-  private async prepareResumeTurn(
+  async prepareDetachedStartRun(
+    userId: string,
+    chatId: string,
+    dto: QueryDto,
+    delegationToken?: string,
+  ): Promise<EngineChatRequest> {
+    const turnAccess = await this.accessService.authorizeChatTurn({
+      userId,
+      spaceId: dto.spaceId,
+      chatId,
+      pageId: dto.pageId,
+      documentIds: dto.documentIds ?? [],
+      attachedSources: dto.context?.attached_sources,
+    });
+    const scopedDocSet = new Set<string>(turnAccess.resolvedDocumentIds);
+    for (const source of turnAccess.enrichedSources) {
+      if (source.source_id) {
+        scopedDocSet.add(source.source_id);
+      }
+    }
+    return buildEngineChatRequest({
+      userId,
+      spaceId: turnAccess.spaceId,
+      projectId: turnAccess.projectId,
+      chatId,
+      pageId: turnAccess.canonicalPageId ?? dto.pageId,
+      documentIds: Array.from(scopedDocSet),
+      enrichedSources: turnAccess.enrichedSources,
+      dto,
+      delegationToken,
+      llmOverride: turnAccess.llmOverride,
+      userProfile: turnAccess.userProfile,
+    });
+  }
+
+  async prepareResumeTurn(
     userId: string,
     dto: ResumeDto,
     delegationToken?: string,
-  ) {
+  ): Promise<EngineResumeRequest> {
     const turnAccess = await this.accessService.authorizeChatTurn({
       userId,
       spaceId: dto.spaceId,
@@ -411,48 +386,18 @@ export class ChatService {
       documentIds: dto.documentIds,
     });
 
-    const sanitizedCtx = sanitizeClientContext(dto.context);
-    const rawModelId =
-      typeof dto.modelId === 'string' && dto.modelId.trim()
-        ? dto.modelId.trim()
-        : typeof sanitizedCtx.model_id === 'string' &&
-            sanitizedCtx.model_id.trim()
-          ? sanitizedCtx.model_id.trim()
-          : typeof sanitizedCtx.modelId === 'string' &&
-              sanitizedCtx.modelId.trim()
-            ? sanitizedCtx.modelId.trim()
-            : '';
-    delete sanitizedCtx.modelId;
-
-    const resumeContext: Record<string, unknown> = {
-      ...sanitizedCtx,
-      user_id: userId,
-    };
-    if (rawModelId && rawModelId !== 'auto') {
-      resumeContext.model_id = rawModelId;
-    } else {
-      delete resumeContext.model_id;
-    }
-    if (turnAccess.projectId) {
-      resumeContext.project_id = turnAccess.projectId;
-    }
-    const safeLlmOverride = sanitizeLlmOverride(turnAccess.llmOverride);
-    if (safeLlmOverride) {
-      resumeContext.llm_override = safeLlmOverride;
-    }
-    if (turnAccess.userProfile) {
-      resumeContext.user_profile = turnAccess.userProfile;
-    }
-
-    return {
-      decision: dto.decision,
-      space_id: turnAccess.spaceId,
-      chat_id: dto.chatId,
-      page_id: turnAccess.canonicalPageId ?? dto.pageId ?? null,
-      document_ids: turnAccess.resolvedDocumentIds,
-      context: resumeContext,
-      ...(delegationToken ? { delegation_token: delegationToken } : {}),
-    };
+    return buildEngineResumeRequest({
+      userId,
+      spaceId: turnAccess.spaceId,
+      projectId: turnAccess.projectId,
+      chatId: dto.chatId,
+      pageId: turnAccess.canonicalPageId ?? dto.pageId ?? null,
+      documentIds: turnAccess.resolvedDocumentIds,
+      dto,
+      delegationToken,
+      llmOverride: turnAccess.llmOverride,
+      userProfile: turnAccess.userProfile,
+    });
   }
 
   private async persistResumedAssistantMessage(params: {

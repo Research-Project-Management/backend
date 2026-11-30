@@ -21,7 +21,7 @@ import {
   ProjectRoleGuard,
   ProjectRoles,
   ProjectAccessGuard,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { normalizeProjectSpaceId, isUuid } from '@/modules/library/core';
 import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
 import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';

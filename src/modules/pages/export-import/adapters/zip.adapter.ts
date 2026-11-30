@@ -160,6 +160,14 @@ export class ZipAdapter {
         isDirectory,
       );
 
+      if (
+        entryVo.path.length > 1000 ||
+        entryVo.path.split('/').some((seg) => seg.length > 255)
+      ) {
+        skippedFiles.push(entryVo.path);
+        continue;
+      }
+
       if (!entryVo.isIgnoredSystemArtifact()) {
         entries.push(entryVo);
       } else if (!isDirectory) {

@@ -1,592 +1,466 @@
 /**
  * modules/pages/clsi/domain/word-count.engine.ts
  * Pure in-process academic word and structural element counter following Overleaf texcount rules.
+ * Uses a single O(N) preprocessor pass + single O(N) partitioned body analysis pass.
  */
 
+import { WordCountFileStats, WordCountSection, WordCountStats } from './ports';
 import {
-  WordCountFileStats,
-  WordCountSection,
-  WordCountStats,
-} from './ports';
-import { synthesizeBblFromBibSources } from './word-count-bib.helper';
+  type BibliographySourceKind,
+  extractBibliographyWordsFromSource,
+  synthesizeBblFromBibSources,
+} from './word-count-bib.helper';
+import {
+  accumulateWordCountStats,
+  createEmptyProjectWordCountStats,
+  formatProjectWordCountOutput,
+  formatSingleFileWordCountOutput,
+} from './word-count-formatter';
 
 const CJK_REGEX = /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/g;
+const HEADING_LINE_REGEX =
+  /^\s*\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?(?:\[[^\]]*\])?\{([^}]*)\}/;
+const TITLE_BLOCK_REGEX = /\\(?:title)\*?\s*(?:\[[^\]]*\]\s*)*\{/g;
+const HEADER_BLOCK_REGEX =
+  /\\(?:title|part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]]*\]\s*)*\{/g;
+const CAPTION_BLOCK_REGEX =
+  /\\(?:caption|footnote|abstract)\*?\s*(?:\[[^\]]*\]\s*)*\{/g;
+const OPAQUE_ENV_OPEN_REGEX =
+  /\\begin\{(abstract|tikzpicture|lstlisting|minted|verbatim|tabular|tabularx|longtable)\*?\}/;
+const BEGIN_DOC_REGEX = /\\begin\{document\}/;
+const END_DOC_REGEX = /\\end\{document\}/;
+const MAKETITLE_REGEX = /\\maketitle\b/;
+
+const NESTED_PRIMITIVE_IFS = new Set([
+  'iffalse', 'iftrue', 'ifx', 'ifnum', 'ifdim', 'ifmmode',
+  'ifcat', 'ifodd', 'ifcase', 'ifeof', 'ifvoid', 'ifhbox', 'ifvbox',
+]);
+const isAsciiLetter = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+
+function skipVerbCommand(text: string, cmdEnd: number): number {
+  const len = text.length;
+  let p = cmdEnd < len && text.charCodeAt(cmdEnd) === 42 ? cmdEnd + 1 : cmdEnd;
+  if (p < len) {
+    const delim = text.charCodeAt(p);
+    if (delim !== 10 && delim !== 32 && delim !== 9 && !isAsciiLetter(delim)) {
+      p++;
+      while (p < len && text.charCodeAt(p) !== delim && text.charCodeAt(p) !== 10) p++;
+      if (p < len && text.charCodeAt(p) === delim) p++;
+    }
+  }
+  return p;
+}
+
+function applyConditionalMacro(cmd: string, condStack: Array<{ active: boolean }>): boolean {
+  if (cmd === 'iffalse') {
+    condStack.push({ active: false });
+    return true;
+  }
+  if (cmd === 'iftrue' || (condStack.length > 0 && NESTED_PRIMITIVE_IFS.has(cmd))) {
+    const parent = condStack.length === 0 || condStack[condStack.length - 1]!.active;
+    condStack.push({ active: parent });
+    return true;
+  }
+  if (condStack.length > 0 && cmd === 'else') {
+    const top = condStack[condStack.length - 1]!;
+    const parent = condStack.length <= 1 || condStack[condStack.length - 2]!.active;
+    top.active = parent && !top.active;
+    return true;
+  }
+  if (condStack.length > 0 && cmd === 'fi') {
+    condStack.pop();
+    return true;
+  }
+  return false;
+}
+
+export function preprocessTexSource(rawSource: string): {
+  cleanedText: string;
+  cleanedLines: string[];
+  hasTcIncbib: boolean;
+} {
+  const text = (rawSource || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const len = text.length;
+  const out: string[] = [];
+  const condStack: Array<{ active: boolean }> = [];
+  let inTcIgnore = false;
+  let hasTcIncbib = false;
+  let isLineStart = true;
+  let prevCmd = '';
+  let copyStart = 0;
+
+  const isActive = () =>
+    !inTcIgnore && (condStack.length === 0 || condStack[condStack.length - 1]!.active);
+  const flush = (endIdx: number) => {
+    if (copyStart !== -1 && endIdx > copyStart) out.push(text.slice(copyStart, endIdx));
+    copyStart = -1;
+  };
+  const sync = (nextIdx: number) => { copyStart = isActive() ? nextIdx : -1; };
+
+  let i = 0;
+  while (i < len) {
+    const code = text.charCodeAt(i);
+    if (code === 10) {
+      prevCmd = '';
+      isLineStart = true;
+      if (copyStart === -1) out.push('\n');
+      i++;
+    } else if (code === 37) {
+      flush(i);
+      const nl = text.indexOf('\n', i + 1);
+      const end = nl === -1 ? len : nl;
+      const comment = text.slice(i, end);
+      if (/^%+\s*TC:\s*ignore\b/i.test(comment)) inTcIgnore = true;
+      else if (/^%+\s*TC:\s*endignore\b/i.test(comment)) inTcIgnore = false;
+      else if (!inTcIgnore && isLineStart && /^%+\s*TC:\s*incbib\b/i.test(comment)) hasTcIncbib = true;
+      prevCmd = '';
+      i = end;
+      sync(i);
+    } else if (code === 92) {
+      isLineStart = false;
+      if (i + 1 >= len) { i++; continue; }
+      const nextCode = text.charCodeAt(i + 1);
+      if (!isAsciiLetter(nextCode)) {
+        if (nextCode === 10) i++;
+        else { prevCmd = ''; i += 2; }
+        continue;
+      }
+      let cmdEnd = i + 2;
+      while (cmdEnd < len && isAsciiLetter(text.charCodeAt(cmdEnd))) cmdEnd++;
+      const cmd = text.slice(i + 1, cmdEnd);
+
+      if (!inTcIgnore && cmd === 'verb') {
+        flush(i);
+        i = skipVerbCommand(text, cmdEnd);
+        if (isActive()) out.push(' ');
+        prevCmd = '';
+        sync(i);
+      } else if (!inTcIgnore && cmd === 'newif') {
+        prevCmd = 'newif';
+        i = cmdEnd;
+      } else if (!inTcIgnore && prevCmd !== 'newif' && (cmd === 'iffalse' || cmd === 'iftrue' || condStack.length > 0)) {
+        const prevTopActive = condStack.length > 0 ? condStack[condStack.length - 1]!.active : true;
+        if (applyConditionalMacro(cmd, condStack)) {
+          if (copyStart !== -1 && i > copyStart && prevTopActive) out.push(text.slice(copyStart, i));
+          copyStart = -1;
+          if (cmd !== 'iffalse' && isActive()) out.push(' ');
+          prevCmd = '';
+          i = cmdEnd;
+          sync(i);
+        } else {
+          prevCmd = cmd;
+          i = cmdEnd;
+        }
+      } else {
+        prevCmd = cmd;
+        i = cmdEnd;
+      }
+    } else {
+      if (code !== 32 && code !== 9) { isLineStart = false; prevCmd = ''; }
+      i++;
+    }
+  }
+
+  flush(len);
+  const cleanedText = out.join('');
+  return { cleanedText, cleanedLines: cleanedText.split('\n'), hasTcIncbib };
+}
+
+interface BodyChunkAnalysis {
+  wordsInText: number;
+  wordsInHeaders: number;
+  wordsInCaptions: number;
+  headers: number;
+  floats: number;
+  mathInlines: number;
+  mathDisplayed: number;
+  visibleSegments: string[];
+}
+
+function countNewlinesBefore(str: string, endIdx: number): number {
+  let count = 0;
+  let pos = 0;
+  while (pos < endIdx) {
+    const nl = str.indexOf('\n', pos);
+    if (nl === -1 || nl >= endIdx) break;
+    count++;
+    pos = nl + 1;
+  }
+  return count;
+}
 
 export class TexWordCounter {
-  public static synthesizeBblFromBibSources(
-    texSources: string[],
-    bibSources: string[],
-  ): string {
+  public static synthesizeBblFromBibSources(texSources: string[], bibSources: string[]): string {
     return synthesizeBblFromBibSources(texSources, bibSources);
   }
 
   private countCjk(text: string): number {
-    const matches = text.match(CJK_REGEX);
-    return matches ? matches.length : 0;
+    return text.match(CJK_REGEX)?.length ?? 0;
   }
 
   private stripVisibleMarkup(text: string): string {
     return text
+      .replace(/\\verb\*?([^a-zA-Z\s])[\s\S]*?\1/g, ' ')
       .replace(/\$(?:\\\$|[^$])+\$|\\\([\s\S]*?\\\)/g, ' ')
-      .replace(
-        /\\(?:cite[a-zA-Z]*|newcite|shortcite|parencite|textcite|footcite|nocite|ref|eqref|pageref|autoref|nameref|cref|Cref|label|url)\*?(?:\[[^\]]*\])*\{[^}]*\}/g,
-        ' ',
-      )
+      .replace(/\\['`^"~.=uvHckbd](?:\{([a-zA-Z])\}|([a-zA-Z]))/g, '$1$2')
+      .replace(/\\(?:oe|OE|ae|AE|aa|AA|o|O|l|L|ss)(?:\{\}|\s+(?=[a-zA-Z])|(?![a-zA-Z]))/g, 'a')
+      .replace(/\\(?:cite[a-zA-Z]*|newcite|shortcite|parencite|textcite|footcite|nocite|ref|eqref|pageref|autoref|nameref|cref|Cref|label|url)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, ' ')
       .replace(/\\[a-zA-Z]+\*?/g, ' ')
       .replace(/[{}]/g, ' ');
   }
 
   private countWords(text: string): number {
-    const withoutMathAndCites = this.stripVisibleMarkup(text);
-    const cjkCount = this.countCjk(withoutMathAndCites);
-    const nonCjk = withoutMathAndCites.replace(CJK_REGEX, ' ');
-    const cleaned = nonCjk.trim().replace(/[^\w\s-]/g, ' ');
-    const words = cleaned.split(/\s+/).filter(Boolean);
-    return words.length + cjkCount;
+    const withoutMarkup = this.stripVisibleMarkup(text);
+    const cjkCount = this.countCjk(withoutMarkup);
+    const cleaned = withoutMarkup.replace(CJK_REGEX, ' ').trim().replace(/[^\w\s-]/g, ' ');
+    return cleaned.split(/\s+/).filter(Boolean).length + cjkCount;
   }
 
-  private extractBalancedCommandBlocks(
-    input: string,
-    commandPattern: string,
-    onMatch: (content: string, cmdName: string, matchIndex: number) => void,
-  ): string {
-    const regex = new RegExp(
-      `\\\\(${commandPattern})\\*?\\s*(?:\\[[^\\]]*\\]\\s*)*\\{`,
-      'g',
-    );
+  private extractBalancedBlocks(input: string, regex: RegExp, onMatch: (c: string) => void): string {
+    regex.lastIndex = 0;
     let result = '';
     let lastIdx = 0;
     let match: RegExpExecArray | null;
-
     while ((match = regex.exec(input)) !== null) {
-      const cmdName = match[1] || '';
-      const openBraceIdx = match.index + match[0].length - 1;
+      const openIdx = match.index + match[0].length - 1;
       let depth = 1;
-      let i = openBraceIdx + 1;
+      let i = openIdx + 1;
       while (i < input.length && depth > 0) {
-        if (input[i] === '\\') {
-          i += 2;
-          continue;
-        }
+        if (input[i] === '\\') { i += 2; continue; }
         if (input[i] === '{') depth++;
         else if (input[i] === '}') depth--;
         i++;
       }
-
+      result += `${input.slice(lastIdx, match.index)} `;
       if (depth === 0) {
-        result += input.slice(lastIdx, match.index) + ' ';
-        const inner = input.slice(openBraceIdx + 1, i - 1);
-        onMatch(inner, cmdName, match.index);
+        onMatch(input.slice(openIdx + 1, i - 1));
         lastIdx = i;
         regex.lastIndex = i;
       } else {
-        result += input.slice(lastIdx, match.index) + ' ';
-        onMatch(input.slice(openBraceIdx + 1), cmdName, match.index);
+        onMatch(input.slice(openIdx + 1));
         lastIdx = input.length;
         break;
       }
     }
-
-    result += input.slice(lastIdx);
-    return result;
+    return lastIdx === 0 ? input : result + input.slice(lastIdx);
   }
 
-  private extractSections(source: string): WordCountSection[] {
-    const lines = source.split('\n');
-    const sections: Array<{
-      title: string;
-      level: string;
-      line: number;
-      startLineIdx: number;
-    }> = [];
-    const headingRegex =
-      /^\s*\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?(?:\[[^\]]*\])?\{([^}]*)\}/;
-
-    let inIgnoreBlock = false;
-    let iffalseDepth = 0;
-
-    for (let idx = 0; idx < lines.length; idx++) {
-      const rawLine = lines[idx];
-      const trimmed = rawLine.trim();
-
-      if (/^%\s*TC:ignore\b/i.test(trimmed)) {
-        inIgnoreBlock = true;
-        continue;
-      }
-      if (/^%\s*TC:endignore\b/i.test(trimmed)) {
-        inIgnoreBlock = false;
-        continue;
-      }
-      if (inIgnoreBlock) continue;
-
-      const noComment = rawLine.replace(/(?<!\\)%.*$/, '');
-      if (/\\iffalse\b/.test(noComment)) {
-        iffalseDepth++;
-      }
-      if (iffalseDepth > 0) {
-        if (/\\fi\b/.test(noComment)) {
-          iffalseDepth = Math.max(0, iffalseDepth - 1);
-        }
-        continue;
-      }
-
-      const match = headingRegex.exec(noComment);
-      if (match) {
-        const level = match[1];
-        const rawTitle = match[2]
-          .replace(/\\[a-zA-Z]+\*?\{([^}]*)\}/g, '$1')
-          .replace(/\\[a-zA-Z]+\*?/g, '')
-          .replace(/[{}]/g, '')
-          .trim();
-        sections.push({
-          title: rawTitle || `Untitled ${level}`,
-          level,
-          line: idx + 1,
-          startLineIdx: idx,
-        });
-      }
-    }
-
-    if (sections.length === 0) return [];
-
-    return sections.map((sec, i) => {
-      const nextLineIdx =
-        i + 1 < sections.length ? sections[i + 1].startLineIdx : lines.length;
-      const sliceText = lines.slice(sec.startLineIdx, nextLineIdx).join('\n');
-      const stats = this.countInternal(sliceText, 'section.tex', false, false);
-      return {
-        title: sec.title,
-        level: sec.level,
-        line: sec.line,
-        words: stats.wordsInText + stats.wordsInHeaders + stats.wordsInCaptions,
-      };
-    });
-  }
-
-  private extractBibliographyWords(input: string): {
-    cleaned: string;
-    wordsInBibliography: number;
-    bibVisibleText: string;
-  } {
-    let wordsInBibliography = 0;
-    const bibSegments: string[] = [];
-    const bibEnvRegex =
-      /\\begin\{thebibliography\}(?:\{[^}]*\})?([\s\S]*?)\\end\{thebibliography\}/g;
-    const cleaned = input.replace(bibEnvRegex, (_full, body: string) => {
-      const strippedBib = body
-        .replace(/\\bibitem(?:\[[^\]]*\])?\{[^}]*\}/g, ' ')
-        .replace(/\\newblock\b/g, ' ');
-      wordsInBibliography += this.countWords(strippedBib);
-      bibSegments.push(this.stripVisibleMarkup(strippedBib));
-      return ' ';
-    });
-
-    // Also handle standalone \bibitem entries in .bbl files without \begin{thebibliography}
-    if (wordsInBibliography === 0 && /\\bibitem\b/.test(cleaned)) {
-      const strippedBbl = cleaned
-        .replace(/\\bibitem(?:\[[^\]]*\])?\{[^}]*\}/g, ' ')
-        .replace(/\\newblock\b/g, ' ');
-      wordsInBibliography += this.countWords(strippedBbl);
-      bibSegments.push(this.stripVisibleMarkup(strippedBbl));
-      return {
-        cleaned: ' ',
-        wordsInBibliography,
-        bibVisibleText: bibSegments.join(' '),
-      };
-    }
-
-    return {
-      cleaned,
-      wordsInBibliography,
-      bibVisibleText: bibSegments.join(' '),
-    };
-  }
-
-  private countInternal(
-    source: string,
-    filename: string,
-    includeBibOption?: boolean,
-    withSections = true,
-  ): WordCountStats {
-    let processed = source || '';
-
-    // Check for %TC:incbib directive in source
-    const hasTcIncbib = /^%\s*TC:incbib\b/im.test(processed);
-    const includeBib =
-      includeBibOption !== undefined ? includeBibOption : hasTcIncbib;
-
-    const sections = withSections ? this.extractSections(processed) : [];
-
-    // 1. Remove %TC:ignore ... %TC:endignore and \iffalse ... \fi blocks
-    processed = processed.replace(
-      /%\s*TC:ignore[\s\S]*?%\s*TC:endignore/gi,
-      '',
-    );
-    processed = processed.replace(/\\iffalse\b[\s\S]*?\\fi\b/g, '');
-
-    // 2. Remove standard LaTeX comments (% to end of line, avoiding escaped \%) BEFORE document slicing
-    processed = processed.replace(/^%.*$/gm, '');
-    processed = processed.replace(/(?<!\\)%.*$/gm, '');
-
-    // Strip preamble before \begin{document} if present
-    const docStartMatch = /\\begin\{document\}/.exec(processed);
-    if (docStartMatch) {
-      processed = processed.slice(
-        docStartMatch.index + docStartMatch[0].length,
-      );
-    }
-    const docEndMatch = /\\end\{document\}/.exec(processed);
-    if (docEndMatch) {
-      processed = processed.slice(0, docEndMatch.index);
-    }
-
-    // 2b. Extract bibliography / \bibitem blocks
-    const bibResult = this.extractBibliographyWords(processed);
-    processed = bibResult.cleaned;
-    const wordsInBibliography = bibResult.wordsInBibliography;
-
-    // 3. Floats: figure, table, algorithm
+  private analyzeBodyChunk(chunkText: string): BodyChunkAnalysis {
+    let processed = chunkText;
     let floats = 0;
-    const floatRegex =
-      /\\begin\{(?:figure|table|algorithm|table\*|figure\*)\*?\}(?:\[[^\]]*\])?/g;
-    processed = processed.replace(floatRegex, () => {
+    processed = processed.replace(/\\begin\{(?:figure|table|algorithm|table\*|figure\*)\*?\}(?:\[[^\]]*\])?/g, () => {
       floats++;
       return ' ';
     });
 
-    // 4. Headers & words in headers
-    let headers = 0;
-    let wordsInHeaders = 0;
-    const headerVisibleSegments: string[] = [];
-    processed = this.extractBalancedCommandBlocks(
-      processed,
-      'title|part|chapter|section|subsection|subsubsection|paragraph|subparagraph',
-      (title) => {
-        headers++;
-        wordsInHeaders += this.countWords(title);
-        headerVisibleSegments.push(this.stripVisibleMarkup(title));
-      },
-    );
+    let headers = 0, wordsInHeaders = 0, wordsInCaptions = 0, mathDisplayed = 0, mathInlines = 0;
+    const visibleSegments: string[] = [];
+    const recordHeader = (title: string) => {
+      headers++;
+      wordsInHeaders += this.countWords(title);
+      visibleSegments.push(this.stripVisibleMarkup(title));
+    };
+    processed = this.extractBalancedBlocks(processed, HEADER_BLOCK_REGEX, recordHeader);
 
-    // 5. Captions & footnotes
-    let wordsInCaptions = 0;
-    const captionVisibleSegments: string[] = [];
-    processed = this.extractBalancedCommandBlocks(
-      processed,
-      'caption|footnote|abstract',
-      (text) => {
-        wordsInCaptions += this.countWords(text);
-        captionVisibleSegments.push(this.stripVisibleMarkup(text));
-      },
-    );
-
-    // 6. Math displayed
-    let mathDisplayed = 0;
-    const displayMathRegex =
-      /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(?:equation|align|gather|multline|flalign|alignat|eqnarray)\*?\}[\s\S]*?\\end\{(?:equation|align|gather|multline|flalign|alignat|eqnarray)\*?\}/g;
-    processed = processed.replace(displayMathRegex, () => {
-      mathDisplayed++;
+    const recordCaption = (text: string) => {
+      wordsInCaptions += this.countWords(text);
+      visibleSegments.push(this.stripVisibleMarkup(text));
+    };
+    processed = processed.replace(/\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/g, (_f, b: string) => {
+      recordCaption(b);
       return ' ';
     });
+    processed = this.extractBalancedBlocks(processed, CAPTION_BLOCK_REGEX, recordCaption);
+    processed = processed.replace(
+      /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(?:equation|align|gather|multline|flalign|alignat|eqnarray)\*?\}[\s\S]*?\\end\{(?:equation|align|gather|multline|flalign|alignat|eqnarray)\*?\}/g,
+      () => { mathDisplayed++; return ' '; },
+    );
+    processed = processed.replace(/\$(?:\\\$|[^$])+\$|\\\([\s\S]*?\\\)/g, () => { mathInlines++; return ' '; });
 
-    // 7. Math inlines
-    let mathInlines = 0;
-    const inlineMathRegex = /\$(?:\\\$|[^$])+\$|\\\([\s\S]*?\\\)/g;
-    processed = processed.replace(inlineMathRegex, () => {
-      mathInlines++;
-      return ' ';
-    });
-
-    // 8. Non-prose environments (tikz, lstlisting, minted, verbatim)
-    processed = processed.replace(
-      /\\begin\{(?:tikzpicture|lstlisting|minted|verbatim|tabular|tabularx|longtable)\*?\}[\s\S]*?\\end\{(?:tikzpicture|lstlisting|minted|verbatim|tabular|tabularx|longtable)\*?\}/g,
-      ' ',
-    );
-
-    // 9. Clean environments and commands to isolate body text
-    processed = processed.replace(
-      /\\begin\{[^}]+\}(?:\[[^\]]*\])?(?:\{[^}]*\})*|\\end\{[^}]+\}/g,
-      ' ',
-    );
-    processed = processed.replace(
-      /\\documentclass(?:\[[^\]]*\])?\{[^}]+\}/g,
-      ' ',
-    );
-    processed = processed.replace(/\\usepackage(?:\[[^\]]*\])?\{[^}]+\}/g, ' ');
-    processed = processed.replace(
-      /\\(?:includegraphics|cite[a-zA-Z]*|newcite|shortcite|parencite|textcite|footcite|nocite|ref|eqref|pageref|autoref|nameref|cref|Cref|label|input|include|subfile|bibliography|bibliographystyle|addbibresource|url|pagestyle|thispagestyle|centering|maketitle|vspace|hspace|setlength|addtolength|newcommand|renewcommand|def)\*?(?:\[[^\]]*\])*(?:\{[^}]*\})?/g,
-      ' ',
-    );
-    processed = processed.replace(/\[[^\]]*\]/g, ' ');
-    processed = processed.replace(/\\[a-zA-Z]+\*?/g, ' ');
-    processed = processed.replace(/[{}]/g, ' ');
+    processed = processed
+      .replace(/\\begin\{(?:tikzpicture|lstlisting|minted|verbatim|tabular|tabularx|longtable)\*?\}[\s\S]*?\\end\{(?:tikzpicture|lstlisting|minted|verbatim|tabular|tabularx|longtable)\*?\}/g, ' ')
+      .replace(/\\begin\{[^}]+\}(?:\[[^\]]*\])?(?:\{[^}]*\})*|\\end\{[^}]+\}/g, ' ')
+      .replace(/\\(?:documentclass|usepackage)(?:\[[^\]]*\])?\{[^}]+\}/g, ' ')
+      .replace(/\\(?:includegraphics|cite[a-zA-Z]*|newcite|shortcite|parencite|textcite|footcite|nocite|ref|eqref|pageref|autoref|nameref|cref|Cref|label|input|include|subfile|bibliography|bibliographystyle|addbibresource|url|pagestyle|thispagestyle|centering|maketitle|vspace|hspace|setlength|addtolength|newcommand|renewcommand|def)\*?(?:\[[^\]]*\])*(?:\{[^}]*\})?/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\\[a-zA-Z]+\*?/g, ' ')
+      .replace(/[{}]/g, ' ');
 
     const wordsInText = this.countWords(processed);
-    const totalWords =
-      wordsInText +
-      wordsInHeaders +
-      wordsInCaptions +
-      (includeBib ? wordsInBibliography : 0);
-    const normalizedVisible = [
-      ...headerVisibleSegments,
-      ...captionVisibleSegments,
-      this.stripVisibleMarkup(processed),
-      ...(includeBib && bibResult.bibVisibleText
-        ? [bibResult.bibVisibleText]
-        : []),
-    ]
-      .join(' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const charactersWithSpaces = normalizedVisible.length;
-    const charactersNoSpaces = normalizedVisible.replace(/\s/g, '').length;
-    const cjkCharacters = this.countCjk(normalizedVisible);
-    const readingTimeMinutes =
-      totalWords > 0 ? Math.max(1, Math.ceil(totalWords / 200)) : 0;
+    visibleSegments.push(this.stripVisibleMarkup(processed));
+    return { wordsInText, wordsInHeaders, wordsInCaptions, headers, floats, mathInlines, mathDisplayed, visibleSegments };
+  }
 
-    const rawLines = [
-      `File: ${filename || 'document.tex'}`,
-      `Encoding: utf8`,
-      `Words in text: ${wordsInText}`,
-      `Words in headers: ${wordsInHeaders}`,
-      `Words outside text (captions, etc.): ${wordsInCaptions}`,
-    ];
-    if (wordsInBibliography > 0) {
-      rawLines.push(`Words in bibliography: ${wordsInBibliography}`);
+  private countSinglePass(cleanedText: string, filename: string, includeBib: boolean, withSections: boolean): WordCountStats {
+    const sourceKind: BibliographySourceKind = filename.toLowerCase().endsWith('.bbl') ? 'bbl' : 'tex';
+    let processed = cleanedText;
+    let bodyLineOffset = 0;
+    const preambleTitles: string[] = [];
+
+    const docStart = BEGIN_DOC_REGEX.exec(processed);
+    if (docStart) {
+      const cutIdx = docStart.index + docStart[0].length;
+      bodyLineOffset = countNewlinesBefore(processed, cutIdx);
+      const preamble = processed.slice(0, docStart.index);
+      processed = processed.slice(cutIdx);
+      if (MAKETITLE_REGEX.test(processed)) {
+        this.extractBalancedBlocks(preamble, TITLE_BLOCK_REGEX, (t) => preambleTitles.push(t));
+      }
     }
-    rawLines.push(
-      `Number of headers: ${headers}`,
-      `Number of floats/tables/figures: ${floats}`,
-      `Number of math inlines: ${mathInlines}`,
-      `Number of math displayed: ${mathDisplayed}`,
-      `Subcounts:`,
-      `  text+headers+captions (#headers/#floats/#inlines/#displayed)`,
-      `  ${wordsInText}+${wordsInHeaders}+${wordsInCaptions} (${headers}/${floats}/${mathInlines}/${mathDisplayed}) _top_`,
+    const docEnd = END_DOC_REGEX.exec(processed);
+    if (docEnd) processed = processed.slice(0, docEnd.index);
+
+    const bibResult = extractBibliographyWordsFromSource(
+      processed, sourceKind, (t) => this.countWords(t), (t) => this.stripVisibleMarkup(t),
     );
-    for (const sec of sections) {
-      rawLines.push(`  ${sec.words} ${sec.level}: ${sec.title}`);
+    const bodyWithoutBib = bibResult.cleaned;
+    const wordsInBibliography = bibResult.wordsInBibliography;
+
+    let headers = 0, wordsInHeaders = 0, wordsInCaptions = 0, wordsInText = 0, floats = 0, mathInlines = 0, mathDisplayed = 0;
+    const visibleSegments: string[] = [];
+    const sections: WordCountSection[] = [];
+
+    for (const title of preambleTitles) {
+      headers++;
+      wordsInHeaders += this.countWords(title);
+      visibleSegments.push(this.stripVisibleMarkup(title));
     }
 
-    return {
-      wordsInText,
-      wordsInHeaders,
-      wordsInCaptions,
-      wordsInBibliography,
-      headers,
-      floats,
-      mathInlines,
-      mathDisplayed,
-      totalWords,
-      charactersWithSpaces,
-      charactersNoSpaces,
-      cjkCharacters,
-      readingTimeMinutes,
-      sections,
-      rawOutput: rawLines.join('\n'),
+    const mergeChunk = (c: BodyChunkAnalysis) => {
+      wordsInText += c.wordsInText;
+      wordsInHeaders += c.wordsInHeaders;
+      wordsInCaptions += c.wordsInCaptions;
+      headers += c.headers;
+      floats += c.floats;
+      mathInlines += c.mathInlines;
+      mathDisplayed += c.mathDisplayed;
+      visibleSegments.push(...c.visibleSegments);
     };
-  }
 
-  public count(
-    source: string,
-    filename = 'document.tex',
-    options?: { includeBib?: boolean },
-  ): WordCountStats {
-    return this.countInternal(source, filename, options?.includeBib, true);
-  }
-
-  public countProject(
-    files: Record<string, string>,
-    options?: { rootFile?: string; includeBib?: boolean },
-  ): WordCountStats {
-    const entries = Object.entries(files).filter(([filePath, content]) => {
-      if (typeof content !== 'string') return false;
-      const lower = filePath.toLowerCase();
-      return lower.endsWith('.tex') || lower.endsWith('.bbl');
-    });
-
-    if (entries.length === 0) {
-      return {
-        wordsInText: 0,
-        wordsInHeaders: 0,
-        wordsInCaptions: 0,
-        wordsInBibliography: 0,
-        headers: 0,
-        floats: 0,
-        mathInlines: 0,
-        mathDisplayed: 0,
-        totalWords: 0,
-        charactersWithSpaces: 0,
-        charactersNoSpaces: 0,
-        cjkCharacters: 0,
-        readingTimeMinutes: 0,
-        sections: [],
-        perFileStats: [],
-        rawOutput: 'Empty project (0 words)',
-      };
-    }
-
-    let totalWordsInText = 0;
-    let totalWordsInHeaders = 0;
-    let totalWordsInCaptions = 0;
-    let totalWordsInBibliography = 0;
-    let totalHeaders = 0;
-    let totalFloats = 0;
-    let totalMathInlines = 0;
-    let totalMathDisplayed = 0;
-    let totalCharsWithSpaces = 0;
-    let totalCharsNoSpaces = 0;
-    let totalCjk = 0;
-    const allSections: WordCountSection[] = [];
-    const perFileStats: WordCountFileStats[] = [];
-
-    const cleanRoot = (options?.rootFile || 'main.tex').replace(/^\/+/, '');
-    const rootEntry =
-      entries.find(([fp]) => fp.replace(/^\/+/, '') === cleanRoot) ??
-      entries.find(([fp]) => fp.toLowerCase().endsWith('.tex'));
-    const hasIncBibDirective = Boolean(
-      rootEntry?.[1]?.match(/^\s*%\s*TC:incbib\b/im) ||
-      entries.some(
-        ([fp, text]) =>
-          fp.toLowerCase().endsWith('.tex') &&
-          /^\s*%\s*TC:incbib\b/im.test(text),
-      ),
-    );
-    const effectiveIncludeBib =
-      options?.includeBib !== undefined
-        ? options.includeBib
-        : hasIncBibDirective;
-
-    for (const [filePath, content] of entries) {
-      const cleanName = filePath.replace(/^\/+/, '');
-      const isBbl = cleanName.toLowerCase().endsWith('.bbl');
-      if (isBbl && !effectiveIncludeBib) {
-        continue;
+    if (!withSections || sourceKind === 'bbl') {
+      mergeChunk(this.analyzeBodyChunk(bodyWithoutBib));
+    } else {
+      const bodyLines = bodyWithoutBib.split('\n');
+      const headings: Array<{ title: string; level: string; line: number; startIdx: number }> = [];
+      let opaqueEnv: string | null = null;
+      for (let idx = 0; idx < bodyLines.length; idx++) {
+        const ln = bodyLines[idx] ?? '';
+        if (opaqueEnv) {
+          if (ln.includes(`\\end{${opaqueEnv}`)) opaqueEnv = null;
+          continue;
+        }
+        const envMatch = OPAQUE_ENV_OPEN_REGEX.exec(ln);
+        if (envMatch?.[1] && !ln.includes(`\\end{${envMatch[1]}`)) {
+          opaqueEnv = envMatch[1];
+          continue;
+        }
+        const m = HEADING_LINE_REGEX.exec(ln);
+        if (!m) continue;
+        const level = m[1]!;
+        const raw = m[2]!.replace(/\\[a-zA-Z]+\*?\{([^}]*)\}/g, '$1').replace(/\\[a-zA-Z]+\*?/g, '').replace(/[{}]/g, '').trim();
+        headings.push({ title: raw || `Untitled ${level}`, level, line: bodyLineOffset + idx + 1, startIdx: idx });
       }
 
-      const fileStats = this.countInternal(
-        content,
-        cleanName,
-        effectiveIncludeBib,
-        !isBbl,
-      );
-
-      totalWordsInText += fileStats.wordsInText;
-      totalWordsInHeaders += fileStats.wordsInHeaders;
-      totalWordsInCaptions += fileStats.wordsInCaptions;
-      totalWordsInBibliography += fileStats.wordsInBibliography ?? 0;
-      totalHeaders += fileStats.headers;
-      totalFloats += fileStats.floats;
-      totalMathInlines += fileStats.mathInlines;
-      totalMathDisplayed += fileStats.mathDisplayed;
-      totalCharsWithSpaces += fileStats.charactersWithSpaces;
-      totalCharsNoSpaces += fileStats.charactersNoSpaces;
-      totalCjk += fileStats.cjkCharacters ?? 0;
-
-      if (isBbl) {
-        continue;
-      }
-
-      if (fileStats.sections && fileStats.sections.length > 0) {
-        allSections.push(...fileStats.sections);
-      }
-
-      perFileStats.push({
-        id: cleanName,
-        title: cleanName.split('/').pop() || cleanName,
-        path: cleanName,
-        words: fileStats.totalWords,
-        wordsInText: fileStats.wordsInText,
-        wordsInHeaders: fileStats.wordsInHeaders,
-        wordsInCaptions: fileStats.wordsInCaptions,
-        wordsInBibliography: fileStats.wordsInBibliography ?? 0,
-        headers: fileStats.headers,
-        floats: fileStats.floats,
-        math: fileStats.mathInlines + fileStats.mathDisplayed,
-        mathInlines: fileStats.mathInlines,
-        mathDisplayed: fileStats.mathDisplayed,
-      });
-    }
-
-    if (effectiveIncludeBib && totalWordsInBibliography === 0) {
-      const bibSources = Object.entries(files)
-        .filter(
-          ([fp, content]) =>
-            typeof content === 'string' && fp.toLowerCase().endsWith('.bib'),
-        )
-        .map(([, content]) => content);
-      if (bibSources.length > 0) {
-        const texSources = entries
-          .filter(([fp]) => fp.toLowerCase().endsWith('.tex'))
-          .map(([, content]) => content);
-        const synthesizedBbl = TexWordCounter.synthesizeBblFromBibSources(
-          texSources,
-          bibSources,
-        );
-        if (synthesizedBbl) {
-          const bibStats = this.countInternal(
-            synthesizedBbl,
-            'references.bbl',
-            true,
-            false,
-          );
-          totalWordsInBibliography += bibStats.wordsInBibliography ?? 0;
-          totalCharsWithSpaces += bibStats.charactersWithSpaces;
-          totalCharsNoSpaces += bibStats.charactersNoSpaces;
-          totalCjk += bibStats.cjkCharacters ?? 0;
+      if (headings.length === 0) {
+        mergeChunk(this.analyzeBodyChunk(bodyWithoutBib));
+      } else {
+        if (headings[0]!.startIdx > 0) {
+          mergeChunk(this.analyzeBodyChunk(bodyLines.slice(0, headings[0]!.startIdx).join('\n')));
+        }
+        for (let i = 0; i < headings.length; i++) {
+          const sec = headings[i]!;
+          const nextIdx = i + 1 < headings.length ? headings[i + 1]!.startIdx : bodyLines.length;
+          const secChunk = this.analyzeBodyChunk(bodyLines.slice(sec.startIdx, nextIdx).join('\n'));
+          mergeChunk(secChunk);
+          sections.push({
+            title: sec.title, level: sec.level, line: sec.line,
+            words: secChunk.wordsInText + secChunk.wordsInHeaders + secChunk.wordsInCaptions,
+          });
         }
       }
     }
 
-    const totalWords =
-      totalWordsInText +
-      totalWordsInHeaders +
-      totalWordsInCaptions +
-      (effectiveIncludeBib ? totalWordsInBibliography : 0);
-    const readingTimeMinutes =
-      totalWords > 0 ? Math.max(1, Math.ceil(totalWords / 200)) : 0;
-
-    const rawLines = [
-      `Project: ${options?.rootFile || 'main.tex'} (${perFileStats.length} files)`,
-      `Encoding: utf8`,
-      `Words in text: ${totalWordsInText}`,
-      `Words in headers: ${totalWordsInHeaders}`,
-      `Words outside text (captions, etc.): ${totalWordsInCaptions}`,
-    ];
-    if (totalWordsInBibliography > 0) {
-      rawLines.push(`Words in bibliography: ${totalWordsInBibliography}`);
-    }
-    rawLines.push(
-      `Number of headers: ${totalHeaders}`,
-      `Number of floats/tables/figures: ${totalFloats}`,
-      `Number of math inlines: ${totalMathInlines}`,
-      `Number of math displayed: ${totalMathDisplayed}`,
-      `Subcounts:`,
-      `  text+headers+captions (#headers/#floats/#inlines/#displayed)`,
-      `  ${totalWordsInText}+${totalWordsInHeaders}+${totalWordsInCaptions} (${totalHeaders}/${totalFloats}/${totalMathInlines}/${totalMathDisplayed}) _total_`,
-    );
-    for (const pf of perFileStats) {
-      rawLines.push(
-        `  ${pf.wordsInText}+${pf.wordsInHeaders}+${pf.wordsInCaptions} (${pf.headers}/${pf.floats}/${pf.mathInlines}/${pf.mathDisplayed}) File: ${pf.path}`,
-      );
-    }
+    const totalWords = wordsInText + wordsInHeaders + wordsInCaptions + (includeBib ? wordsInBibliography : 0);
+    if (includeBib && bibResult.bibVisibleText) visibleSegments.push(bibResult.bibVisibleText);
+    const normalizedVisible = visibleSegments.join(' ').replace(/\s+/g, ' ').trim();
 
     return {
-      wordsInText: totalWordsInText,
-      wordsInHeaders: totalWordsInHeaders,
-      wordsInCaptions: totalWordsInCaptions,
-      wordsInBibliography: totalWordsInBibliography,
-      headers: totalHeaders,
-      floats: totalFloats,
-      mathInlines: totalMathInlines,
-      mathDisplayed: totalMathDisplayed,
-      totalWords,
-      charactersWithSpaces: totalCharsWithSpaces,
-      charactersNoSpaces: totalCharsNoSpaces,
-      cjkCharacters: totalCjk,
-      readingTimeMinutes,
-      sections: allSections,
-      perFileStats,
-      rawOutput: rawLines.join('\n'),
+      wordsInText, wordsInHeaders, wordsInCaptions, wordsInBibliography,
+      headers, floats, mathInlines, mathDisplayed, totalWords,
+      charactersWithSpaces: normalizedVisible.length,
+      charactersNoSpaces: normalizedVisible.replace(/\s/g, '').length,
+      cjkCharacters: this.countCjk(normalizedVisible),
+      readingTimeMinutes: totalWords > 0 ? Math.max(1, Math.ceil(totalWords / 200)) : 0,
+      sections,
+      rawOutput: formatSingleFileWordCountOutput({
+        filename, wordsInText, wordsInHeaders, wordsInCaptions,
+        wordsInBibliography, headers, floats, mathInlines, mathDisplayed, sections,
+      }),
+    };
+  }
+
+  private countInternal(source: string, filename: string, includeBibOpt?: boolean, withSections = true): WordCountStats {
+    const pre = preprocessTexSource(source || '');
+    const includeBib = includeBibOpt !== undefined ? includeBibOpt : pre.hasTcIncbib;
+    return this.countSinglePass(pre.cleanedText, filename, includeBib, withSections);
+  }
+
+  public count(source: string, filename = 'document.tex', options?: { includeBib?: boolean }): WordCountStats {
+    return this.countInternal(source, filename, options?.includeBib, true);
+  }
+
+  public countProject(files: Record<string, string>, options?: { rootFile?: string; includeBib?: boolean }): WordCountStats {
+    const entries = Object.entries(files).filter(([fp, c]) => typeof c === 'string' && /\.(?:tex|bbl)$/i.test(fp));
+    if (entries.length === 0) return createEmptyProjectWordCountStats();
+
+    const cleanRoot = (options?.rootFile || 'main.tex').replace(/^\/+/, '');
+    const rootEntry = entries.find(([fp]) => fp.replace(/^\/+/, '') === cleanRoot) ?? entries.find(([fp]) => fp.toLowerCase().endsWith('.tex'));
+    const hasIncBib = Boolean(
+      rootEntry?.[1]?.match(/^\s*%+\s*TC:\s*incbib\b/im) ||
+        entries.some(([fp, t]) => fp.toLowerCase().endsWith('.tex') && /^\s*%+\s*TC:\s*incbib\b/im.test(t)),
+    );
+    const includeBib = options?.includeBib !== undefined ? options.includeBib : hasIncBib;
+
+    const acc = createEmptyProjectWordCountStats('');
+    const sections: WordCountSection[] = [];
+    const perFileStats: WordCountFileStats[] = [];
+
+    for (const [filePath, content] of entries) {
+      const cleanName = filePath.replace(/^\/+/, '');
+      const isBbl = cleanName.toLowerCase().endsWith('.bbl');
+      if (isBbl && !includeBib) continue;
+      const fs = this.countInternal(content, cleanName, includeBib, !isBbl);
+      accumulateWordCountStats(acc, fs);
+      if (isBbl) continue;
+      if (fs.sections?.length) sections.push(...fs.sections);
+      perFileStats.push({
+        id: cleanName, title: cleanName.split('/').pop() || cleanName, path: cleanName, words: fs.totalWords,
+        wordsInText: fs.wordsInText, wordsInHeaders: fs.wordsInHeaders, wordsInCaptions: fs.wordsInCaptions,
+        wordsInBibliography: fs.wordsInBibliography ?? 0, headers: fs.headers, floats: fs.floats,
+        math: fs.mathInlines + fs.mathDisplayed, mathInlines: fs.mathInlines, mathDisplayed: fs.mathDisplayed,
+      });
+    }
+
+    if (includeBib && (acc.wordsInBibliography ?? 0) === 0) {
+      const bibs = Object.entries(files).filter(([fp, c]) => typeof c === 'string' && fp.toLowerCase().endsWith('.bib')).map(([, c]) => c);
+      if (bibs.length > 0) {
+        const texs = entries.filter(([fp]) => fp.toLowerCase().endsWith('.tex')).map(([, c]) => c);
+        const synthesized = synthesizeBblFromBibSources(texs, bibs);
+        if (synthesized) accumulateWordCountStats(acc, this.countInternal(synthesized, 'references.bbl', true, false));
+      }
+    }
+
+    const bibWords = acc.wordsInBibliography ?? 0;
+    const totalWords = acc.wordsInText + acc.wordsInHeaders + acc.wordsInCaptions + (includeBib ? bibWords : 0);
+    return {
+      ...acc, wordsInBibliography: bibWords, totalWords,
+      readingTimeMinutes: totalWords > 0 ? Math.max(1, Math.ceil(totalWords / 200)) : 0,
+      sections, perFileStats,
+      rawOutput: formatProjectWordCountOutput({
+        rootFile: options?.rootFile || 'main.tex', wordsInText: acc.wordsInText, wordsInHeaders: acc.wordsInHeaders,
+        wordsInCaptions: acc.wordsInCaptions, wordsInBibliography: bibWords, headers: acc.headers,
+        floats: acc.floats, mathInlines: acc.mathInlines, mathDisplayed: acc.mathDisplayed, perFileStats,
+      }),
     };
   }
 }

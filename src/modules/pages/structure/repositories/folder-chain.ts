@@ -14,8 +14,8 @@ import { PageNodeEntity } from '../domain/node.entity';
 export { isPrismaUniqueError, ensurePrismaFolderChain };
 
 export const NODE_HYDRATION_INCLUDE = {
-  doc: { select: { sizeBytes: true, hash: true, rev: true } },
-  file: { select: { sizeBytes: true, hash: true, blobId: true } },
+  doc: { select: { sizeBytes: true, hash: true, rev: true, deletedAt: true } },
+  file: { select: { sizeBytes: true, hash: true, blobId: true, deletedAt: true } },
   page: { select: { rootDocId: true, deletedAt: true } },
 } as const;
 
@@ -24,11 +24,13 @@ export type HydratedPageNodeRow = PageNode & {
     sizeBytes?: number | null;
     hash?: string | null;
     rev?: number | null;
+    deletedAt?: Date | null;
   } | null;
   file?: {
     sizeBytes?: number | null;
     hash?: string | null;
     blobId?: string | null;
+    deletedAt?: Date | null;
   } | null;
   page?: { rootDocId?: string | null; deletedAt?: Date | null } | null;
   isRootDoc?: boolean | null;
@@ -121,6 +123,13 @@ export function mapHydratedRowToPageNodeEntity(
     sizeBytes,
     hash,
     rev,
+    docDeletedAt: raw.type === 'DOC' ? (raw.doc?.deletedAt ?? null) : null,
+    fileDeletedAt:
+      raw.type === 'FILE'
+        ? raw.file === null && raw.fileId
+          ? new Date(0)
+          : (raw.file?.deletedAt ?? null)
+        : null,
     sortOrder: raw.sortOrder,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,

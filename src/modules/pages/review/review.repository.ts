@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, ReviewStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '@/core';
 import { ChangeStatus, TrackChange } from './domain/change.domain';
@@ -12,6 +12,15 @@ import {
   type DocReviewWithRound,
   type ThreadWithReplies,
 } from './mappers/review.mapper';
+import {
+  type DocReviewMutationPayload,
+  createOrUpsertDocReviewHelper,
+  findDocReviewHelper,
+  getOverviewDataHelper,
+  updateDocReviewCasHelper,
+} from './repositories/doc-review.helper';
+
+const MAX_LIST_CHANGES_TAKE = 5_000;
 
 @Injectable()
 export class ReviewRepository {
@@ -92,15 +101,17 @@ export class ReviewRepository {
     spaceId: string,
     docId: string,
     status?: ChangeStatus,
+    limit: number = MAX_LIST_CHANGES_TAKE,
   ): Promise<TrackChange[]> {
     const where: Prisma.DocChangeWhereInput = { docId, doc: { spaceId } };
     if (status) where.status = status;
+    const clampedTake = Math.min(Math.max(1, limit), MAX_LIST_CHANGES_TAKE);
 
     const records = await this.prisma.docChange.findMany({
       where,
       include: { doc: { select: { spaceId: true, pageId: true } } },
       orderBy: { createdAt: 'asc' },
-      take: 1000,
+      take: clampedTake,
     });
     return records.map((r) => ReviewMapper.toDomainChange(r, spaceId));
   }
@@ -128,6 +139,11 @@ export class ReviewRepository {
       : [];
   }
 
+  /**
+   * Atomically claims all still-pending changes in a SINGLE set-based SQL `UPDATE`
+   * (`WHERE id IN (...) AND status = 'pending'`), cutting 160+ sequential DB round-trips
+   * down to 1 query (or 2 on partial race) and preventing `P2028` interactive tx timeouts.
+   */
   public async claimPendingChanges(
     spaceId: string,
     changeIds: string[],
@@ -138,30 +154,43 @@ export class ReviewRepository {
     const uniqueIds = Array.from(new Set(changeIds.filter((id) => isUUID(id))));
     if (uniqueIds.length === 0) return [];
     const resolvedAt = new Date();
+    const scopedDocFilter = docId && isUUID(docId) ? { docId } : {};
 
     const runClaim = async (
       db: Pick<PrismaService, 'docChange'>,
     ): Promise<string[]> => {
-      const claimed: string[] = [];
-      for (const id of uniqueIds) {
-        const res = await db.docChange.updateMany({
+      const res = await db.docChange.updateMany({
+        where: {
+          id: { in: uniqueIds },
+          status: 'pending',
+          doc: { spaceId },
+          ...scopedDocFilter,
+        },
+        data: {
+          status: nextStatus,
+          resolvedAt,
+          resolvedById,
+          version: { increment: 1 },
+          updatedAt: resolvedAt,
+        },
+      });
+      if (res.count <= 0) return [];
+      if (res.count === uniqueIds.length) return uniqueIds;
+
+      if (typeof db.docChange.findMany === 'function') {
+        const rows = await db.docChange.findMany({
           where: {
-            id,
-            status: 'pending',
-            doc: { spaceId },
-            ...(docId && isUUID(docId) ? { docId } : {}),
-          },
-          data: {
+            id: { in: uniqueIds },
             status: nextStatus,
             resolvedAt,
-            resolvedById,
-            version: { increment: 1 },
-            updatedAt: resolvedAt,
+            doc: { spaceId },
+            ...scopedDocFilter,
           },
+          select: { id: true },
         });
-        if (res.count === 1) claimed.push(id);
+        return rows.map((r) => r.id);
       }
-      return claimed;
+      return uniqueIds.slice(0, res.count);
     };
 
     if (typeof this.prisma.$transaction === 'function') {
@@ -295,7 +324,7 @@ export class ReviewRepository {
         },
       },
       orderBy: { createdAt: 'asc' },
-      take: 1000,
+      take: MAX_LIST_CHANGES_TAKE,
     });
     return records.map((r) => ReviewMapper.toDomainThread(r, spaceId));
   }
@@ -451,237 +480,34 @@ export class ReviewRepository {
 
   // ── Overview, DocReview & ReviewRound ──────────────────────────────────────
 
-  public async getOverviewData(spaceId: string, explicitPageId?: string) {
-    let targetSpaceId = spaceId;
-    let targetPageId: string | undefined =
-      explicitPageId && isUUID(explicitPageId) ? explicitPageId : undefined;
-
-    if (this.prisma.page?.findUnique) {
-      const page = await Promise.resolve(
-        this.prisma.page.findUnique({
-          where: { id: spaceId },
-          select: { id: true, spaceId: true },
-        }),
-      ).catch(() => null);
-      const resolvedSpaceId =
-        page?.spaceId ?? (page as { projectId?: string } | null)?.projectId;
-      if (resolvedSpaceId) {
-        targetSpaceId = resolvedSpaceId;
-        if (!targetPageId && page?.id) targetPageId = page.id;
-      }
-    }
-
-    const pageFilter = targetPageId ? { pageId: targetPageId } : {};
-    const docScopeWhere = {
-      spaceId: targetSpaceId,
-      ...pageFilter,
-      deletedAt: null,
-    };
-
-    const [docs, nodes, allThreads, allChanges] = await Promise.all([
-      this.prisma.pageDoc.findMany({
-        where: docScopeWhere,
-        select: { id: true, lastKnownPath: true },
-        orderBy: { createdAt: 'asc' },
-      }),
-      this.prisma.pageNode.findMany({
-        where: { spaceId: targetSpaceId, ...pageFilter, type: 'DOC' },
-        select: {
-          id: true,
-          docId: true,
-          name: true,
-          path: true,
-          sortOrder: true,
-          page: { select: { rootDocId: true } },
-        },
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      }),
-      this.prisma.docComment.findMany({
-        where: { deletedAt: null, doc: docScopeWhere },
-        include: {
-          replies: {
-            where: { deletedAt: null },
-            orderBy: { createdAt: 'asc' },
-          },
-        },
-        orderBy: [{ startLine: 'asc' }, { createdAt: 'asc' }],
-      }),
-      this.prisma.docChange.findMany({
-        where: { doc: docScopeWhere },
-        orderBy: [
-          { startLine: 'asc' },
-          { startCol: 'asc' },
-          { createdAt: 'asc' },
-        ],
-      }),
-    ]);
-
-    return { docs, nodes, allThreads, allChanges };
+  public getOverviewData(spaceId: string, explicitPageId?: string) {
+    return getOverviewDataHelper(this.prisma, spaceId, explicitPageId);
   }
 
-  public async findDocReview(
-    docId: string,
-  ): Promise<DocReviewWithRound | null> {
-    if (!this.prisma.docReview?.findUnique) return null;
-    return this.prisma.docReview.findUnique({
-      where: { docId },
-      include: {
-        doc: { select: { spaceId: true } },
-        rounds: { orderBy: { roundNumber: 'desc' }, take: 1 },
-      },
-    });
+  public findDocReview(docId: string): Promise<DocReviewWithRound | null> {
+    return findDocReviewHelper(this.prisma, docId);
   }
 
-  public async updateDocReviewCas(
+  public updateDocReviewCas(
     docId: string,
     spaceId: string,
     expectedVersion: number,
-    data: {
-      status: ReviewStatus;
-      roundNumber: number;
-      requestedById: string | null;
-      requestedAt: Date | null;
-      verdictById: string | null;
-      verdictAt: Date | null;
-      notes: string | null;
-      deadline: Date | null;
-    },
+    data: DocReviewMutationPayload,
   ): Promise<boolean> {
-    if (!this.prisma.docReview?.updateMany) return true;
-
-    const applyUpdate = async (
-      db: Pick<PrismaService, 'docReview' | 'reviewRound'>,
-    ): Promise<boolean> => {
-      const res = await db.docReview.updateMany({
-        where: { docId, version: expectedVersion, doc: { spaceId } },
-        data: {
-          status: data.status,
-          currentRound: data.roundNumber,
-          version: { increment: 1 },
-        },
-      });
-      if (res.count === 0) return false;
-
-      if (db.reviewRound?.upsert) {
-        await db.reviewRound.upsert({
-          where: {
-            docId_roundNumber: { docId, roundNumber: data.roundNumber },
-          },
-          create: {
-            docId,
-            roundNumber: data.roundNumber,
-            status: data.status,
-            requestedById: data.requestedById,
-            requestedAt: data.requestedAt,
-            verdictById: data.verdictById,
-            verdictAt: data.verdictAt,
-            notes: data.notes,
-            deadline: data.deadline,
-          },
-          update: {
-            status: data.status,
-            requestedById: data.requestedById,
-            requestedAt: data.requestedAt,
-            verdictById: data.verdictById,
-            verdictAt: data.verdictAt,
-            notes: data.notes,
-            deadline: data.deadline,
-          },
-        });
-      }
-      return true;
-    };
-
-    if (typeof this.prisma.$transaction === 'function') {
-      return this.prisma.$transaction(async (tx) => {
-        const client = tx?.docReview ? tx : this.prisma;
-        return applyUpdate(client);
-      });
-    }
-    return applyUpdate(this.prisma);
+    return updateDocReviewCasHelper(
+      this.prisma,
+      docId,
+      spaceId,
+      expectedVersion,
+      data,
+    );
   }
 
-  public async createOrUpsertDocReview(
+  public createOrUpsertDocReview(
     docId: string,
     _spaceId: string,
-    data: {
-      status: ReviewStatus;
-      roundNumber: number;
-      requestedById: string | null;
-      requestedAt: Date | null;
-      verdictById: string | null;
-      verdictAt: Date | null;
-      notes: string | null;
-      deadline: Date | null;
-    },
+    data: DocReviewMutationPayload,
   ): Promise<void> {
-    if (!this.prisma.docReview) return;
-
-    const applyCreate = async (
-      db: Pick<PrismaService, 'docReview' | 'reviewRound'>,
-    ) => {
-      if (db.docReview.create) {
-        await db.docReview.create({
-          data: {
-            docId,
-            status: data.status,
-            currentRound: data.roundNumber,
-            version: 1,
-          },
-        });
-      } else if (db.docReview.upsert) {
-        await db.docReview.upsert({
-          where: { docId },
-          create: {
-            docId,
-            status: data.status,
-            currentRound: data.roundNumber,
-            version: 1,
-          },
-          update: {
-            status: data.status,
-            currentRound: data.roundNumber,
-            version: { increment: 1 },
-          },
-        });
-      }
-
-      if (db.reviewRound?.upsert) {
-        await db.reviewRound.upsert({
-          where: {
-            docId_roundNumber: { docId, roundNumber: data.roundNumber },
-          },
-          create: {
-            docId,
-            roundNumber: data.roundNumber,
-            status: data.status,
-            requestedById: data.requestedById,
-            requestedAt: data.requestedAt,
-            verdictById: data.verdictById,
-            verdictAt: data.verdictAt,
-            notes: data.notes,
-            deadline: data.deadline,
-          },
-          update: {
-            status: data.status,
-            requestedById: data.requestedById,
-            requestedAt: data.requestedAt,
-            verdictById: data.verdictById,
-            verdictAt: data.verdictAt,
-            notes: data.notes,
-            deadline: data.deadline,
-          },
-        });
-      }
-    };
-
-    if (typeof this.prisma.$transaction === 'function') {
-      await this.prisma.$transaction(async (tx) => {
-        const client = tx?.docReview ? tx : this.prisma;
-        await applyCreate(client);
-      });
-      return;
-    }
-    await applyCreate(this.prisma);
+    return createOrUpsertDocReviewHelper(this.prisma, docId, data);
   }
 }

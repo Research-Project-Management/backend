@@ -19,7 +19,7 @@ import {
   DuplicateCandidateItem,
   ItemDetail,
 } from '@/modules/library/core/types/bibliographic.types';
-import { AccessService, Permission } from '@/modules/project/access';
+import { AccessService, Permission } from '@/modules/project/project/access';
 
 export interface LibraryPermissionsContract {
   canRead: boolean;

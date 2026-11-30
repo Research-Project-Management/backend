@@ -34,6 +34,7 @@ model Project {
   name        String  @db.VarChar(100)
   identifier  String  @db.VarChar(20)
   description String? @default("") @db.Text
+  institution String? @db.VarChar(150)
   avatar      String?
   coverImage  String? @map("cover_image")
 
@@ -65,6 +66,7 @@ model Project {
   // Project-Scoped Relations
   members          ProjectMember[]
   invitations      ProjectInvitation[]
+  milestones       ProjectMilestone[]
   labels           ProjectLabel[]
   favorites        ProjectFavorite[]
   states           WorkItemState[]
@@ -179,4 +181,34 @@ model ProjectState {
   @@index([projectId, group, sequence], map: "idx_project_states_group_seq")
   @@index([projectId, sequence], map: "idx_project_states_sequence")
   @@map("project_states")
+}
+
+enum MilestoneStatus {
+  active
+  completed
+  cancelled
+}
+
+model ProjectMilestone {
+  id        String  @id @default(uuid(7)) @db.Uuid
+  projectId String  @map("project_id") @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_milestones_project_id")
+
+  name        String          @db.VarChar(150)
+  description String?         @default("") @db.Text
+  targetDate  DateTime?       @map("target_date") @db.Date
+  status      MilestoneStatus @default(active)
+  sequence    Int             @default(0)
+
+  createdById String? @map("created_by_id") @db.Uuid
+  createdBy   User?   @relation("MilestoneCreator", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_project_milestones_created_by_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workItems WorkItem[]
+
+  @@index([projectId, sequence], map: "idx_project_milestones_project_seq")
+  @@index([projectId, targetDate], map: "idx_project_milestones_target_date")
+  @@map("project_milestones")
 }

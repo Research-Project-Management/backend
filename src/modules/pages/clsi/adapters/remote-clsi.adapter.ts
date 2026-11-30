@@ -1,12 +1,7 @@
 /**
  * modules/pages/clsi/adapters/remote-clsi.adapter.ts
- *
- * Canonical Remote CLSI Microservice Client Adapter.
- * Communicates with the dedicated `flux-clsi` container over a single canonical HTTP contract:
- *  - POST ${CLSI_URL}/compile
- *  - POST ${CLSI_URL}/synctex/forward
- *  - POST ${CLSI_URL}/synctex/reverse
- *  - GET  ${CLSI_URL}/status
+ * Canonical Remote CLSI Microservice Client Adapter with FNV-1a sticky replica
+ * routing, per-node circuit breaker, and failover across CLSI_URLS / CLSI_URL.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -18,8 +13,8 @@ import { CompilePageDto, ClsiWordCountDto } from '../dto/compile.dto';
 import { ForwardSyncDto, ReverseSyncDto } from '../dto/synctex.dto';
 import {
   AuxFileInfo,
-  SyncPoint,
   ReverseSyncPoint,
+  SyncPoint,
   WordCountStats,
 } from '../domain/ports';
 import { RemoteClsiClientError } from '../domain/errors';
@@ -98,10 +93,6 @@ export class RemoteClsiClientAdapter {
     return single ? [single] : [];
   }
 
-  /**
-   * Deterministic FNV-1a sticky ordering: primary replica first, followed by
-   * remaining replicas in ring order for automatic failover when primary is OPEN.
-   */
   private orderCandidateUrls(routingKey?: string): string[] {
     const urls = this.getRemoteUrls();
     if (urls.length <= 1 || !routingKey) return urls;
@@ -132,9 +123,7 @@ export class RemoteClsiClientAdapter {
     } = {},
   ): Promise<T | null> {
     const candidates = this.orderCandidateUrls(options.routingKey);
-    if (candidates.length === 0) {
-      return null;
-    }
+    if (candidates.length === 0) return null;
 
     for (const baseUrl of candidates) {
       const circuit = this.getOrCreateCircuit(baseUrl);
@@ -142,18 +131,12 @@ export class RemoteClsiClientAdapter {
 
       if (!options.bypassBackoff) {
         if (circuit.state === 'OPEN') {
-          if (Date.now() < circuit.openUntil) {
-            continue;
-          }
-          // Cooldown expired: transition to HALF_OPEN and allow exactly 1 probe
+          if (Date.now() < circuit.openUntil) continue;
           circuit.state = 'HALF_OPEN';
           circuit.halfOpenProbeInFlight = false;
         }
-
         if (circuit.state === 'HALF_OPEN') {
-          if (circuit.halfOpenProbeInFlight) {
-            continue;
-          }
+          if (circuit.halfOpenProbeInFlight) continue;
           circuit.halfOpenProbeInFlight = true;
           isHalfOpenProbe = true;
         }
@@ -177,7 +160,7 @@ export class RemoteClsiClientAdapter {
           throw err;
         }
         this.logger.warn(
-          `Remote CLSI (${baseUrl}) unreachable: ${(err as Error)?.message}`,
+          `Remote CLSI (${baseUrl}) unreachable: ${err instanceof Error ? err.message : String(err)}`,
         );
         if (!options.bypassBackoff) {
           circuit.consecutiveFailures++;
@@ -199,7 +182,6 @@ export class RemoteClsiClientAdapter {
             circuit.openUntil = Date.now() + backoffMs;
           }
         }
-        // Fail over to next healthy replica if available
       } finally {
         if (isHalfOpenProbe) {
           circuit.halfOpenProbeInFlight = false;
@@ -239,12 +221,12 @@ export class RemoteClsiClientAdapter {
       });
 
       if (!res.ok) {
-        let parsedBody: Record<string, unknown> | null = null;
-        try {
-          parsedBody = (await res.json()) as Record<string, unknown>;
-        } catch {
-          parsedBody = null;
-        }
+        const parsedBody = await res
+          .json()
+          .then((v) =>
+            v && typeof v === 'object' ? (v as Record<string, unknown>) : null,
+          )
+          .catch(() => null);
         const errorObj =
           parsedBody &&
           typeof parsedBody.error === 'object' &&
@@ -286,7 +268,6 @@ export class RemoteClsiClientAdapter {
           }
           return null;
         }
-
         throw new Error(`HTTP ${res.status}`);
       }
       return (await res.json()) as TResponse;
@@ -302,10 +283,9 @@ export class RemoteClsiClientAdapter {
         });
         if (!res.ok) return null;
         const data = (await res.json()) as Partial<ClsiHealthReport>;
-        if (data && data.status && data.compilers) {
-          return data as ClsiHealthReport;
-        }
-        return null;
+        return data && data.status && data.compilers
+          ? (data as ClsiHealthReport)
+          : null;
       },
       { bypassBackoff: true },
     );
@@ -374,6 +354,21 @@ export class RemoteClsiClientAdapter {
     return result ?? null;
   }
 
+  public async tryRemoteCancelCompile(
+    scratchId: string,
+    mainFile?: string,
+  ): Promise<boolean> {
+    const data = await this.postRemoteJson<{
+      success?: boolean;
+      cancelled?: boolean;
+    }>(
+      `/cancel/${encodeURIComponent(scratchId)}`,
+      mainFile ? { mainFile } : {},
+      { timeoutMs: 4000, routingKey: scratchId },
+    );
+    return Boolean(data?.cancelled);
+  }
+
   public async tryRemoteForwardSync(
     dto: ForwardSyncDto,
     resolvedContext?: { spaceId?: string; pageId?: string },
@@ -383,7 +378,10 @@ export class RemoteClsiClientAdapter {
     error?: string;
   } | null> {
     const routingKey =
-      resolvedContext?.pageId ?? dto.pageId ?? resolvedContext?.spaceId ?? dto.spaceId;
+      resolvedContext?.pageId ??
+      dto.pageId ??
+      resolvedContext?.spaceId ??
+      dto.spaceId;
     const data = await this.postRemoteJson<{
       success?: boolean;
       result?: SyncPoint;
@@ -393,6 +391,7 @@ export class RemoteClsiClientAdapter {
       {
         spaceId: resolvedContext?.spaceId ?? dto.spaceId,
         pageId: resolvedContext?.pageId ?? dto.pageId,
+        mainFile: dto.mainFile,
         file: dto.file,
         line: dto.line,
         column: dto.column,
@@ -420,7 +419,10 @@ export class RemoteClsiClientAdapter {
     error?: string;
   } | null> {
     const routingKey =
-      resolvedContext?.pageId ?? dto.pageId ?? resolvedContext?.spaceId ?? dto.spaceId;
+      resolvedContext?.pageId ??
+      dto.pageId ??
+      resolvedContext?.spaceId ??
+      dto.spaceId;
     const data = await this.postRemoteJson<{
       success?: boolean;
       result?: ReverseSyncPoint;
@@ -430,6 +432,7 @@ export class RemoteClsiClientAdapter {
       {
         spaceId: resolvedContext?.spaceId ?? dto.spaceId,
         pageId: resolvedContext?.pageId ?? dto.pageId,
+        mainFile: dto.mainFile,
         page: dto.page,
         x: dto.x,
         y: dto.y,
@@ -451,21 +454,22 @@ export class RemoteClsiClientAdapter {
   public async tryRemoteWordCount(
     payload: ClsiWordCountDto,
     routingKey?: string,
-  ): Promise<{ success: boolean; stats?: WordCountStats; error?: string } | null> {
+  ): Promise<{
+    success: boolean;
+    stats?: WordCountStats;
+    error?: string;
+  } | null> {
     const data = await this.postRemoteJson<{
       success?: boolean;
       stats?: WordCountStats;
       error?: string;
-    }>('/word-count', { ...payload }, {
-      timeoutMs: 12_000,
-      routingKey,
-    });
+    }>(
+      '/word-count',
+      { ...payload },
+      { timeoutMs: 12_000, routingKey },
+    );
     if (data && typeof data.success === 'boolean' && data.stats) {
-      return {
-        success: data.success,
-        stats: data.stats,
-        error: data.error,
-      };
+      return { success: data.success, stats: data.stats, error: data.error };
     }
     return null;
   }
@@ -485,8 +489,7 @@ export class RemoteClsiClientAdapter {
           },
         );
         if (!res.ok) return null;
-        const arr = await res.arrayBuffer();
-        return Buffer.from(arr);
+        return Buffer.from(await res.arrayBuffer());
       },
       { routingKey: scratchId },
     );

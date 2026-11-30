@@ -5,6 +5,7 @@ import {
   isUnsafeArchivePath,
   type EntryStorageType,
 } from './archive.policy';
+import { ArchiveTextCodec } from './text-encoding.codec';
 
 export type { EntryStorageType };
 
@@ -136,7 +137,11 @@ export class ArchiveEntryVo {
       throw new ZipSlipSecurityException(rawPath);
     }
 
-    const clean = normalized.replace(/^(\.\/)+/, '').replace(/^\/+/, '');
+    const clean = normalized
+      .replace(/^(\.\/)+/, '')
+      .replace(/^\/+/, '')
+      .replace(/\/(?:\.\/)+/g, '/')
+      .replace(/\/{2,}/g, '/');
     const isDir = isDirectory || clean.endsWith('/');
     const trimmedPath = clean.replace(/\/+$/, '');
 
@@ -149,5 +154,9 @@ export class ArchiveEntryVo {
 
   public getStorageType(): EntryStorageType {
     return classifyEntryStorageType(this.path, this.data, this.isDirectory);
+  }
+
+  public decodeText(): string {
+    return ArchiveTextCodec.decode(this.data);
   }
 }

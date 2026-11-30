@@ -176,7 +176,9 @@ export class ConvertService {
     }
 
     if (!targetDocOrPageId) {
-      throw new NotFoundException(`No exportable document found in space ${spaceId}`);
+      throw new NotFoundException(
+        `No exportable document found in space ${spaceId}`,
+      );
     }
 
     return this.exportSingleDocument({

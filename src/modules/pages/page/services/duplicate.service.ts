@@ -4,10 +4,15 @@
  */
 
 import * as crypto from 'crypto';
-import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { Prisma, PageDoc } from '@prisma/client';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { PrismaService, isUuid } from '@/core';
+import { PrismaService, isUuid, mapWithConcurrency } from '@/core';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { type IFilesPort } from '@/modules/files/types/files.type';
 import {
@@ -25,6 +30,15 @@ import {
   ScopeRepository,
   hydratePageDocLines,
 } from '@/modules/pages/docstore';
+import {
+  type ClonePlanInput,
+  type ClonePlanResult,
+  buildClonePlan,
+} from '../domain/page-clone.planner';
+
+export { type ClonePlanInput, type ClonePlanResult, buildClonePlan };
+
+const CLONE_IO_CONCURRENCY = 8;
 
 interface DuplicatePageSourceInput {
   spaceId: string;
@@ -43,182 +57,6 @@ interface DuplicatePageSourceInput {
   } | null;
   fallbackDoc?: PageDoc | null;
   actorId?: string | null;
-}
-
-export interface ClonePlanInput {
-  spaceId: string;
-  newPageId: string;
-  newPageTitle: string;
-  sourceDocs: Array<{
-    id: string;
-    lastKnownPath: string;
-    lines: unknown;
-    ranges: unknown;
-    hash: string | null;
-    sizeBytes: number;
-  }>;
-  sourceRootDocId: string | null;
-  hydratedDocLinesById: ReadonlyMap<string, string[]>;
-  sourceFiles: Array<{
-    id: string;
-    blobId?: string | null;
-    lastKnownPath: string;
-    mimeType: string;
-    sizeBytes: number;
-    hash: string;
-    storageKey: string;
-    bucketName: string;
-  }>;
-  sourceNodes: Array<{
-    id: string;
-    parentId: string | null;
-    type: 'FOLDER' | 'DOC' | 'FILE';
-    name: string;
-    path: string;
-    depth?: number | null;
-    docId: string | null;
-    fileId: string | null;
-    sortOrder?: number | null;
-  }>;
-  generateId?: () => string;
-}
-
-export interface ClonePlanResult {
-  clonedRootDocId: string | null;
-  docsToCreate: Prisma.PageDocCreateManyInput[];
-  filesToCreate: Prisma.PageFileCreateManyInput[];
-  nodeBatchesByDepth: Map<number, Prisma.PageNodeCreateManyInput[]>;
-  blobIncrements: Map<string, number>;
-}
-
-/**
- * Pure Prototype Cloner planner (zero I/O, zero side effects):
- * Computes O(1)-batchable PageDoc & PageFile rows and BFS depth-grouped PageNode batches
- * so parent rows are always inserted before children in O(depth) DB round-trips.
- */
-export function buildClonePlan(input: ClonePlanInput): ClonePlanResult {
-  const genId = input.generateId ?? (() => crypto.randomUUID());
-  const docIdMap = new Map<string, string>();
-  const docsToCreate: Prisma.PageDocCreateManyInput[] = [];
-  let clonedRootDocId: string | null = null;
-
-  for (let idx = 0; idx < input.sourceDocs.length; idx++) {
-    const doc = input.sourceDocs[idx];
-    const isRootDoc = input.sourceRootDocId
-      ? doc.id === input.sourceRootDocId
-      : idx === 0;
-    const newDocId = isRootDoc ? input.newPageId : genId();
-    docIdMap.set(doc.id, newDocId);
-    if (isRootDoc) {
-      clonedRootDocId = newDocId;
-    }
-
-    const hydratedLines =
-      input.hydratedDocLinesById.get(doc.id) ??
-      (Array.isArray(doc.lines) ? (doc.lines as string[]) : []);
-    const baseRanges =
-      doc.ranges && typeof doc.ranges === 'object'
-        ? (doc.ranges as Record<string, unknown>)
-        : {};
-    const clonedRanges = isRootDoc
-      ? { ...baseRanges, title: input.newPageTitle }
-      : baseRanges;
-
-    docsToCreate.push({
-      id: newDocId,
-      spaceId: input.spaceId,
-      pageId: input.newPageId,
-      lastKnownPath: doc.lastKnownPath,
-      lines: hydratedLines,
-      rev: 1,
-      version: 1,
-      ranges: clonedRanges as Prisma.InputJsonValue,
-      hash: doc.hash,
-      sizeBytes: doc.sizeBytes,
-      inStorage: false,
-      storageKey: null,
-    });
-  }
-
-  const fileIdMap = new Map<string, string>();
-  const filesToCreate: Prisma.PageFileCreateManyInput[] = [];
-  const blobIncrements = new Map<string, number>();
-
-  for (const file of input.sourceFiles) {
-    const newFileId = genId();
-    fileIdMap.set(file.id, newFileId);
-    filesToCreate.push({
-      id: newFileId,
-      spaceId: input.spaceId,
-      pageId: input.newPageId,
-      blobId: file.blobId ?? null,
-      lastKnownPath: file.lastKnownPath,
-      mimeType: file.mimeType,
-      sizeBytes: file.sizeBytes,
-      hash: file.hash,
-      storageKey: file.storageKey,
-      bucketName: file.bucketName,
-      rev: 0,
-    });
-    if (file.blobId) {
-      blobIncrements.set(
-        file.blobId,
-        (blobIncrements.get(file.blobId) ?? 0) + 1,
-      );
-    }
-  }
-
-  // BFS depth-order grouping: guarantees every parentId is mapped before its children
-  const orderedNodes = [...input.sourceNodes].sort(
-    (a, b) => (a.depth ?? 1) - (b.depth ?? 1),
-  );
-  const nodeIdMap = new Map<string, string>();
-  const nodeBatchesByDepth = new Map<
-    number,
-    Prisma.PageNodeCreateManyInput[]
-  >();
-
-  for (const node of orderedNodes) {
-    const mappedParentId = node.parentId
-      ? (nodeIdMap.get(node.parentId) ?? null)
-      : null;
-    if (node.parentId && !mappedParentId) continue;
-
-    const mappedDocId = node.docId ? (docIdMap.get(node.docId) ?? null) : null;
-    const mappedFileId = node.fileId
-      ? (fileIdMap.get(node.fileId) ?? null)
-      : null;
-
-    if (node.type === 'DOC' && !mappedDocId) continue;
-    if (node.type === 'FILE' && !mappedFileId) continue;
-
-    const newNodeId = genId();
-    nodeIdMap.set(node.id, newNodeId);
-    const depth = Math.max(1, node.depth || 1);
-    const batch = nodeBatchesByDepth.get(depth) ?? [];
-    batch.push({
-      id: newNodeId,
-      spaceId: input.spaceId,
-      pageId: input.newPageId,
-      parentId: mappedParentId,
-      type: node.type,
-      name: node.name,
-      path: node.path,
-      depth,
-      docId: mappedDocId,
-      fileId: mappedFileId,
-      sortOrder: node.sortOrder ?? 0,
-    });
-    nodeBatchesByDepth.set(depth, batch);
-  }
-
-  return {
-    clonedRootDocId,
-    docsToCreate,
-    filesToCreate,
-    nodeBatchesByDepth,
-    blobIncrements,
-  };
 }
 
 @Injectable()
@@ -259,9 +97,7 @@ export class PageDuplicateService {
 
     const directPageRow = this.prisma.page?.findUnique
       ? await Promise.resolve(
-          this.prisma.page.findUnique({
-            where: { id: pageId },
-          }),
+          this.prisma.page.findUnique({ where: { id: pageId } }),
         ).catch(() => null)
       : null;
 
@@ -274,9 +110,7 @@ export class PageDuplicateService {
 
     let entryDoc = targetProjectId
       ? await this.pageScopeRepo.findDocInProject(targetProjectId, pageId)
-      : await this.prisma.pageDoc.findUnique({
-          where: { id: pageId },
-        });
+      : await this.prisma.pageDoc.findUnique({ where: { id: pageId } });
 
     if (
       (!entryDoc || isRecordDeleted(entryDoc)) &&
@@ -321,9 +155,7 @@ export class PageDuplicateService {
       isUuid(sourcePageId)
     ) {
       const lookedUpPage = await Promise.resolve(
-        this.prisma.page.findUnique({
-          where: { id: sourcePageId },
-        }),
+        this.prisma.page.findUnique({ where: { id: sourcePageId } }),
       ).catch(() => null);
       if (
         lookedUpPage &&
@@ -334,8 +166,6 @@ export class PageDuplicateService {
       }
     }
 
-    // Live-Flush Invariant: flush all active Yjs sessions of the source Page BEFORE reading PageDoc.lines
-    // so unsaved live edits are persisted and included in the cloned Page.
     if (spaceId) {
       const pageDocsToFlush = this.prisma.pageDoc?.findMany
         ? await Promise.resolve(
@@ -427,13 +257,12 @@ export class PageDuplicateService {
     const sourceFiles = Array.isArray(fetchedFiles) ? fetchedFiles : [];
     const sourceNodes = Array.isArray(fetchedNodes) ? fetchedNodes : [];
 
+    const sourceDocById = new Map(sourceDocs.map((d) => [d.id, d]));
     const sourceRootDoc =
       (sourcePageRow?.rootDocId
-        ? sourceDocs.find((d) => d.id === sourcePageRow.rootDocId)
+        ? sourceDocById.get(sourcePageRow.rootDocId)
         : undefined) ||
-      (fallbackDoc
-        ? sourceDocs.find((d) => d.id === fallbackDoc.id)
-        : undefined) ||
+      (fallbackDoc ? sourceDocById.get(fallbackDoc.id) : undefined) ||
       sourceDocs[0] ||
       fallbackDoc ||
       undefined;
@@ -480,13 +309,13 @@ export class PageDuplicateService {
       newPageTitle = `${baseTitleWithoutCopy} (Copy ${copyIdx})`;
     }
 
-    const hydratedEntries = await Promise.all(
-      sourceDocs.map(
-        async (doc): Promise<[string, string[]]> => [
-          doc.id,
-          await hydratePageDocLines(this.docstoreService, doc),
-        ],
-      ),
+    const hydratedEntries = await mapWithConcurrency(
+      sourceDocs,
+      CLONE_IO_CONCURRENCY,
+      async (doc): Promise<[string, string[]]> => [
+        doc.id,
+        await hydratePageDocLines(this.docstoreService, doc),
+      ],
     );
     const hydratedDocLinesById = new Map<string, string[]>(hydratedEntries);
 
@@ -512,9 +341,7 @@ export class PageDuplicateService {
     let totalClonedBytes = 0n;
     for (const file of sourceFiles) {
       const fileSize = Math.max(0, Number(file.sizeBytes ?? 0));
-      if (fileSize > 0) {
-        totalClonedBytes += BigInt(fileSize);
-      }
+      if (fileSize > 0) totalClonedBytes += BigInt(fileSize);
     }
 
     let quotaReserved = false;
@@ -526,9 +353,15 @@ export class PageDuplicateService {
       quotaReserved = true;
     }
 
+    const docsCreateInputs = plan.docsToCreate.map(
+      (d): Prisma.PageDocCreateManyInput => ({
+        ...d,
+        ranges: d.ranges as Prisma.InputJsonValue,
+      }),
+    );
+
     try {
       await this.prisma.$transaction(async (tx) => {
-        // Single-transaction Prisma batch clone (O(2 + depth) DB round-trips)
         if (tx.page?.create || tx.page?.upsert) {
           const pagePayload = {
             id: newPageId,
@@ -556,11 +389,11 @@ export class PageDuplicateService {
           }
         }
 
-        if (plan.docsToCreate.length > 0) {
+        if (docsCreateInputs.length > 0) {
           if (tx.pageDoc?.createMany) {
-            await tx.pageDoc.createMany({ data: plan.docsToCreate });
+            await tx.pageDoc.createMany({ data: docsCreateInputs });
           } else if (tx.pageDoc?.create) {
-            for (const docData of plan.docsToCreate) {
+            for (const docData of docsCreateInputs) {
               await tx.pageDoc.create({ data: docData });
             }
           }
@@ -615,17 +448,18 @@ export class PageDuplicateService {
     }
 
     if (this.filesPort && plan.blobIncrements.size > 0) {
-      const acquireCalls: Array<Promise<unknown>> = [];
+      const acquireTargets: string[] = [];
       for (const [blobId, incrementBy] of plan.blobIncrements.entries()) {
         for (let i = 0; i < incrementBy; i++) {
-          acquireCalls.push(
-            Promise.resolve(this.filesPort.acquireBlob(blobId)).catch(
-              () => null,
-            ),
-          );
+          acquireTargets.push(blobId);
         }
       }
-      await Promise.all(acquireCalls);
+      await mapWithConcurrency(
+        acquireTargets,
+        CLONE_IO_CONCURRENCY,
+        (blobId) =>
+          Promise.resolve(this.filesPort!.acquireBlob(blobId)).catch(() => null),
+      );
     }
 
     const rootLines = sourceRootDoc

@@ -1,6 +1,6 @@
 /**
  * modules/pages/docstore/services/presence.service.ts
- * Domain/Application service managing HTTP presence and WebSocket presence merging.
+ * O(U_page) page-indexed HTTP presence + O(1) LRU cache + WebSocket presence merging.
  */
 
 import {
@@ -68,9 +68,12 @@ export class PresenceService implements OnModuleDestroy {
   private readonly logger = new Logger(PresenceService.name);
   private static readonly HTTP_PRESENCE_TTL_MS = 60_000;
   private static readonly MAX_HTTP_PRESENCE_ENTRIES = 5000;
-  private static readonly PROJECT_ID_CACHE_TTL_MS = 300_000; // 5 minutes
-  private static readonly PRESENCE_CACHE_TTL_MS = 1_000; // 1 second single-flight + short TTL cache
+  private static readonly MAX_CACHE_ENTRIES = 2000;
+  private static readonly PROJECT_ID_CACHE_TTL_MS = 300_000;
+  private static readonly PRESENCE_CACHE_TTL_MS = 1_000;
+
   private readonly httpPresence = new Map<string, ActivePresenceUser>();
+  private readonly httpKeysByPage = new Map<string, Set<string>>();
   private readonly projectIdCache = new Map<
     string,
     { projectId: string | null; expiresAt: number }
@@ -100,8 +103,45 @@ export class PresenceService implements OnModuleDestroy {
   public onModuleDestroy(): void {
     this.presenceCache.clear();
     this.httpPresence.clear();
+    this.httpKeysByPage.clear();
     this.projectIdCache.clear();
     this.liveCollab = undefined;
+  }
+
+  private deleteHttpPresenceKey(key: string): void {
+    const existing = this.httpPresence.get(key);
+    this.httpPresence.delete(key);
+    if (existing?.fileId) {
+      const pageSet = this.httpKeysByPage.get(existing.fileId);
+      if (pageSet) {
+        pageSet.delete(key);
+        if (pageSet.size === 0) {
+          this.httpKeysByPage.delete(existing.fileId);
+        }
+      }
+    }
+  }
+
+  private upsertHttpPresence(key: string, user: ActivePresenceUser): void {
+    if (this.httpPresence.has(key)) {
+      this.deleteHttpPresenceKey(key);
+    } else {
+      while (this.httpPresence.size >= PresenceService.MAX_HTTP_PRESENCE_ENTRIES) {
+        const oldestKey = this.httpPresence.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.deleteHttpPresenceKey(oldestKey);
+      }
+    }
+
+    this.httpPresence.set(key, user);
+    if (user.fileId) {
+      let pageSet = this.httpKeysByPage.get(user.fileId);
+      if (!pageSet) {
+        pageSet = new Set<string>();
+        this.httpKeysByPage.set(user.fileId, pageSet);
+      }
+      pageSet.add(key);
+    }
   }
 
   private invalidatePresenceCache(
@@ -117,9 +157,15 @@ export class PresenceService implements OnModuleDestroy {
   private async resolveProjectId(id: string): Promise<string | null> {
     if (!isUuid(id)) return null;
 
+    const now = Date.now();
     const cached = this.projectIdCache.get(id);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.projectId;
+    if (cached) {
+      if (cached.expiresAt > now) {
+        this.projectIdCache.delete(id);
+        this.projectIdCache.set(id, cached);
+        return cached.projectId;
+      }
+      this.projectIdCache.delete(id);
     }
 
     let resolved: string | null = null;
@@ -140,7 +186,9 @@ export class PresenceService implements OnModuleDestroy {
         select: { spaceId: true },
       });
       resolved =
-        doc?.spaceId ?? (doc as { projectId?: string } | null)?.projectId ?? null;
+        doc?.spaceId ??
+        (doc as { projectId?: string } | null)?.projectId ??
+        null;
     }
     if (!resolved) {
       const node = await this.prisma.pageNode.findFirst({
@@ -153,19 +201,10 @@ export class PresenceService implements OnModuleDestroy {
         null;
     }
 
-    if (this.projectIdCache.size > 2000) {
-      const now = Date.now();
-      for (const [k, v] of this.projectIdCache) {
-        if (v.expiresAt <= now) {
-          this.projectIdCache.delete(k);
-        }
-      }
-      if (this.projectIdCache.size > 2000) {
-        const oldestKey = this.projectIdCache.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.projectIdCache.delete(oldestKey);
-        }
-      }
+    while (this.projectIdCache.size >= PresenceService.MAX_CACHE_ENTRIES) {
+      const oldestKey = this.projectIdCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.projectIdCache.delete(oldestKey);
     }
     this.projectIdCache.set(id, {
       projectId: resolved,
@@ -192,10 +231,6 @@ export class PresenceService implements OnModuleDestroy {
     return resolved;
   }
 
-  /**
-   * Merged presence: WebSocket sessions (authoritative, via realtime port) plus
-   * HTTP-heartbeat clients (fallback transport), de-duplicated by userId.
-   */
   public async collectPresence(
     pageId: string,
     authorizedProjectId?: string,
@@ -211,29 +246,24 @@ export class PresenceService implements OnModuleDestroy {
       : pageId;
     const now = Date.now();
     const cached = this.presenceCache.get(cacheKey);
-    if (cached && cached.expiresAt > now) {
-      return cached.promise;
+    if (cached) {
+      if (cached.expiresAt > now) {
+        return cached.promise;
+      }
+      this.presenceCache.delete(cacheKey);
     }
 
     const promise = this.fetchPresence(pageId, authorizedProjectId).catch(
-      (err) => {
+      (err: unknown) => {
         this.presenceCache.delete(cacheKey);
         throw err;
       },
     );
 
-    if (this.presenceCache.size >= 2000) {
-      for (const [k, v] of this.presenceCache) {
-        if (v.expiresAt <= now) {
-          this.presenceCache.delete(k);
-        }
-      }
-      if (this.presenceCache.size >= 2000) {
-        const oldestKey = this.presenceCache.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.presenceCache.delete(oldestKey);
-        }
-      }
+    while (this.presenceCache.size >= PresenceService.MAX_CACHE_ENTRIES) {
+      const oldestKey = this.presenceCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.presenceCache.delete(oldestKey);
     }
 
     this.presenceCache.set(cacheKey, {
@@ -252,22 +282,32 @@ export class PresenceService implements OnModuleDestroy {
   }> {
     const now = Date.now();
     const byUser = new Map<string, LivePresenceUser | ActivePresenceUser>();
+    const pageKeys = this.httpKeysByPage.get(pageId);
 
-    for (const [key, user] of this.httpPresence) {
-      if (now - user.lastSeen > PresenceService.HTTP_PRESENCE_TTL_MS) {
-        this.httpPresence.delete(key);
-      } else if (
-        user.fileId === pageId &&
-        (!authorizedProjectId ||
+    if (pageKeys) {
+      for (const key of [...pageKeys]) {
+        const user = this.httpPresence.get(key);
+        if (!user) {
+          pageKeys.delete(key);
+          continue;
+        }
+        if (now - user.lastSeen > PresenceService.HTTP_PRESENCE_TTL_MS) {
+          this.deleteHttpPresenceKey(key);
+        } else if (
+          !authorizedProjectId ||
           !user.projectId ||
-          user.projectId === authorizedProjectId)
-      ) {
-        byUser.set(user.id, {
-          ...user,
-          userId: user.id,
-          lastHeartbeat: user.lastSeen,
-          transport: 'http',
-        });
+          user.projectId === authorizedProjectId
+        ) {
+          byUser.set(user.id, {
+            ...user,
+            userId: user.id,
+            lastHeartbeat: user.lastSeen,
+            transport: 'http',
+          });
+        }
+      }
+      if (pageKeys.size === 0) {
+        this.httpKeysByPage.delete(pageId);
       }
     }
 
@@ -306,25 +346,11 @@ export class PresenceService implements OnModuleDestroy {
     if (authorizedProjectId) {
       await this.verifyPageInProject(pageId, authorizedProjectId);
     }
-    if (this.httpPresence.size >= PresenceService.MAX_HTTP_PRESENCE_ENTRIES) {
-      // Evict expired entries first, then evict the oldest entry (FIFO/LRU)
-      const now = Date.now();
-      for (const [k, v] of this.httpPresence) {
-        if (now - v.lastSeen > PresenceService.HTTP_PRESENCE_TTL_MS) {
-          this.httpPresence.delete(k);
-        }
-      }
-      if (this.httpPresence.size >= PresenceService.MAX_HTTP_PRESENCE_ENTRIES) {
-        const oldestKey = this.httpPresence.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.httpPresence.delete(oldestKey);
-        }
-      }
-    }
+
     const presenceKey = authorizedProjectId
       ? `${authorizedProjectId}:${pageId}:${userId}`
       : `${pageId}:${userId}`;
-    this.httpPresence.set(presenceKey, {
+    this.upsertHttpPresence(presenceKey, {
       id: userId,
       name: String(userName || 'Collaborator').slice(0, 120),
       color: sanitizePresenceColor(body?.color),
@@ -346,9 +372,9 @@ export class PresenceService implements OnModuleDestroy {
       await this.verifyPageInProject(pageId, authorizedProjectId);
     }
     if (userId) {
-      this.httpPresence.delete(`${pageId}:${userId}`);
+      this.deleteHttpPresenceKey(`${pageId}:${userId}`);
       if (authorizedProjectId) {
-        this.httpPresence.delete(`${authorizedProjectId}:${pageId}:${userId}`);
+        this.deleteHttpPresenceKey(`${authorizedProjectId}:${pageId}:${userId}`);
       }
     }
     this.invalidatePresenceCache(pageId, authorizedProjectId);

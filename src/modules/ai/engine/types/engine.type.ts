@@ -13,6 +13,7 @@ export interface EngineChatRequest {
   page_id?: string | null;
   document_ids?: string[];
   intent_hint?: string | null;
+  model_id?: string | null;
   context?: Record<string, unknown>;
   trace_id?: string;
   delegation_token?: string;
@@ -24,6 +25,7 @@ export interface EngineResumeRequest {
   chat_id: string;
   page_id?: string | null;
   document_ids?: string[];
+  model_id?: string | null;
   context?: Record<string, unknown>;
   trace_id?: string;
   delegation_token?: string;
@@ -205,6 +207,18 @@ export interface EngineCheckpointSummary {
   preview: string;
 }
 
+export interface EngineThreadStateResponse {
+  chat_id: string;
+  space_id: string;
+  exists: boolean;
+  status: 'empty' | 'idle' | 'running' | 'interrupted';
+  active_run_id?: string | null;
+  last_seq?: number;
+  message_count: number;
+  route?: string | null;
+  interrupts: unknown[];
+}
+
 export interface EngineThreadCheckpointsResponse {
   chat_id: string;
   space_id: string;
@@ -226,15 +240,133 @@ export interface EngineModelInfo {
   label: string;
   provider: string;
   tier: 'auto' | 'fast' | 'balanced' | 'pro';
-  description: string;
+  context_window: number;
   is_default: boolean;
+}
+
+export interface EngineRunAcceptedResponse {
+  run_id: string;
+  chat_id: string;
+  space_id: string;
+  trace_id: string;
+  status: string;
+}
+
+export interface EngineMemoryEntry {
+  key: string;
+  value: string;
+  updated_at?: string;
+}
+
+export interface EngineMemoryListResponse {
+  space_id: string;
+  entries: EngineMemoryEntry[];
+}
+
+export interface EngineMemoryDeleteResponse {
+  deleted: boolean;
+  key: string;
+}
+
+export interface EngineMemoryClearResponse {
+  deleted_count: number;
+}
+
+export interface EngineAuditMessage {
+  role: string;
+  content: string;
+}
+
+export interface EngineModelCallRecord {
+  trace_id: string;
+  space_id: string;
+  model: string;
+  role: string;
+  messages: EngineAuditMessage[];
+  output_preview: string;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+  ok: boolean;
+  error?: string | null;
+  ts: number;
+}
+
+export interface EngineSlashCommandInfo {
+  name: string;
+  usage: string;
+  description: string;
+}
+
+export interface EngineAgentPresetInfo {
+  id: string;
+  version: number;
+  name: string;
+  description: string;
+  prompt_addendum?: string;
+  allowed_agents?: string[];
+  preferred_model?: string | null;
+}
+
+export interface EngineSkillSummaryInfo {
+  name: string;
+  description: string;
+  user_invocable: boolean;
+}
+
+export interface EngineMcpServerStatus {
+  slug: string;
+  url: string;
+  tool_loading: 'eager' | 'on_demand';
+  enabled: boolean;
+  tool_count: number;
+}
+
+export interface EngineMcpUpsertInput {
+  url: string;
+  tool_loading?: 'eager' | 'on_demand';
+  enabled?: boolean;
+  headers?: Record<string, string>;
+}
+
+export interface EngineMcpServerListResponse {
+  space_id: string;
+  servers: EngineMcpServerStatus[];
+}
+
+export interface EngineMcpDeleteResponse {
+  deleted: boolean;
+  slug: string;
+}
+
+export type HitlInterruptKind = 'approval' | 'clarification' | 'plan_review';
+
+export interface TodoItemDto {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
+export interface ClarificationOptionDto {
+  label: string;
+  description?: string;
+}
+
+export interface ClarificationQuestionDto {
+  id: string;
+  question: string;
+  header?: string;
+  options?: ClarificationOptionDto[];
+  multiSelect?: boolean;
 }
 
 export interface FrontendHitlInterrupt {
   id: string;
+  kind?: HitlInterruptKind;
   tool?: string;
   description?: string;
   args?: Record<string, unknown>;
+  questions?: ClarificationQuestionDto[];
+  plan?: string;
   allowedDecisions: Array<'approve' | 'reject' | 'edit'>;
   raw?: unknown;
 }
@@ -270,12 +402,34 @@ export type FluxClientSseEvent =
       widgets?: FrontendResponseWidget[];
     }
   | {
+      type: 'block-start';
+      index: number;
+      blockType: 'text' | 'reasoning';
+      seq?: number;
+    }
+  | {
+      type: 'block-end';
+      index: number;
+      blockType: 'text' | 'reasoning';
+      text?: string;
+      seq?: number;
+    }
+  | {
       type: 'text-delta';
       delta: string;
+      index?: number;
+      seq?: number;
     }
   | {
       type: 'reasoning-delta';
       delta: string;
+      index?: number;
+      seq?: number;
+    }
+  | {
+      type: 'todo-update';
+      todos: TodoItemDto[];
+      seq?: number;
     }
   | {
       type: 'agent-handoff';
@@ -297,12 +451,15 @@ export type FluxClientSseEvent =
   | {
       type: 'tool-start';
       tool: string;
+      callId?: string;
       agent?: string;
       input?: Record<string, unknown>;
+      seq?: number;
     }
   | {
       type: 'tool-end';
       tool: string;
+      callId?: string;
       agent?: string;
       status: 'done' | 'error';
       output?: Record<string, unknown>;
@@ -312,6 +469,7 @@ export type FluxClientSseEvent =
       count?: number;
       action?: string;
       widgets?: FrontendResponseWidget[];
+      seq?: number;
     }
   | {
       type: 'hitl-interrupt';

@@ -31,7 +31,7 @@ import {
 } from '@/modules/library/catalog/dto/collections.dto';
 import { CollectionDeleteStrategy } from '@/modules/library/catalog/types/catalog.types';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/access';
+import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 import {
   normalizeProjectSpaceId,
   INGESTION_FACADE,

@@ -1,8 +1,10 @@
 /**
  * modules/pages/clsi/domain/word-count-bib.helper.ts
  * Pure helper to synthesize a minimal `.bbl` bibliography from `.tex` citations and `.bib` sources
- * when compiled `output.bbl` is not available yet.
+ * and extract bibliography word counts with an explicit `sourceKind: 'tex' | 'bbl'` discriminator.
  */
+
+export type BibliographySourceKind = 'tex' | 'bbl';
 
 const CITE_COMMAND_REGEX =
   /\\(?:cite[a-zA-Z]*|newcite|shortcite|parencite|textcite|footcite|autocite|fullcite|nocite)\*?(?:\[[^\]]*\])*\{([^}]*)\}/g;
@@ -19,6 +21,27 @@ const PROSE_FIELDS = [
   'school',
   'note',
 ] as const;
+
+const PROSE_FIELD_REGEXES: readonly RegExp[] = PROSE_FIELDS.map(
+  (fieldName) => new RegExp(`\\b${fieldName}\\s*=\\s*`, 'i'),
+);
+const ENTRY_START_REGEX = /@([a-zA-Z]+)\s*\{\s*([^,\s{}]+)\s*,/g;
+const BIBER_DETECT_REGEX = /\\entry\{[^}]*\}\{[^}]*\}/;
+const BIBER_ENTRY_REGEX =
+  /\\entry\{[^}]*\}\{[^}]*\}\{[^}]*\}([\s\S]*?)\\endentry/g;
+const BIBER_AUTHOR_REGEX = /\\name\{author\}/;
+const BIBER_NAME_REGEX =
+  /\\name\{(author|editor|labelname)\}\{\d+\}\{[^}]*\}\{([\s\S]*?)\n\s*\}/g;
+const BIBER_FIELD_REGEX =
+  /\\field\{(title|subtitle|booktitle|journaltitle|maintitle|series|note)\}\{([^}]*)\}/g;
+const BIBER_LIST_REGEX =
+  /\\list\{(publisher|institution|organization|location)\}\{\d+\}\{([\s\S]*?)\n\s*\}/g;
+const BIB_ENV_REGEX =
+  /\\begin\{thebibliography\}(?:\{[^}]*\})?([\s\S]*?)\\end\{thebibliography\}/g;
+const BIBITEM_DETECT_REGEX = /\\bibitem\b/;
+const BIBITEM_STRIP_REGEX = /\\bibitem(?:\[[^\]]*\])?\{[^}]*\}/g;
+const NEWBLOCK_STRIP_REGEX = /\\newblock\b/g;
+const BARE_VALUE_REGEX = /^([^,\r\n}]+)/;
 
 export function synthesizeBblFromBibSources(
   texSources: string[],
@@ -57,12 +80,11 @@ export function synthesizeBblFromBibSources(
 
   const bblItems: string[] = [];
   const seenKeys = new Set<string>();
-  const entryStartRe = /@([a-zA-Z]+)\s*\{\s*([^,\s{}]+)\s*,/g;
 
   for (const bib of validBibs) {
     let match: RegExpExecArray | null;
-    entryStartRe.lastIndex = 0;
-    while ((match = entryStartRe.exec(bib)) !== null) {
+    ENTRY_START_REGEX.lastIndex = 0;
+    while ((match = ENTRY_START_REGEX.exec(bib)) !== null) {
       const entryType = (match[1] || '').toLowerCase();
       const entryKey = (match[2] || '').trim();
       const openBraceIdx = bib.indexOf('{', match.index);
@@ -79,7 +101,7 @@ export function synthesizeBblFromBibSources(
         else if (bib[pos] === '}') depth--;
         pos++;
       }
-      entryStartRe.lastIndex = pos;
+      ENTRY_START_REGEX.lastIndex = pos;
 
       if (
         entryType === 'comment' ||
@@ -113,11 +135,119 @@ export function synthesizeBblFromBibSources(
   return `\\begin{thebibliography}{99}\n${bblItems.join('\n')}\n\\end{thebibliography}\n`;
 }
 
+/**
+ * Extracts prose text segments from BibLaTeX / Biber `.bbl` `\entry{...}...\endentry` blocks
+ * without double-counting `\name{labelname}` when `\name{author}` is present.
+ */
+export function extractBiberBblEntryProse(source: string): string[] {
+  if (!source || !BIBER_DETECT_REGEX.test(source)) {
+    return [];
+  }
+  const segments: string[] = [];
+  BIBER_ENTRY_REGEX.lastIndex = 0;
+  let entryMatch: RegExpExecArray | null;
+
+  while ((entryMatch = BIBER_ENTRY_REGEX.exec(source)) !== null) {
+    const entryBody = entryMatch[1] || '';
+    const entryParts: string[] = [];
+    const hasAuthor = BIBER_AUTHOR_REGEX.test(entryBody);
+    BIBER_NAME_REGEX.lastIndex = 0;
+    let nm: RegExpExecArray | null;
+    while ((nm = BIBER_NAME_REGEX.exec(entryBody)) !== null) {
+      if (nm[1] === 'labelname' && hasAuthor) continue;
+      entryParts.push(
+        (nm[2] || '')
+          .replace(/\{[A-Za-z]\\bibinitperiod[^}]*\}/g, ' ')
+          .replace(/\\bibinit\w+/g, ' '),
+      );
+    }
+
+    BIBER_FIELD_REGEX.lastIndex = 0;
+    let fm: RegExpExecArray | null;
+    while ((fm = BIBER_FIELD_REGEX.exec(entryBody)) !== null) {
+      if (fm[2]) entryParts.push(fm[2]);
+    }
+
+    BIBER_LIST_REGEX.lastIndex = 0;
+    let lm: RegExpExecArray | null;
+    while ((lm = BIBER_LIST_REGEX.exec(entryBody)) !== null) {
+      if (lm[2]) entryParts.push(lm[2]);
+    }
+
+    const combined = entryParts.join(' ').trim();
+    if (combined) segments.push(combined);
+  }
+
+  return segments;
+}
+
+/**
+ * Extracts bibliography prose words while strictly discriminating `.tex` vs `.bbl` sources:
+ * - Both `'tex'` and `'bbl'` extract explicit `\begin{thebibliography}...\end{thebibliography}` environments.
+ * - Only `'bbl'` treats bare `\bibitem` lists or Biber `\entry...\endentry` blocks as a whole-file bibliography,
+ *   ensuring a stray `\bibitem` inside a `.tex` document never wipes body prose.
+ */
+export function extractBibliographyWordsFromSource(
+  input: string,
+  sourceKind: BibliographySourceKind,
+  countWords: (text: string) => number,
+  stripVisibleMarkup: (text: string) => string,
+): {
+  cleaned: string;
+  wordsInBibliography: number;
+  bibVisibleText: string;
+} {
+  let wordsInBibliography = 0;
+  const bibSegments: string[] = [];
+  const cleaned = input.replace(BIB_ENV_REGEX, (_full, body: string) => {
+    const strippedBib = body
+      .replace(BIBITEM_STRIP_REGEX, ' ')
+      .replace(NEWBLOCK_STRIP_REGEX, ' ');
+    wordsInBibliography += countWords(strippedBib);
+    bibSegments.push(stripVisibleMarkup(strippedBib));
+    return ' ';
+  });
+
+  if (sourceKind === 'bbl' && wordsInBibliography === 0) {
+    if (BIBITEM_DETECT_REGEX.test(cleaned)) {
+      const strippedBbl = cleaned
+        .replace(BIBITEM_STRIP_REGEX, ' ')
+        .replace(NEWBLOCK_STRIP_REGEX, ' ');
+      wordsInBibliography += countWords(strippedBbl);
+      bibSegments.push(stripVisibleMarkup(strippedBbl));
+      return {
+        cleaned: ' ',
+        wordsInBibliography,
+        bibVisibleText: bibSegments.join(' '),
+      };
+    }
+
+    const biberEntries = extractBiberBblEntryProse(cleaned);
+    if (biberEntries.length > 0) {
+      for (const entryText of biberEntries) {
+        wordsInBibliography += countWords(entryText);
+        bibSegments.push(stripVisibleMarkup(entryText));
+      }
+      return {
+        cleaned: ' ',
+        wordsInBibliography,
+        bibVisibleText: bibSegments.join(' '),
+      };
+    }
+  }
+
+  return {
+    cleaned:
+      sourceKind === 'tex' ? cleaned.replace(BIBITEM_STRIP_REGEX, ' ') : cleaned,
+    wordsInBibliography,
+    bibVisibleText: bibSegments.join(' '),
+  };
+}
+
 function extractBibEntryProseFields(body: string): string[] {
   const fieldParts: string[] = [];
 
-  for (const fieldName of PROSE_FIELDS) {
-    const fieldRe = new RegExp(`\\b${fieldName}\\s*=\\s*`, 'i');
+  for (const fieldRe of PROSE_FIELD_REGEXES) {
     const fm = fieldRe.exec(body);
     if (!fm) continue;
     let valIdx = fm.index + fm[0].length;
@@ -150,7 +280,7 @@ function extractBibEntryProseFields(body: string): string[] {
       }
       val = body.slice(valIdx + 1, k);
     } else {
-      const bare = /^([^,\r\n}]+)/.exec(body.slice(valIdx));
+      const bare = BARE_VALUE_REGEX.exec(body.slice(valIdx));
       val = bare ? bare[1].trim() : '';
     }
 

@@ -47,6 +47,15 @@ export class ForwardSyncDto {
   pageId?: string;
 
   @ApiPropertyOptional({
+    description: 'Root TeX target file (e.g. main.tex or rebuttal.tex)',
+    example: 'main.tex',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  mainFile?: string;
+
+  @ApiPropertyOptional({
     description: 'Base64-encoded synctex payload (max 10MB)',
   })
   @IsOptional()
@@ -78,6 +87,15 @@ export class ReverseSyncDto {
   @IsOptional()
   @IsString()
   pageId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Root TeX target file (e.g. main.tex or rebuttal.tex)',
+    example: 'main.tex',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  mainFile?: string;
 
   @ApiPropertyOptional({
     description: 'Base64-encoded synctex payload (max 10MB)',

@@ -17,18 +17,26 @@ import { DocPatcher } from '../adapters/doc-patcher.adapter';
 import { TrackChange } from '../domain/change.domain';
 import { LinePatcher } from '../domain/patcher.domain';
 import { PatchConflictError, StaleAnchorError } from '../domain/review.errors';
-import {
-  ReviewMapper,
-  decodeAnchorBase64,
-  encodeAnchorBase64,
-  toSuggestionDto,
-} from '../mappers/review.mapper';
+import { ReviewMapper, decodeAnchorBase64, encodeAnchorBase64, toSuggestionDto } from '../mappers/review.mapper';
 import { validateSuggestionRange } from '../domain/review.policy';
 import { TextRange } from '../domain/text-range.domain';
 import { REVIEW_EVENTS, emitReviewEvent } from '../review.events';
 import { ReviewRepository } from '../review.repository';
 import { CreateSuggestionDto } from '../dto/review.dto';
 import { resolveReviewTarget } from './review-target.resolver';
+
+interface ResolvedPageSummary {
+  id: string;
+  content: string;
+  version: number;
+  rev: number;
+  projectId: string;
+}
+
+export interface BatchResolveResult {
+  resolvedCount: number;
+  skippedIds: string[];
+}
 
 @Injectable()
 export class SuggestionsService {
@@ -110,17 +118,8 @@ export class SuggestionsService {
     authSpace?: string | { id: string } | null,
   ) {
     const userId = req?.user?.id || req?.user?.sub || null;
-    const {
-      docId,
-      spaceId,
-      pageId,
-      crossSpaceMismatch,
-    } = await this.resolveTarget(
-      targetId,
-      routeSpaceId,
-      authSpace,
-      body?.spaceId,
-    );
+    const { docId, spaceId, pageId, crossSpaceMismatch } =
+      await this.resolveTarget(targetId, routeSpaceId, authSpace, body?.spaceId);
     if (crossSpaceMismatch) {
       throw new NotFoundException(`Document ${targetId} not found`);
     }
@@ -211,14 +210,7 @@ export class SuggestionsService {
     authSpace?: string | { id: string } | null,
     userId?: string,
   ) {
-    return this.resolveSingle(
-      true,
-      targetId,
-      suggestionId,
-      routeSpaceId,
-      authSpace,
-      userId,
-    );
+    return this.resolveSingle(true, targetId, suggestionId, routeSpaceId, authSpace, userId);
   }
 
   public reject(
@@ -228,14 +220,7 @@ export class SuggestionsService {
     authSpace?: string | { id: string } | null,
     userId?: string,
   ) {
-    return this.resolveSingle(
-      false,
-      targetId,
-      suggestionId,
-      routeSpaceId,
-      authSpace,
-      userId,
-    );
+    return this.resolveSingle(false, targetId, suggestionId, routeSpaceId, authSpace, userId);
   }
 
   private async assertDocNotLocked(docId: string): Promise<void> {
@@ -258,9 +243,7 @@ export class SuggestionsService {
     userId?: string,
   ) {
     if (!isUuid(suggestionId)) {
-      throw new BadRequestException(
-        'A valid UUID is required for suggestionId',
-      );
+      throw new BadRequestException('A valid UUID is required for suggestionId');
     }
 
     const { docId, spaceId, crossSpaceMismatch } = await this.resolveTarget(
@@ -271,10 +254,7 @@ export class SuggestionsService {
     if (!spaceId || crossSpaceMismatch) {
       throw new NotFoundException(`Suggestion ${suggestionId} not found`);
     }
-
-    if (docId) {
-      await this.assertDocNotLocked(docId);
-    }
+    if (docId) await this.assertDocNotLocked(docId);
 
     const existing = await this.repo.findChange(spaceId, suggestionId, docId);
     if (!existing) {
@@ -288,10 +268,7 @@ export class SuggestionsService {
       ]);
       return {
         ok: true,
-        suggestion: {
-          ...existing,
-          ...toSuggestionDto(existing, userMap),
-        },
+        suggestion: { ...existing, ...toSuggestionDto(existing, userMap) },
       };
     }
 
@@ -317,13 +294,7 @@ export class SuggestionsService {
           const sorted = LinePatcher.sortChangesBottomUp(
             groupMembers.filter((c) => claimedSet.has(c.id)),
           );
-          let updatedGroupPage: {
-            id: string;
-            content: string;
-            version: number;
-            rev: number;
-            projectId: string;
-          } | null = null;
+          let updatedGroupPage: ResolvedPageSummary | null = null;
           let groupBroadcastSpace = spaceId;
 
           try {
@@ -392,7 +363,6 @@ export class SuggestionsService {
       resolvedById,
       docId,
     );
-
     if (claimed.length === 0) {
       const latest =
         (await this.repo.findChange(spaceId, suggestionId)) ?? existing;
@@ -402,10 +372,7 @@ export class SuggestionsService {
       ]);
       return {
         ok: true,
-        suggestion: {
-          ...latest,
-          ...toSuggestionDto(latest, userMap),
-        },
+        suggestion: { ...latest, ...toSuggestionDto(latest, userMap) },
       };
     }
 
@@ -413,24 +380,13 @@ export class SuggestionsService {
       (await this.repo.findChange(spaceId, suggestionId)) ?? existing;
     const domainChange = ReviewMapper.toDomainChange(record, spaceId);
 
-    let updatedPage: {
-      id: string;
-      content: string;
-      version: number;
-      rev: number;
-      projectId: string;
-    } | null = null;
+    let updatedPage: ResolvedPageSummary | null = null;
     let broadcastSpaceId = spaceId;
 
     try {
       const patchOutcome = isAccept
         ? await this.docPatcher.applyChange(spaceId, record.docId, domainChange)
-        : await this.docPatcher.revertChange(
-            spaceId,
-            record.docId,
-            domainChange,
-          );
-
+        : await this.docPatcher.revertChange(spaceId, record.docId, domainChange);
       if (patchOutcome) {
         broadcastSpaceId = patchOutcome.spaceId;
         updatedPage = {
@@ -480,26 +436,27 @@ export class SuggestionsService {
     isAccept: boolean,
     suggestionIds?: string[],
     userId?: string | null,
-  ): Promise<number> {
+  ): Promise<BatchResolveResult> {
     const { docId, spaceId, crossSpaceMismatch } = await this.resolveTarget(
       targetId,
       undefined,
       authSpace,
     );
-    if (!spaceId || crossSpaceMismatch) return 0;
+    if (!spaceId || crossSpaceMismatch) {
+      return { resolvedCount: 0, skippedIds: [] };
+    }
     const targetDocId = docId || targetId;
     await this.assertDocNotLocked(targetDocId);
 
-    const pending = await this.repo.listChanges(
-      spaceId,
-      targetDocId,
-      'pending',
-    );
-    const filtered =
-      suggestionIds && suggestionIds.length > 0
-        ? pending.filter((c) => suggestionIds.includes(c.id))
-        : pending;
-    if (filtered.length === 0) return 0;
+    const pending = await this.repo.listChanges(spaceId, targetDocId, 'pending');
+    const requestedSet =
+      suggestionIds && suggestionIds.length > 0 ? new Set(suggestionIds) : null;
+    const filtered = requestedSet
+      ? pending.filter((c) => requestedSet.has(c.id))
+      : pending;
+    if (filtered.length === 0) {
+      return { resolvedCount: 0, skippedIds: [] };
+    }
 
     const resolvedStatus = isAccept ? 'accepted' : 'rejected';
     const resolvedById = isUuid(userId) ? userId : null;
@@ -510,15 +467,37 @@ export class SuggestionsService {
       resolvedById,
       targetDocId,
     );
-    if (claimedIds.length === 0) return 0;
+    if (claimedIds.length === 0) {
+      return { resolvedCount: 0, skippedIds: [] };
+    }
 
     const claimedSet = new Set(claimedIds);
-    const sorted = LinePatcher.sortChangesBottomUp(
+    const claimedChanges = LinePatcher.sortChangesBottomUp(
       filtered.filter((c) => claimedSet.has(c.id)),
+      isAccept ? 'accept' : 'reject',
     );
 
+    let appliedIds: string[] = [];
+    let skippedIds: string[] = [];
     try {
-      await this.docPatcher.applyBatch(spaceId, targetDocId, sorted, isAccept);
+      if (typeof this.docPatcher.applyBatchPartial === 'function') {
+        const outcome = await this.docPatcher.applyBatchPartial(
+          spaceId,
+          targetDocId,
+          claimedChanges,
+          isAccept,
+        );
+        appliedIds = outcome ? outcome.appliedIds : claimedIds;
+        skippedIds = outcome ? outcome.skippedIds : [];
+      } else {
+        await this.docPatcher.applyBatch(
+          spaceId,
+          targetDocId,
+          claimedChanges,
+          isAccept,
+        );
+        appliedIds = claimedIds;
+      }
     } catch (err: unknown) {
       await this.repo
         .revertClaimedChanges(spaceId, claimedIds, resolvedStatus)
@@ -526,18 +505,30 @@ export class SuggestionsService {
       this.mapPatchError(err);
     }
 
-    emitReviewEvent(
-      this.eventEmitter,
-      spaceId,
-      REVIEW_EVENTS.SUGGESTION_RESOLVED,
-      {
-        docId: targetDocId,
-        changeIds: sorted.map((c) => c.id),
-        action: resolvedStatus,
-        resolvedById,
-      },
-    );
+    if (skippedIds.length > 0) {
+      await this.repo
+        .revertClaimedChanges(spaceId, skippedIds, resolvedStatus)
+        .catch(() => undefined);
+    }
 
-    return sorted.length;
+    if (appliedIds.length > 0) {
+      emitReviewEvent(
+        this.eventEmitter,
+        spaceId,
+        REVIEW_EVENTS.SUGGESTION_RESOLVED,
+        {
+          docId: targetDocId,
+          changeIds: appliedIds,
+          skippedIds,
+          action: resolvedStatus,
+          resolvedById,
+        },
+      );
+    }
+
+    return {
+      resolvedCount: appliedIds.length,
+      skippedIds,
+    };
   }
 }

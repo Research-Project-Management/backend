@@ -5,6 +5,7 @@
 
 export { CompilePageDto, ClsiWordCountDto } from './dto/compile.dto';
 export { ForwardSyncDto, ReverseSyncDto } from './dto/synctex.dto';
+export { CompileTargetKey } from './domain/compile-target.vo';
 export type {
   AuxFileInfo,
   CompileLogMeta,

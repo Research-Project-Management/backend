@@ -5,7 +5,7 @@
 
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService } from '@/core';
+import { PrismaService, isUuid } from '@/core';
 import { MAX_VIRTUAL_TREE_DEPTH, NodePathVo } from '@/modules/pages/core';
 import { PageNodeEntity } from '../domain/node.entity';
 import {
@@ -377,7 +377,9 @@ export async function deleteSubtreeHelper(
   const now = new Date();
 
   const runAtomicDelete = async (
-    db: Pick<PrismaService, 'pageNode' | 'pageDoc' | 'pageFile'>,
+    db: Pick<PrismaService, 'pageNode' | 'pageDoc' | 'pageFile'> & {
+      $executeRaw?: PrismaService['$executeRaw'];
+    },
   ) => {
     const targets = await db.pageNode.findMany({
       where: {
@@ -388,23 +390,69 @@ export async function deleteSubtreeHelper(
       include: NODE_HYDRATION_INCLUDE,
     });
 
+    if (targets.length === 0) {
+      return targets;
+    }
+
     const targetIds = targets.map((t) => t.id);
+    const hasDocTargets = targets.some((t) => Boolean(t.docId));
+    const hasFileTargets = targets.some((t) => Boolean(t.fileId));
+    const canUseBulkSql =
+      typeof db.$executeRaw === 'function' &&
+      isUuid(projectId) &&
+      (!trimmedPageId || isUuid(trimmedPageId));
+
+    if (canUseBulkSql) {
+      const prefixLen = prefix.length;
+      const scopedPageId = trimmedPageId ?? null;
+      if (hasDocTargets) {
+        await db.$executeRaw!`
+          UPDATE page_docs d
+          SET last_known_path = CASE WHEN LENGTH(n.path) > 1 THEN SUBSTRING(n.path FROM 2) ELSE d.last_known_path END,
+              deleted_at = COALESCE(d.deleted_at, ${now}),
+              updated_at = ${now}
+          FROM page_nodes n
+          WHERE n.doc_id = d.id
+            AND d.space_id = ${projectId}::uuid
+            AND n.space_id = ${projectId}::uuid
+            AND (${scopedPageId}::uuid IS NULL OR n.page_id = ${scopedPageId}::uuid)
+            AND (n.path = ${normalized} OR LEFT(n.path, ${prefixLen}::int) = ${prefix})
+        `;
+      }
+
+      if (hasFileTargets) {
+        await db.$executeRaw!`
+          UPDATE page_files f
+          SET last_known_path = CASE WHEN LENGTH(n.path) > 1 THEN SUBSTRING(n.path FROM 2) ELSE f.last_known_path END,
+              deleted_at = COALESCE(f.deleted_at, ${now}),
+              updated_at = ${now}
+          FROM page_nodes n
+          WHERE n.file_id = f.id
+            AND f.space_id = ${projectId}::uuid
+            AND n.space_id = ${projectId}::uuid
+            AND (${scopedPageId}::uuid IS NULL OR n.page_id = ${scopedPageId}::uuid)
+            AND (n.path = ${normalized} OR LEFT(n.path, ${prefixLen}::int) = ${prefix})
+        `;
+      }
+
+      await db.pageNode.deleteMany({
+        where: { id: { in: targetIds }, spaceId: projectId },
+      });
+      return targets;
+    }
+
     const docIds = Array.from(
       new Set(
         targets
           .map((t) => t.docId)
-          .filter(
-            (id): id is string => typeof id === 'string' && id.length > 0,
-          ),
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
       ),
     );
     const fileIds = Array.from(
       new Set(
         targets
           .map((t) => t.fileId)
-          .filter(
-            (id): id is string => typeof id === 'string' && id.length > 0,
-          ),
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
       ),
     );
 
@@ -428,13 +476,11 @@ export async function deleteSubtreeHelper(
         );
       }
     }
-    if (targetIds.length > 0) {
-      ops.push(
-        db.pageNode.deleteMany({
-          where: { id: { in: targetIds }, spaceId: projectId },
-        }),
-      );
-    }
+    ops.push(
+      db.pageNode.deleteMany({
+        where: { id: { in: targetIds }, spaceId: projectId },
+      }),
+    );
 
     if (docIds.length > 0 && db.pageDoc?.updateMany) {
       ops.push(
@@ -454,10 +500,7 @@ export async function deleteSubtreeHelper(
       );
     }
 
-    if (ops.length > 0) {
-      await Promise.all(ops);
-    }
-
+    await Promise.all(ops);
     return targets;
   };
 

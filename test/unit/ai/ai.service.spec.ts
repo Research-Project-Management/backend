@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   UnprocessableEntityException,
@@ -26,6 +27,7 @@ import { AppendMessagesDto } from '@/modules/ai/chat/dto/session.dto';
 import { ChatService } from '@/modules/ai/chat/services/chat.service';
 import { PaperChatService } from '@/modules/ai/chat/services/paper.service';
 import { SessionService } from '@/modules/ai/chat/services/session.service';
+import { ThreadService } from '@/modules/ai/chat/services/thread.service';
 import { TitleService } from '@/modules/ai/chat/services/title.service';
 import type { IAiEnginePort } from '@/modules/ai/engine/engine.port';
 import type { StreamCompletionResult } from '@/modules/ai/engine/types/engine.type';
@@ -70,6 +72,7 @@ interface MockAiMessageCreateManyArgs {
 
 describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () => {
   let chatService: ChatService;
+  let threadService: ThreadService;
   let sessionService: SessionService;
   let documentAccess: DocumentAccessService;
   let aiFacade: AiFacade;
@@ -130,7 +133,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
   });
 
   beforeEach(() => {
-    mockEngine = {
+    mockEngine = fromPartial<jest.Mocked<IAiEnginePort>>({
       health: jest.fn().mockResolvedValue({
         status: 'ok',
         service: 'flux-ai',
@@ -161,6 +164,17 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         trace_id: 'trace-resume',
       }),
       resumeStream: jest.fn().mockResolvedValue(undefined),
+      followStream: jest.fn().mockResolvedValue(undefined),
+      getThreadState: jest.fn().mockResolvedValue({
+        chat_id: mockChatId,
+        space_id: mockUserId,
+        exists: true,
+        status: 'idle',
+        active_run_id: null,
+        last_seq: 0,
+        message_count: 0,
+        interrupts: [],
+      }),
       cancelThread: jest.fn().mockResolvedValue(undefined),
       revertTurn: jest.fn().mockResolvedValue({
         trace_id: 'trace-1',
@@ -193,7 +207,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       ingestDocument: jest.fn(),
       searchKnowledge: jest.fn(),
       deleteKnowledgeSource: jest.fn(),
-    };
+    });
 
     const existingChat = makeChatRecord();
 
@@ -288,6 +302,11 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       accessService,
       sessionService,
       titleService,
+    );
+    threadService = new ThreadService(
+      mockEngine,
+      accessService,
+      sessionService,
     );
     aiFacade = new AiFacade(mockEngine, accessService);
 
@@ -464,10 +483,27 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         cancelled: true,
       });
 
-      expect(mockPrisma.aiMessage.createMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.aiMessage.createMany).toHaveBeenCalledTimes(2);
       expect(mockPrisma.aiMessage.createMany.mock.calls[0]?.[0]?.data[0]?.role).toBe(
         'user',
       );
+      expect(mockPrisma.aiMessage.createMany.mock.calls[1]?.[0]?.data[0]?.role).toBe(
+        'assistant',
+      );
+      expect(
+        mockPrisma.aiMessage.createMany.mock.calls[1]?.[0]?.data[0]?.content,
+      ).toBe('Partial cancelled text');
+
+      // Empty cancelled stream does not persist a blank assistant turn
+      await capturedOnComplete!({
+        content: '   ',
+        route: 'direct',
+        citations: [],
+        sources: [],
+        interrupts: [],
+        cancelled: true,
+      });
+      expect(mockPrisma.aiMessage.createMany).toHaveBeenCalledTimes(2);
     });
 
     it('executes synchronous chat, persists sources, and forwards cancel & HITL resume', async () => {
@@ -483,7 +519,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       expect(result.chatId).toBe(mockChatId);
       expect(result.title).toBe('Existing Chat');
 
-      await chatService.cancel(mockUserId, mockChatId);
+      await threadService.cancel(mockUserId, mockChatId);
       expect(mockEngine.cancelThread).toHaveBeenCalledWith(
         mockUserId,
         mockChatId,
@@ -969,33 +1005,41 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
   });
 
   describe('Security hardening, Rewind sync, Ephemeral turns & HITL Resume BYOK', () => {
-    it('strips privileged context keys from client dto.context and validates BYOK base_url against SSRF', () => {
+    it('constructively builds engine context from typed allowlist only and validates BYOK base_url against SSRF', () => {
+      const untrustedClientBag: Record<string, unknown> = {
+        llm_override: { api_key: 'attacker-key', base_url: 'http://127.0.0.1:8080' },
+        llmOverride: { api_key: 'attacker-key-2' },
+        user_profile: { name: 'Admin' },
+        userProfile: { name: 'Admin' },
+        workspace_memory: 'forged memory',
+        workspaceMemory: 'forged memory',
+        space_id: 'other-space',
+        spaceId: 'other-space',
+        project_id: 'other-project',
+        projectId: 'other-project',
+        is_internal: true,
+        model_id: 'forged-model',
+        attached_sources: [{ kind: 'paper', source_id: 'unverified-rag-doc' }],
+        arbitrary_untyped_flag: 'dropped-by-construction',
+        autonomy_level: 'supervised',
+        plan_mode: true,
+      };
       const req = buildEngineChatRequest({
         userId: mockUserId,
         spaceId: mockUserId,
         dto: {
           query: 'Hello',
-          context: {
-            llm_override: { api_key: 'attacker-key', base_url: 'http://127.0.0.1:8080' },
-            llmOverride: { api_key: 'attacker-key-2' },
-            user_profile: { name: 'Admin' },
-            userProfile: { name: 'Admin' },
-            workspace_memory: 'forged memory',
-            workspaceMemory: 'forged memory',
-            space_id: 'other-space',
-            spaceId: 'other-space',
-            project_id: 'other-project',
-            projectId: 'other-project',
-            is_internal: true,
-            benign_flag: 'keep-me',
-          },
+          modelId: 'deepseek-v4-flash',
+          context: untrustedClientBag,
         },
         llmOverride: null,
       });
 
+      expect(req.model_id).toBe('deepseek-v4-flash');
       expect(req.context).toEqual({
         user_id: mockUserId,
-        benign_flag: 'keep-me',
+        autonomy_level: 'supervised',
+        plan_mode: true,
       });
 
       expect(isSafeByokBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
@@ -1094,6 +1138,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       const healthReply = fromPartial<FastifyReply>({ status: statusSpy });
       const chatController = new ChatController(
         chatService,
+        threadService,
         sessionService,
         mockEngine,
       );
@@ -1140,8 +1185,8 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         expect.objectContaining({
           chat_id: mockChatId,
           space_id: mockUserId,
+          model_id: 'claude-sonnet-4-6',
           context: expect.objectContaining({
-            model_id: 'claude-sonnet-4-6',
             llm_override: {
               api_key: 'sk-or-v1-resume123456',
               model: 'anthropic/claude-3.7-sonnet',
@@ -1151,13 +1196,14 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         }),
       );
 
-      // Ephemeral execution skips persistent AiChat and AiMessage creation
+      // Ephemeral execution skips persistent AiChat and AiMessage creation and forwards top-level model_id
       mockPrisma.aiChat.create.mockClear();
       mockPrisma.aiMessage.createMany.mockClear();
       const ephemeralRes = await chatService.execute(mockUserId, {
         ephemeral: true,
         query: 'Generate LaTeX equation for KL divergence',
         intentHint: 'direct',
+        modelId: 'gemini-2.5-pro',
       });
       expect(ephemeralRes.chatId).toBe('');
       expect(mockPrisma.aiChat.create).not.toHaveBeenCalled();
@@ -1166,6 +1212,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         expect.objectContaining({
           chat_id: null,
           stateless: true,
+          model_id: 'gemini-2.5-pro',
         }),
       );
 
@@ -1179,7 +1226,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         fromPartial<RedisCacheService>({ del: mockCacheDel }),
         mockEngine,
       );
-      const cachedChatService = new ChatService(
+      const cachedThreadService = new ThreadService(
         mockEngine,
         new AccessService(
           new SpaceAccessService(
@@ -1189,11 +1236,6 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
           new AccessRepository(fromPartial<PrismaService>(mockPrisma)),
         ),
         cachedSessionService,
-        new TitleService(
-          new ChatRepository(fromPartial<PrismaService>(mockPrisma)),
-          cachedSessionService,
-          mockEngine,
-        ),
       );
 
       mockPrisma.aiMessage.findMany.mockResolvedValueOnce([
@@ -1203,7 +1245,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         { id: 'msg-4' },
       ]);
 
-      await cachedChatService.rewindThread(
+      await cachedThreadService.rewindThread(
         mockUserId,
         mockChatId,
         'ckpt-1',
@@ -1223,6 +1265,30 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       expect(mockCacheDel).toHaveBeenCalledWith(
         `ai:chats:${mockUserId}:${mockUserId}`,
       );
+    });
+
+    it('rejects concurrent chat stream with 409 thread_busy before persisting user message', async () => {
+      mockEngine.getThreadState.mockResolvedValueOnce({
+        chat_id: mockChatId,
+        space_id: mockUserId,
+        exists: true,
+        status: 'running',
+        active_run_id: 'run-active',
+        last_seq: 3,
+        message_count: 1,
+        interrupts: [],
+      });
+
+      await expect(
+        chatService.stream(
+          mockUserId,
+          { chatId: mockChatId, query: 'Second overlapping prompt' },
+          mockReply,
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      expect(mockPrisma.aiMessage.createMany).not.toHaveBeenCalled();
+      expect(mockEngine.chatStream).not.toHaveBeenCalled();
     });
   });
 });

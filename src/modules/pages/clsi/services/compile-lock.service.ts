@@ -1,18 +1,16 @@
 /**
  * modules/pages/clsi/services/compile-lock.service.ts
- * Application Service: Overleaf-parity per-(spaceId, userId) Compile Lock &
- * Hardware-Adaptive Fail-Fast Concurrency Manager for LaTeX compilation in CLSI.
+ * Overleaf-parity per-(compileGroup, userId) Compile Lock & Fail-Fast Concurrency Manager.
  */
 
 import {
-  Injectable,
-  Logger,
   HttpException,
   HttpStatus,
+  Injectable,
+  Logger,
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
-import { getDefaultResourceGovernor } from '@/core/infrastructure/resource/system-resource-governor';
 import {
   AlreadyCompilingError,
   AutoCompileShedError,
@@ -23,138 +21,24 @@ import {
   TooManyCompileRequestsError,
 } from '../domain/errors';
 import { resolveCompileTimeoutLimits } from '../domain/compile.policy';
+import {
+  type LiveCompileCapacityAssessment,
+  type ResolveCompileConcurrencyOptions,
+  assessLiveCompileCapacity,
+  hasRemoteClsiConfig,
+  resolveHardwareCompileConcurrencyLimit,
+} from './compile-capacity.helper';
 
-/**
- * Lock expiry equals server manual compile timeout cap plus a 60s safety buffer
- * so crashed or orphaned locks are reclaimed promptly without outliving valid builds.
- */
+export {
+  type LiveCompileCapacityAssessment,
+  type ResolveCompileConcurrencyOptions,
+  assessLiveCompileCapacity,
+  hasRemoteClsiConfig,
+  resolveHardwareCompileConcurrencyLimit,
+};
+
 const LOCK_EXPIRY_BUFFER_MS = 60_000;
 
-/**
- * Memory footprint budget per active TeX Live (`latexmk` + `pdflatex`/`xelatex`) subprocess (~112 MiB),
- * paired with SystemResourceGovernor's 85% high-watermark ceiling and 2x CPU time-slicing factor
- * (matching Overleaf's 2x vCPU ratio: 32 slots on 16-vCPU spot, 64 slots on 32-vCPU c3d/c4d nodes).
- */
-const AVG_LOCAL_TEX_SUBPROCESS_MEMORY_BYTES = 112 * 1024 * 1024; // 112 MiB per local TeX subprocess
-const AVG_REMOTE_PROXY_COMPILE_MEMORY_BYTES = 32 * 1024 * 1024; // 32 MiB when proxying via CLSI_URL
-const NODE_BASE_OVERHEAD_BYTES = 128 * 1024 * 1024; // 128 MiB reserved for Node runtime
-const SYSTEM_MEMORY_HIGH_WATERMARK_RATIO = 0.85;
-const CPU_OVERSUBSCRIPTION_FACTOR = 2; // 2 concurrent compile slots per CPU core (I/O + OS time-slicing)
-const MIN_LIVE_FREE_MEMORY_FOR_NEW_COMPILE_BYTES = 96 * 1024 * 1024; // 96 MiB minimum real free RAM before spawning another compile
-
-export interface ResolveCompileConcurrencyOptions {
-  isRemoteProxy?: boolean;
-}
-
-export interface LiveCompileCapacityAssessment {
-  readonly maxConcurrency: number;
-  readonly hasLiveMemoryHeadroom: boolean;
-  readonly liveFreeMemoryBytes: number;
-  readonly effectiveMemoryLimitBytes: number;
-}
-
-/**
- * Dynamically computes the maximum concurrent LaTeX compilations from actual host/container
- * hardware resources (CPU cores via `os.availableParallelism()` and physical/cgroup RAM via
- * `SystemResourceGovernor.readHardwareSnapshot()`), scaling smoothly from 2-3 CPU / 4-6GB RAM
- * VPS deployments up to 32-64 CPU servers without hardcoded limits.
- */
-export function resolveHardwareCompileConcurrencyLimit(
-  options?: ResolveCompileConcurrencyOptions,
-): number {
-  const snap = getDefaultResourceGovernor().readHardwareSnapshot();
-  const cpuCount = Math.max(1, snap.cpuCount || 1);
-
-  const effectiveSystemMemoryBytes =
-    snap.cgroupMemLimitBytes !== null && snap.cgroupMemLimitBytes > 0
-      ? Math.min(snap.cgroupMemLimitBytes, snap.osTotalMemBytes)
-      : snap.osTotalMemBytes;
-
-  const isRemoteProxy =
-    options?.isRemoteProxy ?? Boolean((process.env.CLSI_URL || '').trim());
-  const perCompileMemoryBytes = isRemoteProxy
-    ? AVG_REMOTE_PROXY_COMPILE_MEMORY_BYTES
-    : AVG_LOCAL_TEX_SUBPROCESS_MEMORY_BYTES;
-
-  const usableForCompilesBytes = Math.max(
-    perCompileMemoryBytes,
-    Math.floor(
-      effectiveSystemMemoryBytes * SYSTEM_MEMORY_HIGH_WATERMARK_RATIO -
-        NODE_BASE_OVERHEAD_BYTES,
-    ),
-  );
-
-  const maxByCpu = Math.max(2, cpuCount * CPU_OVERSUBSCRIPTION_FACTOR);
-  const maxByMemory = Math.max(
-    1,
-    Math.floor(usableForCompilesBytes / perCompileMemoryBytes),
-  );
-
-  return Math.max(1, Math.min(maxByCpu, maxByMemory));
-}
-
-/**
- * Evaluates live host/container hardware headroom right at compile time (not just once at boot):
- * - Reads real-time container memory usage (`/sys/fs/cgroup/memory.current` including all active
- *   `pdflatex`/`xelatex` child processes) or OS free memory (`os.freemem()`).
- * - If active compiles are already consuming real RAM and free headroom drops below 96 MiB (or >88% cgroup limit),
- *   sheds new concurrent requests immediately with 503 before the Linux OOM killer can terminate the container.
- */
-export function assessLiveCompileCapacity(
-  options?: ResolveCompileConcurrencyOptions,
-): LiveCompileCapacityAssessment {
-  const snap = getDefaultResourceGovernor().readHardwareSnapshot();
-  const maxConcurrency = resolveHardwareCompileConcurrencyLimit(options);
-
-  if (snap.cgroupMemLimitBytes !== null && snap.cgroupMemLimitBytes > 0) {
-    const effectiveLimit = Math.min(
-      snap.cgroupMemLimitBytes,
-      snap.osTotalMemBytes,
-    );
-    const liveUsed =
-      snap.cgroupMemUsedBytes !== null && snap.cgroupMemUsedBytes !== undefined
-        ? snap.cgroupMemUsedBytes
-        : snap.rssBytes;
-    const liveFree = Math.max(0, effectiveLimit - liveUsed);
-    const usageRatio = effectiveLimit > 0 ? liveUsed / effectiveLimit : 0;
-    return {
-      maxConcurrency,
-      hasLiveMemoryHeadroom:
-        liveFree >= MIN_LIVE_FREE_MEMORY_FOR_NEW_COMPILE_BYTES &&
-        usageRatio < 0.88,
-      liveFreeMemoryBytes: liveFree,
-      effectiveMemoryLimitBytes: effectiveLimit,
-    };
-  }
-
-  const liveFree =
-    snap.osFreeMemBytes !== undefined
-      ? snap.osFreeMemBytes
-      : Math.max(0, snap.osTotalMemBytes - snap.rssBytes);
-  return {
-    maxConcurrency,
-    hasLiveMemoryHeadroom:
-      liveFree >= MIN_LIVE_FREE_MEMORY_FOR_NEW_COMPILE_BYTES,
-    liveFreeMemoryBytes: liveFree,
-    effectiveMemoryLimitBytes: snap.osTotalMemBytes,
-  };
-}
-
-/**
- * Citation: Overleaf `services/clsi/app/js/CompileManager.js` (lines 51-57):
- * ```js
- * function getCompileName(spaceId, userId) {
- *   if (userId != null) {
- *     return `${spaceId}-${userId}`
- *   } else {
- *     return spaceId
- *   }
- * }
- * ```
- * Scopes compilation locks and rate-limit keys per `(spaceId, userId)` pair so two
- * different users in the same project can compile independently without blocking or
- * cancelling each other's builds.
- */
 export function getCompileName(spaceId: string, userId?: string): string {
   if (userId != null && userId !== '') {
     return `${spaceId}-${userId}`;
@@ -197,17 +81,11 @@ export interface CompileLockConfig {
 @Injectable()
 export class CompileLockService implements OnModuleDestroy {
   private readonly logger = new Logger(CompileLockService.name);
-  /**
-   * Citation: Overleaf `services/clsi/app/js/LockManager.js` (`const LOCKS = new Map()`, lines 11-51).
-   * Tracks active compilation locks per `(spaceId, userId)`:
-   * - Overlapping requests for the same key are rejected immediately with `AlreadyCompilingError` (HTTP 423 Locked).
-   * - Requests arriving when `locks.size >= compileConcurrencyLimit` (or live RAM headroom is exhausted)
-   *   fail fast with `TooManyCompileRequestsError` (HTTP 503 Unavailable, `status: 'unavailable'`).
-   */
   private readonly locks = new Map<string, InFlightCompileSession>();
   private readonly compileTimestamps = new Map<string, number[]>();
 
   private readonly compileConcurrencyLimit: number;
+  private readonly isRemoteProxy?: boolean;
   private readonly maxPerMinute: number;
   private readonly minIntervalMs: number;
   private readonly supersedeGraceMs: number;
@@ -217,6 +95,7 @@ export class CompileLockService implements OnModuleDestroy {
   private readonly maxLogChunkBytes: number;
 
   constructor(@Optional() config?: CompileLockConfig) {
+    this.isRemoteProxy = config?.isRemoteProxy;
     this.maxPerMinute = config?.maxCompilesPerMinute ?? 20;
     this.minIntervalMs = config?.minIntervalBetweenCompilesMs ?? 1000;
     this.supersedeGraceMs = config?.supersedeGraceMs ?? 3000;
@@ -257,19 +136,6 @@ export class CompileLockService implements OnModuleDestroy {
     }
   }
 
-  /**
-   * Citation: Overleaf `services/clsi/app/js/LockManager.js` (lines 39-51):
-   * ```js
-   * function checkConcurrencyLimit() {
-   *   Metrics.gauge('concurrent_compile_requests', LOCKS.size)
-   *   if (LOCKS.size <= Settings.compileConcurrencyLimit) {
-   *     return
-   *   }
-   *   Metrics.inc('exceeded-compilier-concurrency-limit')
-   *   throw new Errors.TooManyCompileRequestsError('too many concurrent compile requests')
-   * }
-   * ```
-   */
   private checkConcurrencyLimit(spaceId: string): void {
     this.pruneExpiredLocks();
     if (this.locks.size >= this.compileConcurrencyLimit) {
@@ -279,11 +145,10 @@ export class CompileLockService implements OnModuleDestroy {
       );
     }
 
-    // Live runtime memory pressure check: when at least 1 compile is already active,
-    // verify real kernel/OS free memory (`/sys/fs/cgroup/memory.current` or `os.freemem()`)
-    // before admitting another concurrent compile process.
     if (this.locks.size >= 1) {
-      const liveCapacity = assessLiveCompileCapacity();
+      const liveCapacity = assessLiveCompileCapacity({
+        isRemoteProxy: this.isRemoteProxy,
+      });
       if (!liveCapacity.hasLiveMemoryHeadroom) {
         this.logger.warn(
           `[LiveMemoryBackpressure] Shedding concurrent compile for "${spaceId}" (active=${this.locks.size}, freeMemMB=${Math.round(liveCapacity.liveFreeMemoryBytes / (1024 * 1024))})`,
@@ -298,11 +163,6 @@ export class CompileLockService implements OnModuleDestroy {
     }
   }
 
-  /**
-   * Citation: Overleaf `services/clsi/app/js/CompileManager.js` (`doCompileWithLock`, lines 65-76).
-   * Acquires the per-`(spaceId, userId)` compile lock, enforces fail-fast concurrency and
-   * live memory headroom, and executes `executeFn` immediately with zero waiting queue.
-   */
   public async runWithLock<T>(
     spaceId: string,
     userId: string | undefined,
@@ -315,8 +175,6 @@ export class CompileLockService implements OnModuleDestroy {
     const priority: CompilePriority = options?.priority ?? 'manual';
     const compileKey = getCompileName(spaceId, userId);
 
-    // 1. Per-(spaceId, userId) lock check (Overleaf `services/clsi/app/js/CompileManager.js:51-76` &
-    // `services/clsi/app/js/LockManager.js:21-30` & `CompileController.js:77-80, 234-246`):
     const currentLock = this.locks.get(compileKey);
     if (currentLock != null) {
       if (currentLock.isExpired()) {
@@ -325,7 +183,7 @@ export class CompileLockService implements OnModuleDestroy {
         this.locks.delete(compileKey);
       } else if (options?.forceClean) {
         this.logger.log(
-          `Stopping active compile for "${compileKey}" before forceClean (Overleaf clearCache parity)`,
+          `Stopping active compile for "${compileKey}" before forceClean`,
         );
         currentLock.abortController.abort();
         await this.waitSettled(
@@ -340,7 +198,6 @@ export class CompileLockService implements OnModuleDestroy {
       }
     }
 
-    // 2. Auto-compile backoff under load (Overleaf `services/web/app/src/Features/Compile/CompileManager.mjs:40-49, 286-317`):
     this.pruneExpiredLocks();
     const activeCount = this.locks.size;
     if (priority === 'auto' && activeCount >= this.autoShedThreshold) {
@@ -350,10 +207,7 @@ export class CompileLockService implements OnModuleDestroy {
       );
     }
 
-    // 3. Fail-fast server concurrency & live memory cap (Overleaf `services/clsi/app/js/LockManager.js:32, 39-51`):
     this.checkConcurrencyLimit(spaceId);
-
-    // 4. Per-(spaceId, userId) rate limit check (Overleaf `CompileManager.mjs:280-284` `compile:${spaceId}:${userId}`)
     this.checkRateLimit(compileKey);
 
     const now = Date.now();
@@ -429,7 +283,6 @@ export class CompileLockService implements OnModuleDestroy {
       };
 
       options?.onLogFlush?.(['[CLSI] Compilation started...']);
-
       return await executeFn(abortController.signal, onLogChunk);
     } finally {
       if (externalSignal) {
@@ -443,23 +296,47 @@ export class CompileLockService implements OnModuleDestroy {
     }
   }
 
-  /**
-   * Citation: Overleaf `services/clsi/app/js/CompileManager.js` (`stopCompile`, lines 415-428)
-   * & `services/web/app/src/Features/Compile/CompileController.mjs` (lines 598-604).
-   * Explicitly kills the active compilation process for `(spaceId, userId)`.
-   * Because the lock key is `${spaceId}-${userId}`, User B calling stopCompile cannot
-   * kill User A's active compilation.
-   */
-  public cancel(spaceId: string, userId?: string): boolean {
-    const compileKey = getCompileName(spaceId, userId);
-    const session = this.locks.get(compileKey);
-    if (session) {
-      session.abortController.abort();
-      this.locks.delete(compileKey);
-      this.logger.log(`Manually cancelled compilation for "${compileKey}"`);
-      return true;
+  public hasActiveLockForOtherUser(spaceId: string, userId?: string): boolean {
+    if (!userId) return false;
+    this.pruneExpiredLocks();
+    const targetPrefix = `${spaceId}::`;
+    for (const session of this.locks.values()) {
+      const sameWorkspace =
+        session.spaceId === spaceId || session.spaceId.startsWith(targetPrefix);
+      if (sameWorkspace && session.userId && session.userId !== userId) {
+        return true;
+      }
     }
     return false;
+  }
+
+  public cancel(spaceId: string, userId?: string): boolean {
+    const exactKey = getCompileName(spaceId, userId);
+    let cancelled = false;
+    const exactSession = this.locks.get(exactKey);
+    if (exactSession) {
+      exactSession.abortController.abort();
+      this.locks.delete(exactKey);
+      this.logger.log(`Manually cancelled compilation for "${exactKey}"`);
+      cancelled = true;
+    }
+
+    const targetPrefix = `${spaceId}::`;
+    for (const [key, session] of this.locks.entries()) {
+      const matchesGroup =
+        session.spaceId === spaceId || session.spaceId.startsWith(targetPrefix);
+      const matchesUser =
+        userId === undefined || userId === ''
+          ? session.userId === undefined || session.userId === ''
+          : session.userId === userId;
+      if (matchesGroup && matchesUser) {
+        session.abortController.abort();
+        this.locks.delete(key);
+        this.logger.log(`Manually cancelled compilation for "${key}"`);
+        cancelled = true;
+      }
+    }
+    return cancelled;
   }
 
   private async waitSettled(settled: Promise<void>, graceMs: number) {
@@ -479,29 +356,17 @@ export class CompileLockService implements OnModuleDestroy {
 
   private toHttpException(err: unknown, spaceId: string): Error {
     if (err instanceof AlreadyCompilingError) {
-      // Citation: Overleaf `services/clsi/app/js/CompileController.js` (lines 77-80):
-      // `if (error instanceof Errors.AlreadyCompilingError) { code = 423; status = 'compile-in-progress'; }`
       return new HttpException(
-        {
-          code: err.code,
-          status: err.status,
-          message: err.message,
-        },
+        { code: err.code, status: err.status, message: err.message },
         423,
       );
     }
     if (err instanceof TooManyCompileRequestsError) {
-      // Citation: Overleaf `services/clsi/app/js/CompileController.js` (lines 97-101):
-      // `error instanceof Errors.TooManyCompileRequestsError -> code = 503; status = 'unavailable'`
       this.logger.warn(
         `[Backpressure] Exceeded compiler concurrency limit (${this.compileConcurrencyLimit}) – rejecting project "${spaceId}"`,
       );
       return new HttpException(
-        {
-          code: err.code,
-          status: err.status,
-          message: err.message,
-        },
+        { code: err.code, status: err.status, message: err.message },
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
@@ -519,20 +384,13 @@ export class CompileLockService implements OnModuleDestroy {
     }
     if (err instanceof CompileRateLimitExceededError) {
       return new HttpException(
-        {
-          code: err.code,
-          message: err.message,
-        },
+        { code: err.code, message: err.message },
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
     if (err instanceof AutoCompileShedError) {
       return new HttpException(
-        {
-          code: err.code,
-          status: err.status,
-          message: err.message,
-        },
+        { code: err.code, status: err.status, message: err.message },
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
@@ -541,14 +399,9 @@ export class CompileLockService implements OnModuleDestroy {
 
   private checkRateLimit(compileKey: string): void {
     const now = Date.now();
-    let timestamps = this.compileTimestamps.get(compileKey);
-    if (!timestamps) {
-      timestamps = [];
-      this.compileTimestamps.set(compileKey, timestamps);
-    }
-
     const windowStart = now - 60000;
-    timestamps = timestamps.filter((t) => t > windowStart);
+    const existing = this.compileTimestamps.get(compileKey) ?? [];
+    const timestamps = existing.filter((t) => t > windowStart);
     this.compileTimestamps.set(compileKey, timestamps);
 
     if (this.compileTimestamps.size > 500) {

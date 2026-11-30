@@ -1,6 +1,6 @@
 import { ReviewBadRequestError, ReviewForbiddenError } from './review.errors';
 import type { ReviewRoundInfo } from '@/modules/pages/docstore';
-import { Role } from '@/modules/project/access';
+import { Role } from '@/modules/project/project/access';
 
 export const REVIEW_STATUSES = [
   'draft',

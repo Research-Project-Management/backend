@@ -36,6 +36,86 @@ export function FromSnake(snakeKey: string): PropertyDecorator {
   };
 }
 
+export class UpsertMemoryDto {
+  @IsString()
+  @IsNotEmpty()
+  value!: string;
+}
+
+export class UpsertMcpServerDto {
+  @IsString()
+  @IsNotEmpty()
+  url!: string;
+
+  @IsOptional()
+  @IsIn(['eager', 'on_demand'])
+  toolLoading?: 'eager' | 'on_demand';
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @Allow()
+  headers?: Record<string, string>;
+}
+
+export class ClientTurnContextDto {
+  @NormalizeNull()
+  @IsArray()
+  @IsOptional()
+  attached_sources?: unknown[];
+
+  @NormalizeNull()
+  @IsIn(['supervised', 'balanced', 'autonomous'])
+  @IsOptional()
+  autonomy_level?: 'supervised' | 'balanced' | 'autonomous';
+
+  @NormalizeNull()
+  @IsBoolean()
+  @IsOptional()
+  plan_mode?: boolean;
+
+  @NormalizeNull()
+  @IsString()
+  @IsOptional()
+  preset_id?: string;
+
+  @NormalizeNull()
+  @IsString()
+  @IsOptional()
+  search_mode?: string;
+
+  @NormalizeNull()
+  @IsString()
+  @IsOptional()
+  scope_type?: string;
+
+  @NormalizeNull()
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  source_types?: string[];
+
+  @NormalizeNull()
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  allowed_domains?: string[];
+
+  @NormalizeNull()
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  blocked_domains?: string[];
+
+  @NormalizeNull()
+  @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  target_urls?: string[];
+}
+
 export class QueryMessageDto {
   @IsIn(['user', 'assistant', 'system'])
   role!: 'user' | 'assistant' | 'system';
@@ -212,9 +292,10 @@ export class QueryDto {
   ephemeral?: boolean;
 
   @NormalizeNull()
+  @ValidateNested()
+  @Type(() => ClientTurnContextDto)
   @IsOptional()
-  @Allow()
-  context?: Record<string, unknown>;
+  context?: ClientTurnContextDto;
 }
 
 export class ResumeDto {
@@ -247,11 +328,6 @@ export class ResumeDto {
   @IsString()
   @IsOptional()
   modelId?: string;
-
-  @NormalizeNull()
-  @IsOptional()
-  @Allow()
-  context?: Record<string, unknown>;
 }
 
 export class RevertTurnDto {

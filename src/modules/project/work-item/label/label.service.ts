@@ -365,6 +365,11 @@ export class LabelService {
       throw new NotFoundException('Label not found');
     }
     if (existing.projectId) {
+      if (existing.createdById !== userId) {
+        throw new ForbiddenException(
+          'Use project-scoped label endpoint to update project labels',
+        );
+      }
       return this.updateProjectLabel(existing.projectId, labelId, dto);
     }
     if (existing.createdById !== userId) {
@@ -412,6 +417,11 @@ export class LabelService {
       throw new NotFoundException('Label not found');
     }
     if (label.projectId) {
+      if (label.createdById !== userId) {
+        throw new ForbiddenException(
+          'Use project-scoped label endpoint to delete project labels',
+        );
+      }
       return this.deleteProjectLabel(label.projectId, labelId);
     }
     if (label.createdById !== userId) {

@@ -2,8 +2,10 @@
 import {
   formatBibtexName,
   sanitizeCitationKey,
+  stripCombiningDiacritics,
 } from './bibtex-formatter.domain';
 import { InvalidBibtexException } from './citations.errors';
+import { AuthorListVo } from './value-objects.domain';
 import type { StructuredCitationEntryInput } from '../types/citations.types';
 
 // ─── Structured Input Mapper ──────────────────────────────────────────────────
@@ -29,6 +31,81 @@ const STANDARD_BIBTEX_TYPES = new Set([
   'software',
   'dataset',
 ]);
+
+const TITLE_STOPWORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'of',
+  'in',
+  'on',
+  'at',
+  'to',
+  'for',
+  'with',
+  'from',
+  'by',
+  'about',
+  'into',
+  'over',
+  'after',
+  'under',
+  'between',
+  'and',
+  'or',
+  'towards',
+  'toward',
+]);
+
+function normalizeAlphaNumLower(raw: string): string {
+  return stripCombiningDiacritics(
+    raw
+      .replace(/\\[a-zA-Z]+\b/g, ' ')
+      .replace(/[{}\\]/g, '')
+      .replace(/[\u0111\u0110]/g, 'd'),
+  )
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+export function generateCanonicalAcademicCitekey(fields: {
+  author?: string;
+  year?: string;
+  title?: string;
+}): string {
+  let authorToken = '';
+  if (fields.author) {
+    const parsedAuthors = AuthorListVo.parseAuthors(fields.author);
+    if (parsedAuthors.length > 0) {
+      const primary = parsedAuthors[0].lastName || parsedAuthors[0].fullName;
+      const firstPart = primary.trim().split(/\s+/)[0] || primary;
+      authorToken = normalizeAlphaNumLower(firstPart);
+    }
+  }
+
+  const yearMatch = fields.year ? /(\d{4})/.exec(fields.year) : null;
+  const yearToken = yearMatch ? yearMatch[1] : '';
+
+  let titleToken = '';
+  if (fields.title) {
+    const cleanTitle = stripCombiningDiacritics(
+      fields.title
+        .replace(/\\[a-zA-Z]+\b/g, ' ')
+        .replace(/[{}]/g, '')
+        .replace(/[\u0111\u0110]/g, 'd'),
+    );
+    const words = cleanTitle
+      .split(/[^A-Za-z0-9]+/)
+      .map((w) => w.toLowerCase())
+      .filter((w) => w.length > 0);
+    const significant = words.find(
+      (w) => w.length >= 2 && !TITLE_STOPWORDS.has(w),
+    );
+    titleToken = significant ?? words[0] ?? '';
+  }
+
+  return sanitizeCitationKey(`${authorToken}${yearToken}${titleToken}`);
+}
 
 function normalizeBibtexEntryType(rawInput: string): string {
   const raw = rawInput.trim().toLowerCase();
@@ -66,20 +143,13 @@ function normalizeBibtexEntryType(rawInput: string): string {
 }
 
 /**
- * Converts a structured item or BibEntry payload into a domain `BibEntry`.
+ * Converts a structured item or BibEntry payload into a domain `BibEntry`,
+ * generating canonical `authorLastName + year + firstSignificantTitleWord`
+ * academic citekeys (e.g. `vaswani2017attention`) when an explicit key is omitted.
  */
 export function buildBibEntryFromInput(
   input: StructuredCitationEntryInput,
 ): BibEntry {
-  const rawKey =
-    input.key ||
-    input.citationKey ||
-    input.id ||
-    (input.title
-      ? sanitizeCitationKey(input.title.split(/\s+/)[0] || 'ref')
-      : 'reference');
-  const cleanKey = sanitizeCitationKey(String(rawKey)) || 'reference';
-
   const rawBib = (input.rawBibtex || input.raw || '').trim();
   const isRawLatex = rawBib.startsWith('@');
 
@@ -165,6 +235,20 @@ export function buildBibEntryFromInput(
     fields.abstract = String(abstractVal).replace(/\s+/g, ' ').trim();
   }
 
+  const explicitKey = input.key || input.citationKey;
+  const canonicalGenerated = !explicitKey
+    ? generateCanonicalAcademicCitekey({
+        author: fields.author,
+        year: fields.year,
+        title: fields.title,
+      })
+    : '';
+
+  const rawKey =
+    explicitKey || canonicalGenerated || input.id || 'reference';
+  const cleanKey = sanitizeCitationKey(String(rawKey)) || 'reference';
+  const isGeneratedKey = !explicitKey && Boolean(canonicalGenerated || !input.id);
+
   if (!cleanKey) {
     throw new InvalidBibtexException('Citation key cannot be empty');
   }
@@ -176,5 +260,6 @@ export function buildBibEntryFromInput(
     fields,
     rawBibtex: isRawLatex ? rawBib : undefined,
     valueFormat: isRawLatex ? 'latex' : 'plain',
+    isGeneratedKey,
   });
 }

@@ -23,7 +23,7 @@ import {
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import type { EditorBootstrapResponseDto } from '@/modules/pages';
 import {
   BffService,

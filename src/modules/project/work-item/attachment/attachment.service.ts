@@ -746,7 +746,7 @@ export class AttachmentService {
         )
       : this.prismaService?.workItemEntityLink
         ? await this.prismaService.workItemEntityLink.findMany({
-            where: { entityType, entityId },
+            where: { entityType, entityId, workItem: { deletedAt: null } },
             include: {
               workItem: {
                 select: {

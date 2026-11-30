@@ -90,9 +90,12 @@ export interface TextDiffResult {
   deletions: number;
 }
 
+const MAX_LCS_MIDDLE_LINES = 10_000;
+const MAX_WORD_DIFF_LINE_PAIR_CHARS = 2_000;
+
 export class DiffEngine {
   /**
-   * Compares two snapshots and identifies all added, deleted, modified, and renamed files.
+   * Compares two snapshots in O(F) using a hash-indexed candidate map for rename detection.
    */
   public compareSnapshots(
     baseSnapshot: Snapshot,
@@ -101,25 +104,40 @@ export class DiffEngine {
     const baseFiles = baseSnapshot.files;
     const targetFiles = targetSnapshot.files;
     const diffs: FileDiffVo[] = [];
-
     const processedTargetPaths = new Set<string>();
 
-    // 1. Process files present in baseSnapshot (check for DELETED, MODIFIED, or RENAMED)
+    const addedTargetsByTypeAndHash = new Map<
+      string,
+      { paths: string[]; cursor: number }
+    >();
+    for (const [tPath, tFile] of targetFiles.entries()) {
+      if (!baseFiles.has(tPath) && tFile.hash) {
+        const key = `${tFile.type}:${tFile.hash}`;
+        const bucket = addedTargetsByTypeAndHash.get(key);
+        if (bucket) {
+          bucket.paths.push(tPath);
+        } else {
+          addedTargetsByTypeAndHash.set(key, { paths: [tPath], cursor: 0 });
+        }
+      }
+    }
+
     for (const [path, baseFile] of baseFiles.entries()) {
       const targetFile = targetFiles.get(path);
 
       if (!targetFile) {
         let renameTarget: string | null = null;
         if (baseFile.hash) {
-          for (const [tPath, tFile] of targetFiles.entries()) {
-            if (
-              !baseFiles.has(tPath) &&
-              !processedTargetPaths.has(tPath) &&
-              tFile.type === baseFile.type &&
-              tFile.hash === baseFile.hash
-            ) {
-              renameTarget = tPath;
-              break;
+          const bucket = addedTargetsByTypeAndHash.get(
+            `${baseFile.type}:${baseFile.hash}`,
+          );
+          if (bucket) {
+            while (bucket.cursor < bucket.paths.length) {
+              const candidate = bucket.paths[bucket.cursor++];
+              if (!processedTargetPaths.has(candidate)) {
+                renameTarget = candidate;
+                break;
+              }
             }
           }
         }
@@ -210,7 +228,6 @@ export class DiffEngine {
       }
     }
 
-    // 2. Process remaining files in targetSnapshot (ADDED)
     for (const [path, targetFile] of targetFiles.entries()) {
       if (!processedTargetPaths.has(path) && !baseFiles.has(path)) {
         const lineCount = targetFile.lines ? targetFile.lines.length : 0;
@@ -250,7 +267,7 @@ export class DiffEngine {
   }
 
   /**
-   * Myers Diff implementation on lines array + word highlight resolution.
+   * Myers Diff implementation on lines array + bounded word highlight resolution.
    */
   public diffText(oldLines: string[], newLines: string[]): TextDiffResult {
     const rawOps = this.computeMyersLCS(oldLines, newLines);
@@ -303,22 +320,60 @@ export class DiffEngine {
   ): Array<{ type: 'added' | 'deleted' | 'unchanged'; text: string }> {
     if (a.length === 0 && b.length === 0) return [];
 
-    // Guard against pathological huge line diffs
-    if (a.length + b.length > 10_000) {
-      return [
-        ...a.map((text) => ({ type: 'deleted' as const, text })),
-        ...b.map((text) => ({ type: 'added' as const, text })),
-      ];
+    // Strip unchanged prefix & suffix BEFORE checking the 10,000-line LCS guard
+    const minLen = Math.min(a.length, b.length);
+    let prefixLen = 0;
+    while (prefixLen < minLen && a[prefixLen] === b[prefixLen]) {
+      prefixLen++;
     }
 
-    const changes = diffArrays(a, b);
-    const ops: Array<{ type: 'added' | 'deleted' | 'unchanged'; text: string }> = [];
-    for (const part of changes) {
-      const type = part.added ? 'added' : part.removed ? 'deleted' : 'unchanged';
-      for (const line of part.value) {
-        ops.push({ type, text: line });
+    if (prefixLen === a.length && prefixLen === b.length) {
+      return a.map((text) => ({ type: 'unchanged' as const, text }));
+    }
+
+    let suffixLen = 0;
+    while (
+      suffixLen < minLen - prefixLen &&
+      a[a.length - 1 - suffixLen] === b[b.length - 1 - suffixLen]
+    ) {
+      suffixLen++;
+    }
+
+    const midA = a.slice(prefixLen, a.length - suffixLen);
+    const midB = b.slice(prefixLen, b.length - suffixLen);
+
+    const ops: Array<{ type: 'added' | 'deleted' | 'unchanged'; text: string }> =
+      [];
+    for (let i = 0; i < prefixLen; i++) {
+      ops.push({ type: 'unchanged', text: a[i] });
+    }
+
+    if (midA.length + midB.length > MAX_LCS_MIDDLE_LINES) {
+      for (const text of midA) {
+        ops.push({ type: 'deleted', text });
+      }
+      for (const text of midB) {
+        ops.push({ type: 'added', text });
+      }
+    } else if (midA.length > 0 || midB.length > 0) {
+      const changes = diffArrays(midA, midB);
+      for (const part of changes) {
+        const type = part.added
+          ? 'added'
+          : part.removed
+            ? 'deleted'
+            : 'unchanged';
+        for (const line of part.value) {
+          ops.push({ type, text: line });
+        }
       }
     }
+
+    const suffixStart = a.length - suffixLen;
+    for (let i = suffixStart; i < a.length; i++) {
+      ops.push({ type: 'unchanged', text: a[i] });
+    }
+
     return ops;
   }
 
@@ -346,6 +401,12 @@ export class DiffEngine {
       for (let k = 0; k < pairCount; k++) {
         const delLine = diffLines[delStart + k];
         const addLine = diffLines[addStart + k];
+        if (
+          delLine.text.length + addLine.text.length >
+          MAX_WORD_DIFF_LINE_PAIR_CHARS
+        ) {
+          continue;
+        }
         const parts = diffWordsWithSpace(delLine.text, addLine.text);
         const aTokens: WordDiffToken[] = [];
         const bTokens: WordDiffToken[] = [];

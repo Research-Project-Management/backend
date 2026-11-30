@@ -12,7 +12,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PrismaService, isUuid } from '@/core';
+import { PrismaService, isUuid, mapWithConcurrency } from '@/core';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   LIVE_COLLABORATION_PORT,
@@ -22,7 +22,12 @@ import {
   resolveSpaceRootDocIds,
 } from '@/modules/pages/core';
 import { DocstoreService } from '../docstore.service';
-import { buildSearchRegex, replaceInText } from '../domain/text-replace';
+import {
+  type BoundedLineMatch,
+  TextPatternMatcher,
+  buildSearchRegex,
+  replaceInText,
+} from '../domain/text-replace';
 
 export interface SearchDocumentsParams {
   query: string;
@@ -42,6 +47,17 @@ export interface ReplaceDocumentsParams {
   wholeWord?: boolean;
   useRegex?: boolean;
   pageId?: string;
+}
+
+const DEFAULT_MAX_SEARCH_RESULTS = 500;
+const HARD_CAP_SEARCH_RESULTS = 1_000;
+const DOC_BATCH_CONCURRENCY = 8;
+
+function clampSearchMaxResults(raw?: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return DEFAULT_MAX_SEARCH_RESULTS;
+  }
+  return Math.min(Math.max(1, Math.floor(raw)), HARD_CAP_SEARCH_RESULTS);
 }
 
 @Injectable()
@@ -65,12 +81,14 @@ export class SearchReplaceService {
     projectId: string,
     docId: string,
     lines: string[],
+    rawContent: string,
   ): Promise<boolean> {
     try {
       return await this.liveCollab.applyExternalText(
         projectId,
         docId,
         lines.join('\n'),
+        { mode: 'rebase', baseText: rawContent },
       );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -86,17 +104,15 @@ export class SearchReplaceService {
     doc: { id: string; lines: unknown; inStorage?: boolean },
   ): Promise<string[]> {
     if (doc.inStorage) {
-      try {
-        const hydrated = await this.docstoreService.getDoc(projectId, doc.id);
-        if (Array.isArray(hydrated.lines)) {
-          return hydrated.lines;
-        }
-      } catch {
-        // Fallback to raw lines if hydration fails
+      const hydrated = await this.docstoreService
+        .getDoc(projectId, doc.id)
+        .catch(() => null);
+      if (hydrated && Array.isArray(hydrated.lines)) {
+        return hydrated.lines;
       }
     }
     if (Array.isArray(doc.lines)) {
-      return doc.lines as string[];
+      return doc.lines.filter((item): item is string => typeof item === 'string');
     }
     if (typeof doc.lines === 'string') {
       return doc.lines.split('\n');
@@ -140,7 +156,6 @@ export class SearchReplaceService {
         where.id = { in: body.fileIds.filter((id) => isUuid(id)) };
       }
 
-      // Read-your-writes consistency: flush pending in-memory Yjs edits to Postgres before searching
       const targetDocIds =
         Array.isArray(body?.fileIds) && body.fileIds.length > 0
           ? body.fileIds.filter((id) => isUuid(id))
@@ -172,16 +187,10 @@ export class SearchReplaceService {
                     .filter((id): id is string => Boolean(id)),
                 ),
             )
-          : resolveSpaceRootDocIds(
-              this.prisma,
-              projectId,
-            ),
+          : resolveSpaceRootDocIds(this.prisma, projectId),
       ]);
 
-      const maxResults =
-        typeof body?.maxResults === 'number' && body.maxResults > 0
-          ? body.maxResults
-          : 500;
+      const maxResults = clampSearchMaxResults(body?.maxResults);
       const results = [];
       let totalMatches = 0;
       let truncated = false;
@@ -189,12 +198,10 @@ export class SearchReplaceService {
       const hydratedLinesByDocId = new Map<string, string[]>();
       const coldDocs = docs.filter((d) => d.inStorage);
       if (coldDocs.length > 1) {
-        await Promise.all(
-          coldDocs.map(async (d) => {
-            const lines = await this.getHydratedDocLines(projectId, d);
-            hydratedLinesByDocId.set(d.id, lines);
-          }),
-        );
+        await mapWithConcurrency(coldDocs, DOC_BATCH_CONCURRENCY, async (d) => {
+          const lines = await this.getHydratedDocLines(projectId, d);
+          hydratedLinesByDocId.set(d.id, lines);
+        });
       }
 
       for (const doc of docs) {
@@ -202,31 +209,25 @@ export class SearchReplaceService {
         const lines =
           hydratedLinesByDocId.get(doc.id) ??
           (await this.getHydratedDocLines(projectId, doc));
-        const matches = [];
+        const matches: BoundedLineMatch[] = [];
 
         for (let i = 0; i < lines.length; i++) {
           if (truncated) break;
           const lineStr = lines[i] || '';
-          re.lastIndex = 0;
-          let m: RegExpExecArray | null;
-          while ((m = re.exec(lineStr)) !== null) {
-            if (totalMatches >= maxResults) {
-              truncated = true;
-              break;
-            }
-            const matchText = m[0];
-            const matchStart = m.index;
-            matches.push({
-              line: i + 1,
-              text: lineStr,
-              matchStart,
-              matchEnd: matchStart + matchText.length,
-              snippet: lineStr,
-            });
+          const { matches: lineMatches, hitLimit } =
+            TextPatternMatcher.scanLine(
+              lineStr,
+              i + 1,
+              re,
+              maxResults - totalMatches,
+            );
+          for (const m of lineMatches) {
+            matches.push(m);
             totalMatches++;
-            if (matchText.length === 0) {
-              re.lastIndex++;
-            }
+          }
+          if (hitLimit) {
+            truncated = true;
+            break;
           }
         }
 
@@ -253,7 +254,10 @@ export class SearchReplaceService {
         results,
         truncated,
       };
-    } catch {
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Project search failed for ${projectId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
       return {
         query,
         totalFiles: 0,
@@ -277,9 +281,9 @@ export class SearchReplaceService {
       throw new BadRequestException('query is required');
     }
     const opts = {
-      caseSensitive: !!body?.caseSensitive,
-      wholeWord: !!body?.wholeWord,
-      useRegex: !!body?.useRegex,
+      caseSensitive: Boolean(body?.caseSensitive),
+      wholeWord: Boolean(body?.wholeWord),
+      useRegex: Boolean(body?.useRegex),
     };
     try {
       buildSearchRegex(query, opts);
@@ -299,7 +303,6 @@ export class SearchReplaceService {
       where.id = { in: body.fileIds.filter((id) => isUuid(id)) };
     }
 
-    // Make sure in-memory collaborative edits are persisted before we read.
     const candidateIds = (
       await this.prisma.pageDoc.findMany({
         where,
@@ -323,17 +326,11 @@ export class SearchReplaceService {
       take: 1000,
     });
 
-    let totalOccurrencesReplaced = 0;
-    const affectedFileIds: string[] = [];
-    const failedFileIds: string[] = [];
-
-    const hydratedDocLinesList = await Promise.all(
-      docs.map((doc) => this.getHydratedDocLines(projectId, doc)),
-    );
-
-    const perDocOutcomes = await Promise.all(
-      docs.map(async (doc, idx) => {
-        const docLines = hydratedDocLinesList[idx];
+    const perDocOutcomes = await mapWithConcurrency(
+      docs,
+      DOC_BATCH_CONCURRENCY,
+      async (doc) => {
+        const docLines = await this.getHydratedDocLines(projectId, doc);
         const rawContent = docLines.join('\n');
         const { text: newContent, count } = replaceInText(
           rawContent,
@@ -362,12 +359,13 @@ export class SearchReplaceService {
               projectId,
               docId: doc.id,
               lines,
+              policy: { mode: 'rebase', baseText: rawContent },
               version: result.doc?.version ?? doc.version + 1,
               source: 'search-replace',
               occurredAt: Date.now(),
             });
           } else {
-            await this.syncLiveDoc(projectId, doc.id, lines);
+            await this.syncLiveDoc(projectId, doc.id, lines, rawContent);
           }
 
           if (this.eventEmitter) {
@@ -381,8 +379,9 @@ export class SearchReplaceService {
                   content: newContent,
                 },
               });
-            } catch {
-              // non-blocking
+            } catch (emitErr: unknown) {
+              // Event broadcast is non-blocking after Docstore commit
+              void emitErr;
             }
           }
 
@@ -394,8 +393,12 @@ export class SearchReplaceService {
           );
           return { status: 'failed' as const, docId: doc.id, count: 0 };
         }
-      }),
+      },
     );
+
+    let totalOccurrencesReplaced = 0;
+    const affectedFileIds: string[] = [];
+    const failedFileIds: string[] = [];
 
     for (const outcome of perDocOutcomes) {
       if (outcome.status === 'updated') {

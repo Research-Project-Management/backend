@@ -38,7 +38,7 @@ import {
   invalidateWorkItemCache,
 } from '@/modules/project/work-item/common/constants/redis.constant';
 import { Prisma } from '@prisma/client';
-import { ResourceAccessPolicy, Role } from '@/modules/project/access';
+import { ResourceAccessPolicy, Role } from '@/modules/project/project/access';
 
 @Injectable()
 export class CoreService {
@@ -404,6 +404,9 @@ export class CoreService {
       ...(validParentId
         ? { parentWorkItem: { connect: { id: validParentId } } }
         : {}),
+      ...(createWorkItemDto.milestoneId && isUuid(createWorkItemDto.milestoneId)
+        ? { milestone: { connect: { id: createWorkItemDto.milestoneId } } }
+        : {}),
     });
 
     if (createWorkItemDto.attachments) {
@@ -654,6 +657,11 @@ export class CoreService {
       }),
       ...(assigneeUpdate !== undefined && { assignee: assigneeUpdate }),
       ...(parentUpdate !== undefined && { parentWorkItem: parentUpdate }),
+      ...(updateWorkItemDto.milestoneId !== undefined && {
+        milestone: updateWorkItemDto.milestoneId
+          ? { connect: { id: updateWorkItemDto.milestoneId } }
+          : { disconnect: true },
+      }),
       ...(validAssigneeIds !== undefined && {
         assigneeIds: validAssigneeIds,
       }),
@@ -700,16 +708,20 @@ export class CoreService {
     if (!item) throw new NotFoundException('WorkItem not found');
 
     if (userId && this.resourcePolicy) {
-      const memberRole = await this.coreRepository
-        .findProjectMemberRole(item.projectId, userId)
-        .catch(() => null);
-      if (memberRole) {
-        this.resourcePolicy.assertCanModifyWorkItem(
-          { userId, role: memberRole as Role },
-          { id: item.id, createdById: item.createdById },
-          'delete',
+      const memberRole = await this.coreRepository.findProjectMemberRole(
+        item.projectId,
+        userId,
+      );
+      if (!memberRole) {
+        throw new ForbiddenException(
+          'Access denied to delete this work item',
         );
       }
+      this.resourcePolicy.assertCanModifyWorkItem(
+        { userId, role: memberRole as Role },
+        { id: item.id, createdById: item.createdById },
+        'delete',
+      );
     }
 
     await this.coreRepository.softDeleteWorkItem(item.id);

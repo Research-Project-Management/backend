@@ -475,7 +475,12 @@ export class CoreRepository {
     columnId: string,
   ): Promise<Array<WorkItem & { columnId: string; authorId: string }>> {
     const items = await this.prismaService.workItem.findMany({
-      where: { projectId, stateId: columnId, deletedAt: null },
+      where: {
+        projectId,
+        stateId: columnId,
+        deletedAt: null,
+        archivedAt: null,
+      },
       orderBy: { rank: 'asc' },
     });
     return items.map((item) => ({
@@ -916,6 +921,14 @@ export class CoreRepository {
   }
 
   async allocateNextSequence(projectId: string): Promise<number> {
+    if (isUuid(projectId) && this.prismaService.project?.update) {
+      const updated = await this.prismaService.project.update({
+        where: { id: projectId },
+        data: { workItemSequence: { increment: 1 } },
+        select: { workItemSequence: true },
+      });
+      return updated.workItemSequence;
+    }
     const maxSeq = await this.getMaxSequence(projectId);
     const nextSeq = maxSeq + 1;
     await this.syncProjectSequence(projectId, nextSeq);

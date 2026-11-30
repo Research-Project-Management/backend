@@ -19,7 +19,7 @@ import {
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/access';
+} from '@/modules/project/project/access';
 import { UpdateReviewStatusDto } from '../dto/status.dto';
 import { ReviewStatusService } from '../services/status.service';
 

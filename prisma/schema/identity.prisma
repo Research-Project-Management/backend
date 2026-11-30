@@ -79,6 +79,7 @@ model User {
   // Work-Item & Space Label Relations
   userActivityEvents    ActivityEvent[]    @relation("UserActivityEvents")
   createdWorkItems      WorkItem[]         @relation("WorkItemCreator")
+  createdMilestones     ProjectMilestone[] @relation("MilestoneCreator")
   assignedWorkItems     WorkItem[]         @relation("WorkItemAssignee")
   workItemComments      WorkItemComment[]
   userDrafts            WorkItemDraft[]    @relation("UserDrafts")

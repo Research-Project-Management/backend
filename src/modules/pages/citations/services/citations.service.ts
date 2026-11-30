@@ -30,6 +30,18 @@ import {
   UpsertCitationEntriesDto,
 } from '../dto/citations.dto';
 
+function applyResolvedKeys(
+  entries: BibEntry[],
+  resolvedKeys?: string[],
+): BibEntry[] {
+  if (!Array.isArray(resolvedKeys) || resolvedKeys.length !== entries.length) {
+    return entries;
+  }
+  return entries.map((entry, idx) =>
+    resolvedKeys[idx] ? entry.withKey(resolvedKeys[idx]) : entry,
+  );
+}
+
 @Injectable()
 export class CitationsService {
   private readonly logger = new Logger(CitationsService.name);
@@ -57,10 +69,6 @@ export class CitationsService {
     return (explicitPageId || dtoPageId)?.trim() || undefined;
   }
 
-  /**
-   * List or search citation entries across .bib files in the page (or space when unscoped).
-   * Uses CQRS L1/L2 cached CitationIndexService when available.
-   */
   public async listCitations(
     spaceId: string,
     queryDto: CitationQueryDto,
@@ -99,9 +107,6 @@ export class CitationsService {
     };
   }
 
-  /**
-   * Resolve DOI (via library/citation) or arXiv/ISBN identifier and append to project .bib file.
-   */
   public async resolveIdentifier(
     spaceId: string,
     dto: ResolveIdentifierDto,
@@ -172,18 +177,16 @@ export class CitationsService {
       resolvedPageId,
     );
     await this.citationIndex?.invalidateSpace(spaceId, resolvedPageId);
+    const persisted = applyResolvedKeys([resolvedEntry], result.resolvedKeys);
 
     return {
       filePath: result.filePath,
       docId: result.docId,
-      entries: [resolvedEntry.toJSON(result.filePath)],
+      entries: persisted.map((e) => e.toJSON(result.filePath)),
       conflicts: result.conflicts,
     };
   }
 
-  /**
-   * Sync reference collection from library / external provider into page .bib file.
-   */
   public async syncLibraryCollection(
     spaceId: string,
     userId: string,
@@ -221,17 +224,15 @@ export class CitationsService {
       );
     }
 
+    const persisted = applyResolvedKeys(entries, result.resolvedKeys);
     return {
       filePath: result.filePath,
       docId: result.docId,
-      entries: entries.map((e) => e.toJSON(result.filePath)),
+      entries: persisted.map((e) => e.toJSON(result.filePath)),
       conflicts: result.conflicts,
     };
   }
 
-  /**
-   * Format and upsert structured citation entries or raw BibTeX into the page's .bib file.
-   */
   public async upsertEntries(
     spaceId: string,
     dto: UpsertCitationEntriesDto,
@@ -265,11 +266,12 @@ export class CitationsService {
       dto.conflictPolicy ?? 'overwrite',
     );
     await this.citationIndex?.invalidateSpace(spaceId, resolvedPageId);
+    const persisted = applyResolvedKeys(domainEntries, result.resolvedKeys);
 
     return {
       filePath: result.filePath,
       docId: result.docId,
-      entries: domainEntries.map((e) => e.toJSON(result.filePath)),
+      entries: persisted.map((e) => e.toJSON(result.filePath)),
       conflicts: result.conflicts,
     };
   }

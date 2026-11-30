@@ -335,6 +335,8 @@ export class StructureService {
       projectId,
       options,
       pageId,
+      this.docSymbolsCache,
+      StructureService.MAX_DOC_SYMBOL_CACHE_ENTRIES,
     );
   }
 }

@@ -12,6 +12,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PagesDomainError } from '@/modules/pages/core';
+import { CompileTargetKey } from '../domain/compile-target.vo';
 import { SafePath } from '../domain/path.policy';
 import { DiscoveredOutputFile } from '../domain/ports';
 
@@ -74,14 +75,16 @@ export class ScratchLockAdapter {
         await fs.writeFile(lockPath, lockInfo, { flag: 'wx' });
 
         return async () => {
+          const raw = await fs.readFile(lockPath, 'utf8').catch(() => null);
+          if (!raw) return;
           try {
-            const raw = await fs.readFile(lockPath, 'utf8');
             const parsed = JSON.parse(raw) as { token?: string };
             if (!parsed.token || parsed.token === lockToken) {
-              await fs.unlink(lockPath);
+              await fs.unlink(lockPath).catch(() => undefined);
             }
-          } catch {
-            // Lockfile may have already been cleaned
+          } catch (_parseErr) {
+            // Malformed lockfile can be safely removed by the holder
+            await fs.unlink(lockPath).catch(() => undefined);
           }
         };
       } catch (err: unknown) {
@@ -91,16 +94,14 @@ export class ScratchLockAdapter {
           errCode === 'EPERM' ||
           errCode === 'EBUSY'
         ) {
-          try {
-            const stat = await fs.stat(lockPath);
-            const age = Date.now() - stat.mtimeMs;
-            if (age > staleMs) {
-              const staleRename = `${lockPath}.stale.${process.pid}.${Date.now()}`;
-              await fs.rename(lockPath, staleRename).catch(() => {});
-              await fs.unlink(staleRename).catch(() => {});
-              continue;
-            }
-          } catch {
+          const stat = await fs.stat(lockPath).catch(() => null);
+          if (!stat) {
+            continue;
+          }
+          if (Date.now() - stat.mtimeMs > staleMs) {
+            const staleRename = `${lockPath}.stale.${process.pid}.${Date.now()}`;
+            await fs.rename(lockPath, staleRename).catch(() => undefined);
+            await fs.unlink(staleRename).catch(() => undefined);
             continue;
           }
 
@@ -174,22 +175,21 @@ export class DiskUsageCleaner implements OnModuleInit, OnModuleDestroy {
       os.tmpdir(),
       'clsi-scratch',
     ),
-    private readonly gcIntervalMs: number = 0,
+    public readonly gcIntervalMs: number = 0,
   ) {}
 
   public onModuleInit(): void {
     if (!Number.isFinite(this.gcIntervalMs) || this.gcIntervalMs <= 0) return;
+    if (this.gcTimer) return;
 
     this.gcTimer = setInterval(() => {
       if (this.gcInFlight) return;
       this.gcInFlight = true;
-      void Promise.all([this.cleanStaleWorkspaces(), this.enforceDiskQuota()])
-        .then(([stale, quota]) => {
-          const totalCleaned =
-            stale.cleanedWorkspaces + quota.cleanedWorkspaces;
-          if (totalCleaned > 0) {
+      void this.runMaintenanceCycle()
+        .then((stats) => {
+          if (stats.cleanedWorkspaces > 0) {
             this.logger.log(
-              `Scheduled scratch GC cleaned ${totalCleaned} workspace(s), freed ${stale.freedBytes + quota.freedBytes} bytes.`,
+              `Scheduled scratch GC cleaned ${stats.cleanedWorkspaces} workspace(s), freed ${stats.freedBytes} bytes.`,
             );
           }
         })
@@ -210,6 +210,77 @@ export class DiskUsageCleaner implements OnModuleInit, OnModuleDestroy {
       clearInterval(this.gcTimer);
       this.gcTimer = null;
     }
+  }
+
+  public async runMaintenanceCycle(
+    options?: DiskUsageOptions,
+  ): Promise<CleanStats> {
+    const maxAgeMs = options?.maxAgeMs ?? DiskUsageCleaner.DEFAULT_MAX_AGE_MS;
+    const maxBytes = options?.maxBytes ?? DiskUsageCleaner.DEFAULT_MAX_BYTES;
+    const targetBytes =
+      options?.targetBytes ?? DiskUsageCleaner.DEFAULT_TARGET_BYTES;
+    const now = Date.now();
+
+    const stats: CleanStats = {
+      scannedWorkspaces: 0,
+      cleanedWorkspaces: 0,
+      freedBytes: 0,
+      skippedLocked: 0,
+    };
+
+    const projects = await this.listProjects();
+    stats.scannedWorkspaces = projects.length;
+
+    const activeProjects: ProjectDirInfo[] = [];
+    for (const project of projects) {
+      if (project.isLocked) {
+        stats.skippedLocked++;
+        activeProjects.push(project);
+        continue;
+      }
+
+      if (now - project.lastModifiedMs > maxAgeMs) {
+        const removed = await fs
+          .rm(project.fullPath, { recursive: true, force: true })
+          .then(
+            () => true,
+            () => false,
+          );
+        if (removed) {
+          stats.cleanedWorkspaces++;
+          stats.freedBytes += project.sizeBytes;
+          continue;
+        }
+      }
+      activeProjects.push(project);
+    }
+
+    let totalBytes = activeProjects.reduce((sum, p) => sum + p.sizeBytes, 0);
+    if (totalBytes <= maxBytes) {
+      return stats;
+    }
+
+    const sortedActive = [...activeProjects].sort(
+      (a, b) => a.lastModifiedMs - b.lastModifiedMs,
+    );
+    for (const project of sortedActive) {
+      if (totalBytes <= targetBytes) break;
+      if (project.isLocked) continue;
+
+      const removed = await fs
+        .rm(project.fullPath, { recursive: true, force: true })
+        .then(
+          () => true,
+          () => false,
+        );
+      if (removed) {
+        stats.cleanedWorkspaces++;
+        stats.freedBytes += project.sizeBytes;
+        totalBytes -= project.sizeBytes;
+      }
+    }
+
+    return stats;
   }
 
   public async cleanStaleWorkspaces(
@@ -233,14 +304,16 @@ export class DiskUsageCleaner implements OnModuleInit, OnModuleDestroy {
         continue;
       }
 
-      const ageMs = now - project.lastModifiedMs;
-      if (ageMs > maxAgeMs) {
-        try {
-          await fs.rm(project.fullPath, { recursive: true, force: true });
+      if (now - project.lastModifiedMs > maxAgeMs) {
+        const removed = await fs
+          .rm(project.fullPath, { recursive: true, force: true })
+          .then(
+            () => true,
+            () => false,
+          );
+        if (removed) {
           stats.cleanedWorkspaces++;
           stats.freedBytes += project.sizeBytes;
-        } catch {
-          // Ignored
         }
       }
     }
@@ -266,7 +339,6 @@ export class DiskUsageCleaner implements OnModuleInit, OnModuleDestroy {
     stats.scannedWorkspaces = projects.length;
 
     let totalBytes = projects.reduce((sum, p) => sum + p.sizeBytes, 0);
-
     if (totalBytes <= maxBytes) {
       return stats;
     }
@@ -276,22 +348,22 @@ export class DiskUsageCleaner implements OnModuleInit, OnModuleDestroy {
     );
 
     for (const project of sortedProjects) {
-      if (totalBytes <= targetBytes) {
-        break;
-      }
-
+      if (totalBytes <= targetBytes) break;
       if (project.isLocked) {
         stats.skippedLocked++;
         continue;
       }
 
-      try {
-        await fs.rm(project.fullPath, { recursive: true, force: true });
+      const removed = await fs
+        .rm(project.fullPath, { recursive: true, force: true })
+        .then(
+          () => true,
+          () => false,
+        );
+      if (removed) {
         stats.cleanedWorkspaces++;
         stats.freedBytes += project.sizeBytes;
         totalBytes -= project.sizeBytes;
-      } catch {
-        // Ignored
       }
     }
 
@@ -299,77 +371,60 @@ export class DiskUsageCleaner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async listProjects(): Promise<ProjectDirInfo[]> {
-    try {
-      const entries = await fs.readdir(this.baseScratchDir, {
-        withFileTypes: true,
+    const entries = await fs
+      .readdir(this.baseScratchDir, { withFileTypes: true })
+      .catch(() => null);
+    if (!entries) return [];
+
+    const projects: ProjectDirInfo[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+
+      const fullPath = path.join(this.baseScratchDir, entry.name);
+      const lockPath = path.join(fullPath, '.project-lock');
+      const lockStat = await fs.stat(lockPath).catch(() => null);
+      const isLocked = lockStat
+        ? Date.now() - lockStat.mtimeMs < 5 * 60 * 1000
+        : false;
+
+      const { sizeBytes, latestMtime } = await this.calcDirSize(fullPath);
+      projects.push({
+        spaceId: entry.name,
+        fullPath,
+        sizeBytes,
+        lastModifiedMs: latestMtime,
+        isLocked,
       });
-      const projects: ProjectDirInfo[] = [];
-
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-
-        const fullPath = path.join(this.baseScratchDir, entry.name);
-        const lockPath = path.join(fullPath, '.project-lock');
-
-        let isLocked = false;
-        try {
-          const lockStat = await fs.stat(lockPath);
-          isLocked = Date.now() - lockStat.mtimeMs < 5 * 60 * 1000;
-        } catch {
-          isLocked = false;
-        }
-
-        const { sizeBytes, latestMtime } = await this.calcDirSize(fullPath);
-
-        projects.push({
-          spaceId: entry.name,
-          fullPath,
-          sizeBytes,
-          lastModifiedMs: latestMtime,
-          isLocked,
-        });
-      }
-
-      return projects;
-    } catch {
-      return [];
     }
+
+    return projects;
   }
 
   private async calcDirSize(
     dirPath: string,
   ): Promise<{ sizeBytes: number; latestMtime: number }> {
+    const dirStat = await fs.stat(dirPath).catch(() => null);
     let sizeBytes = 0;
-    let latestMtime = 0;
+    let latestMtime = dirStat?.mtimeMs ?? 0;
 
-    try {
-      const dirStat = await fs.stat(dirPath);
-      latestMtime = dirStat.mtimeMs;
-    } catch {
-      // Ignored
-    }
+    const entries = await fs
+      .readdir(dirPath, { withFileTypes: true })
+      .catch(() => null);
+    if (!entries) return { sizeBytes, latestMtime };
 
-    try {
-      const entries = await fs.readdir(dirPath, { withFileTypes: true });
-      for (const entry of entries) {
-        const full = path.join(dirPath, entry.name);
-        try {
-          const stat = await fs.stat(full);
-          if (stat.mtimeMs > latestMtime) latestMtime = stat.mtimeMs;
+    for (const entry of entries) {
+      const full = path.join(dirPath, entry.name);
+      const stat = await fs.stat(full).catch(() => null);
+      if (!stat) continue;
+      if (stat.mtimeMs > latestMtime) latestMtime = stat.mtimeMs;
 
-          if (entry.isDirectory()) {
-            const sub = await this.calcDirSize(full);
-            sizeBytes += sub.sizeBytes;
-            if (sub.latestMtime > latestMtime) latestMtime = sub.latestMtime;
-          } else if (entry.isFile()) {
-            sizeBytes += stat.size;
-          }
-        } catch {
-          // File might have been transiently removed
-        }
+      if (entry.isDirectory()) {
+        const sub = await this.calcDirSize(full);
+        sizeBytes += sub.sizeBytes;
+        if (sub.latestMtime > latestMtime) latestMtime = sub.latestMtime;
+      } else if (entry.isFile()) {
+        sizeBytes += stat.size;
       }
-    } catch {
-      // Ignored
     }
 
     return { sizeBytes, latestMtime };
@@ -377,22 +432,17 @@ export class DiskUsageCleaner implements OnModuleInit, OnModuleDestroy {
 }
 
 export class OutputFileFinder {
-  private static readonly IGNORED_NAMES = new Set([
-    '.project-lock',
-    '.clsi-manifest.json',
-    '.latexmkrc',
-  ]);
-
   public async find(
     scratchDir: string,
     inputFiles: string[],
+    target: CompileTargetKey = CompileTargetKey.from(),
   ): Promise<DiscoveredOutputFile[]> {
     const inputSet = new Set(
       inputFiles.map((f) => SafePath.normalizeRelPath(f)),
     );
 
     const discovered: DiscoveredOutputFile[] = [];
-    await this.scanDir(scratchDir, '', inputSet, discovered);
+    await this.scanDir(scratchDir, '', inputSet, target, discovered);
 
     return discovered.sort((a, b) => {
       if (a.isMainPdf) return -1;
@@ -409,52 +459,43 @@ export class OutputFileFinder {
     baseDir: string,
     relDir: string,
     inputSet: Set<string>,
+    target: CompileTargetKey,
     results: DiscoveredOutputFile[],
   ): Promise<void> {
     const currentDir = relDir ? path.join(baseDir, relDir) : baseDir;
-    let entries;
-    try {
-      entries = await fs.readdir(currentDir, { withFileTypes: true });
-    } catch {
-      return;
-    }
+    const entries = await fs
+      .readdir(currentDir, { withFileTypes: true })
+      .catch(() => null);
+    if (!entries) return;
 
     for (const entry of entries) {
-      if (OutputFileFinder.IGNORED_NAMES.has(entry.name)) {
+      if (
+        CompileTargetKey.isInternalStateFile(entry.name) ||
+        entry.isSymbolicLink()
+      ) {
         continue;
       }
 
       const entryRelPath = relDir
         ? `${relDir}/${entry.name}`.replace(/\\/g, '/')
         : entry.name.replace(/\\/g, '/');
-
       const fullPath = path.join(currentDir, entry.name);
 
-      if (entry.isSymbolicLink()) {
-        continue;
-      }
-
       if (entry.isDirectory()) {
-        await this.scanDir(baseDir, entryRelPath, inputSet, results);
-      } else if (entry.isFile()) {
-        if (!inputSet.has(entryRelPath)) {
-          try {
-            const stat = await fs.lstat(fullPath);
-            if (stat.isSymbolicLink() || !stat.isFile()) continue;
-            results.push({
-              path: entryRelPath,
-              size: stat.size,
-              mtime: stat.mtime,
-              isMainPdf: entryRelPath === 'output.pdf',
-              isLog: entryRelPath === 'output.log',
-              isSynctex:
-                entryRelPath === 'output.synctex.gz' ||
-                entryRelPath === 'output.synctex',
-            });
-          } catch {
-            // File might have been transiently removed
-          }
-        }
+        await this.scanDir(baseDir, entryRelPath, inputSet, target, results);
+      } else if (entry.isFile() && !inputSet.has(entryRelPath)) {
+        const stat = await fs.lstat(fullPath).catch(() => null);
+        if (!stat || stat.isSymbolicLink() || !stat.isFile()) continue;
+        results.push({
+          path: entryRelPath,
+          size: stat.size,
+          mtime: stat.mtime,
+          isMainPdf: entryRelPath === target.pdfFilename,
+          isLog: entryRelPath === target.logFilename,
+          isSynctex:
+            entryRelPath === target.synctexGzFilename ||
+            entryRelPath === target.synctexPlainFilename,
+        });
       }
     }
   }
