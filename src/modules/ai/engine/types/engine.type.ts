@@ -239,6 +239,26 @@ export interface FrontendHitlInterrupt {
   raw?: unknown;
 }
 
+export type AgentStopReason =
+  | 'completed'
+  | 'timed_out'
+  | 'cancelled'
+  | 'max_steps'
+  | 'interrupted'
+  | 'error';
+
+export type AgentErrorSource =
+  | 'upstream_llm'
+  | 'backend_api'
+  | 'tool'
+  | 'internal';
+
+export interface ToolSpillMeta {
+  spillId: string;
+  totalChars: number;
+  omittedChars: number;
+}
+
 export type FluxClientSseEvent =
   | {
       type: 'meta';
@@ -269,9 +289,10 @@ export type FluxClientSseEvent =
   | {
       type: 'agent-done';
       agent?: string;
-      status?: 'done' | 'error';
+      status: 'done' | 'error';
+      stopReason: AgentStopReason;
+      errorSource?: AgentErrorSource;
       error?: string;
-      success?: boolean;
     }
   | {
       type: 'tool-start';
@@ -283,10 +304,11 @@ export type FluxClientSseEvent =
       type: 'tool-end';
       tool: string;
       agent?: string;
-      status?: 'done' | 'error';
+      status: 'done' | 'error';
       output?: Record<string, unknown>;
       error?: string;
-      success?: boolean;
+      spilled?: ToolSpillMeta;
+      advisory?: string;
       count?: number;
       action?: string;
       widgets?: FrontendResponseWidget[];

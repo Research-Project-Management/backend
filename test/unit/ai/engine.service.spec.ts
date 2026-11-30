@@ -227,10 +227,43 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
           tool: 'propose_edit',
           agent: 'editor_agent',
           status: 'error',
+          error: 'patch mismatch',
+          spilled: { spill_id: 'sp_1', total_chars: 12000, omitted_chars: 6800 },
+          advisory: 'Advisory: repeated call',
         }),
       );
-      expect(toolErr.clientFrames[0]).toContain('"status":"error"');
-      expect(toolErr.clientFrames[0]).toContain('"success":false');
+      expect(
+        JSON.parse(toolErr.clientFrames[0].replace(/^data: /, '').trim()),
+      ).toEqual({
+        type: 'tool-end',
+        tool: 'propose_edit',
+        agent: 'editor_agent',
+        status: 'error',
+        error: 'patch mismatch',
+        spilled: { spillId: 'sp_1', totalChars: 12000, omittedChars: 6800 },
+        advisory: 'Advisory: repeated call',
+      });
+
+      const agentTimeout = translateEngineSseFrame(
+        'agent.finished',
+        JSON.stringify({
+          agent: 'editor_agent',
+          status: 'error',
+          stop_reason: 'timed_out',
+          error_source: 'upstream_llm',
+          error: 'TimeoutError',
+        }),
+      );
+      expect(
+        JSON.parse(agentTimeout.clientFrames[0].replace(/^data: /, '').trim()),
+      ).toEqual({
+        type: 'agent-done',
+        agent: 'editor_agent',
+        status: 'error',
+        stopReason: 'timed_out',
+        errorSource: 'upstream_llm',
+        error: 'TimeoutError',
+      });
     });
   });
 

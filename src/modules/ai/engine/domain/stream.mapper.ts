@@ -1,4 +1,6 @@
 import {
+  AgentErrorSource,
+  AgentStopReason,
   EngineCitation,
   FluxClientSseEvent,
   FrontendEditorPatchItem,
@@ -6,8 +8,49 @@ import {
   FrontendProvenanceItem,
   FrontendResponseWidget,
   FrontendSourceItem,
+  ToolSpillMeta,
   TranslatedSseFrame,
 } from '../types/engine.type';
+
+const VALID_STOP_REASONS = new Set<AgentStopReason>([
+  'completed',
+  'timed_out',
+  'cancelled',
+  'max_steps',
+  'interrupted',
+  'error',
+]);
+
+const VALID_ERROR_SOURCES = new Set<AgentErrorSource>([
+  'upstream_llm',
+  'backend_api',
+  'tool',
+  'internal',
+]);
+
+function parseStopReason(raw: unknown, isError: boolean): AgentStopReason {
+  if (typeof raw === 'string' && VALID_STOP_REASONS.has(raw as AgentStopReason)) {
+    return raw as AgentStopReason;
+  }
+  return isError ? 'error' : 'completed';
+}
+
+function parseErrorSource(raw: unknown): AgentErrorSource | undefined {
+  if (typeof raw === 'string' && VALID_ERROR_SOURCES.has(raw as AgentErrorSource)) {
+    return raw as AgentErrorSource;
+  }
+  return undefined;
+}
+
+function parseSpillMeta(raw: unknown): ToolSpillMeta | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  const spillId = typeof rec.spill_id === 'string' ? rec.spill_id.trim() : '';
+  const totalChars = typeof rec.total_chars === 'number' ? rec.total_chars : 0;
+  const omittedChars = typeof rec.omitted_chars === 'number' ? rec.omitted_chars : 0;
+  if (!spillId || totalChars <= 0 || omittedChars <= 0) return undefined;
+  return { spillId, totalChars, omittedChars };
+}
 
 interface RawSseEvent {
   event: string;
@@ -452,13 +495,22 @@ export function translateEngineSseFrame(
     case 'agent.finished': {
       const agent =
         typeof payload?.agent === 'string' ? payload.agent : undefined;
+      const isError = payload?.status === 'error';
+      const stopReason = parseStopReason(payload?.stop_reason, isError);
+      const errorSource = parseErrorSource(payload?.error_source);
+      const error =
+        typeof payload?.error === 'string' && payload.error.trim()
+          ? payload.error.trim()
+          : undefined;
       return {
         clientFrames: [
           encodeSseEvent({
             type: 'agent-done',
             ...(agent ? { agent } : {}),
-            status: 'done',
-            success: true,
+            status: isError ? 'error' : 'done',
+            stopReason,
+            ...(errorSource ? { errorSource } : {}),
+            ...(error ? { error } : {}),
           }),
         ],
       };
@@ -490,6 +542,11 @@ export function translateEngineSseFrame(
         typeof payload?.error === 'string' && payload.error.trim()
           ? payload.error.trim()
           : undefined;
+      const spilled = parseSpillMeta(payload?.spilled);
+      const advisory =
+        typeof payload?.advisory === 'string' && payload.advisory.trim()
+          ? payload.advisory.trim()
+          : undefined;
       return {
         clientFrames: [
           encodeSseEvent({
@@ -497,8 +554,9 @@ export function translateEngineSseFrame(
             tool,
             ...(agent ? { agent } : {}),
             status: isError ? 'error' : 'done',
-            success: !isError,
             ...(error ? { error } : {}),
+            ...(spilled ? { spilled } : {}),
+            ...(advisory ? { advisory } : {}),
           }),
         ],
       };
@@ -614,8 +672,9 @@ export function translateEngineSseFrame(
           encodeSseEvent({
             type: 'agent-done',
             status: 'error',
+            stopReason: 'error',
+            errorSource: 'upstream_llm',
             error: errorMessage,
-            success: false,
           }),
           encodeSseEvent({ type: 'error', message: errorMessage }),
           encodeSseEvent({ type: 'done' }),
