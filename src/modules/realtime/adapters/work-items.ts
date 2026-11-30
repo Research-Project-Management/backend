@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { AccessService } from '@/modules/project/access';
+import { AccessService } from '@/modules/project/project/access';
 import { WORK_ITEMS_EVENTS } from '../channels/work-items/config';
 import { RealtimeEventBus } from '../core/bus';
 import type { WorkItemsAccessPort } from '../ports/work-items';

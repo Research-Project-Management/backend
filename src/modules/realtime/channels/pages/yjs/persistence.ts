@@ -1,28 +1,40 @@
 import { Logger } from '@nestjs/common';
 import type { Server } from 'socket.io';
 import * as Y from 'yjs';
-import { applyTextEditsAndCapture } from './util';
 import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
-import { RedisCacheService, RedisPubSubService } from '@/core';
+import { PrismaService, RedisCacheService, RedisPubSubService } from '@/core';
 import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
 import { DocNotFoundError } from '@/modules/pages/docstore/domain/doc.errors';
 import { LineArray } from '@/modules/pages/docstore/domain/line-array';
 import { PAGES_EVENTS, PAGES_REDIS_KEYS, PAGES_ROOMS } from '../config';
 import { mergeThreeWayText } from './merge';
-import {
-  type ActiveDocSession,
-  type YjsClusterRelayMessage,
-  yjsDocKey,
-} from '../types';
+import { type YjsClusterRelayCommand, yjsDocKey } from '../types';
 import {
   acquireFlushLockHelper,
+  applyRedisSnapshotHelper,
   deleteRedisSnapshotHelper,
   publishClusterRelayHelper,
   releaseFlushLockHelper,
   removeActiveDocSessionHelper,
   saveBinaryToRedisHelper,
 } from './cluster';
+import {
+  DEFAULT_COLD_COMPACTION_BYTES,
+  compactColdDocSnapshotIfNeeded,
+} from './compaction';
+import { type YjsSizeTrackedSession, applyTextEditsAndCapture } from './util';
+
+export { DEFAULT_COLD_COMPACTION_BYTES };
+
+const formatErr = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err);
+
+const hasErrorName = (err: unknown, targetName: string): boolean =>
+  err !== null &&
+  typeof err === 'object' &&
+  'name' in err &&
+  err.name === targetName;
 
 export interface YjsPersistenceContext {
   readonly instanceId: string;
@@ -30,24 +42,26 @@ export interface YjsPersistenceContext {
   readonly redis?: RedisCacheService;
   readonly pubSub?: RedisPubSubService;
   readonly docstoreService?: DocstoreService;
+  readonly prisma?: PrismaService;
   readonly server: Server | null;
-  readonly activeDocs: Map<string, ActiveDocSession>;
+  readonly activeDocs: Map<string, YjsSizeTrackedSession>;
   readonly projectDocKeys: Map<string, Set<string>>;
   readonly inFlightFlushes: Map<string, Promise<void>>;
   readonly flushDebounceMs: number;
   readonly flushRetryDelayMs: number;
   readonly flushLockTtlMs: number;
   readonly redisSnapshotTtlSeconds: number;
+  readonly compactionThresholdBytes?: number;
   readonly flushDoc: (projectId: string, docId: string) => Promise<void>;
   readonly evictDoc: (
     projectId: string,
     docId: string,
-    options?: { skipFlush?: boolean },
+    options?: { skipFlush?: boolean; compactionThresholdBytes?: number },
   ) => Promise<void>;
   readonly onDocUpdated: (
     projectId: string,
     docId: string,
-    session: ActiveDocSession,
+    session: YjsSizeTrackedSession,
   ) => void;
 }
 
@@ -55,12 +69,13 @@ export async function hydrateOrInitYDocSessionHelper(
   ctx: YjsPersistenceContext,
   projectId: string,
   docId: string,
-): Promise<ActiveDocSession> {
+): Promise<YjsSizeTrackedSession> {
   const key = yjsDocKey(projectId, docId);
   const doc = new Y.Doc();
   const yText = doc.getText('latex');
 
   let loadedFromRedis = false;
+  let initialBaselineBytes = 0;
   let baselineDocRecord: {
     lines?: string[];
     rev?: number;
@@ -73,22 +88,14 @@ export async function hydrateOrInitYDocSessionHelper(
       );
       if (rawBuffer && rawBuffer.length > 0) {
         let redisIsStale = false;
-        if (
-          ctx.docstoreService &&
-          typeof ctx.docstoreService.getDoc === 'function'
-        ) {
+        if (typeof ctx.docstoreService?.getDoc === 'function') {
           const meta =
             typeof ctx.redis.get === 'function'
               ? await ctx.redis
-                  .get<{ rev?: number }>(
-                    PAGES_REDIS_KEYS.yjsMeta(projectId, docId),
-                  )
+                  .get<{ rev?: number }>(PAGES_REDIS_KEYS.yjsMeta(projectId, docId))
                   .catch(() => null)
               : null;
-          baselineDocRecord = await ctx.docstoreService.getDoc(
-            projectId,
-            docId,
-          );
+          baselineDocRecord = await ctx.docstoreService.getDoc(projectId, docId);
           if (
             !meta ||
             typeof meta.rev !== 'number' ||
@@ -100,39 +107,22 @@ export async function hydrateOrInitYDocSessionHelper(
             ctx.logger.warn(
               `Discarding stale/unversioned Redis Y.Doc snapshot for ${key} (redis rev=${meta?.rev ?? 'none'} < docstore rev=${baselineDocRecord?.rev ?? 'unknown'})`,
             );
-            await deleteRedisSnapshotHelper(
-              ctx.redis,
-              ctx.logger,
-              projectId,
-              docId,
-            );
+            await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId);
           }
         }
 
         if (!redisIsStale) {
-          Y.applyUpdate(doc, rawBuffer, 'redis-init');
+          applyRedisSnapshotHelper(doc, rawBuffer, 'redis-init');
           loadedFromRedis = true;
-          ctx.logger.debug(
-            `Hydrated Y.Doc from Redis binary cache: ${key} (${rawBuffer.length} bytes)`,
-          );
+          initialBaselineBytes = rawBuffer.byteLength;
         }
       }
     } catch (err: unknown) {
-      if (
-        err instanceof DocNotFoundError ||
-        (err as { name?: string })?.name === 'DocNotFoundError'
-      ) {
-        await deleteRedisSnapshotHelper(
-          ctx.redis,
-          ctx.logger,
-          projectId,
-          docId,
-        );
+      if (err instanceof DocNotFoundError || hasErrorName(err, 'DocNotFoundError')) {
+        await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId);
         throw err;
       }
-      ctx.logger.warn(
-        `Failed to read Y.Doc from Redis: ${(err as Error)?.message}`,
-      );
+      ctx.logger.warn(`Failed to read Y.Doc from Redis: ${formatErr(err)}`);
     }
   }
 
@@ -149,19 +139,19 @@ export async function hydrateOrInitYDocSessionHelper(
       doc.transact(() => {
         yText.insert(0, rawText);
       }, 'docstore-init');
-      ctx.logger.debug(
-        `Hydrated Y.Doc from Docstore baseline (${rawText.length} chars): ${key}`,
-      );
+      initialBaselineBytes = Buffer.byteLength(rawText, 'utf8');
     }
   }
 
-  const session: ActiveDocSession = {
+  const session: YjsSizeTrackedSession = {
     doc,
     yText,
     projectId,
     docId,
     lastActiveAt: Date.now(),
-    lastFlushedText: yText.toString(),
+    lastFlushedText: yText.toJSON(),
+    baselineBinaryBytes: initialBaselineBytes,
+    approxEncodedBytes: 0,
     ...(baselineDocRecord?.rev !== undefined
       ? { lastFlushedRev: baselineDocRecord.rev }
       : {}),
@@ -180,7 +170,7 @@ export async function hydrateOrInitYDocSessionHelper(
     }
     if (origin === 'rest-api') {
       session.lastActiveAt = Date.now();
-      session.lastFlushedText = session.yText.toString();
+      session.lastFlushedText = session.yText.toJSON();
       return;
     }
     if (update && update.byteLength > 0) {
@@ -215,14 +205,14 @@ export async function executeFlushDocHelper(
   projectId: string,
   docId: string,
   key: string,
-  session: ActiveDocSession,
+  session: YjsSizeTrackedSession,
 ): Promise<void> {
   if (session.flushTimeout) {
     clearTimeout(session.flushTimeout);
     session.flushTimeout = undefined;
   }
   const flushedTimestamp = session.firstUnflushedAt;
-  const flushedText = session.yText.toString();
+  const flushedText = session.yText.toJSON();
 
   const hasLock = await acquireFlushLockHelper(
     ctx.redis,
@@ -273,96 +263,74 @@ export async function executeFlushDocHelper(
             session.lastFlushedRev = res.rev ?? res.doc?.rev;
             session.lastFlushedText = flushedText;
             session.approxEncodedBytes = 0;
-            ctx.logger.debug(
-              `Flushed Y.Doc to Docstore (${lines.length} lines, v${session.currentVersion}, rev${session.lastFlushedRev}): ${key}`,
-            );
           })
           .catch(async (err: unknown) => {
-            if (
-              err instanceof DocNotFoundError ||
-              (err as { name?: string })?.name === 'DocNotFoundError'
-            ) {
+            if (err instanceof DocNotFoundError || hasErrorName(err, 'DocNotFoundError')) {
               docWasDeleted = true;
               throw err;
             }
-            if (
-              err &&
-              typeof err === 'object' &&
-              'name' in err &&
-              err.name === 'DocModifiedError'
-            ) {
-              ctx.logger.warn(
-                `OCC conflict during Y.Doc flush (projectId=${projectId}, docId=${docId}, expectedRev=${session.lastFlushedRev ?? 'none'}). Rebasing against latest Docstore rev.`,
-              );
-              const fresh = await ctx.docstoreService
-                ?.getDoc(projectId, docId)
-                .catch(() => null);
-              if (!fresh || fresh.deleted) {
-                docWasDeleted = true;
-                throw err;
-              }
-              const freshText = Array.isArray(fresh.lines)
-                ? fresh.lines.join('\n')
-                : '';
-              const baseText = session.lastFlushedText ?? '';
-              const currentText = session.yText.toString();
-              const reconciledText = mergeThreeWayText(
-                baseText,
-                freshText,
+            if (!hasErrorName(err, 'DocModifiedError')) throw err;
+
+            const fresh = await ctx.docstoreService
+              ?.getDoc(projectId, docId)
+              .catch(() => null);
+            if (!fresh || fresh.deleted) {
+              docWasDeleted = true;
+              throw err;
+            }
+            const freshText = Array.isArray(fresh.lines) ? fresh.lines.join('\n') : '';
+            const currentText = session.yText.toJSON();
+            const reconciledText = mergeThreeWayText(
+              session.lastFlushedText ?? '',
+              freshText,
+              currentText,
+            );
+
+            session.lastFlushedRev = fresh.rev;
+            session.currentVersion = fresh.version;
+            session.lastFlushedText = freshText;
+            session.approxEncodedBytes = 0;
+
+            if (reconciledText !== currentText) {
+              const captured = applyTextEditsAndCapture(
+                session.doc,
+                session.yText,
                 currentText,
+                reconciledText,
+                'rest-api',
               );
-
-              session.lastFlushedRev = fresh.rev;
-              session.currentVersion = fresh.version;
-              session.lastFlushedText = freshText;
-              session.approxEncodedBytes = 0;
-
-              if (reconciledText !== currentText) {
-                const captured = applyTextEditsAndCapture(
-                  session.doc,
-                  session.yText,
-                  currentText,
-                  reconciledText,
-                  'rest-api',
-                );
-                if (captured && ctx.server) {
-                  const enc = encoding.createEncoder();
-                  syncProtocol.writeUpdate(enc, captured);
-                  ctx.server
-                    .to(PAGES_ROOMS.doc(projectId, docId))
-                    .emit(PAGES_EVENTS.YJS_SYNC_UPDATE, {
-                      spaceId: projectId,
-                      docId,
-                      data: Buffer.from(encoding.toUint8Array(enc)),
-                    });
-                }
+              if (captured && ctx.server) {
+                const enc = encoding.createEncoder();
+                syncProtocol.writeUpdate(enc, captured);
+                ctx.server
+                  .to(PAGES_ROOMS.doc(projectId, docId))
+                  .emit(PAGES_EVENTS.YJS_SYNC_UPDATE, {
+                    spaceId: projectId,
+                    docId,
+                    data: Buffer.from(encoding.toUint8Array(enc)),
+                  });
               }
+            }
 
-              if (reconciledText === freshText) {
-                convergedOnConflict = true;
-                return;
-              }
-
-              const rebasedRes = await ctx.docstoreService!.updateDoc(
-                projectId,
-                docId,
-                {
-                  lines: LineArray.textToLines(reconciledText),
-                  version: (fresh.version ?? 0) + 1,
-                  expectedRev: fresh.rev,
-                },
-              );
-              session.currentVersion =
-                rebasedRes.doc?.version ?? (fresh.version ?? 0) + 1;
-              session.lastFlushedRev = rebasedRes.rev ?? rebasedRes.doc?.rev;
-              session.lastFlushedText = reconciledText;
+            if (reconciledText === freshText) {
               convergedOnConflict = true;
-              ctx.logger.log(
-                `Persisted 3-way merged Y.Doc after OCC conflict (projectId=${projectId}, docId=${docId}, rev=${session.lastFlushedRev})`,
-              );
               return;
             }
-            throw err;
+
+            const rebasedRes = await ctx.docstoreService!.updateDoc(
+              projectId,
+              docId,
+              {
+                lines: LineArray.textToLines(reconciledText),
+                version: (fresh.version ?? 0) + 1,
+                expectedRev: fresh.rev,
+              },
+            );
+            session.currentVersion =
+              rebasedRes.doc?.version ?? (fresh.version ?? 0) + 1;
+            session.lastFlushedRev = rebasedRes.rev ?? rebasedRes.doc?.rev;
+            session.lastFlushedText = reconciledText;
+            convergedOnConflict = true;
           }),
       );
     }
@@ -370,12 +338,14 @@ export async function executeFlushDocHelper(
     await Promise.all(tasks);
 
     if (docWasDeleted) {
-      await ctx.evictDoc(projectId, docId, { skipFlush: true }).catch(() => {});
+      await ctx.evictDoc(projectId, docId, { skipFlush: true }).catch((e: unknown) => {
+        void e;
+      });
       return;
     }
 
     if (ctx.redis && ctx.redis.isReady()) {
-      await saveBinaryToRedisHelper(
+      const snapshotBytes = await saveBinaryToRedisHelper(
         ctx.redis,
         projectId,
         docId,
@@ -383,21 +353,26 @@ export async function executeFlushDocHelper(
         session.lastFlushedRev,
         ctx.redisSnapshotTtlSeconds,
       );
+      if (snapshotBytes > 0) {
+        session.baselineBinaryBytes = snapshotBytes;
+        session.approxEncodedBytes = 0;
+      }
+    } else if ((session.approxEncodedBytes ?? 0) > 65_536) {
+      session.baselineBinaryBytes = Y.encodeStateAsUpdateV2(session.doc).byteLength;
+      session.approxEncodedBytes = 0;
     }
 
     if (ctx.server) {
-      ctx.server
-        .to(PAGES_ROOMS.doc(projectId, docId))
-        .emit(PAGES_EVENTS.DOC_PERSISTED, {
-          spaceId: projectId,
-          docId,
-          rev: session.lastFlushedRev,
-          version: session.currentVersion,
-          savedAt: new Date().toISOString(),
-        });
+      ctx.server.to(PAGES_ROOMS.doc(projectId, docId)).emit(PAGES_EVENTS.DOC_PERSISTED, {
+        spaceId: projectId,
+        docId,
+        rev: session.lastFlushedRev,
+        version: session.currentVersion,
+        savedAt: new Date().toISOString(),
+      });
     }
 
-    if (convergedOnConflict || session.yText.toString() === flushedText) {
+    if (convergedOnConflict || session.yText.toJSON() === flushedText) {
       session.firstUnflushedAt = undefined;
     } else {
       session.firstUnflushedAt = session.firstUnflushedAt ?? Date.now();
@@ -410,19 +385,12 @@ export async function executeFlushDocHelper(
       }
     }
   } catch (err: unknown) {
-    const isMissing =
-      err instanceof DocNotFoundError ||
-      (err as { name?: string })?.name === 'DocNotFoundError';
-    if (isMissing) {
-      ctx.logger.warn(
-        `Stopping flush retries for deleted/missing Y.Doc (projectId=${projectId}, docId=${docId}): ${(err as Error)?.message}`,
+    if (err instanceof DocNotFoundError || hasErrorName(err, 'DocNotFoundError')) {
+      await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId).catch(
+        (delErr: unknown) => {
+          void delErr;
+        },
       );
-      await deleteRedisSnapshotHelper(
-        ctx.redis,
-        ctx.logger,
-        projectId,
-        docId,
-      ).catch(() => {});
       removeActiveDocSessionHelper(
         ctx.activeDocs,
         ctx.projectDocKeys,
@@ -432,15 +400,12 @@ export async function executeFlushDocHelper(
       );
       return;
     }
-    const isOccConflict =
-      Boolean(err) &&
-      typeof err === 'object' &&
-      (err as { name?: string }).name === 'DocModifiedError';
+    const isOccConflict = hasErrorName(err, 'DocModifiedError');
     session.firstUnflushedAt = flushedTimestamp ?? Date.now();
     session.currentVersion = undefined;
     ctx.logger.error(
-      `Y.Doc flush failed (projectId=${projectId}, docId=${docId}, reason=${isOccConflict ? 'occ_conflict' : 'db_write_failure'}, expectedRev=${session.lastFlushedRev ?? 'none'}): ${(err as Error)?.message}`,
-      (err as Error)?.stack,
+      `Y.Doc flush failed (projectId=${projectId}, docId=${docId}, reason=${isOccConflict ? 'occ_conflict' : 'db_write_failure'}, expectedRev=${session.lastFlushedRev ?? 'none'}): ${formatErr(err)}`,
+      err instanceof Error ? err.stack : undefined,
     );
     if (!session.flushTimeout) {
       session.flushTimeout = setTimeout(
@@ -458,12 +423,14 @@ export async function evictDocHelper(
   ctx: YjsPersistenceContext,
   projectId: string,
   docId: string,
-  options?: { skipFlush?: boolean },
+  options?: { skipFlush?: boolean; compactionThresholdBytes?: number },
 ): Promise<void> {
   const key = yjsDocKey(projectId, docId);
   const inFlight = ctx.inFlightFlushes.get(key);
   if (inFlight) {
-    await inFlight.catch(() => {});
+    await inFlight.catch((err: unknown) => {
+      void err;
+    });
   }
 
   const session = ctx.activeDocs.get(key);
@@ -476,31 +443,17 @@ export async function evictDocHelper(
 
   if (options?.skipFlush) {
     await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId);
-    const payload: Omit<YjsClusterRelayMessage, 'instanceId'> = {
-      type: 'evict',
-      projectId,
-      docId,
-    };
-    publishClusterRelayHelper(
-      ctx.redis,
-      ctx.logger,
-      ctx.instanceId,
-      payload,
-      ctx.pubSub,
-    );
+    const payload: YjsClusterRelayCommand = { type: 'evict', projectId, docId };
+    publishClusterRelayHelper(ctx.redis, ctx.logger, ctx.instanceId, payload, ctx.pubSub);
   } else {
     try {
       await ctx.flushDoc(projectId, docId);
     } catch (err: unknown) {
       ctx.logger.warn(
-        `Flush failed during Y.Doc eviction (projectId=${projectId}, docId=${docId}, error=${(err as Error)?.message})`,
+        `Flush failed during Y.Doc eviction (projectId=${projectId}, docId=${docId}, error=${formatErr(err)})`,
       );
     }
-    if (
-      session.firstUnflushedAt !== undefined &&
-      ctx.redis &&
-      ctx.redis.isReady()
-    ) {
+    if (session.firstUnflushedAt !== undefined && ctx.redis && ctx.redis.isReady()) {
       await saveBinaryToRedisHelper(
         ctx.redis,
         projectId,
@@ -510,17 +463,19 @@ export async function evictDocHelper(
         ctx.redisSnapshotTtlSeconds,
       ).catch((err: unknown) => {
         ctx.logger.warn(
-          `Fallback Redis snapshot failed during Y.Doc eviction (projectId=${projectId}, docId=${docId}, error=${(err as Error)?.message})`,
+          `Fallback Redis snapshot failed during Y.Doc eviction (projectId=${projectId}, docId=${docId}, error=${formatErr(err)})`,
         );
       });
+    } else {
+      await compactColdDocSnapshotIfNeeded(
+        ctx,
+        projectId,
+        docId,
+        session,
+        options?.compactionThresholdBytes,
+      );
     }
   }
-  removeActiveDocSessionHelper(
-    ctx.activeDocs,
-    ctx.projectDocKeys,
-    projectId,
-    key,
-    session,
-  );
+  removeActiveDocSessionHelper(ctx.activeDocs, ctx.projectDocKeys, projectId, key, session);
   ctx.logger.debug(`Evicted inactive Y.Doc: ${key}`);
 }

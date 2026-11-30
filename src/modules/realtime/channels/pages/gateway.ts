@@ -21,7 +21,10 @@ import { Server, Socket } from 'socket.io';
 
 import { REALTIME_NAMESPACES, createWsCorsOptions } from '../../core/config';
 import { WsAuthService, createWsConnectionMiddleware } from '../../core/auth';
-import { WsAllExceptionsFilter } from '../../core/errors';
+import {
+  RealtimeException,
+  WsAllExceptionsFilter,
+} from '../../core/errors';
 import { WsRateLimiter } from '../../core/rate-limit';
 import { emitToLocalRoom } from '../../core/rooms';
 import { PAGES_EVENTS, PAGES_ROOMS } from './config';
@@ -219,7 +222,7 @@ export class PagesGateway
   @WsAccess('read')
   @SubscribeMessage(PAGES_EVENTS.YJS_SYNC_STEP_1)
   public async handleSyncStep1(
-    @ConnectedSocket() client: Socket,
+    @ConnectedSocket() _client: Socket,
     @MessageBody() dto: DocSyncDto,
   ) {
     if (!this.yjs) return { success: false, error: 'YjsService unavailable' };
@@ -230,9 +233,13 @@ export class PagesGateway
         dto.data as Uint8Array,
       );
       return { success: true, data: reply };
-    } catch (err) {
-      this.logger.warn(`Yjs SyncStep1 error: ${String(err)}`);
-      return { success: false, error: (err as Error)?.message || String(err) };
+    } catch (err: unknown) {
+      if (err instanceof RealtimeException) {
+        throw err;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Yjs SyncStep1 error: ${message}`);
+      return { success: false, error: message };
     }
   }
 
@@ -244,16 +251,33 @@ export class PagesGateway
   ) {
     if (!this.yjs) return { success: false };
     try {
-      await this.yjs.handleSyncStep2(
+      const updateFrame = await this.yjs.handleSyncStep2(
         dto.spaceId,
         dto.docId,
         dto.data as Uint8Array,
         client.id,
       );
+      if (updateFrame && updateFrame.length > 0) {
+        this.broadcastToDoc(
+          dto.spaceId,
+          dto.docId,
+          PAGES_EVENTS.YJS_SYNC_UPDATE,
+          {
+            spaceId: dto.spaceId,
+            docId: dto.docId,
+            data: updateFrame,
+          },
+          client.id,
+        );
+      }
       return { success: true };
-    } catch (err) {
-      this.logger.warn(`Yjs SyncStep2 error: ${String(err)}`);
-      return { success: false, error: (err as Error)?.message || String(err) };
+    } catch (err: unknown) {
+      if (err instanceof RealtimeException) {
+        throw err;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Yjs SyncStep2 error: ${message}`);
+      return { success: false, error: message };
     }
   }
 
@@ -286,9 +310,13 @@ export class PagesGateway
         );
       }
       return { success: true };
-    } catch (err) {
-      this.logger.warn(`Yjs SyncUpdate error: ${String(err)}`);
-      return { success: false, error: (err as Error)?.message || String(err) };
+    } catch (err: unknown) {
+      if (err instanceof RealtimeException) {
+        throw err;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Yjs SyncUpdate error: ${message}`);
+      return { success: false, error: message };
     }
   }
 

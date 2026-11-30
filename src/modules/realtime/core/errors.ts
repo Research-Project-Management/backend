@@ -36,6 +36,7 @@ export class RealtimeException extends WsException {
       retryable,
     };
     super(payload);
+    this.message = message;
     this.name = code;
     this.code = code;
     this.retryable = retryable;
@@ -93,9 +94,44 @@ export class RealtimeServiceUnavailableException extends RealtimeException {
   }
 }
 
+type WsAckCallback = (response: WsErrorPayload) => void;
+
+function isWsAckCallback(
+  candidate: unknown,
+  client: Socket | undefined,
+): candidate is WsAckCallback {
+  return candidate !== client && typeof candidate === 'function';
+}
+
 @Catch()
 export class WsAllExceptionsFilter extends BaseWsExceptionFilter {
   private readonly logger = new Logger(WsAllExceptionsFilter.name);
+
+  private extractAckCallback(
+    host: ArgumentsHost,
+    client: Socket | undefined,
+  ): WsAckCallback | null {
+    if (typeof host.getArgs === 'function') {
+      const args = host.getArgs();
+      if (Array.isArray(args)) {
+        for (let i = args.length - 1; i >= 0; i--) {
+          const candidate: unknown = args[i];
+          if (isWsAckCallback(candidate, client)) {
+            return candidate;
+          }
+        }
+      }
+    }
+    if (typeof host.getArgByIndex === 'function') {
+      for (const idx of [2, 3, 1]) {
+        const candidate: unknown = host.getArgByIndex(idx);
+        if (isWsAckCallback(candidate, client)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
 
   override catch(exception: unknown, host: ArgumentsHost) {
     const client = host.switchToWs().getClient<Socket>();
@@ -165,6 +201,16 @@ export class WsAllExceptionsFilter extends BaseWsExceptionFilter {
         code: 'SERVICE_UNAVAILABLE',
         retryable: true,
       };
+    }
+
+    const ack = this.extractAckCallback(host, client);
+    if (ack) {
+      ack({
+        success: false,
+        error: payload.error,
+        code: payload.code,
+        retryable: payload.retryable,
+      });
     }
 
     if (client && typeof client.emit === 'function') {

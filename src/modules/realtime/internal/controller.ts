@@ -8,16 +8,36 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { LiveCollaborationPort } from '@/modules/pages/core/ports/live-collaboration.port';
+import {
+  type ExternalTextSyncPolicy,
+  LiveCollaborationPort,
+} from '@/modules/pages/core/ports/live-collaboration.port';
+import { assertNever } from '../channels/pages/yjs/util';
 import { REALTIME_NAMESPACES } from '../core/config';
 import { RealtimeFacade } from '../realtime.facade';
 import { RealtimeInternalAuthGuard } from './auth';
 import {
   ApplyExternalTextInternalDto,
   EvictDocInternalDto,
+  type ExternalTextSyncPolicyDto,
   FlushDocsInternalDto,
   PresenceQueryInternalDto,
+  ResolveRelativeRangeInternalDto,
+  ResolveRelativeRangesBatchInternalDto,
 } from './dto';
+
+function toDomainSyncPolicy(
+  dto: ExternalTextSyncPolicyDto,
+): ExternalTextSyncPolicy {
+  switch (dto.mode) {
+    case 'rebase':
+      return { mode: 'rebase', baseText: dto.baseText ?? '' };
+    case 'overwrite':
+      return { mode: 'overwrite', reason: dto.reason ?? 'rest-force' };
+    default:
+      return assertNever(dto.mode);
+  }
+}
 
 @Controller()
 export class RealtimeControlController {
@@ -54,8 +74,46 @@ export class RealtimeControlController {
       dto.projectId,
       dto.docId,
       dto.text,
+      toDomainSyncPolicy(dto.policy),
     );
     return { active };
+  }
+
+  @UseGuards(RealtimeInternalAuthGuard)
+  @Post('internal/realtime/resolve-range')
+  @HttpCode(HttpStatus.OK)
+  public async resolveRelativeRange(
+    @Body() dto: ResolveRelativeRangeInternalDto,
+  ) {
+    const anchorStart = new Uint8Array(
+      Buffer.from(dto.anchorStartBase64, 'base64'),
+    );
+    const anchorEnd = dto.anchorEndBase64
+      ? new Uint8Array(Buffer.from(dto.anchorEndBase64, 'base64'))
+      : null;
+    const range = await this.liveCollab.resolveRelativeRange(
+      dto.projectId,
+      dto.docId,
+      anchorStart,
+      anchorEnd,
+      dto.targetText,
+    );
+    return { range };
+  }
+
+  @UseGuards(RealtimeInternalAuthGuard)
+  @Post('internal/realtime/resolve-ranges-batch')
+  @HttpCode(HttpStatus.OK)
+  public async resolveRelativeRangesBatch(
+    @Body() dto: ResolveRelativeRangesBatchInternalDto,
+  ) {
+    const map = await this.liveCollab.resolveRelativeRangesBatch(
+      dto.projectId,
+      dto.docId,
+      dto.items ?? [],
+      dto.targetText,
+    );
+    return { ranges: Object.fromEntries(map.entries()) };
   }
 
   @UseGuards(RealtimeInternalAuthGuard)

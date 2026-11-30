@@ -78,6 +78,27 @@ export class PresenceMapper {
   }
 }
 
+const REDIS_MGET_CHUNK_SIZE = 500;
+
+async function mgetChunked(
+  client: { mget: (keys: string[]) => Promise<Array<string | null>> },
+  keys: readonly string[],
+): Promise<Array<string | null>> {
+  if (keys.length === 0) return [];
+  if (keys.length <= REDIS_MGET_CHUNK_SIZE) {
+    return client.mget(keys as string[]);
+  }
+  const combined: Array<string | null> = [];
+  for (let offset = 0; offset < keys.length; offset += REDIS_MGET_CHUNK_SIZE) {
+    const chunk = keys.slice(offset, offset + REDIS_MGET_CHUNK_SIZE);
+    const part = await client.mget(chunk);
+    for (let j = 0; j < part.length; j++) {
+      combined.push(part[j] ?? null);
+    }
+  }
+  return combined;
+}
+
 @Injectable()
 export class RoomPresenceStore {
   private readonly logger = new Logger(RoomPresenceStore.name);
@@ -236,7 +257,7 @@ export class RoomPresenceStore {
         const keys = socketIds.map((sId: string) =>
           PAGES_REDIS_KEYS.presence(sId),
         );
-        const rawSessions = await client.mget(...keys);
+        const rawSessions = await mgetChunked(client, keys);
 
         const results: UserPresence[] = [];
         const staleSockets: string[] = [];
@@ -248,7 +269,8 @@ export class RoomPresenceStore {
           if (raw) {
             try {
               results.push(JSON.parse(raw) as UserPresence);
-            } catch {
+            } catch (err: unknown) {
+              void err;
               staleSockets.push(socketId);
             }
           } else {
@@ -257,11 +279,13 @@ export class RoomPresenceStore {
         }
 
         if (staleSockets.length > 0) {
-          await client.srem(projectKey, ...staleSockets).catch((err) => {
-            this.logger.warn(
-              `Redis srem stale project sockets error: ${String(err)}`,
-            );
-          });
+          for (let offset = 0; offset < staleSockets.length; offset += REDIS_MGET_CHUNK_SIZE) {
+            await client
+              .srem(projectKey, staleSockets.slice(offset, offset + REDIS_MGET_CHUNK_SIZE))
+              .catch((err: unknown) => {
+                this.logger.warn(`Redis srem stale project sockets error: ${String(err)}`);
+              });
+          }
         }
 
         return results;
@@ -386,7 +410,7 @@ export class RoomPresenceStore {
         const keys = socketIds.map((sId: string) =>
           PAGES_REDIS_KEYS.presence(sId),
         );
-        const rawSessions = await client.mget(...keys);
+        const rawSessions = await mgetChunked(client, keys);
 
         const results: UserPresence[] = [];
         const staleSockets: string[] = [];
@@ -398,7 +422,8 @@ export class RoomPresenceStore {
           if (raw) {
             try {
               results.push(JSON.parse(raw) as UserPresence);
-            } catch {
+            } catch (err: unknown) {
+              void err;
               staleSockets.push(socketId);
             }
           } else {
@@ -407,11 +432,13 @@ export class RoomPresenceStore {
         }
 
         if (staleSockets.length > 0) {
-          await client.srem(docKey, ...staleSockets).catch((err) => {
-            this.logger.warn(
-              `Redis srem stale doc sockets error: ${String(err)}`,
-            );
-          });
+          for (let offset = 0; offset < staleSockets.length; offset += REDIS_MGET_CHUNK_SIZE) {
+            await client
+              .srem(docKey, staleSockets.slice(offset, offset + REDIS_MGET_CHUNK_SIZE))
+              .catch((err: unknown) => {
+                this.logger.warn(`Redis srem stale doc sockets error: ${String(err)}`);
+              });
+          }
         }
 
         return results;

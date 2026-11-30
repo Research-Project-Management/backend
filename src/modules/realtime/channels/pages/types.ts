@@ -1,4 +1,5 @@
 import type * as Y from 'yjs';
+import type { ExternalTextSyncPolicy } from '@/modules/pages/core/ports/live-collaboration.port';
 
 export type WsAccessLevel = 'member' | 'read' | 'write' | 'none';
 
@@ -54,14 +55,31 @@ export interface SyncMessageResult {
   msgType?: number;
 }
 
-export interface YjsClusterRelayMessage {
-  instanceId: string;
-  type: 'yjs-update' | 'external-text' | 'evict';
-  projectId: string;
-  docId: string;
-  updateBase64?: string;
-  text?: string;
-}
+export type YjsClusterRelayCommand =
+  | {
+      readonly type: 'yjs-update';
+      readonly projectId: string;
+      readonly docId: string;
+      readonly updateBase64: string;
+    }
+  | {
+      readonly type: 'external-text';
+      readonly projectId: string;
+      readonly docId: string;
+      readonly text: string;
+      readonly policy: ExternalTextSyncPolicy;
+      readonly rev?: number;
+      readonly version?: number;
+    }
+  | {
+      readonly type: 'evict';
+      readonly projectId: string;
+      readonly docId: string;
+    };
+
+export type YjsClusterRelayMessage = YjsClusterRelayCommand & {
+  readonly instanceId: string;
+};
 
 export function yjsDocKey(projectId: string, docId: string): string {
   return `${projectId}:${docId}`;

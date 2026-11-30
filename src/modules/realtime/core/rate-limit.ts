@@ -33,8 +33,36 @@ interface SocketRateState {
 export class WsRateLimiter {
   private readonly logger = new Logger(WsRateLimiter.name);
   private readonly socketStates = new Map<string, SocketRateState>();
+  private lastBucketPruneAt = 0;
 
   constructor(@Optional() private readonly config?: RealtimeConfigService) {}
+
+  private pruneStaleHeadSockets(
+    now: number,
+    staleCutoff: number,
+    maxTrackedSockets: number,
+  ): void {
+    const maxHeadSteps = 4;
+    let steps = 0;
+    while (steps < maxHeadSteps && this.socketStates.size > 0) {
+      const head = this.socketStates.entries().next().value;
+      if (!head) break;
+      const [oldestKey, oldestState] = head;
+      if (oldestState.lastActive < staleCutoff) {
+        this.socketStates.delete(oldestKey);
+        steps++;
+      } else {
+        break;
+      }
+    }
+    if (maxTrackedSockets > 0) {
+      while (this.socketStates.size >= maxTrackedSockets) {
+        const oldestKey = this.socketStates.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.socketStates.delete(oldestKey);
+      }
+    }
+  }
 
   public consumeOrThrow(
     client: Socket,
@@ -69,35 +97,36 @@ export class WsRateLimiter {
 
     const { budgetPerSec, burst } = budgetConfig;
     const now = Date.now();
+    const staleCutoff = now - staleSocketTtlMs;
     let state = this.socketStates.get(client.id);
 
-    if (!state) {
-      if (this.socketStates.size >= maxTrackedSockets) {
-        const staleCutoff = now - staleSocketTtlMs;
-        for (const [k, s] of this.socketStates) {
-          if (s.lastActive < staleCutoff) {
-            this.socketStates.delete(k);
-          }
-        }
-        // Hard-cap safety net under connection flood when no entries are stale yet
-        while (this.socketStates.size >= maxTrackedSockets) {
-          const oldestKey = this.socketStates.keys().next().value;
-          if (oldestKey === undefined) break;
-          this.socketStates.delete(oldestKey);
-        }
+    if (state) {
+      this.socketStates.delete(client.id);
+      if (now - this.lastBucketPruneAt >= 5_000) {
+        this.lastBucketPruneAt = now;
+        this.pruneStaleHeadSockets(now, staleCutoff, maxTrackedSockets + 1);
       }
+    } else {
+      this.pruneStaleHeadSockets(now, staleCutoff, maxTrackedSockets);
       state = {
         buckets: new Map<string, BucketState>(),
         consecutiveThrottledWindows: 0,
         lastThrottledWindow: 0,
         lastActive: now,
       };
-      this.socketStates.set(client.id, state);
     }
 
     state.lastActive = now;
+    this.socketStates.set(client.id, state);
+
     let bucket = state.buckets.get(bucketKey);
     if (!bucket) {
+      if (state.buckets.size >= 16) {
+        const oldestBucketKey = state.buckets.keys().next().value;
+        if (oldestBucketKey !== undefined) {
+          state.buckets.delete(oldestBucketKey);
+        }
+      }
       bucket = {
         tokens: burst,
         lastRefill: now,

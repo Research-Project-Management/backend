@@ -513,7 +513,10 @@ describe('Realtime Platform & Standalone Service Seam', () => {
       );
 
       expect(
-        await adapter.applyExternalText('sp-1', 'doc-1', 'updated text'),
+        await adapter.applyExternalText('sp-1', 'doc-1', 'updated text', {
+          mode: 'overwrite',
+          reason: 'rest-force',
+        }),
       ).toBe(true);
       expect(toDoc).toHaveBeenCalledWith(PAGES_ROOMS.doc('sp-1', 'doc-1'));
       expect(emitDoc).toHaveBeenCalledWith(PAGES_EVENTS.YJS_SYNC_UPDATE, {
@@ -628,6 +631,12 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         })
         .mockResolvedValueOnce({
           ok: true,
+          json: async () => ({
+            range: { startLine: 4, startCol: 2, endLine: 4, endCol: 9 },
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
           json: async () => ({ evicted: true }),
         })
         .mockResolvedValueOnce({
@@ -660,14 +669,24 @@ describe('Realtime Platform & Standalone Service Seam', () => {
       expect(
         await remoteCollab.flushDocs('proj-1', ['doc-1', 'doc-2']),
       ).toEqual(['doc-1', 'doc-2']);
-      expect(await remoteCollab.applyExternalText('proj-1', 'doc-1', '')).toBe(
-        true,
-      );
+      expect(
+        await remoteCollab.applyExternalText('proj-1', 'doc-1', '', {
+          mode: 'rebase',
+          baseText: 'prior',
+        }),
+      ).toBe(true);
+      expect(
+        await remoteCollab.resolveRelativeRange(
+          'proj-1',
+          'doc-1',
+          new Uint8Array([1, 2, 3]),
+        ),
+      ).toEqual({ startLine: 4, startCol: 2, endLine: 4, endCol: 9 });
       await remoteCollab.evictDoc('proj-1', 'doc-1');
 
       const presence = await remoteCollab.getPresence('proj-1', 'doc-1');
       expect(presence[0].userId).toBe('user-1');
-      const getCallArgs = fetchFn.mock.calls[3] as [
+      const getCallArgs = fetchFn.mock.calls[4] as [
         string,
         { headers: Record<string, string> },
       ];
@@ -818,10 +837,28 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         method: 'POST',
         url: '/internal/realtime/apply-text',
         headers: { [REALTIME_INTERNAL_KEY_HEADER]: derivedKey },
-        payload: { projectId: 'proj-1', docId: 'doc-1', text: '' },
+        payload: {
+          projectId: 'proj-1',
+          docId: 'doc-1',
+          text: '',
+          policy: { mode: 'overwrite', reason: 'rest-force' },
+        },
       });
       expect(emptyTextRes.statusCode).toBe(200);
       expect(JSON.parse(emptyTextRes.body)).toEqual({ active: false });
+
+      const resolveRangeRes = await app.inject({
+        method: 'POST',
+        url: '/internal/realtime/resolve-range',
+        headers: { [REALTIME_INTERNAL_KEY_HEADER]: derivedKey },
+        payload: {
+          projectId: 'proj-1',
+          docId: 'doc-1',
+          anchorStartBase64: Buffer.from([1, 2, 3]).toString('base64'),
+        },
+      });
+      expect(resolveRangeRes.statusCode).toBe(200);
+      expect(JSON.parse(resolveRangeRes.body)).toEqual({ range: null });
 
       const apiRouteRes = await app.inject({
         method: 'GET',

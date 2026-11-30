@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { AccessService, Role, Permission } from '@/modules/project/access';
+import { AccessService, Role, Permission } from '@/modules/project/project/access';
 import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
 import { PrismaService, isUuid } from '@/core';
 import { RealtimeServiceUnavailableException } from '../../core/errors';
@@ -21,6 +21,7 @@ export interface RealtimeProjectAccess {
 }
 
 interface CachedAccessEntry {
+  projectId: string;
   access: RealtimeProjectAccess;
   expiresAt: number;
 }
@@ -29,6 +30,7 @@ interface CachedAccessEntry {
 export class RealtimeAccessService {
   private readonly logger = new Logger(RealtimeAccessService.name);
   private readonly cache = new Map<string, CachedAccessEntry>();
+  private readonly keysByProject = new Map<string, Set<string>>();
 
   constructor(
     private readonly accessService: AccessService,
@@ -37,7 +39,22 @@ export class RealtimeAccessService {
     @Optional() private readonly docstoreService?: DocstoreService,
   ) {}
 
+  private deleteCacheKey(key: string): void {
+    const existing = this.cache.get(key);
+    this.cache.delete(key);
+    if (existing) {
+      const set = this.keysByProject.get(existing.projectId);
+      if (set) {
+        set.delete(key);
+        if (set.size === 0) {
+          this.keysByProject.delete(existing.projectId);
+        }
+      }
+    }
+  }
+
   private setCacheEntry(
+    projectId: string,
     key: string,
     access: RealtimeProjectAccess,
     now: number,
@@ -50,23 +67,27 @@ export class RealtimeAccessService {
       accessCfg?.cacheTtlSeconds ??
       PAGES_REALTIME_DEFAULTS.access.cacheTtlSeconds;
 
-    if (!this.cache.has(key) && this.cache.size >= maxEntries) {
-      for (const [k, entry] of this.cache) {
-        if (entry.expiresAt <= now) {
-          this.cache.delete(k);
-        }
-      }
-      if (this.cache.size >= maxEntries) {
+    if (this.cache.has(key)) {
+      this.deleteCacheKey(key);
+    } else if (maxEntries > 0) {
+      while (this.cache.size >= maxEntries) {
         const oldestKey = this.cache.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.cache.delete(oldestKey);
-        }
+        if (oldestKey === undefined) break;
+        this.deleteCacheKey(oldestKey);
       }
     }
+
     this.cache.set(key, {
+      projectId,
       access,
       expiresAt: now + ttlSeconds * 1000,
     });
+    let set = this.keysByProject.get(projectId);
+    if (!set) {
+      set = new Set<string>();
+      this.keysByProject.set(projectId, set);
+    }
+    set.add(key);
   }
 
   private getCacheKey(projectId: string, userId: string): string {
@@ -75,15 +96,15 @@ export class RealtimeAccessService {
 
   public evictCache(projectId: string, userId?: string): void {
     if (userId) {
-      this.cache.delete(this.getCacheKey(projectId, userId));
-    } else {
-      const prefix = `${projectId}:`;
-      for (const key of this.cache.keys()) {
-        if (key.startsWith(prefix)) {
-          this.cache.delete(key);
-        }
-      }
+      this.deleteCacheKey(this.getCacheKey(projectId, userId));
+      return;
     }
+    const projectKeys = this.keysByProject.get(projectId);
+    if (!projectKeys) return;
+    for (const key of projectKeys) {
+      this.cache.delete(key);
+    }
+    this.keysByProject.delete(projectId);
   }
 
   public async getProjectAccess(
@@ -105,8 +126,13 @@ export class RealtimeAccessService {
     const cached = this.cache.get(cacheKey);
     const now = Date.now();
 
-    if (cached && cached.expiresAt > now) {
-      return cached.access;
+    if (cached) {
+      if (cached.expiresAt > now) {
+        this.cache.delete(cacheKey);
+        this.cache.set(cacheKey, cached);
+        return cached.access;
+      }
+      this.deleteCacheKey(cacheKey);
     }
 
     if (projectId.toLowerCase() === userId.toLowerCase()) {
@@ -117,7 +143,7 @@ export class RealtimeAccessService {
         role: Role.OWNER,
         decision: 'allowed',
       };
-      this.setCacheEntry(cacheKey, ownerResult, now);
+      this.setCacheEntry(projectId, cacheKey, ownerResult, now);
       return ownerResult;
     }
 
@@ -167,7 +193,7 @@ export class RealtimeAccessService {
             role: Role.OWNER,
             decision: 'allowed',
           };
-          this.setCacheEntry(cacheKey, ownerAccess, now);
+          this.setCacheEntry(projectId, cacheKey, ownerAccess, now);
           return ownerAccess;
         };
 
@@ -225,7 +251,7 @@ export class RealtimeAccessService {
               pageDoc.spaceId,
               userId,
             );
-            this.setCacheEntry(cacheKey, parentAccess, now);
+            this.setCacheEntry(projectId, cacheKey, parentAccess, now);
             return parentAccess;
           }
         }
@@ -238,7 +264,7 @@ export class RealtimeAccessService {
           role: 'none',
           decision: 'denied',
         };
-        this.setCacheEntry(cacheKey, deniedResult, now);
+        this.setCacheEntry(projectId, cacheKey, deniedResult, now);
         return deniedResult;
       }
 
@@ -258,7 +284,7 @@ export class RealtimeAccessService {
         decision: 'allowed',
       };
 
-      this.setCacheEntry(cacheKey, accessResult, now);
+      this.setCacheEntry(projectId, cacheKey, accessResult, now);
       return accessResult;
     } catch (err: unknown) {
       this.logger.error(

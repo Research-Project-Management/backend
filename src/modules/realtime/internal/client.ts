@@ -1,7 +1,13 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { resolveServiceUrl } from '@/core/utils/public-urls';
-import type { LivePresenceUser } from '@/modules/pages/core/ports/live-collaboration.port';
+import type {
+  ExternalTextSyncPolicy,
+  LivePresenceUser,
+  RelativeRangeBatchItem,
+  ResolvedLineColRange,
+  ResolvedRelativeRange,
+} from '@/modules/pages/core/ports/live-collaboration.port';
 import {
   REALTIME_INTERNAL_KEY_HEADER,
   resolveRealtimeInternalKey,
@@ -100,6 +106,7 @@ export class RealtimeControlClient {
     projectId: string,
     docId: string,
     text: string,
+    policy: ExternalTextSyncPolicy,
   ): Promise<boolean> {
     if (!this.remoteEnabled || !projectId || !docId) {
       return false;
@@ -109,7 +116,12 @@ export class RealtimeControlClient {
       const data = await this.request<{ active?: boolean }>(
         'POST',
         '/internal/realtime/apply-text',
-        { projectId, docId, text },
+        {
+          projectId,
+          docId,
+          text,
+          policy,
+        },
         this.timeoutMs,
       );
       return Boolean(data?.active);
@@ -118,6 +130,119 @@ export class RealtimeControlClient {
         `Realtime remote applyExternalText failed for ${projectId}:${docId}: ${this.errorMessage(err)}`,
       );
       return false;
+    }
+  }
+
+  public async resolveRelativeRange(
+    projectId: string,
+    docId: string,
+    anchorStart: Uint8Array,
+    anchorEnd?: Uint8Array | null,
+    targetText?: string,
+  ): Promise<ResolvedRelativeRange | null> {
+    if (
+      !this.remoteEnabled ||
+      !projectId ||
+      !docId ||
+      !anchorStart ||
+      anchorStart.byteLength === 0
+    ) {
+      return null;
+    }
+
+    try {
+      const data = await this.request<{
+        range?: ResolvedRelativeRange | null;
+      }>(
+        'POST',
+        '/internal/realtime/resolve-range',
+        {
+          projectId,
+          docId,
+          anchorStartBase64: Buffer.from(anchorStart).toString('base64'),
+          ...(anchorEnd && anchorEnd.byteLength > 0
+            ? { anchorEndBase64: Buffer.from(anchorEnd).toString('base64') }
+            : {}),
+          ...(targetText !== undefined ? { targetText } : {}),
+        },
+        this.timeoutMs,
+      );
+      return data?.range ?? null;
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Realtime remote resolveRelativeRange failed for ${projectId}:${docId}: ${this.errorMessage(err)}`,
+      );
+      return null;
+    }
+  }
+
+  public async resolveRelativeRangesBatch(
+    projectId: string,
+    docId: string,
+    items: ReadonlyArray<RelativeRangeBatchItem>,
+    targetText?: string,
+  ): Promise<Map<string, ResolvedLineColRange>> {
+    const result = new Map<string, ResolvedLineColRange>();
+    if (!this.remoteEnabled || !projectId || !docId || items.length === 0) {
+      return result;
+    }
+
+    const serializedItems = items
+      .map((item) => {
+        const startBase64 =
+          item.startAnchorBase64 ||
+          (item.anchorStart && item.anchorStart.byteLength > 0
+            ? Buffer.from(item.anchorStart).toString('base64')
+            : '');
+        if (!startBase64) return null;
+        const endBase64 =
+          item.endAnchorBase64 ||
+          (item.anchorEnd && item.anchorEnd.byteLength > 0
+            ? Buffer.from(item.anchorEnd).toString('base64')
+            : '');
+        return {
+          id: item.id,
+          startAnchorBase64: startBase64,
+          ...(endBase64 ? { endAnchorBase64: endBase64 } : {}),
+        };
+      })
+      .filter(
+        (
+          entry,
+        ): entry is {
+          id: string;
+          startAnchorBase64: string;
+          endAnchorBase64?: string;
+        } => entry !== null,
+      );
+
+    if (serializedItems.length === 0) return result;
+
+    try {
+      const data = await this.request<{
+        ranges?: Record<string, ResolvedLineColRange | null | undefined>;
+      }>(
+        'POST',
+        '/internal/realtime/resolve-ranges-batch',
+        {
+          projectId,
+          docId,
+          items: serializedItems,
+          ...(targetText !== undefined ? { targetText } : {}),
+        },
+        this.timeoutMs,
+      );
+      if (data?.ranges && typeof data.ranges === 'object') {
+        for (const [id, range] of Object.entries(data.ranges)) {
+          if (range) result.set(id, range);
+        }
+      }
+      return result;
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Realtime remote resolveRelativeRangesBatch failed for ${projectId}:${docId}: ${this.errorMessage(err)}`,
+      );
+      return result;
     }
   }
 

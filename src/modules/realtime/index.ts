@@ -113,6 +113,10 @@ export {
   type WsAccessLevel,
 } from './channels/pages/guard';
 export { YjsUpdateValidator } from './channels/pages/yjs/sync';
+export {
+  LineOffsetsIndex,
+  DiffOffsetMapper,
+} from './channels/pages/yjs/line-offsets.index';
 
 // Channel 2: /chat (Messaging)
 export { RealtimeChatChannelModule } from './channels/chat/module';

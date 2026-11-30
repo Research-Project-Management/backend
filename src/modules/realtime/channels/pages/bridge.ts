@@ -7,12 +7,16 @@ import {
 } from '@nestjs/common';
 import type { DefaultEventsMap, RemoteSocket, Server } from 'socket.io';
 import {
+  type ExternalTextSyncPolicy,
   LiveCollaborationPort,
   LivePresenceUser,
+  type RelativeRangeBatchItem,
+  type ResolvedLineColRange,
+  type ResolvedRelativeRange,
 } from '@/modules/pages/core/ports/live-collaboration.port';
 import { RealtimeEventBus } from '../../core/bus';
 import { PAGES_EVENTS, PAGES_ROOMS } from './config';
-import type { ClientSocketData } from './types';
+import type { ClientSocketData, CursorPosition } from './types';
 import { PresenceMapper, RoomPresenceStore } from './presence';
 import { PagesGateway } from './gateway';
 import { YjsService } from './yjs/engine';
@@ -39,6 +43,17 @@ export interface MemberUpdatedPayload {
 
 type ManagedSocket = RemoteSocket<DefaultEventsMap, ClientSocketData>;
 
+function toCursorRecord(
+  cursor: CursorPosition | null | undefined,
+): Record<string, unknown> | null {
+  if (!cursor) return null;
+  return {
+    row: cursor.row,
+    column: cursor.column,
+    ...(cursor.selection !== undefined ? { selection: cursor.selection } : {}),
+  };
+}
+
 @Injectable()
 export class LiveCollaborationAdapter extends LiveCollaborationPort {
   private readonly logger = new Logger(LiveCollaborationAdapter.name);
@@ -56,11 +71,13 @@ export class LiveCollaborationAdapter extends LiveCollaborationPort {
     projectId: string,
     docId: string,
     text: string,
+    policy: ExternalTextSyncPolicy,
   ): Promise<boolean> {
     const { active, frame } = await this.yjs.applyExternalTextAndSyncRedis(
       projectId,
       docId,
       text,
+      policy,
     );
     if (!active) return false;
     if (frame && this.gateway?.server) {
@@ -73,6 +90,47 @@ export class LiveCollaborationAdapter extends LiveCollaborationPort {
         });
     }
     return true;
+  }
+
+  async resolveRelativeRange(
+    projectId: string,
+    docId: string,
+    anchorStart: Uint8Array,
+    anchorEnd?: Uint8Array | null,
+    targetText?: string,
+  ): Promise<ResolvedRelativeRange | null> {
+    if (typeof this.yjs.resolveRelativeRange !== 'function') {
+      return null;
+    }
+    return await this.yjs.resolveRelativeRange(
+      projectId,
+      docId,
+      anchorStart,
+      anchorEnd,
+      targetText,
+    );
+  }
+
+  override async resolveRelativeRangesBatch(
+    projectId: string,
+    docId: string,
+    items: ReadonlyArray<RelativeRangeBatchItem>,
+    targetText?: string,
+  ): Promise<Map<string, ResolvedLineColRange>> {
+    if (typeof this.yjs.resolveRelativeRangesBatch === 'function') {
+      return await this.yjs.resolveRelativeRangesBatch(
+        projectId,
+        docId,
+        items,
+        targetText,
+      );
+    }
+    return await super.resolveRelativeRangesBatch(
+      projectId,
+      docId,
+      items,
+      targetText,
+    );
   }
 
   async getPresence(
@@ -90,7 +148,7 @@ export class LiveCollaborationAdapter extends LiveCollaborationPort {
       color: p.color ?? '#3B82F6',
       avatar: p.avatar ?? null,
       fileId: p.activeDocId ?? null,
-      cursor: p.cursor as unknown as Record<string, unknown> | null,
+      cursor: toCursorRecord(p.cursor),
       lastSeen: p.lastHeartbeat,
     }));
   }
@@ -142,7 +200,7 @@ export class LiveCollaborationAdapter extends LiveCollaborationPort {
             socket.leave(room);
             await this.rooms
               .leaveDocRoom(projectId, docId, socket.id)
-              .catch(() => {});
+              .catch(() => undefined);
           }
         } catch (err: unknown) {
           this.logger.warn(
@@ -239,8 +297,7 @@ export class AccessRevocationListener implements OnModuleInit, OnModuleDestroy {
     server: Server,
     spaceId: string,
   ): Promise<ManagedSocket[]> {
-    const localServer =
-      (server as unknown as { local?: Server }).local ?? server;
+    const localServer = server.local ?? server;
     const projectRoom = PAGES_ROOMS.project(spaceId);
     if (typeof localServer.in === 'function') {
       return (await localServer

@@ -1,21 +1,17 @@
-import {
-  Injectable,
-  Logger,
-  Optional,
-  OnModuleInit,
-  OnModuleDestroy,
-} from '@nestjs/common';
+import { Injectable, Logger, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import type { Server } from 'socket.io';
 import { randomUUID } from 'node:crypto';
-import * as Y from 'yjs';
-import { applyTextEditsAndCapture } from './util';
-import * as syncProtocol from 'y-protocols/sync';
-import * as encoding from 'lib0/encoding';
-
-import { RedisCacheService, RedisPubSubService, SystemResourceGovernor } from '@/core';
+import { PrismaService, RedisCacheService, RedisPubSubService, SystemResourceGovernor } from '@/core';
+import type {
+  ExternalTextSyncPolicy,
+  RelativeRangeBatchItem,
+  ResolvedLineColRange,
+  ResolvedRelativeRange,
+} from '@/modules/pages/core/ports/live-collaboration.port';
 import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
 import {
   PAGES_REALTIME_DEFAULTS,
+  PAGES_REDIS_KEYS,
   PagesRealtimeConfigService,
   type PagesYjsConfig,
 } from '../config';
@@ -23,14 +19,17 @@ import { YjsSyncProtocol, YjsUpdateValidator } from './sync';
 import {
   type ActiveDocSession,
   type SyncMessageResult,
+  type YjsClusterRelayCommand,
   type YjsClusterRelayMessage,
   yjsDocKey,
 } from '../types';
 import {
   type YjsRelaySubscriber,
+  applyRedisSnapshotHelper,
   deleteRedisSnapshotHelper,
   handleClusterRelayMessageHelper,
   initRedisClusterRelayHelper,
+  parseClusterRelayMessage,
   publishClusterRelayHelper,
   saveBinaryToRedisHelper,
 } from './cluster';
@@ -40,8 +39,24 @@ import {
   executeFlushDocHelper,
   hydrateOrInitYDocSessionHelper,
 } from './persistence';
+import {
+  type YjsSizeTrackedSession,
+  reconcileExternalTextOnSession,
+  resolveColdRedisRelativeRange,
+  resolveColdRedisRelativeRangesBatch,
+  resolveSessionRelativeRange,
+  resolveSessionRelativeRangesBatch,
+} from './util';
 
-export type { ActiveDocSession, SyncMessageResult, YjsClusterRelayMessage };
+export type {
+  ActiveDocSession,
+  SyncMessageResult,
+  YjsClusterRelayCommand,
+  YjsClusterRelayMessage,
+  YjsSizeTrackedSession,
+};
+
+const formatErr = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 @Injectable()
 export class YjsService implements OnModuleInit, OnModuleDestroy {
@@ -49,12 +64,9 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
   public readonly instanceId = randomUUID();
   private pubSubSubscriber: YjsRelaySubscriber | null = null;
 
-  private readonly activeDocs = new Map<string, ActiveDocSession>();
+  private readonly activeDocs = new Map<string, YjsSizeTrackedSession>();
   private readonly projectDocKeys = new Map<string, Set<string>>();
-  private readonly inFlightDocInits = new Map<
-    string,
-    Promise<ActiveDocSession>
-  >();
+  private readonly inFlightDocInits = new Map<string, Promise<YjsSizeTrackedSession>>();
   private readonly inFlightFlushes = new Map<string, Promise<void>>();
   private readonly yjsConfig: PagesYjsConfig;
   private sweepTimer: NodeJS.Timeout | null = null;
@@ -71,17 +83,14 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly config?: PagesRealtimeConfigService,
     @Optional() private readonly resourceGovernor?: SystemResourceGovernor,
     @Optional() private readonly pubSub?: RedisPubSubService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {
     this.yjsConfig = {
       ...PAGES_REALTIME_DEFAULTS.yjs,
       ...this.config?.getYjsConfig?.(),
     };
     this.validator = validator ?? new YjsUpdateValidator();
-    this.syncProtocol = new YjsSyncProtocol(
-      this.validator,
-      this.logger,
-      this.config,
-    );
+    this.syncProtocol = new YjsSyncProtocol(this.validator, this.logger, this.config);
     this.startIdleSweeper();
   }
 
@@ -92,6 +101,7 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
       redis: this.redis,
       pubSub: this.pubSub,
       docstoreService: this.docstoreService,
+      prisma: this.prisma,
       server: this.server,
       activeDocs: this.activeDocs,
       projectDocKeys: this.projectDocKeys,
@@ -101,8 +111,7 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
       flushLockTtlMs: this.yjsConfig.flushLockTtlMs,
       redisSnapshotTtlSeconds: this.yjsConfig.redisSnapshotTtlSeconds,
       flushDoc: (projectId, docId) => this.flushDoc(projectId, docId),
-      evictDoc: (projectId, docId, options) =>
-        this.evictDoc(projectId, docId, options),
+      evictDoc: (projectId, docId, options) => this.evictDoc(projectId, docId, options),
       onDocUpdated: (projectId, docId, session) =>
         this.handleDocUpdated(projectId, docId, session),
     };
@@ -114,10 +123,8 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
 
   private startIdleSweeper(): void {
     this.sweepTimer = setInterval(() => {
-      this.sweepIdleDocs().catch((err) => {
-        this.logger.warn(
-          `Error during Y.Doc idle sweep: ${(err as Error)?.message}`,
-        );
+      this.sweepIdleDocs().catch((err: unknown) => {
+        this.logger.warn(`Error during Y.Doc idle sweep: ${formatErr(err)}`);
       });
     }, this.yjsConfig.sweepIntervalMs);
     this.sweepTimer.unref?.();
@@ -135,19 +142,13 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
           baseIdleTtlMs: this.yjsConfig.idleThresholdMs,
           hardCap: this.yjsConfig.maxActiveDocs,
         });
-      const idleTtlMs =
-        advise()?.effectiveIdleTtlMs ?? this.yjsConfig.idleThresholdMs;
+      const idleTtlMs = advise()?.effectiveIdleTtlMs ?? this.yjsConfig.idleThresholdMs;
 
       for (const session of [...this.activeDocs.values()]) {
         if (now - session.lastActiveAt > idleTtlMs) {
           await this.evictDoc(session.projectId, session.docId);
           evictedCount++;
         }
-      }
-      if (evictedCount > 0) {
-        this.logger.log(
-          `Garbage collected ${evictedCount} idle Y.Doc in-memory session(s)`,
-        );
       }
 
       const targetEvictions =
@@ -174,13 +175,10 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
       this.logger,
       (raw) => {
         try {
-          this.handleClusterRelayMessage(
-            JSON.parse(raw) as YjsClusterRelayMessage,
-          );
+          const parsed = parseClusterRelayMessage(raw);
+          if (parsed) this.handleClusterRelayMessage(parsed);
         } catch (err: unknown) {
-          this.logger.warn(
-            `Invalid Yjs cluster relay payload: ${(err as Error)?.message}`,
-          );
+          this.logger.warn(`Invalid Yjs cluster relay payload: ${formatErr(err)}`);
         }
       },
       this.pubSub,
@@ -188,18 +186,7 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
   }
 
   public handleClusterRelayMessage(msg: YjsClusterRelayMessage): void {
-    handleClusterRelayMessageHelper(
-      {
-        instanceId: this.instanceId,
-        activeDocs: this.activeDocs,
-        projectDocKeys: this.projectDocKeys,
-        server: this.server,
-        redis: this.redis,
-        logger: this.logger,
-        redisSnapshotTtlSeconds: this.yjsConfig.redisSnapshotTtlSeconds,
-      },
-      msg,
-    );
+    handleClusterRelayMessageHelper(this.getPersistenceContext(), msg);
   }
 
   public async onModuleDestroy(): Promise<void> {
@@ -207,56 +194,45 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
     }
-
     if (this.pubSubSubscriber) {
       try {
         await this.pubSubSubscriber.quit?.();
-      } catch {
+      } catch (err: unknown) {
+        void err;
         this.pubSubSubscriber.disconnect?.();
       }
       this.pubSubSubscriber = null;
     }
-
-    const keys = Array.from(this.activeDocs.keys());
-    for (const key of keys) {
+    for (const key of Array.from(this.activeDocs.keys())) {
       const session = this.activeDocs.get(key);
       if (session) {
-        await this.evictDoc(session.projectId, session.docId).catch((err) =>
+        await this.evictDoc(session.projectId, session.docId).catch((err: unknown) =>
           this.logger.error(
-            `Failed to flush/evict ${key} during shutdown; unsaved edits may be lost: ${(err as Error)?.message}`,
+            `Failed to flush/evict ${key} during shutdown: ${formatErr(err)}`,
           ),
         );
       }
     }
     this.activeDocs.clear();
     this.projectDocKeys.clear();
-    this.logger.log(
-      'Gracefully flushed and destroyed all active Y.Doc sessions',
-    );
   }
 
-  public async deleteRedisSnapshot(
-    projectId: string,
-    docId: string,
-  ): Promise<void> {
-    await deleteRedisSnapshotHelper(this.redis, this.logger, projectId, docId);
+  public deleteRedisSnapshot(projectId: string, docId: string): Promise<void> {
+    return deleteRedisSnapshotHelper(this.redis, this.logger, projectId, docId);
   }
 
   public async getOrCreateDoc(
     projectId: string,
     docId: string,
-  ): Promise<ActiveDocSession> {
+  ): Promise<YjsSizeTrackedSession> {
     const key = yjsDocKey(projectId, docId);
     const existing = this.activeDocs.get(key);
     if (existing) {
       existing.lastActiveAt = Date.now();
       return existing;
     }
-
     const inFlight = this.inFlightDocInits.get(key);
-    if (inFlight) {
-      return inFlight;
-    }
+    if (inFlight) return inFlight;
 
     const initPromise = hydrateOrInitYDocSessionHelper(
       this.getPersistenceContext(),
@@ -265,66 +241,70 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     ).finally(() => {
       this.inFlightDocInits.delete(key);
     });
-
     this.inFlightDocInits.set(key, initPromise);
     return initPromise;
   }
 
-  public async handleSyncMessage(
+  public handleSyncMessage(
     projectId: string,
     docId: string,
     data: Uint8Array | Buffer | number[] | string,
     origin: string,
   ): Promise<SyncMessageResult> {
-    const session = await this.getOrCreateDoc(projectId, docId);
-    return this.syncProtocol.handleSyncMessage(
-      session,
-      projectId,
-      docId,
-      data,
-      origin,
+    return this.getOrCreateDoc(projectId, docId).then((s) =>
+      this.syncProtocol.handleSyncMessage(s, projectId, docId, data, origin),
     );
   }
 
-  public async handleSyncStep1(
-    projectId: string,
-    docId: string,
-    stateVector: Uint8Array | Buffer | number[] | string,
-  ): Promise<Buffer> {
-    const session = await this.getOrCreateDoc(projectId, docId);
-    return this.syncProtocol.handleSyncStep1(session, stateVector);
+  public handleSyncStep1(projectId: string, docId: string, stateVector: Uint8Array | Buffer | number[] | string): Promise<Buffer> {
+    return this.getOrCreateDoc(projectId, docId).then((s) => this.syncProtocol.handleSyncStep1(s, stateVector));
   }
 
-  public async handleSyncStep2(
-    projectId: string,
-    docId: string,
-    update: Uint8Array | Buffer | number[] | string,
-    origin: string,
-  ): Promise<void> {
-    const session = await this.getOrCreateDoc(projectId, docId);
-    this.syncProtocol.handleSyncStep2(session, update, origin);
+  public handleSyncStep2(projectId: string, docId: string, update: Uint8Array | Buffer | number[] | string, origin: string): Promise<Buffer> {
+    return this.getOrCreateDoc(projectId, docId).then((s) => this.syncProtocol.handleSyncStep2(s, update, origin));
   }
 
-  public async handleSyncUpdate(
-    projectId: string,
-    docId: string,
-    update: Uint8Array | Buffer | number[] | string,
-    origin: string,
-  ): Promise<Buffer> {
-    const session = await this.getOrCreateDoc(projectId, docId);
-    return this.syncProtocol.handleSyncUpdate(session, update, origin);
+  public handleSyncUpdate(projectId: string, docId: string, update: Uint8Array | Buffer | number[] | string, origin: string): Promise<Buffer> {
+    return this.getOrCreateDoc(projectId, docId).then((s) => this.syncProtocol.handleSyncUpdate(s, update, origin));
   }
 
   public isActive(projectId: string, docId: string): boolean {
     return this.activeDocs.has(yjsDocKey(projectId, docId));
   }
 
+  public async resolveRelativeRange(
+    projectId: string,
+    docId: string,
+    anchorStart: Uint8Array,
+    anchorEnd?: Uint8Array | null,
+    targetText?: string,
+  ): Promise<ResolvedRelativeRange | null> {
+    if (!anchorStart || anchorStart.byteLength === 0) return null;
+    const session = this.activeDocs.get(yjsDocKey(projectId, docId));
+    return session
+      ? resolveSessionRelativeRange(session, anchorStart, anchorEnd, targetText)
+      : resolveColdRedisRelativeRange(this.redis, this.logger, applyRedisSnapshotHelper, projectId, docId, anchorStart, anchorEnd, targetText);
+  }
+
+  public async resolveRelativeRangesBatch(
+    projectId: string,
+    docId: string,
+    items: ReadonlyArray<RelativeRangeBatchItem>,
+    targetText?: string,
+  ): Promise<Map<string, ResolvedLineColRange>> {
+    if (!items || items.length === 0) return new Map();
+    const session = this.activeDocs.get(yjsDocKey(projectId, docId));
+    return session
+      ? resolveSessionRelativeRangesBatch(session, items, targetText)
+      : resolveColdRedisRelativeRangesBatch(this.redis, this.logger, applyRedisSnapshotHelper, projectId, docId, items, targetText);
+  }
+
   public hasUnflushedChanges(projectId: string, docId: string): boolean {
     const session = this.activeDocs.get(yjsDocKey(projectId, docId));
-    if (!session) return false;
-    return (
-      session.firstUnflushedAt !== undefined ||
-      session.yText.toString() !== session.lastFlushedText
+    return Boolean(
+      session &&
+      (session.firstUnflushedAt !== undefined ||
+        session.yText.toString() !== session.lastFlushedText),
     );
   }
 
@@ -332,70 +312,102 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     projectId: string,
     docId: string,
     nextText: string,
+    policy: ExternalTextSyncPolicy,
+    incomingRev?: number,
   ): Buffer | null {
     const session = this.activeDocs.get(yjsDocKey(projectId, docId));
-    if (!session) return null;
-    if (session.flushTimeout) {
-      clearTimeout(session.flushTimeout);
-      session.flushTimeout = undefined;
-    }
-    session.firstUnflushedAt = undefined;
-    session.lastFlushedRev = undefined;
-
-    const current = session.yText.toString();
-    if (current === nextText) {
-      session.lastFlushedText = nextText;
+    if (
+      !session ||
+      (typeof incomingRev === 'number' &&
+        typeof session.lastFlushedRev === 'number' &&
+        incomingRev < session.lastFlushedRev)
+    ) {
       return null;
     }
-
-    session.currentVersion = undefined;
-    const captured = applyTextEditsAndCapture(
-      session.doc,
-      session.yText,
-      current,
+    const { frame, needsMergedFlush } = reconcileExternalTextOnSession(
+      session,
       nextText,
+      policy,
       'rest-api',
+      incomingRev,
     );
-    session.lastFlushedText = nextText;
-    if (!captured) return null;
-    const encoder = encoding.createEncoder();
-    syncProtocol.writeUpdate(encoder, captured);
-    return Buffer.from(encoding.toUint8Array(encoder));
+    if (needsMergedFlush) this.handleDocUpdated(projectId, docId, session);
+    return frame;
   }
 
   public async applyExternalTextAndSyncRedis(
     projectId: string,
     docId: string,
     nextText: string,
+    policy: ExternalTextSyncPolicy,
+    incomingRev?: number,
   ): Promise<{ active: boolean; frame: Buffer | null }> {
     const key = yjsDocKey(projectId, docId);
     const inFlight = this.inFlightFlushes.get(key);
     if (inFlight) {
-      await inFlight.catch(() => {});
+      await inFlight.catch((err: unknown) => {
+        void err;
+      });
     }
+    const freshDoc =
+      typeof this.docstoreService?.getDoc === 'function'
+        ? await this.docstoreService.getDoc(projectId, docId).catch(() => null)
+        : null;
+    const effectiveRev = incomingRev ?? freshDoc?.rev;
+    const activeSession = this.activeDocs.get(key);
+
+    if (
+      activeSession &&
+      typeof effectiveRev === 'number' &&
+      typeof activeSession.lastFlushedRev === 'number' &&
+      effectiveRev < activeSession.lastFlushedRev
+    ) {
+      return { active: true, frame: null };
+    }
+
     publishClusterRelayHelper(
       this.redis,
       this.logger,
       this.instanceId,
-      { type: 'external-text', projectId, docId, text: nextText },
+      {
+        type: 'external-text',
+        projectId,
+        docId,
+        text: nextText,
+        policy,
+        ...(effectiveRev !== undefined ? { rev: effectiveRev } : {}),
+        ...(freshDoc?.version !== undefined ? { version: freshDoc.version } : {}),
+      },
       this.pubSub,
     );
+
     if (!this.isActive(projectId, docId)) {
+      if (
+        typeof effectiveRev === 'number' &&
+        this.redis?.isReady() &&
+        typeof this.redis.get === 'function'
+      ) {
+        const meta = await this.redis
+          .get<{ rev?: number }>(PAGES_REDIS_KEYS.yjsMeta(projectId, docId))
+          .catch(() => null);
+        if (typeof meta?.rev === 'number' && effectiveRev < meta.rev) {
+          return { active: false, frame: null };
+        }
+      }
       await this.deleteRedisSnapshot(projectId, docId);
       return { active: false, frame: null };
     }
-    const frame = this.replaceTextIfActive(projectId, docId, nextText);
+
+    const prevRev = activeSession?.lastFlushedRev;
+    const frame = this.replaceTextIfActive(projectId, docId, nextText, policy, effectiveRev);
     const session = this.activeDocs.get(key);
     if (session) {
-      if (this.docstoreService) {
-        const freshDoc = await this.docstoreService
-          .getDoc(projectId, docId)
-          .catch(() => null);
-        if (freshDoc) {
-          session.lastFlushedRev = freshDoc.rev;
-          session.currentVersion = freshDoc.version;
-        }
+      if (effectiveRev !== undefined) {
+        session.lastFlushedRev = Math.max(prevRev ?? 0, effectiveRev);
+      } else if (prevRev !== undefined) {
+        session.lastFlushedRev = prevRev;
       }
+      if (freshDoc?.version !== undefined) session.currentVersion = freshDoc.version;
       await saveBinaryToRedisHelper(
         this.redis,
         projectId,
@@ -403,11 +415,18 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
         session.doc,
         session.lastFlushedRev,
         this.yjsConfig.redisSnapshotTtlSeconds,
-      ).catch((err: unknown) => {
-        this.logger.warn(
-          `Failed to persist external text Y.Doc to Redis for ${projectId}:${docId}: ${(err as Error)?.message}`,
-        );
-      });
+      )
+        .then((bytes) => {
+          if (bytes > 0) {
+            session.baselineBinaryBytes = bytes;
+            session.approxEncodedBytes = 0;
+          }
+        })
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `Failed to persist external text Y.Doc to Redis for ${projectId}:${docId}: ${formatErr(err)}`,
+          );
+        });
     }
     return { active: true, frame };
   }
@@ -417,46 +436,27 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     const existingFlush = this.inFlightFlushes.get(key);
     if (existingFlush) {
       await existingFlush;
-      const postSession = this.activeDocs.get(key);
-      if (
-        postSession &&
-        (postSession.firstUnflushedAt !== undefined ||
-          postSession.yText.toString() !== postSession.lastFlushedText)
-      ) {
-        return this.flushDoc(projectId, docId);
-      }
+      if (this.hasUnflushedChanges(projectId, docId)) return this.flushDoc(projectId, docId);
       return;
     }
-
     const session = this.activeDocs.get(key);
     if (!session) return;
 
-    const flushPromise = executeFlushDocHelper(
-      this.getPersistenceContext(),
-      projectId,
-      docId,
-      key,
-      session,
-    );
+    const flushPromise = executeFlushDocHelper(this.getPersistenceContext(), projectId, docId, key, session);
     this.inFlightFlushes.set(key, flushPromise);
     try {
       await flushPromise;
     } finally {
-      if (this.inFlightFlushes.get(key) === flushPromise) {
-        this.inFlightFlushes.delete(key);
-      }
+      if (this.inFlightFlushes.get(key) === flushPromise) this.inFlightFlushes.delete(key);
     }
   }
 
   public async flushProjectDocs(projectId: string): Promise<string[]> {
     const docKeys = this.projectDocKeys.get(projectId);
     if (!docKeys || docKeys.size === 0) return [];
-
-    const candidates: ActiveDocSession[] = [];
-    for (const key of docKeys) {
-      const session = this.activeDocs.get(key);
-      if (session) candidates.push(session);
-    }
+    const candidates = [...docKeys]
+      .map((key) => this.activeDocs.get(key))
+      .filter((s): s is YjsSizeTrackedSession => Boolean(s));
     if (candidates.length === 0) return [];
 
     const flushedDocIds: string[] = [];
@@ -468,79 +468,59 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
         }
       }),
     );
-    this.logger.log(
-      `Pre-compile flush barrier completed (${flushedDocIds.length}/${candidates.length} persisted) in project ${projectId}`,
-    );
     return flushedDocIds;
   }
 
   public async flushProject(projectId: string): Promise<number> {
-    const flushed = await this.flushProjectDocs(projectId);
-    return flushed.length;
+    return (await this.flushProjectDocs(projectId)).length;
   }
 
-  public async evictProjectDocs(
+  public evictProjectDocs(
     projectId: string,
     options?: { skipFlush?: boolean },
   ): Promise<void> {
     const docKeys = [...(this.projectDocKeys.get(projectId) ?? [])];
-    await Promise.all(
+    return Promise.all(
       docKeys.map((key) => {
         const s = this.activeDocs.get(key);
-        return s
-          ? this.evictDoc(s.projectId, s.docId, options)
-          : Promise.resolve();
+        return s ? this.evictDoc(s.projectId, s.docId, options) : undefined;
       }),
-    );
+    ).then(() => undefined);
   }
 
-  public async evictDoc(
+  public evictDoc(
     projectId: string,
     docId: string,
-    options?: { skipFlush?: boolean },
+    options?: { skipFlush?: boolean; compactionThresholdBytes?: number },
   ): Promise<void> {
-    await evictDocHelper(
-      this.getPersistenceContext(),
-      projectId,
-      docId,
-      options,
-    );
+    return evictDocHelper(this.getPersistenceContext(), projectId, docId, options);
   }
 
   private handleDocUpdated(
     projectId: string,
     docId: string,
-    session: ActiveDocSession,
+    session: YjsSizeTrackedSession,
   ): void {
     const now = Date.now();
     session.lastActiveAt = now;
-    if (!session.firstUnflushedAt) {
-      session.firstUnflushedAt = now;
-    }
+    if (!session.firstUnflushedAt) session.firstUnflushedAt = now;
 
-    const elapsedSinceFirstUnflushed = now - session.firstUnflushedAt;
-
-    if (elapsedSinceFirstUnflushed >= this.yjsConfig.maxFlushDelayMs) {
+    if (now - session.firstUnflushedAt >= this.yjsConfig.maxFlushDelayMs) {
       if (session.flushTimeout) {
         clearTimeout(session.flushTimeout);
         session.flushTimeout = undefined;
       }
       this.flushDoc(projectId, docId).catch((err: unknown) => {
-        this.logger.warn(
-          `Bounded flush failed for ${projectId}:${docId}: ${(err as Error)?.message}`,
-        );
+        this.logger.warn(`Bounded flush failed for ${projectId}:${docId}: ${formatErr(err)}`);
       });
       return;
     }
 
-    if (session.flushTimeout) {
-      clearTimeout(session.flushTimeout);
-    }
-
+    if (session.flushTimeout) clearTimeout(session.flushTimeout);
     session.flushTimeout = setTimeout(() => {
       this.flushDoc(projectId, docId).catch((err: unknown) => {
         this.logger.warn(
-          `Debounced flush failed for ${projectId}:${docId}: ${(err as Error)?.message}`,
+          `Debounced flush failed for ${projectId}:${docId}: ${formatErr(err)}`,
         );
       });
     }, this.yjsConfig.flushDebounceMs);

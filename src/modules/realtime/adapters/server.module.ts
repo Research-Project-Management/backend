@@ -11,8 +11,8 @@ import {
   DocstoreService,
   IDocPersistor,
 } from '@/modules/pages/docstore';
-import { AccessRepository } from '@/modules/project/access/access.repository';
-import { AccessService } from '@/modules/project/access/access.service';
+import { AccessRepository } from '@/modules/project/project/access/access.repository';
+import { AccessService } from '@/modules/project/project/access/access.service';
 import { CHAT_REALTIME_PORT } from '../ports/chat';
 import { WORK_ITEMS_ACCESS_PORT } from '../ports/work-items';
 import { ChatInProcessAdapter } from './chat';
