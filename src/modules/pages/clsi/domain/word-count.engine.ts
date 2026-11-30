@@ -8,25 +8,36 @@ import {
   WordCountSection,
   WordCountStats,
 } from './ports';
+import { synthesizeBblFromBibSources } from './word-count-bib.helper';
 
 const CJK_REGEX = /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/g;
 
 export class TexWordCounter {
+  public static synthesizeBblFromBibSources(
+    texSources: string[],
+    bibSources: string[],
+  ): string {
+    return synthesizeBblFromBibSources(texSources, bibSources);
+  }
+
   private countCjk(text: string): number {
     const matches = text.match(CJK_REGEX);
     return matches ? matches.length : 0;
   }
 
-  private countWords(text: string): number {
-    const withoutMathAndCites = text
-      .replace(/\$(?:\\\$|[^\$])+\$|\\\([\s\S]*?\\\)/g, ' ')
+  private stripVisibleMarkup(text: string): string {
+    return text
+      .replace(/\$(?:\\\$|[^$])+\$|\\\([\s\S]*?\\\)/g, ' ')
       .replace(
         /\\(?:cite[a-zA-Z]*|newcite|shortcite|parencite|textcite|footcite|nocite|ref|eqref|pageref|autoref|nameref|cref|Cref|label|url)\*?(?:\[[^\]]*\])*\{[^}]*\}/g,
         ' ',
       )
       .replace(/\\[a-zA-Z]+\*?/g, ' ')
       .replace(/[{}]/g, ' ');
+  }
 
+  private countWords(text: string): number {
+    const withoutMathAndCites = this.stripVisibleMarkup(text);
     const cjkCount = this.countCjk(withoutMathAndCites);
     const nonCjk = withoutMathAndCites.replace(CJK_REGEX, ' ');
     const cleaned = nonCjk.trim().replace(/[^\w\s-]/g, ' ');
@@ -155,8 +166,10 @@ export class TexWordCounter {
   private extractBibliographyWords(input: string): {
     cleaned: string;
     wordsInBibliography: number;
+    bibVisibleText: string;
   } {
     let wordsInBibliography = 0;
+    const bibSegments: string[] = [];
     const bibEnvRegex =
       /\\begin\{thebibliography\}(?:\{[^}]*\})?([\s\S]*?)\\end\{thebibliography\}/g;
     const cleaned = input.replace(bibEnvRegex, (_full, body: string) => {
@@ -164,6 +177,7 @@ export class TexWordCounter {
         .replace(/\\bibitem(?:\[[^\]]*\])?\{[^}]*\}/g, ' ')
         .replace(/\\newblock\b/g, ' ');
       wordsInBibliography += this.countWords(strippedBib);
+      bibSegments.push(this.stripVisibleMarkup(strippedBib));
       return ' ';
     });
 
@@ -173,10 +187,19 @@ export class TexWordCounter {
         .replace(/\\bibitem(?:\[[^\]]*\])?\{[^}]*\}/g, ' ')
         .replace(/\\newblock\b/g, ' ');
       wordsInBibliography += this.countWords(strippedBbl);
-      return { cleaned: ' ', wordsInBibliography };
+      bibSegments.push(this.stripVisibleMarkup(strippedBbl));
+      return {
+        cleaned: ' ',
+        wordsInBibliography,
+        bibVisibleText: bibSegments.join(' '),
+      };
     }
 
-    return { cleaned, wordsInBibliography };
+    return {
+      cleaned,
+      wordsInBibliography,
+      bibVisibleText: bibSegments.join(' '),
+    };
   }
 
   private countInternal(
@@ -189,7 +212,8 @@ export class TexWordCounter {
 
     // Check for %TC:incbib directive in source
     const hasTcIncbib = /^%\s*TC:incbib\b/im.test(processed);
-    const includeBib = Boolean(includeBibOption || hasTcIncbib);
+    const includeBib =
+      includeBibOption !== undefined ? includeBibOption : hasTcIncbib;
 
     const sections = withSections ? this.extractSections(processed) : [];
 
@@ -233,22 +257,26 @@ export class TexWordCounter {
     // 4. Headers & words in headers
     let headers = 0;
     let wordsInHeaders = 0;
+    const headerVisibleSegments: string[] = [];
     processed = this.extractBalancedCommandBlocks(
       processed,
       'title|part|chapter|section|subsection|subsubsection|paragraph|subparagraph',
       (title) => {
         headers++;
         wordsInHeaders += this.countWords(title);
+        headerVisibleSegments.push(this.stripVisibleMarkup(title));
       },
     );
 
     // 5. Captions & footnotes
     let wordsInCaptions = 0;
+    const captionVisibleSegments: string[] = [];
     processed = this.extractBalancedCommandBlocks(
       processed,
       'caption|footnote|abstract',
       (text) => {
         wordsInCaptions += this.countWords(text);
+        captionVisibleSegments.push(this.stripVisibleMarkup(text));
       },
     );
 
@@ -263,7 +291,7 @@ export class TexWordCounter {
 
     // 7. Math inlines
     let mathInlines = 0;
-    const inlineMathRegex = /\$(?:\\\$|[^\$])+\$|\\\([\s\S]*?\\\)/g;
+    const inlineMathRegex = /\$(?:\\\$|[^$])+\$|\\\([\s\S]*?\\\)/g;
     processed = processed.replace(inlineMathRegex, () => {
       mathInlines++;
       return ' ';
@@ -293,16 +321,26 @@ export class TexWordCounter {
     processed = processed.replace(/\\[a-zA-Z]+\*?/g, ' ');
     processed = processed.replace(/[{}]/g, ' ');
 
-    const cjkCharacters = this.countCjk(source || '');
     const wordsInText = this.countWords(processed);
     const totalWords =
       wordsInText +
       wordsInHeaders +
       wordsInCaptions +
       (includeBib ? wordsInBibliography : 0);
-    const normalizedBody = processed.replace(/\s+/g, ' ').trim();
-    const charactersWithSpaces = normalizedBody.length;
-    const charactersNoSpaces = normalizedBody.replace(/\s/g, '').length;
+    const normalizedVisible = [
+      ...headerVisibleSegments,
+      ...captionVisibleSegments,
+      this.stripVisibleMarkup(processed),
+      ...(includeBib && bibResult.bibVisibleText
+        ? [bibResult.bibVisibleText]
+        : []),
+    ]
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const charactersWithSpaces = normalizedVisible.length;
+    const charactersNoSpaces = normalizedVisible.replace(/\s/g, '').length;
+    const cjkCharacters = this.countCjk(normalizedVisible);
     const readingTimeMinutes =
       totalWords > 0 ? Math.max(1, Math.ceil(totalWords / 200)) : 0;
 
@@ -413,9 +451,10 @@ export class TexWordCounter {
           /^\s*%\s*TC:incbib\b/im.test(text),
       ),
     );
-    const effectiveIncludeBib = Boolean(
-      options?.includeBib || hasIncBibDirective,
-    );
+    const effectiveIncludeBib =
+      options?.includeBib !== undefined
+        ? options.includeBib
+        : hasIncBibDirective;
 
     for (const [filePath, content] of entries) {
       const cleanName = filePath.replace(/^\/+/, '');
@@ -428,7 +467,7 @@ export class TexWordCounter {
         content,
         cleanName,
         effectiveIncludeBib,
-        true,
+        !isBbl,
       );
 
       totalWordsInText += fileStats.wordsInText;
@@ -442,6 +481,10 @@ export class TexWordCounter {
       totalCharsWithSpaces += fileStats.charactersWithSpaces;
       totalCharsNoSpaces += fileStats.charactersNoSpaces;
       totalCjk += fileStats.cjkCharacters ?? 0;
+
+      if (isBbl) {
+        continue;
+      }
 
       if (fileStats.sections && fileStats.sections.length > 0) {
         allSections.push(...fileStats.sections);
@@ -462,6 +505,36 @@ export class TexWordCounter {
         mathInlines: fileStats.mathInlines,
         mathDisplayed: fileStats.mathDisplayed,
       });
+    }
+
+    if (effectiveIncludeBib && totalWordsInBibliography === 0) {
+      const bibSources = Object.entries(files)
+        .filter(
+          ([fp, content]) =>
+            typeof content === 'string' && fp.toLowerCase().endsWith('.bib'),
+        )
+        .map(([, content]) => content);
+      if (bibSources.length > 0) {
+        const texSources = entries
+          .filter(([fp]) => fp.toLowerCase().endsWith('.tex'))
+          .map(([, content]) => content);
+        const synthesizedBbl = TexWordCounter.synthesizeBblFromBibSources(
+          texSources,
+          bibSources,
+        );
+        if (synthesizedBbl) {
+          const bibStats = this.countInternal(
+            synthesizedBbl,
+            'references.bbl',
+            true,
+            false,
+          );
+          totalWordsInBibliography += bibStats.wordsInBibliography ?? 0;
+          totalCharsWithSpaces += bibStats.charactersWithSpaces;
+          totalCharsNoSpaces += bibStats.charactersNoSpaces;
+          totalCjk += bibStats.cjkCharacters ?? 0;
+        }
+      }
     }
 
     const totalWords =

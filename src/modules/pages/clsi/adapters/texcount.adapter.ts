@@ -16,17 +16,19 @@ import type {
   WordCountStats,
 } from '../domain/ports';
 import { SafePath } from '../domain/path.policy';
+import { TexWordCounter } from '../domain/word-count.engine';
 
 const execFileAsync = promisify(execFile);
 
 const BRIEF_LINE_RE =
   /^\s*(\d+)\+(\d+)\+(\d+)\s+\((\d+)\/(\d+)\/(\d+)\/(\d+)\)\s+(.*)$/;
-const CJK_RE = /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/g;
+const VERBOSE_BIB_LINE_RE = /^\s*Words in bibliography:\s*(\d+)/i;
 
 export interface ParsedTexcountBrief {
   wordsInText: number;
   wordsInHeaders: number;
   wordsInCaptions: number;
+  wordsInBibliography: number;
   headers: number;
   floats: number;
   mathInlines: number;
@@ -54,11 +56,23 @@ export function parseTexcountBriefOutput(
     mathInlines: number;
     mathDisplayed: number;
   } | null = null;
+  let hasExplicitTotal = false;
+  let bblText = 0;
+  let bblHeaders = 0;
+  let bblCaptions = 0;
+  let bblHeaderCount = 0;
+  let verboseBibWords = 0;
 
   const sections: WordCountSection[] = [];
   const perFileStats: WordCountFileStats[] = [];
 
   for (const rawLine of lines) {
+    const verboseBibMatch = VERBOSE_BIB_LINE_RE.exec(rawLine);
+    if (verboseBibMatch) {
+      verboseBibWords += Number(verboseBibMatch[1]);
+      continue;
+    }
+
     const match = BRIEF_LINE_RE.exec(rawLine);
     if (!match) continue;
 
@@ -72,6 +86,7 @@ export function parseTexcountBriefOutput(
     const label = match[8].trim();
 
     if (/^Total\b/i.test(label) || /^Sum count:/i.test(label)) {
+      hasExplicitTotal = true;
       total = {
         wordsInText,
         wordsInHeaders,
@@ -87,6 +102,25 @@ export function parseTexcountBriefOutput(
     const fileMatch = /^(?:Included file|File):\s*(.+)$/i.exec(label);
     if (fileMatch) {
       const filePath = fileMatch[1].trim().replace(/^\.\//, '');
+      if (filePath.toLowerCase().endsWith('.bbl')) {
+        bblText += wordsInText;
+        bblHeaders += wordsInHeaders;
+        bblCaptions += wordsInCaptions;
+        bblHeaderCount += headers;
+        if (!total) {
+          total = {
+            wordsInText: 0,
+            wordsInHeaders: 0,
+            wordsInCaptions: 0,
+            headers: 0,
+            floats,
+            mathInlines,
+            mathDisplayed,
+          };
+        }
+        continue;
+      }
+
       const entry: WordCountFileStats = {
         id: filePath,
         title: path.posix.basename(filePath.replace(/\\/g, '/')),
@@ -132,6 +166,19 @@ export function parseTexcountBriefOutput(
 
   if (!total) return null;
 
+  const bblWords = bblText + bblHeaders + bblCaptions;
+  if (hasExplicitTotal && bblWords > 0) {
+    total = {
+      ...total,
+      wordsInText: Math.max(0, total.wordsInText - bblText),
+      wordsInHeaders: Math.max(0, total.wordsInHeaders - bblHeaders),
+      wordsInCaptions: Math.max(0, total.wordsInCaptions - bblCaptions),
+      headers: Math.max(0, total.headers - bblHeaderCount),
+    };
+  }
+
+  const wordsInBibliography = bblWords > 0 ? bblWords : verboseBibWords;
+
   if (perFileStats.length === 0) {
     perFileStats.push({
       id: defaultFilename,
@@ -141,7 +188,7 @@ export function parseTexcountBriefOutput(
       wordsInText: total.wordsInText,
       wordsInHeaders: total.wordsInHeaders,
       wordsInCaptions: total.wordsInCaptions,
-      wordsInBibliography: 0,
+      wordsInBibliography,
       headers: total.headers,
       floats: total.floats,
       math: total.mathInlines + total.mathDisplayed,
@@ -152,6 +199,7 @@ export function parseTexcountBriefOutput(
 
   return {
     ...total,
+    wordsInBibliography,
     sections,
     perFileStats,
   };
@@ -188,15 +236,62 @@ export class TexcountCliAdapter {
       if (!SafePath.isSafeCompileEntryPath(normalizedRoot)) {
         return null;
       }
-      let combinedText = '';
+      const hasIncBibDirective = Object.entries(params.files).some(
+        ([fp, text]) =>
+          typeof text === 'string' &&
+          fp.toLowerCase().endsWith('.tex') &&
+          /^\s*%\s*TC:incbib\b/im.test(text),
+      );
+      const effectiveIncludeBib =
+        params.includeBib !== undefined
+          ? params.includeBib
+          : hasIncBibDirective;
+
+      const rootBblRel = normalizedRoot.replace(/\.tex$/i, '') + '.bbl';
+      const preparedFiles: Record<string, string> = {};
+      const texSources: string[] = [];
+      const bibSources: string[] = [];
+      let fallbackBblContent = '';
 
       for (const [rawPath, content] of Object.entries(params.files)) {
+        if (typeof content !== 'string') continue;
         const rel = SafePath.normalizeRelPath(rawPath);
         if (!rel || rel.includes('..')) continue;
+        const lower = rel.toLowerCase();
+        if (lower.endsWith('.bbl')) {
+          if (!effectiveIncludeBib) continue;
+          if (!fallbackBblContent) fallbackBblContent = content;
+          preparedFiles[rel] = content;
+          continue;
+        }
+        if (lower.endsWith('.bib')) {
+          bibSources.push(content);
+          preparedFiles[rel] = content;
+          continue;
+        }
+        const diskContent =
+          params.includeBib === false
+            ? content.replace(/^(\s*%)\s*TC:incbib\b.*$/gim, '$1')
+            : content;
+        if (lower.endsWith('.tex')) {
+          texSources.push(diskContent);
+        }
+        preparedFiles[rel] = diskContent;
+      }
+
+      if (effectiveIncludeBib && !preparedFiles[rootBblRel]) {
+        const bblContent =
+          fallbackBblContent ||
+          TexWordCounter.synthesizeBblFromBibSources(texSources, bibSources);
+        if (bblContent) {
+          preparedFiles[rootBblRel] = bblContent;
+        }
+      }
+
+      for (const [rel, content] of Object.entries(preparedFiles)) {
         const abs = await SafePath.assertSafeWorkspacePath(tmpDir, rel);
         await fs.mkdir(path.dirname(abs), { recursive: true });
         await fs.writeFile(abs, content, 'utf8');
-        combinedText += content + '\n';
       }
 
       const args = [
@@ -204,7 +299,7 @@ export class TexcountCliAdapter {
         '-utf8',
         '-brief',
         '-sub=section',
-        ...(params.includeBib ? ['-incbib'] : []),
+        ...(effectiveIncludeBib ? ['-incbib'] : []),
         '--',
         normalizedRoot,
       ];
@@ -245,25 +340,45 @@ export class TexcountCliAdapter {
       const parsed = parseTexcountBriefOutput(stdout, normalizedRoot);
       if (!parsed) return null;
 
+      const engineStats = new TexWordCounter().countProject(preparedFiles, {
+        rootFile: normalizedRoot,
+        includeBib: effectiveIncludeBib,
+      });
+
+      let wordsInText = parsed.wordsInText;
+      let wordsInBibliography = effectiveIncludeBib
+        ? parsed.wordsInBibliography
+        : 0;
+      if (
+        effectiveIncludeBib &&
+        wordsInBibliography === 0 &&
+        (engineStats.wordsInBibliography ?? 0) > 0
+      ) {
+        wordsInBibliography = engineStats.wordsInBibliography ?? 0;
+        if (!preparedFiles[rootBblRel]) {
+          wordsInText = Math.max(0, wordsInText - wordsInBibliography);
+        }
+      }
+
       const totalWords =
-        parsed.wordsInText + parsed.wordsInHeaders + parsed.wordsInCaptions;
-      const charactersWithSpaces = combinedText.trim().length;
-      const charactersNoSpaces = combinedText.replace(/\s+/g, '').length;
-      const cjkCharacters = (combinedText.match(CJK_RE) || []).length;
+        wordsInText +
+        parsed.wordsInHeaders +
+        parsed.wordsInCaptions +
+        (effectiveIncludeBib ? wordsInBibliography : 0);
 
       return {
-        wordsInText: parsed.wordsInText,
+        wordsInText,
         wordsInHeaders: parsed.wordsInHeaders,
         wordsInCaptions: parsed.wordsInCaptions,
-        wordsInBibliography: 0,
+        wordsInBibliography,
         headers: parsed.headers,
         floats: parsed.floats,
         mathInlines: parsed.mathInlines,
         mathDisplayed: parsed.mathDisplayed,
         totalWords,
-        charactersWithSpaces,
-        charactersNoSpaces,
-        cjkCharacters,
+        charactersWithSpaces: engineStats.charactersWithSpaces,
+        charactersNoSpaces: engineStats.charactersNoSpaces,
+        cjkCharacters: engineStats.cjkCharacters ?? 0,
         readingTimeMinutes:
           totalWords > 0 ? Math.max(1, Math.ceil(totalWords / 200)) : 0,
         sections: parsed.sections,

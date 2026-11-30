@@ -7,6 +7,8 @@ import {
   TexcountCliAdapter,
   parseTexcountBriefOutput,
 } from '@/modules/pages/clsi/adapters/texcount.adapter';
+import { TexWordCounter } from '@/modules/pages/clsi/domain/word-count.engine';
+import { WordCountService } from '@/modules/pages/clsi/services/wordcount.service';
 import { ClsiRepository } from '@/modules/pages/clsi/clsi.repository';
 import {
   DEFAULT_COMPILE_TIMEOUT_LIMITS,
@@ -338,6 +340,108 @@ describe('Pages CLSI Compilation Seam', () => {
           where: { spaceId: SPACE_ID, pageId: PAGE_ID },
         }),
       );
+
+      // Verify explicit includeBib: false overrides %TC:incbib, .bib synthesis, and aligned char counts
+      const counter = new TexWordCounter();
+      const docWithIncBib = [
+        '%TC:incbib',
+        '\\documentclass{article}',
+        '\\begin{document}',
+        '\\section{Overview}',
+        'Four simple body words. \\cite{smith2024}',
+        '\\begin{thebibliography}{1}',
+        '\\bibitem{inline1} Author Name. Reference Title Here.',
+        '\\end{thebibliography}',
+        '\\end{document}',
+      ].join('\n');
+
+      const uncheckedStats = counter.count(docWithIncBib, 'main.tex', {
+        includeBib: false,
+      });
+      const checkedStats = counter.count(docWithIncBib, 'main.tex', {
+        includeBib: true,
+      });
+      expect(checkedStats.wordsInBibliography).toBeGreaterThan(0);
+      expect(uncheckedStats.totalWords).toBe(
+        uncheckedStats.wordsInText +
+          uncheckedStats.wordsInHeaders +
+          uncheckedStats.wordsInCaptions,
+      );
+      expect(checkedStats.totalWords).toBe(
+        uncheckedStats.totalWords + (checkedStats.wordsInBibliography ?? 0),
+      );
+
+      // Verify TexcountCliAdapter parses .bbl bibliography words and aligns character counts with TexWordCounter
+      const bibAdapter = new TexcountCliAdapter('texcount', {
+        name: 'mock-sandbox-bib',
+        run: jest.fn().mockResolvedValue({
+          exitCode: 0,
+          stdout: [
+            '4+1+0 (1/0/0/0) File: main.tex',
+            '6+0+0 (0/0/0/0) Included file: main.bbl',
+            '10+1+0 (1/0/0/0) Total',
+          ].join('\n'),
+          stderr: '',
+          timedOut: false,
+        }),
+      });
+      const projectFilesWithBib = {
+        'main.tex':
+          '\\documentclass{article}\n\\begin{document}\n\\section{Overview}\nFour simple body words. \\cite{smith2024}\n\\end{document}',
+        'references.bib':
+          '@article{smith2024, author={Jane Smith}, title={Deep Learning Study}, journal={Nature}, year={2024}}',
+      };
+      const cliBibStats = await bibAdapter.countFiles({
+        files: projectFilesWithBib,
+        rootFile: 'main.tex',
+        includeBib: true,
+      });
+      const engineBibStats = counter.countProject(projectFilesWithBib, {
+        rootFile: 'main.tex',
+        includeBib: true,
+      });
+      expect(cliBibStats?.wordsInBibliography).toBe(6);
+      expect(cliBibStats?.wordsInText).toBe(4);
+      expect(cliBibStats?.totalWords).toBe(11);
+      expect(cliBibStats?.charactersWithSpaces).toBe(
+        engineBibStats.charactersWithSpaces,
+      );
+      expect(cliBibStats?.charactersNoSpaces).toBe(
+        engineBibStats.charactersNoSpaces,
+      );
+
+      // Verify WordCountService attaches compiled output.bbl from CLSI scratch when includeBib is enabled
+      const wordCountSvc = new WordCountService(
+        {
+          resolvePageCompileContext: jest
+            .fn()
+            .mockResolvedValue({ spaceId: SPACE_ID, pageId: PAGE_ID }),
+          planFiles: jest.fn().mockResolvedValue({ mainFile: 'main.tex' }),
+          hydrateFiles: jest.fn().mockResolvedValue({
+            'main.tex':
+              '\\begin{document}\nHello world \\cite{k1}.\n\\end{document}',
+          }),
+        } as never,
+        undefined,
+        undefined,
+        {
+          readAuxFile: jest
+            .fn()
+            .mockResolvedValue(
+              Buffer.from(
+                '\\begin{thebibliography}{1}\\bibitem{k1} Ada Lovelace. Analytical Engine Notes.\\end{thebibliography}',
+                'utf8',
+              ),
+            ),
+        } as never,
+      );
+      const wcRes = await wordCountSvc.count(
+        { spaceId: SPACE_ID, pageId: PAGE_ID, includeBib: true },
+        SPACE_ID,
+      );
+      expect(wcRes.success).toBe(true);
+      expect(wcRes.stats?.wordsInBibliography).toBe(5);
+      expect(wcRes.stats?.totalWords).toBe(7);
       expect(pageDocFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { spaceId: SPACE_ID, pageId: PAGE_ID, deletedAt: null },

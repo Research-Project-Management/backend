@@ -141,6 +141,8 @@ export function convertLatexToHtml(latex: string, title?: string): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeXml(docTitle)}</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\[', right: '\\]', display: true }, { left: '$', right: '$', display: false }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });"></script>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -163,6 +165,45 @@ export function convertLatexToHtml(latex: string, title?: string): string {
 </html>`;
 }
 
+function buildDocxRuns(rawText: string, baseRunPr = ''): string {
+  const normalized = rawText
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) =>
+      label.trim() === url.trim() ? label : `${label} (${url})`,
+    )
+    .replace(/<(https?:\/\/[^>]+)>/g, '$1');
+
+  const tokenRegex =
+    /(\*\*[^*]+\*\*|\*[^*]+\*|<u>[^<]+<\/u>|`[^`]+`|\$\$[^$]+\$\$|\$[^$]+\$)/g;
+  const parts = normalized.split(tokenRegex).filter((p) => p.length > 0);
+  if (parts.length === 0) {
+    return `<w:r>${baseRunPr ? `<w:rPr>${baseRunPr}</w:rPr>` : ''}<w:t xml:space="preserve">${escapeXml(normalized)}</w:t></w:r>`;
+  }
+
+  return parts
+    .map((part) => {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        return `<w:r><w:rPr>${baseRunPr}<w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(part.slice(2, -2))}</w:t></w:r>`;
+      }
+      if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+        return `<w:r><w:rPr>${baseRunPr}<w:i/></w:rPr><w:t xml:space="preserve">${escapeXml(part.slice(1, -1))}</w:t></w:r>`;
+      }
+      if (part.startsWith('<u>') && part.endsWith('</u>') && part.length > 7) {
+        return `<w:r><w:rPr>${baseRunPr}<w:u w:val="single"/></w:rPr><w:t xml:space="preserve">${escapeXml(part.slice(3, -4))}</w:t></w:r>`;
+      }
+      if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        return `<w:r><w:rPr>${baseRunPr}<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr><w:t xml:space="preserve">${escapeXml(part.slice(1, -1))}</w:t></w:r>`;
+      }
+      if (part.startsWith('$$') && part.endsWith('$$') && part.length > 4) {
+        return `<w:r><w:rPr>${baseRunPr}<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/><w:i/></w:rPr><w:t xml:space="preserve">${escapeXml(part.slice(2, -2).trim())}</w:t></w:r>`;
+      }
+      if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
+        return `<w:r><w:rPr>${baseRunPr}<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/><w:i/></w:rPr><w:t xml:space="preserve">${escapeXml(part.slice(1, -1).trim())}</w:t></w:r>`;
+      }
+      return `<w:r>${baseRunPr ? `<w:rPr>${baseRunPr}</w:rPr>` : ''}<w:t xml:space="preserve">${escapeXml(part)}</w:t></w:r>`;
+    })
+    .join('');
+}
+
 export function convertLatexToDocxBuffer(
   latex: string,
   title?: string,
@@ -172,19 +213,33 @@ export function convertLatexToDocxBuffer(
 
   for (const line of md.split('\n')) {
     const trimmed = line.trim();
-    if (!trimmed) {
+    if (!trimmed || trimmed === '---') {
       pNodes.push('<w:p/>');
       continue;
     }
 
     if (trimmed.startsWith('# ')) {
-      pNodes.push(`<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="36"/></w:rPr><w:t>${escapeXml(trimmed.slice(2))}</w:t></w:r></w:p>`);
+      pNodes.push(
+        `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${buildDocxRuns(trimmed.slice(2), '<w:b/><w:sz w:val="36"/>')}</w:p>`,
+      );
     } else if (trimmed.startsWith('## ')) {
-      pNodes.push(`<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t>${escapeXml(trimmed.slice(3))}</w:t></w:r></w:p>`);
+      pNodes.push(
+        `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${buildDocxRuns(trimmed.slice(3), '<w:b/><w:sz w:val="28"/>')}</w:p>`,
+      );
     } else if (trimmed.startsWith('### ')) {
-      pNodes.push(`<w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="24"/></w:rPr><w:t>${escapeXml(trimmed.slice(4))}</w:t></w:r></w:p>`);
+      pNodes.push(
+        `<w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr>${buildDocxRuns(trimmed.slice(4), '<w:b/><w:sz w:val="24"/>')}</w:p>`,
+      );
+    } else if (trimmed.startsWith('#### ')) {
+      pNodes.push(
+        `<w:p><w:pPr><w:pStyle w:val="Heading4"/></w:pPr>${buildDocxRuns(trimmed.slice(5), '<w:b/><w:sz w:val="22"/>')}</w:p>`,
+      );
+    } else if (trimmed.startsWith('- ')) {
+      pNodes.push(
+        `<w:p>${buildDocxRuns(`• ${trimmed.slice(2).trim()}`)}</w:p>`,
+      );
     } else {
-      pNodes.push(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(trimmed)}</w:t></w:r></w:p>`);
+      pNodes.push(`<w:p>${buildDocxRuns(trimmed)}</w:p>`);
     }
   }
 
@@ -218,7 +273,10 @@ export function convertLatexToDocxBuffer(
   return buildZipBuffer([
     { path: '[Content_Types].xml', data: Buffer.from(contentTypesXml, 'utf8') },
     { path: '_rels/.rels', data: Buffer.from(rootRelsXml, 'utf8') },
-    { path: 'word/_rels/document.xml.rels', data: Buffer.from(wordRelsXml, 'utf8') },
+    {
+      path: 'word/_rels/document.xml.rels',
+      data: Buffer.from(wordRelsXml, 'utf8'),
+    },
     { path: 'word/document.xml', data: Buffer.from(documentXml, 'utf8') },
   ]);
 }

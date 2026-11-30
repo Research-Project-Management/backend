@@ -9,6 +9,7 @@ import { WordCountStats } from '../domain/ports';
 import { TexWordCounter } from '../domain/word-count.engine';
 import { RemoteClsiClientAdapter } from '../adapters/remote-clsi.adapter';
 import { TexcountCliAdapter } from '../adapters/texcount.adapter';
+import { ClsiRuntimeAdapter } from '../adapters/clsi-runtime.adapter';
 import { CompileSourceService } from './compile-source.service';
 
 @Injectable()
@@ -19,7 +20,62 @@ export class WordCountService {
     private readonly compileSource: CompileSourceService,
     @Optional() private readonly remoteClient?: RemoteClsiClientAdapter,
     @Optional() private readonly texcountCli?: TexcountCliAdapter,
+    @Optional() private readonly runtime?: ClsiRuntimeAdapter,
   ) {}
+
+  private async readCompiledBblFromScratch(
+    scratchTargetId: string,
+    rootFile: string,
+  ): Promise<string | null> {
+    if (!this.runtime || !scratchTargetId || scratchTargetId === 'default') {
+      return null;
+    }
+    const rootBbl =
+      rootFile.replace(/^\/+/, '').replace(/\.tex$/i, '') + '.bbl';
+    const candidates = Array.from(new Set(['output.bbl', rootBbl]));
+    for (const candidate of candidates) {
+      const buf = await this.runtime
+        .readAuxFile(scratchTargetId, candidate, false)
+        .catch(() => null);
+      if (buf && buf.length > 0) {
+        const text = buf.toString('utf8');
+        if (text.trim().length > 0) {
+          return text;
+        }
+      }
+    }
+    return null;
+  }
+
+  private async attachScratchBblIfNeeded(
+    stringFiles: Record<string, string>,
+    rootFile: string,
+    scratchTargetId: string,
+    includeBibOption?: boolean,
+  ): Promise<void> {
+    if (includeBibOption === false) return;
+    const hasExplicitBbl = Object.keys(stringFiles).some((fp) =>
+      fp.toLowerCase().endsWith('.bbl'),
+    );
+    if (hasExplicitBbl) return;
+
+    const hasIncBibDirective = Object.entries(stringFiles).some(
+      ([fp, content]) =>
+        fp.toLowerCase().endsWith('.tex') &&
+        /^\s*%\s*TC:incbib\b/im.test(content),
+    );
+    if (includeBibOption !== true && !hasIncBibDirective) return;
+
+    const bblText = await this.readCompiledBblFromScratch(
+      scratchTargetId,
+      rootFile,
+    );
+    if (bblText) {
+      const rootBbl =
+        rootFile.replace(/^\/+/, '').replace(/\.tex$/i, '') + '.bbl';
+      stringFiles[rootBbl] = bblText;
+    }
+  }
 
   public async count(
     dto: ClsiWordCountDto,
@@ -78,6 +134,13 @@ export class WordCountService {
       } else if (dto.files) {
         stringFiles = { ...dto.files };
       }
+
+      await this.attachScratchBblIfNeeded(
+        stringFiles,
+        rootFile,
+        scratchTargetId,
+        dto.includeBib,
+      );
 
       if (this.remoteClient?.isEnabled() && Object.keys(stringFiles).length > 0) {
         const remoteRes = await this.remoteClient.tryRemoteWordCount(
@@ -197,6 +260,15 @@ export class WordCountService {
       );
     }
 
+    const isSelectionScope =
+      (dto.filename || '').toLowerCase() === 'selection.tex';
+    const hasSourceIncBib = /^%\s*TC:incbib\b/im.test(dto.source);
+    const effectiveSingleIncludeBib =
+      dto.includeBib !== undefined ? dto.includeBib : hasSourceIncBib;
+
+    let hydratedProjectFiles: Record<string, string> | null = null;
+    let projectMainFile = dto.filename || 'main.tex';
+
     if (spaceId && spaceId !== 'default') {
       try {
         const plan = await this.compileSource.planFiles(
@@ -208,6 +280,7 @@ export class WordCountService {
           },
           targetPageId,
         );
+        projectMainFile = plan.mainFile || projectMainFile;
         const hydrated = await this.compileSource.hydrateFiles(
           spaceId,
           plan,
@@ -220,14 +293,69 @@ export class WordCountService {
           }
         }
         if (Object.keys(stringFiles).length > 0) {
+          await this.attachScratchBblIfNeeded(
+            stringFiles,
+            projectMainFile,
+            scratchTargetId,
+            dto.includeBib,
+          );
+          hydratedProjectFiles = stringFiles;
           const projectStats = this.wordCounter.countProject(stringFiles, {
-            rootFile: plan.mainFile,
+            rootFile: projectMainFile,
             includeBib: dto.includeBib,
           });
           stats.perFileStats = projectStats.perFileStats;
         }
       } catch {
         // Ignore hydration failure when counting single source
+      }
+    }
+
+    if (
+      !isSelectionScope &&
+      effectiveSingleIncludeBib &&
+      (stats.wordsInBibliography ?? 0) === 0
+    ) {
+      let bblSource = await this.readCompiledBblFromScratch(
+        scratchTargetId,
+        projectMainFile,
+      );
+      if (!bblSource && hydratedProjectFiles) {
+        const existingBbl = Object.entries(hydratedProjectFiles).find(([fp]) =>
+          fp.toLowerCase().endsWith('.bbl'),
+        )?.[1];
+        if (existingBbl) {
+          bblSource = existingBbl;
+        } else {
+          const bibSources = Object.entries(hydratedProjectFiles)
+            .filter(([fp]) => fp.toLowerCase().endsWith('.bib'))
+            .map(([, content]) => content);
+          if (bibSources.length > 0) {
+            bblSource = TexWordCounter.synthesizeBblFromBibSources(
+              [dto.source],
+              bibSources,
+            );
+          }
+        }
+      }
+      if (bblSource) {
+        const bibStats = this.wordCounter.count(bblSource, 'output.bbl', {
+          includeBib: true,
+        });
+        const extraBibWords = bibStats.wordsInBibliography ?? 0;
+        if (extraBibWords > 0) {
+          stats = {
+            ...stats,
+            wordsInBibliography: extraBibWords,
+            totalWords: stats.totalWords + extraBibWords,
+            charactersWithSpaces:
+              stats.charactersWithSpaces + bibStats.charactersWithSpaces,
+            charactersNoSpaces:
+              stats.charactersNoSpaces + bibStats.charactersNoSpaces,
+            cjkCharacters:
+              (stats.cjkCharacters ?? 0) + (bibStats.cjkCharacters ?? 0),
+          };
+        }
       }
     }
 
