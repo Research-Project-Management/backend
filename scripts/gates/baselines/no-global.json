@@ -38,9 +38,6 @@
   "src/modules/pages/core/core.module.ts": {
     "2e7cc3c45e0ed90e": 1
   },
-  "src/modules/project/access/access.module.ts": {
-    "2e7cc3c45e0ed90e": 1
-  },
   "src/modules/realtime/adapters/server.module.ts": {
     "2e7cc3c45e0ed90e": 1
   },

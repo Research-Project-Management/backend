@@ -1,10 +1,4 @@
 {
-  "src/clsi.module.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/ai/engine/domain/stream.mapper.ts": {
-    "over-600-loc": 1
-  },
   "src/modules/files/files.facade.ts": {
     "over-600-loc": 1
   },
@@ -26,19 +20,13 @@
   "src/modules/integrations/providers/github.provider.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/catalog/specifications/condition-evaluator.policy.ts": {
+  "src/modules/library/catalog/domain/type-conversion.policy.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/catalog/mappers/creator-tag.mapper.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/catalog/specifications/identifier-change.domain.ts": {
-    "over-600-loc": 1
-  },
   "src/modules/library/catalog/mappers/item-command.mapper.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/library/catalog/domain/type-conversion.policy.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/catalog/repositories/collection-members.repository.ts": {
@@ -81,6 +69,12 @@
     "over-600-loc": 1
   },
   "src/modules/library/catalog/services/tags.service.ts": {
+    "over-600-loc": 1
+  },
+  "src/modules/library/catalog/specifications/condition-evaluator.policy.ts": {
+    "over-600-loc": 1
+  },
+  "src/modules/library/catalog/specifications/identifier-change.domain.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/citation/domain/csl-json.mapper.ts": {
@@ -131,9 +125,6 @@
   "src/modules/library/core/domain/search-query.domain.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/core/specifications/specification.domain.ts": {
-    "over-600-loc": 1
-  },
   "src/modules/library/core/domain/text.domain.ts": {
     "over-600-loc": 1
   },
@@ -152,13 +143,13 @@
   "src/modules/library/core/services/ssrf-guard.service.ts": {
     "over-600-loc": 1
   },
+  "src/modules/library/core/specifications/specification.domain.ts": {
+    "over-600-loc": 1
+  },
   "src/modules/library/core/types/bibliographic.types.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/extraction/controllers/attachment-storage.controller.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/library/extraction/specifications/metadata-merge.policy.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/extraction/providers/layout.extractor.ts": {
@@ -188,10 +179,10 @@
   "src/modules/library/extraction/services/extraction.handler.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/ingestion/domain/deduplication.domain.ts": {
+  "src/modules/library/extraction/specifications/metadata-merge.policy.ts": {
     "over-600-loc": 1
   },
-  "src/modules/library/ingestion/specifications/duplicate-merge.domain.ts": {
+  "src/modules/library/ingestion/domain/deduplication.domain.ts": {
     "over-600-loc": 1
   },
   "src/modules/library/ingestion/domain/enrichment-patch.mapper.ts": {
@@ -284,6 +275,9 @@
   "src/modules/library/ingestion/services/url-capture.service.ts": {
     "over-600-loc": 1
   },
+  "src/modules/library/ingestion/specifications/duplicate-merge.domain.ts": {
+    "over-600-loc": 1
+  },
   "src/modules/library/ingestion/stages/resolve.stage.ts": {
     "over-600-loc": 1
   },
@@ -314,73 +308,7 @@
   "src/modules/library/sync/services/outbox.worker.ts": {
     "over-600-loc": 1
   },
-  "src/modules/pages/bootstrap/editor-bootstrap.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/clsi/clsi.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/clsi/domain/log-parser/tex-log.parser.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/clsi/services/compile-source.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/clsi/services/compile.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/export-import/adapters/hydrator.adapter.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/filestore/filestore.repository.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/filestore/filestore.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/git-bridge/services/sync.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/history/adapters/restorer.adapter.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/history/history.repository.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/page/services/content.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/page/services/duplicate.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/page/services/query.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/page/services/trash.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/review/review.repository.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/review/services/comments.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/pages/structure/services/node-mutation.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/project/access/resolvers/project-resource.resolver.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/project/activity/activity.service.ts": {
-    "over-600-loc": 1
-  },
   "src/modules/project/chat/services/chat.service.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/project/core/core.repository.ts": {
-    "over-600-loc": 1
-  },
-  "src/modules/project/core/core.service.ts": {
     "over-600-loc": 1
   },
   "src/modules/project/work-item/attachment/attachment.service.ts": {

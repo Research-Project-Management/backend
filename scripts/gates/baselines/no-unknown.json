@@ -17,12 +17,12 @@
   "src/modules/identity/user/utils/user.util.ts": {
     "6bb6abb5ff96c512": 1
   },
+  "src/modules/library/catalog/domain/type-conversion.policy.ts": {
+    "1c5ce375c4fbe924": 1
+  },
   "src/modules/library/catalog/mappers/item-command.mapper.ts": {
     "14eefff013d8cc99": 1,
     "8fa825111da6e23c": 1
-  },
-  "src/modules/library/catalog/domain/type-conversion.policy.ts": {
-    "1c5ce375c4fbe924": 1
   },
   "src/modules/library/catalog/repositories/command-relations.repository.ts": {
     "11932c2c4037071f": 2
@@ -109,9 +109,6 @@
   "src/modules/library/extraction/controllers/telemetry.controller.ts": {
     "8e9f76804944a6a3": 1
   },
-  "src/modules/library/extraction/specifications/metadata-merge.policy.ts": {
-    "7ecbb8d8b2cc2e91": 1
-  },
   "src/modules/library/extraction/providers/pdf-outline.extractor.ts": {
     "2861d643e606843d": 1
   },
@@ -126,6 +123,9 @@
     "129bfc98936a1869": 1,
     "4c48b2480c10268a": 1,
     "c769fff7a0f64f80": 1
+  },
+  "src/modules/library/extraction/specifications/metadata-merge.policy.ts": {
+    "7ecbb8d8b2cc2e91": 1
   },
   "src/modules/library/ingestion/domain/duplicate-clustering.domain.ts": {
     "61f29ff53d13220e": 1,
@@ -216,21 +216,6 @@
   "src/modules/pages/export-import/export-import.controller.ts": {
     "f30749b549ddea54": 1
   },
-  "src/modules/project/archive/archive.service.ts": {
-    "893bb40a9cf58368": 2
-  },
-  "src/modules/project/core/core.repository.ts": {
-    "98f79a684814c864": 1
-  },
-  "src/modules/project/core/core.service.ts": {
-    "893bb40a9cf58368": 4
-  },
-  "src/modules/project/member/member.service.ts": {
-    "893bb40a9cf58368": 5
-  },
-  "src/modules/project/state/state.service.ts": {
-    "893bb40a9cf58368": 6
-  },
   "src/modules/project/work-item/comment/comment.service.ts": {
     "30ead35d98c2627f": 1,
     "88a9393527c2f11e": 1,
@@ -249,14 +234,7 @@
   "src/modules/project/work-item/relation/relation.service.ts": {
     "cea0650869b16a58": 1
   },
-  "src/modules/realtime/channels/pages/bridge.ts": {
-    "62019d5634460639": 1,
-    "b9196922a4ad2807": 1
-  },
   "src/modules/realtime/channels/pages/session.ts": {
     "62019d5634460639": 1
-  },
-  "src/modules/realtime/channels/pages/yjs/sync.ts": {
-    "61f29ff53d13220e": 3
   }
 }

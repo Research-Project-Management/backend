@@ -1,7 +1,4 @@
 {
-  "src/clsi.module.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
   "src/clsi.ts": {
     "07feee9faddb957c": 1
   },
@@ -22,9 +19,6 @@
     "c17a2c57b5baf0e8": 2
   },
   "src/main.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/ai/engine/domain/stream.mapper.ts": {
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/ai/engine/services/http.service.ts": {
@@ -73,9 +67,6 @@
   "src/modules/library/citation/services/pdf-baker.service.ts": {
     "c17a2c57b5baf0e8": 1
   },
-  "src/modules/library/core/specifications/metadata-coalesce.policy.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
   "src/modules/library/core/domain/regex.domain.ts": {
     "07feee9faddb957c": 1
   },
@@ -84,6 +75,9 @@
   },
   "src/modules/library/core/services/ssrf-guard.service.ts": {
     "07feee9faddb957c": 1
+  },
+  "src/modules/library/core/specifications/metadata-coalesce.policy.ts": {
+    "c17a2c57b5baf0e8": 1
   },
   "src/modules/library/extraction/controllers/telemetry.controller.ts": {
     "c17a2c57b5baf0e8": 1
@@ -178,46 +172,14 @@
   "src/modules/library/sync/services/transaction.service.ts": {
     "c17a2c57b5baf0e8": 2
   },
-  "src/modules/pages/citations/domain/bibtex-parser.domain.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/clsi/adapters/latexmk.adapter.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/clsi/adapters/scratch-disk.adapter.ts": {
-    "c17a2c57b5baf0e8": 7
-  },
-  "src/modules/pages/clsi/clsi.repository.ts": {
-    "07feee9faddb957c": 3,
-    "c17a2c57b5baf0e8": 4
-  },
-  "src/modules/pages/clsi/domain/compile.policy.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
   "src/modules/pages/clsi/sandbox/local.sandbox.ts": {
     "07feee9faddb957c": 1,
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/clsi/services/compile-source.service.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/clsi/services/compile.service.ts": {
-    "c17a2c57b5baf0e8": 2
-  },
-  "src/modules/pages/clsi/services/output.service.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/clsi/services/wordcount.service.ts": {
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/pages/core/services/user-resolver.service.ts": {
     "c17a2c57b5baf0e8": 2
   },
   "src/modules/pages/docstore/helpers/doc-occ.helper.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/docstore/services/search-replace.service.ts": {
-    "07feee9faddb957c": 1,
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/pages/export-import/adapters/collector.adapter.ts": {
@@ -229,18 +191,10 @@
   "src/modules/pages/filestore/adapters/filestore.adapters.ts": {
     "c17a2c57b5baf0e8": 1
   },
-  "src/modules/pages/filestore/filestore.service.ts": {
-    "07feee9faddb957c": 2,
-    "c17a2c57b5baf0e8": 1
-  },
   "src/modules/pages/git-bridge/adapters/repo.adapter.ts": {
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/pages/page/listeners/cleanup.listener.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/page/services/content.service.ts": {
-    "07feee9faddb957c": 1,
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/pages/page/services/scaffold.service.ts": {
@@ -248,24 +202,6 @@
   },
   "src/modules/pages/spelling/domain/spelling.engine.ts": {
     "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/structure/services/node-mutation.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/project/archive/archive.service.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/project/core/core.service.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/project/invitation/invitation.service.ts": {
-    "07feee9faddb957c": 1
-  },
-  "src/modules/project/member/member.service.ts": {
-    "07feee9faddb957c": 1
-  },
-  "src/modules/project/state/state.service.ts": {
-    "07feee9faddb957c": 1
   },
   "src/modules/project/work-item/core/core.repository.ts": {
     "c17a2c57b5baf0e8": 2
@@ -284,12 +220,6 @@
   },
   "src/modules/realtime/channels/pages/session.ts": {
     "07feee9faddb957c": 2
-  },
-  "src/modules/realtime/channels/pages/yjs/cluster.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/realtime/channels/pages/yjs/sync.ts": {
-    "c17a2c57b5baf0e8": 3
   },
   "src/realtime.ts": {
     "c17a2c57b5baf0e8": 1
