@@ -390,9 +390,7 @@ export class CitationsRepository {
       await (
         this.liveCollab?.flushDoc?.(spaceId, docId) ??
         this.liveCollab?.flushDocs?.(spaceId, [docId])
-      )?.catch((flushErr: unknown) => {
-        void flushErr;
-      });
+      )?.catch(() => undefined);
 
       const doc = await this.docstoreService!.getDoc(spaceId, docId);
       const currentLines = doc.lines || [];

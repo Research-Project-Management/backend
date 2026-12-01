@@ -123,9 +123,8 @@ export class BibtexParser {
             Boolean(item) && typeof item === 'object',
         );
       }
-    } catch (err: unknown) {
+    } catch (_err: unknown) {
       // Malformed BibTeX input returns empty list safely
-      void err;
       return [];
     }
 
@@ -156,17 +155,15 @@ export class BibtexParser {
       }
 
       try {
-        const sanitizedKey = CitationKeyVo.sanitize(rawKey);
         entries.push(
           new BibEntry({
-            key: sanitizedKey || rawKey,
+            key: CitationKeyVo.sanitize(rawKey) || rawKey,
             entryType,
             fields,
           }),
         );
-      } catch (err: unknown) {
+      } catch (_err: unknown) {
         // Skip entry if key cannot be sanitized into valid BibTeX identifier
-        void err;
       }
     }
 

@@ -98,9 +98,8 @@ async function migrateOpenReviewAnchorsToCompactedDoc(
       });
     }
     return true;
-  } catch (err: unknown) {
+  } catch (_err: unknown) {
     // Skip compaction when DB anchor migration cannot complete cleanly
-    void err;
     return false;
   }
 }

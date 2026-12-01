@@ -197,8 +197,8 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     if (this.pubSubSubscriber) {
       try {
         await this.pubSubSubscriber.quit?.();
-      } catch (err: unknown) {
-        void err;
+      } catch (_err: unknown) {
+        // Fall back to hard disconnect if graceful Redis quit fails
         this.pubSubSubscriber.disconnect?.();
       }
       this.pubSubSubscriber = null;
@@ -345,9 +345,7 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     const key = yjsDocKey(projectId, docId);
     const inFlight = this.inFlightFlushes.get(key);
     if (inFlight) {
-      await inFlight.catch((err: unknown) => {
-        void err;
-      });
+      await inFlight.catch(() => undefined);
     }
     const freshDoc =
       typeof this.docstoreService?.getDoc === 'function'
@@ -483,7 +481,7 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     return Promise.all(
       docKeys.map((key) => {
         const s = this.activeDocs.get(key);
-        return s ? this.evictDoc(s.projectId, s.docId, options) : undefined;
+        return s ? this.evictDoc(s.projectId, s.docId, options) : Promise.resolve();
       }),
     ).then(() => undefined);
   }

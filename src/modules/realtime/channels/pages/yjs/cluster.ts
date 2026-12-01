@@ -78,9 +78,8 @@ export async function acquireFlushLockHelper(
   try {
     const res = await client.set(lockKey, instanceId, 'PX', lockTtlMs, 'NX');
     return res === 'OK';
-  } catch (err: unknown) {
+  } catch (_err: unknown) {
     // Fail-open when Redis lock acquisition encounters transient transport error
-    void err;
     return true;
   }
 }
@@ -98,21 +97,16 @@ export async function releaseFlushLockHelper(
   if (typeof client.eval === 'function') {
     try {
       await client.eval(RELEASE_FLUSH_LOCK_LUA, 1, lockKey, instanceId);
-    } catch (err: unknown) {
+    } catch (_err: unknown) {
       // Ignore lock release failure; TTL guarantees eventual release
-      void err;
     }
     return;
   }
-  try {
-    const owner = await client.get?.(lockKey);
-    if (!owner || owner === instanceId) {
-      await client.del?.(lockKey);
-    }
-  } catch (err: unknown) {
-    // Ignore fallback lock release failure; TTL guarantees eventual release
-    void err;
-  }
+  await Promise.resolve(client.get?.(lockKey))
+    .then((owner) =>
+      !owner || owner === instanceId ? client.del?.(lockKey) : undefined,
+    )
+    .catch(() => undefined);
 }
 
 export interface YjsRelaySubscriber {
@@ -196,9 +190,7 @@ export async function saveBinaryToRedisHelper(
         { rev, updatedAt: Date.now() },
         snapshotTtlSeconds,
       )
-      .catch((err: unknown) => {
-        void err;
-      });
+      .catch(() => undefined);
   }
   return binarySnapshot.byteLength;
 }

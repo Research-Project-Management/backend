@@ -269,8 +269,8 @@ export class RoomPresenceStore {
           if (raw) {
             try {
               results.push(JSON.parse(raw) as UserPresence);
-            } catch (err: unknown) {
-              void err;
+            } catch (_err: unknown) {
+              // Malformed presence JSON in Redis; queue socket ID for stale cleanup
               staleSockets.push(socketId);
             }
           } else {
@@ -422,8 +422,8 @@ export class RoomPresenceStore {
           if (raw) {
             try {
               results.push(JSON.parse(raw) as UserPresence);
-            } catch (err: unknown) {
-              void err;
+            } catch (_err: unknown) {
+              // Malformed presence JSON in Redis; queue socket ID for stale cleanup
               staleSockets.push(socketId);
             }
           } else {

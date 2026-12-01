@@ -181,8 +181,8 @@ function resolveAnchorBytes(
   try {
     const buf = Buffer.from(base64, 'base64');
     return buf.byteLength > 0 ? buf : null;
-  } catch (err: unknown) {
-    void err;
+  } catch (_err: unknown) {
+    // Malformed base64 anchor string yields null
     return null;
   }
 }
@@ -292,9 +292,9 @@ export function resolveDocRelativeRangesBatch(
         endLine: endPos.line,
         endCol: endPos.col,
       });
-    } catch (err: unknown) {
+    } catch (_err: unknown) {
       // Malformed relative position bytes fall back to line/substring relocation
-      void err;
+      continue;
     }
   }
 

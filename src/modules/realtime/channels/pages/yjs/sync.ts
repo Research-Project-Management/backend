@@ -474,9 +474,9 @@ export class YjsSyncProtocol {
       if (msgType === syncProtocol.messageYjsSyncStep1) {
         return decoding.readVarUint8Array(dec);
       }
-    } catch (err: unknown) {
+    } catch (_err: unknown) {
       // Payload is already an unwrapped raw state vector
-      void err;
+      return rawVector;
     }
     return rawVector;
   }
@@ -497,9 +497,9 @@ export class YjsSyncProtocol {
           return candidate;
         }
       }
-    } catch (err: unknown) {
+    } catch (_err: unknown) {
       // Payload is already an unwrapped raw Yjs update
-      void err;
+      return null;
     }
     return null;
   }
@@ -514,9 +514,9 @@ export class YjsSyncProtocol {
       if (readType === msgType) {
         return decoding.readVarUint8Array(dec);
       }
-    } catch (err: unknown) {
+    } catch (_err: unknown) {
       // Malformed inner frame falls back to null broadcast
-      void err;
+      return null;
     }
     return null;
   }

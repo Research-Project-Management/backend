@@ -379,9 +379,8 @@ export class SearchReplaceService {
                   content: newContent,
                 },
               });
-            } catch (emitErr: unknown) {
+            } catch (_emitErr: unknown) {
               // Event broadcast is non-blocking after Docstore commit
-              void emitErr;
             }
           }
 

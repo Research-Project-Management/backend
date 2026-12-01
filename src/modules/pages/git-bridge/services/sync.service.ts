@@ -272,8 +272,8 @@ export class SyncService {
         let pathVo: RepoPathVo;
         try {
           pathVo = RepoPathVo.fromProject(node.path);
-        } catch (err: unknown) {
-          void err;
+        } catch (_err: unknown) {
+          // Skip nodes with invalid repository path syntax
           return null;
         }
 
@@ -296,8 +296,8 @@ export class SyncService {
           try {
             const { stream } = await this.filestore.openReadStream(spaceId, node.fileId);
             return { entry: { path: pathVo, content: await readStream(stream) }, sig };
-          } catch (err: unknown) {
-            void err;
+          } catch (_err: unknown) {
+            // Skip unreadable binary blobs during tree materialization
             return null;
           }
         }
@@ -394,8 +394,8 @@ export class SyncService {
     try {
       const found = (await this.users.resolveUserNames([userId])).get(userId);
       return found?.name ? { name: found.name } : undefined;
-    } catch (err: unknown) {
-      void err;
+    } catch (_err: unknown) {
+      // Fall back to default commit author when user lookup fails
       return undefined;
     }
   }

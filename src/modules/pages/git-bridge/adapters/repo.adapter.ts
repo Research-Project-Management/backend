@@ -179,8 +179,8 @@ export class RepoAdapter {
   public async resolveRef(repoId: string, ref: string = MAIN_REF): Promise<string | null> {
     try {
       return await isoGit.resolveRef({ fs, gitdir: this.bareDir(repoId), ref });
-    } catch (err: unknown) {
-      void err;
+    } catch (_err: unknown) {
+      // Unborn or missing Git ref resolves to null
       return null;
     }
   }
@@ -235,8 +235,8 @@ export class RepoAdapter {
         ancestor,
         cache: this.getIdxCache(repoId),
       });
-    } catch (err: unknown) {
-      void err;
+    } catch (_err: unknown) {
+      // Missing commit object means ancestor relation does not hold
       return false;
     }
   }

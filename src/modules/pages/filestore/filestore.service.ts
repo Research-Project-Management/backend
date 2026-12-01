@@ -292,9 +292,8 @@ export class FilestoreService {
         file.bucketName,
         file.storageKey.getValue(),
       );
-    } catch (err: unknown) {
+    } catch (_err: unknown) {
       // Storage metadata optional; file entity sizeBytes is authoritative
-      void err;
     }
 
     return { file, storageMetadata };

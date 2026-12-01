@@ -338,9 +338,7 @@ export async function executeFlushDocHelper(
     await Promise.all(tasks);
 
     if (docWasDeleted) {
-      await ctx.evictDoc(projectId, docId, { skipFlush: true }).catch((e: unknown) => {
-        void e;
-      });
+      await ctx.evictDoc(projectId, docId, { skipFlush: true }).catch(() => undefined);
       return;
     }
 
@@ -387,9 +385,7 @@ export async function executeFlushDocHelper(
   } catch (err: unknown) {
     if (err instanceof DocNotFoundError || hasErrorName(err, 'DocNotFoundError')) {
       await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId).catch(
-        (delErr: unknown) => {
-          void delErr;
-        },
+        () => undefined,
       );
       removeActiveDocSessionHelper(
         ctx.activeDocs,
@@ -428,9 +424,7 @@ export async function evictDocHelper(
   const key = yjsDocKey(projectId, docId);
   const inFlight = ctx.inFlightFlushes.get(key);
   if (inFlight) {
-    await inFlight.catch((err: unknown) => {
-      void err;
-    });
+    await inFlight.catch(() => undefined);
   }
 
   const session = ctx.activeDocs.get(key);
