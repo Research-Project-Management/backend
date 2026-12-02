@@ -347,6 +347,7 @@ export class UserRepository {
       theme: settings.theme,
       locale: settings.locale,
       editorConfig: sanitizeEditorConfigForClient(settings.editorConfig ?? {}),
+      preferences: settings.preferences ?? {},
     };
   }
 
@@ -361,23 +362,44 @@ export class UserRepository {
       where: { userId },
     });
 
+    const mergePreferences = (
+      base: Prisma.JsonValue | null | undefined,
+      patch: Prisma.InputJsonValue | undefined,
+    ): Prisma.InputJsonValue | undefined => {
+      if (patch === undefined) return undefined;
+      const baseObj =
+        base && typeof base === 'object' && !Array.isArray(base)
+          ? (base as Record<string, Prisma.InputJsonValue>)
+          : {};
+      if (patch && typeof patch === 'object' && !Array.isArray(patch)) {
+        return {
+          ...baseObj,
+          ...(patch as Record<string, Prisma.InputJsonValue>),
+        };
+      }
+      return patch;
+    };
+
     if (!existing) {
       const nextEditorConfig =
         settings.editorConfig !== undefined
           ? mergeAndEncryptEditorConfig({}, settings.editorConfig)
           : {};
+      const nextPreferences = mergePreferences({}, settings.preferences) ?? {};
       const created = await this.prisma.userSettings.create({
         data: {
           userId,
           theme: (settings.theme as ThemePreference) || ThemePreference.system,
           locale: settings.locale || 'en',
           editorConfig: nextEditorConfig,
+          preferences: nextPreferences,
         },
       });
       return {
         theme: created.theme,
         locale: created.locale,
         editorConfig: sanitizeEditorConfigForClient(created.editorConfig ?? {}),
+        preferences: created.preferences ?? {},
       };
     }
 
@@ -389,6 +411,11 @@ export class UserRepository {
           )
         : undefined;
 
+    const mergedPreferences = mergePreferences(
+      existing.preferences,
+      settings.preferences,
+    );
+
     const updated = await this.prisma.userSettings.update({
       where: { userId },
       data: {
@@ -397,6 +424,9 @@ export class UserRepository {
         ...(mergedEditorConfig !== undefined
           ? { editorConfig: mergedEditorConfig }
           : {}),
+        ...(mergedPreferences !== undefined
+          ? { preferences: mergedPreferences }
+          : {}),
       },
     });
 
@@ -404,6 +434,7 @@ export class UserRepository {
       theme: updated.theme,
       locale: updated.locale,
       editorConfig: sanitizeEditorConfigForClient(updated.editorConfig ?? {}),
+      preferences: updated.preferences ?? {},
     };
   }
 

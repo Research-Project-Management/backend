@@ -1038,6 +1038,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       expect(req.model_id).toBe('deepseek-v4-flash');
       expect(req.context).toEqual({
         user_id: mockUserId,
+        scope_type: 'personal',
         autonomy_level: 'supervised',
         plan_mode: true,
       });

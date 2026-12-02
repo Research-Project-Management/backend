@@ -375,6 +375,8 @@ export function buildEngineChatRequest(params: {
   const context: Record<string, unknown> = {
     ...clientTurnOptions,
     user_id: params.userId,
+    scope_type:
+      clientTurnOptions.scope_type ?? (params.projectId ? 'project' : 'personal'),
   };
   if (params.enrichedSources && params.enrichedSources.length > 0) {
     context.attached_sources = params.enrichedSources;

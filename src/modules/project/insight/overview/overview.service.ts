@@ -1,36 +1,79 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { RedisCacheService } from '@/core';
 import { assembleProjectOverview } from './domain/overview.mapper';
 import { OverviewRepository } from './repositories/overview.repository';
 import type { ProjectOverview } from './types/overview.types';
 
+const OVERVIEW_CACHE_TTL_SECONDS = 20;
+const overviewCacheKey = (projectId: string) =>
+  `flux:insight:overview:v1:${projectId}`;
+
 @Injectable()
 export class OverviewService {
-  constructor(private readonly overviewRepo: OverviewRepository) {}
+  /** Single-flight coalescer preventing 6-query overview stampede under 500-1000 concurrent users */
+  private readonly inflight = new Map<string, Promise<ProjectOverview>>();
+
+  constructor(
+    private readonly overviewRepo: OverviewRepository,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) {}
 
   async getProjectOverview(projectId: string): Promise<ProjectOverview> {
-    const [project, spaceIds] = await Promise.all([
-      this.overviewRepo.findProjectInfo(projectId),
-      this.overviewRepo.resolveSpaceIds(projectId),
-    ]);
+    const cacheKey = overviewCacheKey(projectId);
 
-    if (!project) {
-      throw new NotFoundException(`Project with ID "${projectId}" not found`);
+    if (this.cache) {
+      let cached: ProjectOverview | null | undefined;
+      try {
+        cached = await this.cache.get<ProjectOverview>(cacheKey);
+      } catch (_err) {
+        // Fallback to DB on cache read failure
+      }
+      if (cached) return cached;
     }
 
-    const [latestUpdate, members, recentPages, recentLibraryItems] =
-      await Promise.all([
-        this.overviewRepo.findLatestStatusUpdate(projectId),
-        this.overviewRepo.findProjectMembers(projectId),
-        this.overviewRepo.findRecentPages(spaceIds),
-        this.overviewRepo.findRecentLibraryItems(spaceIds),
+    const existing = this.inflight.get(projectId);
+    if (existing) return existing;
+
+    const loadPromise = (async (): Promise<ProjectOverview> => {
+      const [project, spaceIds] = await Promise.all([
+        this.overviewRepo.findProjectInfo(projectId),
+        this.overviewRepo.resolveSpaceIds(projectId),
       ]);
 
-    return assembleProjectOverview({
-      project,
-      latestUpdate,
-      members,
-      recentPages,
-      recentLibraryItems,
+      if (!project) {
+        throw new NotFoundException(`Project with ID "${projectId}" not found`);
+      }
+
+      const [latestUpdate, members, recentPages, recentLibraryItems] =
+        await Promise.all([
+          this.overviewRepo.findLatestStatusUpdate(projectId),
+          this.overviewRepo.findProjectMembers(projectId),
+          this.overviewRepo.findRecentPages(spaceIds),
+          this.overviewRepo.findRecentLibraryItems(spaceIds),
+        ]);
+
+      const assembled = assembleProjectOverview({
+        project,
+        latestUpdate,
+        members,
+        recentPages,
+        recentLibraryItems,
+      });
+
+      if (this.cache) {
+        try {
+          await this.cache.set(cacheKey, assembled, OVERVIEW_CACHE_TTL_SECONDS);
+        } catch (_err) {
+          // Best-effort cache write
+        }
+      }
+
+      return assembled;
+    })().finally(() => {
+      this.inflight.delete(projectId);
     });
+
+    this.inflight.set(projectId, loadPromise);
+    return loadPromise;
   }
 }

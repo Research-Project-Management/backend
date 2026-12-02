@@ -9,6 +9,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { FromSnake } from './query.dto';
+
 export class SessionMessageInputDto {
   @IsIn(['user'])
   role!: 'user';
@@ -40,6 +42,7 @@ export interface InternalAppendMessagesInput {
 }
 
 export class CreateSessionDto {
+  @FromSnake('space_id')
   @IsString()
   @IsOptional()
   spaceId?: string;

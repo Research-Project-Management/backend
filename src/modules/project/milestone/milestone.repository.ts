@@ -60,6 +60,7 @@ export class MilestoneRepository {
             },
           },
           orderBy: [{ rank: 'asc' }, { createdAt: 'asc' }],
+          take: 200,
         },
       },
     });

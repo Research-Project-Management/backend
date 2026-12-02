@@ -3,13 +3,58 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '@/core/infrastructure/database/prisma.service';
+import { RedisCacheService } from '@/core';
 import { ConversationType, ConversationMemberRole } from '@prisma/client';
+
+const PROJECT_CHANNELS_CACHE_TTL_SECONDS = 20;
+const projectChannelsCacheKey = (projectId: string, userId: string) =>
+  `flux:chat:channels:v1:${projectId}:${userId}`;
+
+export interface ProjectChannelSummary {
+  id: string;
+  type: ConversationType;
+  name: string | null;
+  topic: string | null;
+  projectId: string | null;
+  isDefault: boolean;
+  memberCount: number;
+  unreadCount: number;
+  isMuted: boolean;
+  isPinned: boolean;
+  updatedAt: string;
+}
 
 @Injectable()
 export class ProjectChannelService {
-  constructor(private readonly prisma: PrismaService) {}
+  /** Single-flight coalescer preventing channel-list stampede under high concurrency */
+  private readonly inflightChannels = new Map<
+    string,
+    Promise<ProjectChannelSummary[]>
+  >();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) {}
+
+  private async invalidateProjectChannelsCache(
+    projectId: string,
+    userId?: string,
+  ): Promise<void> {
+    if (!this.cache) return;
+    try {
+      if (typeof this.cache.delPattern === 'function') {
+        await this.cache.delPattern(`flux:chat:channels:v1:${projectId}:*`);
+      } else if (userId) {
+        await this.cache.del(projectChannelsCacheKey(projectId, userId));
+      }
+    } catch (_err) {
+      // Best-effort cache invalidation
+    }
+  }
 
   /**
    * Check if user is a member or owner of the project.
@@ -188,7 +233,7 @@ export class ProjectChannelService {
     if (project?.createdById) userIds.add(project.createdById);
     project?.members.forEach((m) => userIds.add(m.userId));
 
-    return this.prisma.conversation.create({
+    const created = await this.prisma.conversation.create({
       data: {
         type: ConversationType.project_channel,
         name: cleanName,
@@ -207,6 +252,8 @@ export class ProjectChannelService {
         },
       },
     });
+    await this.invalidateProjectChannelsCache(projectId, userId);
+    return created;
   }
 
   /**
@@ -244,6 +291,8 @@ export class ProjectChannelService {
       },
     });
 
+    await this.invalidateProjectChannelsCache(projectId, userId);
+
     return {
       id: updated.id,
       type: updated.type,
@@ -274,6 +323,8 @@ export class ProjectChannelService {
       where: { id: channelId },
     });
 
+    await this.invalidateProjectChannelsCache(projectId, userId);
+
     return { success: true };
   }
 
@@ -283,102 +334,138 @@ export class ProjectChannelService {
   async getProjectChannels(projectId: string, userId: string) {
     await this.checkProjectAccess(projectId, userId);
 
-    let channels = await this.prisma.conversation.findMany({
-      where: {
-        projectId,
-        type: ConversationType.project_channel,
-      },
-      include: {
-        members: {
-          where: { userId },
-          select: {
-            lastReadAt: true,
-            isMuted: true,
-            isPinned: true,
-          },
-        },
-        _count: {
-          select: { members: true },
-        },
-      },
-      orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
-    });
-
-    if (channels.length === 0) {
-      // Auto-provision default #general channel
-      const project = await this.prisma.project.findUnique({
-        where: { id: projectId },
-        include: { members: true },
-      });
-
-      if (project) {
-        const userIds = new Set<string>();
-        if (project.createdById) userIds.add(project.createdById);
-        project.members.forEach((m) => userIds.add(m.userId));
-        if (userId) userIds.add(userId);
-
-        const newChannel = await this.prisma.conversation.create({
-          data: {
-            type: ConversationType.project_channel,
-            name: 'general',
-            topic: 'General project discussions and coordination',
-            projectId,
-            isDefault: true,
-            createdById: project.createdById || userId,
-            members: {
-              create: Array.from(userIds).map((uId) => ({
-                userId: uId,
-                role:
-                  uId === (project.createdById || userId)
-                    ? ConversationMemberRole.owner
-                    : ConversationMemberRole.member,
-              })),
-            },
-          },
-          include: {
-            members: {
-              where: { userId },
-              select: {
-                lastReadAt: true,
-                isMuted: true,
-                isPinned: true,
-              },
-            },
-            _count: {
-              select: { members: true },
-            },
-          },
-        });
-        channels = [newChannel];
+    const cacheKey = projectChannelsCacheKey(projectId, userId);
+    if (this.cache) {
+      let cached: ProjectChannelSummary[] | null | undefined;
+      try {
+        cached = await this.cache.get<ProjectChannelSummary[]>(cacheKey);
+      } catch (_err) {
+        // Fallback to DB on cache error
       }
+      if (Array.isArray(cached)) return cached;
     }
 
-    const projectInfo = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      select: { name: true, identifier: true },
+    const existingFlight = this.inflightChannels.get(cacheKey);
+    if (existingFlight) return existingFlight;
+
+    const loadPromise = (async () => {
+      let channels = await this.prisma.conversation.findMany({
+        where: {
+          projectId,
+          type: ConversationType.project_channel,
+        },
+        include: {
+          members: {
+            where: { userId },
+            select: {
+              lastReadAt: true,
+              isMuted: true,
+              isPinned: true,
+            },
+          },
+          _count: {
+            select: { members: true },
+          },
+        },
+        orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+        take: 100,
+      });
+
+      if (channels.length === 0) {
+        // Auto-provision default #general channel
+        const project = await this.prisma.project.findUnique({
+          where: { id: projectId },
+          include: { members: true },
+        });
+
+        if (project) {
+          const userIds = new Set<string>();
+          if (project.createdById) userIds.add(project.createdById);
+          project.members.forEach((m) => userIds.add(m.userId));
+          if (userId) userIds.add(userId);
+
+          const newChannel = await this.prisma.conversation.create({
+            data: {
+              type: ConversationType.project_channel,
+              name: 'general',
+              topic: 'General project discussions and coordination',
+              projectId,
+              isDefault: true,
+              createdById: project.createdById || userId,
+              members: {
+                create: Array.from(userIds).map((uId) => ({
+                  userId: uId,
+                  role:
+                    uId === (project.createdById || userId)
+                      ? ConversationMemberRole.owner
+                      : ConversationMemberRole.member,
+                })),
+              },
+            },
+            include: {
+              members: {
+                where: { userId },
+                select: {
+                  lastReadAt: true,
+                  isMuted: true,
+                  isPinned: true,
+                },
+              },
+              _count: {
+                select: { members: true },
+              },
+            },
+          });
+          channels = [newChannel];
+        }
+      }
+
+      const projectInfo = await this.prisma.project.findUnique({
+        where: { id: projectId },
+        select: { name: true, identifier: true },
+      });
+
+      const mapped = channels.map((ch) => {
+        const membership = ch.members?.[0];
+        return {
+          id: ch.id,
+          type: ch.type,
+          name: ch.name,
+          topic: ch.topic,
+          avatar: ch.avatar,
+          projectId: ch.projectId,
+          projectName: projectInfo?.name || null,
+          projectIdentifier: projectInfo?.identifier || null,
+          isDefault: ch.isDefault,
+          memberCount: ch._count?.members || 1,
+          unreadCount: 0,
+          isMuted: membership?.isMuted || false,
+          isPinned: membership?.isPinned || false,
+          updatedAt: ch.updatedAt
+            ? ch.updatedAt.toISOString()
+            : new Date().toISOString(),
+        };
+      });
+
+      if (this.cache) {
+        try {
+          await this.cache.set(
+            cacheKey,
+            mapped,
+            PROJECT_CHANNELS_CACHE_TTL_SECONDS,
+          );
+        } catch (_err) {
+          // Best-effort cache write
+        }
+      }
+
+      return mapped;
+    })().finally(() => {
+      this.inflightChannels.delete(cacheKey);
     });
 
-    return channels.map((ch) => {
-      const membership = ch.members?.[0];
-      return {
-        id: ch.id,
-        type: ch.type,
-        name: ch.name,
-        topic: ch.topic,
-        avatar: ch.avatar,
-        projectId: ch.projectId,
-        projectName: projectInfo?.name || null,
-        projectIdentifier: projectInfo?.identifier || null,
-        isDefault: ch.isDefault,
-        memberCount: ch._count?.members || 1,
-        unreadCount: 0,
-        isMuted: membership?.isMuted || false,
-        isPinned: membership?.isPinned || false,
-        updatedAt: ch.updatedAt
-          ? ch.updatedAt.toISOString()
-          : new Date().toISOString(),
-      };
-    });
+    this.inflightChannels.set(cacheKey, loadPromise);
+    return loadPromise;
   }
 
   async listProjectChannels(projectId: string, userId: string) {

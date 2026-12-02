@@ -22,6 +22,7 @@ export interface UserSettingsEntity {
   theme: ThemePreference;
   locale: string;
   editorConfig: Prisma.JsonValue;
+  preferences: Prisma.JsonValue;
 }
 
 /**
@@ -32,6 +33,7 @@ export interface UpdateUserSettingsInput {
   theme?: ThemePreference | 'light' | 'dark' | 'system';
   locale?: string;
   editorConfig?: Prisma.InputJsonValue;
+  preferences?: Prisma.InputJsonValue;
   [key: string]: unknown;
 }
 

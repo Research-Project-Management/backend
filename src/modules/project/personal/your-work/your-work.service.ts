@@ -2,7 +2,9 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
+import { RedisCacheService } from '@/core';
 import { YourWorkRepository } from './your-work.repository';
 import { ActivityService } from '@/modules/project/insight/activity/services/activity.service';
 import { YourWorkSummaryDto } from './dto/your-work.dto';
@@ -14,15 +16,23 @@ import {
   normalizeYourWorkScopeProjectId,
 } from './domain/your-work.domain';
 
+const YOUR_WORK_CACHE_TTL_SECONDS = 15;
+const yourWorkCacheKey = (userId: string, projectId?: string) =>
+  `flux:personal:your-work:v1:${userId}:${projectId || 'all'}`;
+
 @Injectable()
 export class YourWorkService {
+  /** Single-flight coalescer preventing duplicate 5-query bursts per user */
+  private readonly inflight = new Map<string, Promise<YourWorkSummaryDto>>();
+
   constructor(
     private readonly yourWorkRepo: YourWorkRepository,
     private readonly activityService: ActivityService,
+    @Optional() private readonly cache?: RedisCacheService,
   ) {}
 
   /**
-   * Your Workload & Activity Aggregator
+   * Your Workload & Activity Aggregator (Redis TTL 15s + Single-Flight)
    */
   async getYourWork(
     rawProjectId: string | undefined,
@@ -47,60 +57,91 @@ export class YourWorkService {
       }
     }
 
-    const [workItems, activityFeed, recentItems, userProfile, projectList] =
-      await Promise.all([
-        this.yourWorkRepo.findUserWorkItems(projectId, userId),
-        projectId
-          ? this.activityService.getProjectFeed(projectId, { limit: 20 })
-          : this.activityService.getUserFeed(userId, { limit: 20 }),
-        this.activityService.getRecentItems(projectId, userId, 10),
-        this.yourWorkRepo.findUserProfile(userId),
-        this.yourWorkRepo.findUserProjects(projectId, userId),
-      ]);
+    const cacheKey = yourWorkCacheKey(userId, projectId);
+    if (this.cache) {
+      let cached: YourWorkSummaryDto | null | undefined;
+      try {
+        cached = await this.cache.get<YourWorkSummaryDto>(cacheKey);
+      } catch (_err) {
+        // Fallback to DB on cache read error
+      }
+      if (cached) return cached;
+    }
 
-    const assigned = workItems.filter((item) =>
-      isUserAssignedToWorkItem(item, userId),
-    );
-    const created = workItems.filter((item) => item.authorId === userId);
+    const existingFlight = this.inflight.get(cacheKey);
+    if (existingFlight) return existingFlight;
 
-    const formattedActivities = formatYourWorkActivities(
-      activityFeed.items as ActivityFeedItem[],
-      userId,
-    );
+    const loadPromise = (async (): Promise<YourWorkSummaryDto> => {
+      const [workItems, activityFeed, recentItems, userProfile, projectList] =
+        await Promise.all([
+          this.yourWorkRepo.findUserWorkItems(projectId, userId),
+          projectId
+            ? this.activityService.getProjectFeed(projectId, { limit: 20 })
+            : this.activityService.getUserFeed(userId, { limit: 20 }),
+          this.activityService.getRecentItems(projectId, userId, 10),
+          this.yourWorkRepo.findUserProfile(userId),
+          this.yourWorkRepo.findUserProjects(projectId, userId),
+        ]);
 
-    const { stateGroupBreakdown, priorityBreakdown, projectBreakdown } =
-      aggregateYourWorkBreakdowns({
+      const assigned = workItems.filter((item) =>
+        isUserAssignedToWorkItem(item, userId),
+      );
+      const created = workItems.filter((item) => item.authorId === userId);
+
+      const formattedActivities = formatYourWorkActivities(
+        activityFeed.items as ActivityFeedItem[],
+        userId,
+      );
+
+      const { stateGroupBreakdown, priorityBreakdown, projectBreakdown } =
+        aggregateYourWorkBreakdowns({
+          assigned,
+          created,
+          projectList: projectList || [],
+        });
+
+      const isEmpty =
+        assigned.length === 0 &&
+        created.length === 0 &&
+        formattedActivities.length === 0;
+
+      const summary: YourWorkSummaryDto = {
+        projectId,
+        userId,
         assigned,
         created,
-        projectList: projectList || [],
-      });
+        activity: formattedActivities,
+        recent: recentItems,
+        stateGroupBreakdown,
+        priorityBreakdown,
+        projectBreakdown,
+        userData: userProfile
+          ? {
+              ...userProfile,
+              createdAt:
+                userProfile.createdAt instanceof Date
+                  ? userProfile.createdAt.toISOString()
+                  : String(userProfile.createdAt),
+            }
+          : undefined,
+        isEmpty,
+        success: true,
+      };
 
-    const isEmpty =
-      assigned.length === 0 &&
-      created.length === 0 &&
-      formattedActivities.length === 0;
+      if (this.cache) {
+        try {
+          await this.cache.set(cacheKey, summary, YOUR_WORK_CACHE_TTL_SECONDS);
+        } catch (_err) {
+          // Best-effort cache write
+        }
+      }
 
-    return {
-      projectId,
-      userId,
-      assigned,
-      created,
-      activity: formattedActivities,
-      recent: recentItems,
-      stateGroupBreakdown,
-      priorityBreakdown,
-      projectBreakdown,
-      userData: userProfile
-        ? {
-            ...userProfile,
-            createdAt:
-              userProfile.createdAt instanceof Date
-                ? userProfile.createdAt.toISOString()
-                : String(userProfile.createdAt),
-          }
-        : undefined,
-      isEmpty,
-      success: true,
-    };
+      return summary;
+    })().finally(() => {
+      this.inflight.delete(cacheKey);
+    });
+
+    this.inflight.set(cacheKey, loadPromise);
+    return loadPromise;
   }
 }

@@ -79,7 +79,11 @@ export function formatYourWorkActivities(
       targetIdentifier: activityEvent.field || null,
       targetTitle: activityEvent.newValue || activityEvent.entityId,
       content: `${isYou ? 'You' : activityEvent.actor?.name || 'Member'} ${activityEvent.verb} ${activityEvent.entityType}`,
-      time: activityEvent.createdAt.toISOString(),
+      time:
+        activityEvent.createdAt instanceof Date &&
+        typeof activityEvent.createdAt.toISOString === 'function'
+          ? activityEvent.createdAt.toISOString()
+          : String(activityEvent.createdAt ?? ''),
       itemId: activityEvent.entityId,
       user: activityEvent.actor
         ? {

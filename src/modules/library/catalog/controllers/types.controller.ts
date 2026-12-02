@@ -2,39 +2,22 @@ import {
   Controller,
   Get,
   Param,
-  Query,
-  Req,
   UseGuards,
   Post,
   Body,
   NotFoundException,
   Header,
-  Put,
-  Patch,
-  HttpCode,
-  HttpStatus,
-  Optional,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { JwtAuthGuard, CurrentUser, Public } from '@/modules/identity/auth';
-import {
-  ProjectRoleGuard,
-  ProjectRoles,
-  ProjectAccessGuard,
-} from '@/modules/project/project/access';
-import { normalizeProjectSpaceId, isUuid } from '@/modules/library/core';
-import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
-import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';
-import { LibraryBootstrapService } from '@/modules/library/catalog/services/bootstrap.service';
-import { ReaderBootstrapService } from '@/modules/library/catalog/services/reader-bootstrap.service';
+import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { BypassEnvelope } from '@/core';
+import { JwtAuthGuard, Public } from '@/modules/identity/auth';
 import { TypesService } from '@/modules/library/catalog/services/types.service';
 import { SchemaValidatorService } from '@/modules/library/catalog/services/schema-validator.service';
-import { StateService } from '@/modules/library/catalog/services/state.service';
 import { ValidateItemPayloadDto } from '@/modules/library/catalog/dto/state.dto';
-
 
 @ApiTags('Library Item Types & Academic Schema')
 @ApiBearerAuth()
+@BypassEnvelope()
 @Controller(['api/v1/library/types', 'api/v1/library/item-types'])
 @UseGuards(JwtAuthGuard)
 export class TypeController {
@@ -57,6 +40,7 @@ export class TypeController {
       schemaVersion: snapshot.version,
       count: itemTypes.length,
       itemTypes,
+      data: itemTypes,
       baseFieldMappings: snapshot.baseFieldMappings,
       creatorRoles: snapshot.creatorRoles,
       cslTypeMap: snapshot.cslTypeMap,
@@ -94,6 +78,7 @@ export class TypeController {
     return {
       success: true,
       itemType: def,
+      data: def,
     };
   }
 
@@ -108,4 +93,3 @@ export class TypeController {
     };
   }
 }
-

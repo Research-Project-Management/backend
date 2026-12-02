@@ -74,8 +74,8 @@ export class ActivityRepository {
   ): Promise<{ items: ActivityEventWithActor[]; total: number }> {
     if (!isUUID(projectId)) return { items: [], total: 0 };
 
-    const limit = options?.limit ?? 50;
-    const offset = options?.offset ?? 0;
+    const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
 
     const where: Prisma.ActivityEventWhereInput = { projectId };
     if (options?.entityType) {
@@ -116,8 +116,8 @@ export class ActivityRepository {
     }
     if (!isUUID(userId)) return { items: [], total: 0 };
 
-    const limit = options?.limit ?? 50;
-    const offset = options?.offset ?? 0;
+    const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
 
     const where: Prisma.ActivityEventWhereInput = {
       OR: [{ actorId: userId }, { project: { members: { some: { userId } } } }],

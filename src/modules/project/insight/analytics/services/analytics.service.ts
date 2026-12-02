@@ -22,6 +22,9 @@ const MS_PER_DAY = 86_400_000;
 
 @Injectable()
 export class AnalyticsService {
+  /** Single-flight coalescer preventing analytics cache stampede under 500-1000 concurrent users */
+  private readonly inflight = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly analyticsRepo: AnalyticsRepository,
     private readonly redisCache: RedisCacheService,
@@ -35,9 +38,22 @@ export class AnalyticsService {
     if (cached !== null && cached !== undefined) {
       return cached;
     }
-    const fresh = await compute();
-    await this.redisCache.set(cacheKey, fresh, ANALYTICS_CACHE_TTL_SECONDS);
-    return fresh;
+
+    const existing = this.inflight.get(cacheKey);
+    if (existing) {
+      return existing as Promise<T>;
+    }
+
+    const promise = (async (): Promise<T> => {
+      const fresh = await compute();
+      await this.redisCache.set(cacheKey, fresh, ANALYTICS_CACHE_TTL_SECONDS);
+      return fresh;
+    })().finally(() => {
+      this.inflight.delete(cacheKey);
+    });
+
+    this.inflight.set(cacheKey, promise);
+    return promise;
   }
 
   async getSummary(projectId: string): Promise<ProjectAnalyticsSummary> {
