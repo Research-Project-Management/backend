@@ -7,7 +7,6 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { Prisma } from '@prisma/client';
 import { InvalidTemplateError } from './errors';
 import { TemplateFileView, TemplateFileVo } from './file.domain';
 import {
@@ -50,6 +49,49 @@ export interface TemplateDetailView extends TemplateSummaryView {
   readonly files: TemplateFileView[];
 }
 
+export interface CloneDocRow {
+  id: string;
+  spaceId: string;
+  pageId: string;
+  lastKnownPath: string;
+  lines: string[];
+  rev: number;
+  version: number;
+  ranges: Record<string, string>;
+  hash: string;
+  sizeBytes: number;
+  inStorage: boolean;
+  storageKey: string | null;
+}
+
+export interface CloneFileRow {
+  id: string;
+  spaceId: string;
+  pageId: string;
+  blobId: string | null;
+  lastKnownPath: string;
+  mimeType: string;
+  sizeBytes: number;
+  hash: string;
+  storageKey: string;
+  bucketName: string;
+  rev: number;
+}
+
+export interface CloneNodeRow {
+  id: string;
+  spaceId: string;
+  pageId: string;
+  parentId: string | null;
+  type: 'FOLDER' | 'DOC' | 'FILE';
+  name: string;
+  path: string;
+  depth: number;
+  docId: string | null;
+  fileId: string | null;
+  sortOrder: number;
+}
+
 export interface PageBatchClonePlan {
   readonly templateId: string;
   readonly pageId: string;
@@ -58,12 +100,9 @@ export interface PageBatchClonePlan {
   readonly compiler: TemplateCompiler;
   readonly texlive: string;
   readonly mainFile: string;
-  readonly docsToCreate: Prisma.PageDocCreateManyInput[];
-  readonly filesToCreate: Prisma.PageFileCreateManyInput[];
-  readonly nodeBatchesByDepth: ReadonlyMap<
-    number,
-    Prisma.PageNodeCreateManyInput[]
-  >;
+  readonly docsToCreate: CloneDocRow[];
+  readonly filesToCreate: CloneFileRow[];
+  readonly nodeBatchesByDepth: ReadonlyMap<number, CloneNodeRow[]>;
   readonly blobIncrements: ReadonlyMap<string, number>;
 }
 
@@ -202,7 +241,8 @@ export class TemplateManifest {
       }
     }
 
-    const slug = props.slug?.trim() || toTemplateSlug(cleanName, id.slice(0, 8));
+    const slug =
+      props.slug?.trim() || toTemplateSlug(cleanName, id.slice(0, 8));
 
     return new TemplateManifest({
       id,
@@ -271,18 +311,15 @@ export class TemplateManifest {
   }): PageBatchClonePlan {
     const pageId = params.pageId || randomUUID();
     const title = (params.customTitle?.trim() || this.name).slice(0, 255);
-    const docsToCreate: Prisma.PageDocCreateManyInput[] = [];
-    const filesToCreate: Prisma.PageFileCreateManyInput[] = [];
-    const nodeBatchesByDepth = new Map<
-      number,
-      Prisma.PageNodeCreateManyInput[]
-    >();
+    const docsToCreate: CloneDocRow[] = [];
+    const filesToCreate: CloneFileRow[] = [];
+    const nodeBatchesByDepth = new Map<number, CloneNodeRow[]>();
     const blobIncrements = new Map<string, number>();
 
     const folderIdByPath = new Map<string, string>();
     let rootDocId = pageId;
 
-    const pushNode = (depth: number, row: Prisma.PageNodeCreateManyInput) => {
+    const pushNode = (depth: number, row: CloneNodeRow) => {
       const batch = nodeBatchesByDepth.get(depth) ?? [];
       batch.push(row);
       nodeBatchesByDepth.set(depth, batch);
@@ -341,7 +378,7 @@ export class TemplateManifest {
           lines,
           rev: 1,
           version: 1,
-          ranges: (isMain ? { title } : {}) as Prisma.InputJsonValue,
+          ranges: isMain ? { title } : {},
           hash: entry.contentHash,
           sizeBytes: entry.sizeBytes,
           inStorage: false,
