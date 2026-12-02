@@ -1,0 +1,18 @@
+{
+  "id": "10000000-0000-0000-0000-000000000001",
+  "slug": "ieee-transactions",
+  "name": "IEEE Transactions Article",
+  "category": "journal",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "bare_jrnl.tex",
+  "author": "IEEE",
+  "description": "Two-column IEEE Transactions journal manuscript with booktabs table, equations, and BibTeX references.",
+  "tags": [
+    "ieee",
+    "journal",
+    "two-column",
+    "engineering",
+    "bibtex"
+  ]
+}

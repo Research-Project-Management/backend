@@ -1,0 +1,49 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{natbib}
+\usepackage[colorlinks=true,citecolor=blue,linkcolor=blue]{hyperref}
+
+\newtheorem{theorem}{Theorem}
+
+\title{\textbf{A Clean Preprint Architecture for Reproducible Research}}
+\author{Research Author \\ \small Department of Computer Science \\ \texttt{author@university.edu}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a clean, single-column preprint template designed for rapid arXiv submission, complete with theorem blocks, tables, and structured bibliography management.
+\end{abstract}
+
+\section{Introduction}
+Structured authoring systems enable transparent and reproducible research workflows \citep{knuth1984texbook,vaswani2017attention}.
+
+\section{Theoretical Analysis}
+\begin{theorem}[Convergence]
+Under bounded network delay $\Delta$, all replicas converge to an identical document state within $O(\Delta)$ rounds.
+\end{theorem}
+
+\begin{equation}
+  \mathcal{L}(\theta) = \frac{1}{N} \sum_{i=1}^{N} \ell\bigl(f_\theta(x_i), y_i\bigr).
+\end{equation}
+
+\section{Experimental Summary}
+\begin{table}[ht]
+\centering
+\caption{Ablation Results on Standard Benchmarks}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Variant & Precision & Recall & F1 \\
+\midrule
+Baseline & 84.2 & 81.9 & 83.0 \\
+Proposed & \textbf{89.5} & \textbf{88.1} & \textbf{88.8} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000019",
+  "slug": "beamer-minimal",
+  "name": "Minimal Academic Slides (16:9)",
+  "category": "presentation",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "slides.tex",
+  "author": "Flux Community",
+  "description": "Distraction-free minimalist Beamer presentation with clean headers and subtle footlines.",
+  "tags": [
+    "beamer",
+    "minimal",
+    "slides",
+    "clean"
+  ]
+}

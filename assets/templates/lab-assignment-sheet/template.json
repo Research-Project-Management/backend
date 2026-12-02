@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000024",
+  "slug": "lab-assignment-sheet",
+  "name": "Lab Assignment & Worksheet",
+  "category": "assignment",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Academic Team",
+  "description": "Laboratory exercise template with objectives, procedure checklist, and observation table.",
+  "tags": [
+    "lab",
+    "assignment",
+    "worksheet",
+    "coursework"
+  ]
+}

@@ -37,6 +37,8 @@ import type {
   EngineThreadCheckpointsResponse,
   EngineThreadRewindResponse,
   EngineThreadStateResponse,
+  EngineTimelineDigestInput,
+  EngineTimelineDigestResponse,
   EngineTurnRevertResponse,
   StreamOptions,
 } from '../types/engine.type';
@@ -533,6 +535,19 @@ export class EngineService implements IAiEnginePort {
     return this.http.requestJson<EngineDeleteResponse>(
       `/knowledge/${encodeURIComponent(sourceType)}/${encodeURIComponent(sourceId)}?${qs}`,
       { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.STANDARD },
+    );
+  }
+
+  async upsertTimelineDigest(
+    input: EngineTimelineDigestInput,
+  ): Promise<EngineTimelineDigestResponse> {
+    return this.http.requestJson<EngineTimelineDigestResponse>(
+      '/knowledge/timeline-digest',
+      {
+        method: 'POST',
+        body: input,
+        timeoutMs: AI_ENGINE_TIMEOUTS_MS.INGEST_DEADLINE,
+      },
     );
   }
 

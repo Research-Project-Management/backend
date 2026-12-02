@@ -1,0 +1,18 @@
+{
+  "id": "10000000-0000-0000-0000-000000000016",
+  "slug": "ml-conference-paper",
+  "name": "Machine Learning Conference Paper (NeurIPS Style)",
+  "category": "conference",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Community",
+  "description": "Clean single-column ML/AI conference paper layout with ruled title block, algorithms, and natbib.",
+  "tags": [
+    "neurips",
+    "icml",
+    "ai",
+    "machine-learning",
+    "conference"
+  ]
+}

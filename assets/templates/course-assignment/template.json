@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000010",
+  "slug": "course-assignment",
+  "name": "Coursework & Problem Set Assignment",
+  "category": "assignment",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Academic Team",
+  "description": "Structured homework and problem set template with numbered problem/solution blocks.",
+  "tags": [
+    "assignment",
+    "homework",
+    "problem-set",
+    "math"
+  ]
+}

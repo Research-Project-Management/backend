@@ -1,0 +1,30 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,textwidth=5.5in,textheight=9in,centering]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{natbib}
+\usepackage[colorlinks=true,citecolor=blue]{hyperref}
+
+\title{\rule{\linewidth}{1.5pt}\\[0.6em]{\Large\bfseries Efficient Attention Mechanisms for Long Scientific Documents}\\[0.4em]\rule{\linewidth}{0.75pt}}
+\author{\textbf{Anonymous Author(s)} \\ Affiliation \\ \texttt{email@domain.org}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We investigate linear-time attention approximations for long-context scientific papers and demonstrate strong empirical gains across citation retrieval and error diagnosis tasks.
+\end{abstract}
+
+\section{Introduction}
+Transformer architectures~\citep{vaswani2017attention} scale quadratically with sequence length $n$.
+
+\section{Method}
+We approximate softmax attention via kernel feature maps $\phi(\cdot)$:
+\begin{equation}
+  \mathrm{Attn}(Q, K, V) \approx \frac{\phi(Q)\bigl(\phi(K)^\top V\bigr)}{\phi(Q)\sum_j \phi(K_j)}.
+\end{equation}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

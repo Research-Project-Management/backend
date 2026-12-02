@@ -98,11 +98,6 @@ export class CreateProjectPageDto {
   @IsArray()
   @IsString({ each: true })
   labelIds?: string[];
-
-  @ApiPropertyOptional({ enum: ['blank', 'example'] })
-  @IsOptional()
-  @IsIn(['blank', 'example'])
-  templateType?: 'blank' | 'example';
 }
 
 export class AssignPageLabelsDto {

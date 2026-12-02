@@ -1,15 +1,15 @@
 /**
  * templates/domain/manifest.domain.ts
  * GoF Prototype Aggregate (`TemplateManifest`):
- * - Projects Virtual Proxy lightweight summaries (`toSummary`) without file blobs.
+ * - Projects lightweight summaries (`toSummary`) without file blobs.
  * - Computes zero-I/O batch `PageDoc` / `PageFile` / `PageNode` clone plans (`buildPageClonePlan`)
  *   matching `duplicate.service.ts` invariants (`rootDoc.id === page.id`, depth-ordered nodes).
  */
 
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { InvalidTemplateError } from '../domain/errors';
-import { TemplateFileView, TemplateFileVo } from '../domain/file.domain';
+import { InvalidTemplateError } from './errors';
+import { TemplateFileView, TemplateFileVo } from './file.domain';
 import {
   assertCategory,
   assertCompiler,
@@ -22,7 +22,7 @@ import {
   TemplateCompiler,
   TemplateScope,
   toTemplateSlug,
-} from '../domain/policy';
+} from './policy';
 
 export interface TemplateSummaryView {
   readonly id: string;

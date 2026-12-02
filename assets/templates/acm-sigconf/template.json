@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000002",
+  "slug": "acm-sigconf",
+  "name": "ACM Conference Proceedings (SIGCONF)",
+  "category": "conference",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "sample-sigconf.tex",
+  "author": "ACM",
+  "description": "Official ACM SIGCONF two-column conference template using acmart.",
+  "tags": [
+    "acm",
+    "sigconf",
+    "conference",
+    "computer-science"
+  ]
+}

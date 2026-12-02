@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000022",
+  "slug": "research-experiment-report",
+  "name": "Research & Experiment Evaluation Report",
+  "category": "report",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Academic Team",
+  "description": "Structured experimental report template with hypothesis, setup, metrics table, and error analysis.",
+  "tags": [
+    "experiment",
+    "report",
+    "lab",
+    "evaluation"
+  ]
+}

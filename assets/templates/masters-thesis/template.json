@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000005",
+  "slug": "masters-thesis",
+  "name": "Master & PhD Dissertation",
+  "category": "thesis",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "thesis.tex",
+  "author": "Academic Press",
+  "description": "Multi-chapter dissertation template with separate chapter files, table of contents, and bibliography.",
+  "tags": [
+    "thesis",
+    "dissertation",
+    "phd",
+    "multi-chapter"
+  ]
+}

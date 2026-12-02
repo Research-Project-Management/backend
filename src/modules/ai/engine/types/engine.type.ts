@@ -173,6 +173,31 @@ export interface EngineKnowledgeSearchHit {
   metadata?: Record<string, unknown>;
 }
 
+export interface EngineTimelineEventInput {
+  source_id: string;
+  source_type?: string;
+  title: string;
+  effective_at: string;
+  summary: string;
+  lifecycle_status?: string;
+  supersedes_source_id?: string | null;
+}
+
+export interface EngineTimelineDigestInput {
+  space_id: string;
+  digest_source_id: string;
+  period_label: string;
+  events: EngineTimelineEventInput[];
+}
+
+export interface EngineTimelineDigestResponse {
+  space_id: string;
+  digest_source_id: string;
+  period_label: string;
+  events_included: number;
+  chunks_indexed: number;
+}
+
 export interface EngineDeleteResponse {
   space_id: string;
   deleted: boolean;

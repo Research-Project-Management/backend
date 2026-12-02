@@ -1,13 +1,11 @@
 /**
  * templates/services/gallery.service.ts
- * Gallery Browsing (Virtual Proxy summary vs detail), `Space` + `Role` Access Verification,
- * Metadata Updates, and Space Template Deletion (with `FileBlob` release).
- * Follows the exact same pattern as `library/citation` (`CslRepositoryService`):
- * Space-scoped DB templates merged with immutable in-code `BUILTIN_TEMPLATES`.
+ * Template gallery browsing, Space + Role access verification, metadata updates, and deletion.
  */
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { isUuid } from '@/core';
+import { isPersonalSpaceId } from '@/modules/pages/core/utils/page-scope';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { type IFilesPort } from '@/modules/files/types/files.type';
 import { AccessService } from '@/modules/project/project/access';
@@ -29,7 +27,7 @@ import {
   TemplateDetailView,
   TemplateManifest,
   TemplateSummaryView,
-} from '../specifications/manifest.domain';
+} from '../domain/manifest.domain';
 import { QueryTemplatesDto, UpdateTemplateDto } from '../dto/template.dto';
 import { TemplatesRepository } from '../templates.repository';
 
@@ -51,7 +49,7 @@ export class GalleryService {
     if (
       query?.spaceId &&
       isUuid(query.spaceId) &&
-      query.spaceId.toLowerCase() !== userId.toLowerCase()
+      !isPersonalSpaceId(query.spaceId, userId)
     ) {
       const role = await this.getSpaceRole(query.spaceId, userId);
       if (role) projectSpaceId = query.spaceId;

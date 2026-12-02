@@ -7,6 +7,17 @@
 
 import { isUuid, type PrismaService } from '@/core';
 
+/**
+ * Single authoritative check for whether a spaceId represents a user's Personal Space.
+ */
+export function isPersonalSpaceId(
+  spaceId: string | null | undefined,
+  userId: string | null | undefined,
+): boolean {
+  if (!spaceId || !userId) return false;
+  return isUuid(spaceId) && spaceId.toLowerCase() === userId.toLowerCase();
+}
+
 export interface PageScopeDbClient {
   page?: {
     findUnique?(args: any): PromiseLike<{

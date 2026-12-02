@@ -1,7 +1,7 @@
 /**
  * templates/templates.controller.ts
  * Canonical REST API for Pages Templates & Gallery:
- * - GET    /api/v1/pages/templates                                         (Virtual Proxy summary list)
+ * - GET    /api/v1/pages/templates                                         (Template summary list)
  * - GET    /api/v1/pages/templates/:id                                     (Full template detail + files)
  * - POST   /api/v1/pages/templates                                         (Publish Personal or Project template from a Page)
  * - PATCH  /api/v1/pages/templates/:id                                     (Update Space template metadata)

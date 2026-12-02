@@ -17,7 +17,9 @@ import {
   NOOP_LIVE_COLLABORATION,
   UserResolverService,
 } from '@/modules/pages/core';
-import { DocstoreService, hydratePageDocLines } from '@/modules/pages/docstore';
+import { isPersonalSpaceId } from '@/modules/pages/core/utils/page-scope';
+import { hydratePageDocLines } from '@/modules/pages/docstore/helpers/doc-occ.helper';
+import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
 import {
   InvalidTemplateError,
   TemplateForbiddenError,
@@ -27,7 +29,7 @@ import { TemplateFileVo } from '../domain/file.domain';
 import {
   TemplateDetailView,
   TemplateManifest,
-} from '../specifications/manifest.domain';
+} from '../domain/manifest.domain';
 import { assertScope } from '../domain/policy';
 import { PublishTemplateDto } from '../dto/template.dto';
 import { TemplatesRepository } from '../templates.repository';
@@ -72,8 +74,7 @@ export class PublishService {
       );
     }
 
-    const isSourcePersonal =
-      page.spaceId.toLowerCase() === userId.toLowerCase();
+    const isSourcePersonal = isPersonalSpaceId(page.spaceId, userId);
     const targetScope = dto.scope
       ? assertScope(dto.scope)
       : isSourcePersonal

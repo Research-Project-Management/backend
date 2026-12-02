@@ -1,0 +1,35 @@
+\documentclass[acmsmall,screen,nonacm]{acmart}
+\usepackage{booktabs}
+
+\title{Modular Document Pipelines for Collaborative Systems}
+\author{Alex Researcher}
+\affiliation{\institution{Institute of Computing}\country{USA}}
+\email{alex@institute.edu}
+
+\begin{document}
+\begin{abstract}
+This manuscript follows the ACM Transactions single-column journal style using the official \texttt{acmart} document class.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+High-assurance typesetting remains foundational in computer science publishing~\cite{lamport1994latex,vaswani2017attention}.
+
+\section{System Evaluation}
+\begin{table}[h]
+  \caption{Throughput Across Document Sizes}
+  \begin{tabular}{lrr}
+    \toprule
+    Document Size & Latency (ms) & Memory (MB) \\
+    \midrule
+    10 KB & 12 & 18 \\
+    100 KB & 29 & 34 \\
+    1 MB & 95 & 62 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+\end{document}

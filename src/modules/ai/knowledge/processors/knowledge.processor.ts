@@ -1,11 +1,15 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import {
+  AI_ENGINE_PORT,
   AI_JOB_DELETE_FILE,
   AI_JOB_INGEST_FILE,
+  AI_JOB_TIMELINE_DIGEST,
   AI_KNOWLEDGE_QUEUE,
 } from '../../ai.constant';
+import type { IAiEnginePort } from '../../engine/engine.port';
+import type { EngineTimelineDigestInput } from '../../engine/types/engine.type';
 import { getDefaultResourceGovernor } from '@/core/infrastructure/resource/system-resource-governor';
 import { KnowledgeIngestService } from '../services/ingest.service';
 import type { KnowledgeFileJobData } from '../types/knowledge.type';
@@ -21,7 +25,12 @@ export class KnowledgeQueueProcessor
 {
   private readonly logger = new Logger(KnowledgeQueueProcessor.name);
 
-  constructor(private readonly ingestService: KnowledgeIngestService) {
+  constructor(
+    private readonly ingestService: KnowledgeIngestService,
+    @Optional()
+    @Inject(AI_ENGINE_PORT)
+    private readonly engine?: IAiEnginePort,
+  ) {
     super();
   }
 
@@ -50,6 +59,13 @@ export class KnowledgeQueueProcessor
       await this.ingestService.ingestStorageFile(
         job.data as KnowledgeFileJobData,
         { rethrowOnFailure: true },
+      );
+      return;
+    }
+
+    if (job.name === AI_JOB_TIMELINE_DIGEST && this.engine) {
+      await this.engine.upsertTimelineDigest(
+        job.data as EngineTimelineDigestInput,
       );
     }
   }

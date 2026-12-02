@@ -1,20 +1,22 @@
+import { BUILTIN_TEMPLATES } from '@/modules/pages/templates/domain/catalog.domain';
 import {
-  BUILTIN_TEMPLATES,
-  GalleryService,
-  InstantiateService,
   InvalidTemplateError,
-  PublishService,
+  TemplateForbiddenError,
+  TemplateNotFoundError,
+} from '@/modules/pages/templates/domain/errors';
+import { TemplateFileVo } from '@/modules/pages/templates/domain/file.domain';
+import { TemplateManifest } from '@/modules/pages/templates/domain/manifest.domain';
+import {
   TEMPLATE_CATEGORIES,
   TEMPLATE_SCOPES,
-  TemplateFileVo,
-  TemplateForbiddenError,
-  TemplateManifest,
-  TemplateNotFoundError,
   assertCategory,
   assertScope,
   canManageTemplate,
   canReadTemplate,
-} from '@/modules/pages/templates';
+} from '@/modules/pages/templates/domain/policy';
+import { GalleryService } from '@/modules/pages/templates/services/gallery.service';
+import { InstantiateService } from '@/modules/pages/templates/services/instantiate.service';
+import { PublishService } from '@/modules/pages/templates/services/publish.service';
 import { TemplatesRepository } from '@/modules/pages/templates/templates.repository';
 
 const USER_ALICE = '11111111-1111-4111-8111-111111111111';
@@ -80,10 +82,10 @@ describe('Pages Templates Seam', () => {
       expect(plan.nodeBatchesByDepth.get(3)).toHaveLength(1);
     });
 
-    it('provides 13 immutable built-in academic presets', () => {
+    it('loads 24 file-backed academic template packs from assets/templates', () => {
       expect(TEMPLATE_CATEGORIES).toHaveLength(11);
       expect(TEMPLATE_SCOPES).toEqual(['personal', 'project']);
-      expect(BUILTIN_TEMPLATES).toHaveLength(13);
+      expect(BUILTIN_TEMPLATES).toHaveLength(24);
       for (const tmpl of BUILTIN_TEMPLATES) {
         expect(tmpl.isCustom).toBe(false);
         expect(tmpl.scope).toBeNull();

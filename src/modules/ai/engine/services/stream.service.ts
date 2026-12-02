@@ -4,15 +4,13 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { getErrorMessage, isOriginAllowed } from '@/core';
 import { AI_ENGINE_TIMEOUTS_MS } from '../../ai.constant';
+import { StreamResultAccumulator } from '../domain/stream.accumulator';
 import {
   encodeSseEvent,
-  mapCitationToSourceItem,
   SseFrameParser,
   translateEngineSseFrame,
 } from '../domain/stream.mapper';
 import {
-  EngineCitation,
-  FrontendResponseWidget,
   StreamCompletionResult,
   StreamOptions,
   TranslatedSseFrame,
@@ -152,51 +150,37 @@ export class EngineStreamService {
     }
 
     const parser = new SseFrameParser();
-    let accumulatedText = '';
-    let resolvedRoute = 'direct';
-    let finalCitations: EngineCitation[] = [];
-    let finalArtifacts: Record<string, unknown> = {};
-    let finalWidgets: FrontendResponseWidget[] = [];
-    let finalInterrupts: unknown[] = [];
-    let sawTerminalFrame = false;
-    let cancelled = false;
+    const accumulator = new StreamResultAccumulator();
     let finalized = false;
-
-    const applyTranslatedFrame = (translated: TranslatedSseFrame) => {
-      if (translated.deltaText) {
-        accumulatedText += translated.deltaText;
-      }
-      if (translated.route) {
-        resolvedRoute = translated.route;
-      }
-      if (translated.citations) {
-        finalCitations = translated.citations;
-      }
-      if (translated.artifacts) {
-        finalArtifacts = translated.artifacts;
-      }
-      if (translated.widgets) {
-        finalWidgets = translated.widgets;
-      }
-      if (translated.interrupts) {
-        finalInterrupts = translated.interrupts;
-      }
-      if (translated.cancelled) {
-        cancelled = true;
-      }
-      if (translated.finished) {
-        sawTerminalFrame = true;
-      }
-      for (const frame of translated.clientFrames) {
-        if (!clientDisconnected && !rawRes.writableEnded) {
-          rawRes.write(frame);
-        }
-      }
-    };
+    let backpressured = false;
 
     const nodeStream = Readable.fromWeb(
       upstreamResponse.body as unknown as NodeReadableStream,
     );
+
+    const writeClientFrame = (frame: string) => {
+      if (clientDisconnected || rawRes.writableEnded) {
+        return;
+      }
+      const ok = rawRes.write(frame);
+      if (ok === false && !backpressured) {
+        backpressured = true;
+        nodeStream.pause();
+        rawRes.once('drain', () => {
+          backpressured = false;
+          if (!finalized && !clientDisconnected) {
+            nodeStream.resume();
+          }
+        });
+      }
+    };
+
+    const applyTranslatedFrame = (translated: TranslatedSseFrame) => {
+      accumulator.apply(translated);
+      for (const frame of translated.clientFrames) {
+        writeClientFrame(frame);
+      }
+    };
 
     const heartbeatTimer = setInterval(() => {
       if (!finalized && !clientDisconnected && !rawRes.writableEnded) {
@@ -237,21 +221,15 @@ export class EngineStreamService {
           );
         }
 
-        if (!sawTerminalFrame && !clientDisconnected && !rawRes.writableEnded) {
+        if (
+          !accumulator.hasTerminalFrame() &&
+          !clientDisconnected &&
+          !rawRes.writableEnded
+        ) {
           rawRes.write(encodeSseEvent({ type: 'done' }));
         }
 
-        const sources = finalCitations.map(mapCitationToSourceItem);
-        await this.invokeOnComplete(options, {
-          content: accumulatedText,
-          route: resolvedRoute,
-          citations: finalCitations,
-          sources,
-          artifacts: finalArtifacts,
-          widgets: finalWidgets,
-          interrupts: finalInterrupts,
-          cancelled,
-        });
+        await this.invokeOnComplete(options, accumulator.toCompletionResult());
 
         if (!rawRes.writableEnded) {
           rawRes.end();

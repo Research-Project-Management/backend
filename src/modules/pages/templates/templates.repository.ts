@@ -10,7 +10,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
 import { TemplateFileVo } from './domain/file.domain';
-import { TemplateManifest } from './specifications/manifest.domain';
+import { TemplateManifest } from './domain/manifest.domain';
 import { TemplateCategory, TemplateScope } from './domain/policy';
 
 export interface BrowseTemplatesFilter {

@@ -27,6 +27,8 @@ import type {
   EngineThreadCheckpointsResponse,
   EngineThreadRewindResponse,
   EngineThreadStateResponse,
+  EngineTimelineDigestInput,
+  EngineTimelineDigestResponse,
   EngineTurnRevertResponse,
   StreamOptions,
 } from './types/engine.type';
@@ -87,6 +89,9 @@ export interface IAiEnginePort {
     sourceType: string,
     sourceId: string,
   ): Promise<EngineDeleteResponse>;
+  upsertTimelineDigest(
+    input: EngineTimelineDigestInput,
+  ): Promise<EngineTimelineDigestResponse>;
   startRun(
     chatId: string,
     request: EngineChatRequest,

@@ -1,0 +1,16 @@
+{
+  "id": "10000000-0000-0000-0000-000000000009",
+  "slug": "formal-letter",
+  "name": "Formal Academic & Cover Letter",
+  "category": "letter",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Academic Team",
+  "description": "Formal cover letter for journal submission or academic recommendation.",
+  "tags": [
+    "letter",
+    "cover-letter",
+    "recommendation"
+  ]
+}

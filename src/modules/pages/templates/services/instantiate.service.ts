@@ -1,15 +1,13 @@
 /**
  * templates/services/instantiate.service.ts
- * GoF Prototype Batch Instantiator (`instantiate`) aligned 1:1 with `duplicate.service.ts`:
- * - Executes a single atomic PostgreSQL `$transaction` (`tx.page.create`, `tx.pageDoc.createMany`,
- *   `tx.pageFile.createMany`, depth-ordered `tx.pageNode.createMany`).
- * - Zero-copy `FileBlob` reference acquisition (`filesPort.acquireBlob`).
+ * Atomic PostgreSQL batch instantiator creating a Page, PageDocs, PageFiles, and PageNodes from a template.
  */
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
+import { isPersonalSpaceId } from '@/modules/pages/core/utils/page-scope';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { type IFilesPort } from '@/modules/files/types/files.type';
 import { InstantiateTemplateDto } from '../dto/template.dto';
@@ -50,8 +48,7 @@ export class InstantiateService {
       userId,
       spaceId,
     );
-    const isPersonal =
-      isUuid(spaceId) && spaceId.toLowerCase() === userId.toLowerCase();
+    const isPersonal = isPersonalSpaceId(spaceId, userId);
 
     const plan = manifest.buildPageClonePlan({
       spaceId,

@@ -1,0 +1,16 @@
+{
+  "id": "10000000-0000-0000-0000-000000000012",
+  "slug": "technical-report",
+  "name": "Technical & Engineering Report",
+  "category": "report",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Academic Team",
+  "description": "Structured technical report with executive summary, tables, and BibTeX references.",
+  "tags": [
+    "report",
+    "technical",
+    "engineering"
+  ]
+}

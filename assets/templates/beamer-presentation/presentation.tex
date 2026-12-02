@@ -1,0 +1,42 @@
+\documentclass[aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usepackage{booktabs}
+
+\title[Research Seminar]{Collaborative Scientific Authoring}
+\author{Research Team}
+\institute{Department of Computer Science}
+\date{\today}
+
+\begin{document}
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+  \tableofcontents
+\end{frame}
+
+\section{Overview}
+\begin{frame}{Key Contributions}
+  \begin{itemize}
+    \item Real-time CRDT synchronization for multi-file LaTeX projects.
+    \item Sandboxed TeX Live compilation with SyncTeX navigation.
+    \item Integrated citation and reference management.
+  \end{itemize}
+\end{frame}
+
+\section{Results}
+\begin{frame}{Performance Summary}
+  \begin{table}
+    \centering
+    \begin{tabular}{@{}lcc@{}}
+      \toprule
+      Metric & Baseline & Proposed \\
+      \midrule
+      Compile Time (s) & 4.5 & \textbf{1.1} \\
+      Sync Latency (ms) & 120 & \textbf{18} \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+\end{frame}
+\end{document}

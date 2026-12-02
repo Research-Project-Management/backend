@@ -1,0 +1,18 @@
+{
+  "id": "10000000-0000-0000-0000-000000000017",
+  "slug": "vietnamese-thesis",
+  "name": "Khóa luận & Luận văn Tiếng Việt (XeLaTeX)",
+  "category": "thesis",
+  "compiler": "xelatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Community",
+  "description": "Mẫu khóa luận tốt nghiệp / luận văn thạc sĩ hỗ trợ đầy đủ tiếng Việt Unicode với XeLaTeX và đa chương.",
+  "tags": [
+    "vietnamese",
+    "thesis",
+    "luan-van",
+    "khoa-luan",
+    "xelatex"
+  ]
+}

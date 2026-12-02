@@ -15,7 +15,11 @@ import type { DocResponseDto, DocstoreService } from '@/modules/pages/docstore';
 import type { FilestoreService } from '@/modules/pages/filestore';
 import { PageService } from '@/modules/pages/page';
 import { FileTreeBuilder, PageNodeEntity, StructureRepository, StructureService } from '@/modules/pages/structure';
-import { BUILTIN_CATALOG_INDEX, filterBuiltinTemplates, findBuiltinTemplate } from '@/modules/pages/templates';
+import {
+  BUILTIN_CATALOG_INDEX,
+  filterBuiltinTemplates,
+  findBuiltinTemplate,
+} from '@/modules/pages/templates/domain/catalog.domain';
 
 const SPACE_ID = '11111111-1111-4111-8111-111111111111';
 const PAGE_ID = '22222222-2222-4222-8222-222222222222';

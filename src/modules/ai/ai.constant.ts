@@ -6,6 +6,7 @@ export const AI_KNOWLEDGE_QUEUE = QUEUES.AI_INDEX;
 
 export const AI_JOB_INGEST_FILE = 'ai.knowledge.ingest-file';
 export const AI_JOB_DELETE_FILE = 'ai.knowledge.delete-file';
+export const AI_JOB_TIMELINE_DIGEST = 'ai.knowledge.timeline-digest';
 
 export const AI_REDIS_KEYS = {
   userChats: (userId: string, spaceId?: string | null) =>

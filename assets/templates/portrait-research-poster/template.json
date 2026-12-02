@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000023",
+  "slug": "portrait-research-poster",
+  "name": "Portrait Research Poster (A0)",
+  "category": "poster",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Academic Team",
+  "description": "Portrait A0 scientific poster layout built with tikzposter for vertical poster boards.",
+  "tags": [
+    "poster",
+    "portrait",
+    "a0",
+    "conference"
+  ]
+}

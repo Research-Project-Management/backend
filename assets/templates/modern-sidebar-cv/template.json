@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000021",
+  "slug": "modern-sidebar-cv",
+  "name": "Modern Two-Column CV",
+  "category": "cv",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "cv.tex",
+  "author": "Flux Community",
+  "description": "Clean two-column modern CV separating contact/skills sidebar from main experience timeline.",
+  "tags": [
+    "cv",
+    "two-column",
+    "modern",
+    "sidebar"
+  ]
+}

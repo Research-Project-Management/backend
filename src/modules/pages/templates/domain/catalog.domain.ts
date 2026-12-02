@@ -1,38 +1,126 @@
 /**
  * templates/domain/catalog.domain.ts
- * GoF Flyweight Pool: Immutable pre-built `TemplateManifest` prototypes indexed
- * by `id`/`slug` (`byId`) and category (`byCategory`) for O(1) lookup.
+ * File-backed Template Pack Loader:
+ * Reads real LaTeX template packs from `backend/assets/templates/<slug>/`
+ * (or `process.env.FLUX_TEMPLATES_DIR`) without hardcoding LaTeX source in TypeScript.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { TemplateFileVo } from './file.domain';
-import { TemplateManifest } from '../specifications/manifest.domain';
-import { TemplateCategory } from './policy';
-import { CATALOG_SEEDS } from './catalog.seeds';
+import { TemplateManifest } from './manifest.domain';
+import { TemplateCategory, TemplateCompiler } from './policy';
+
+interface TemplatePackMetadata {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly category: TemplateCategory;
+  readonly description: string;
+  readonly compiler: TemplateCompiler;
+  readonly texlive?: string;
+  readonly mainFile: string;
+  readonly author: string;
+  readonly thumbnail?: string | null;
+  readonly tags: readonly string[];
+}
 
 const FIXED_EPOCH = new Date('2026-01-01T00:00:00.000Z');
+const METADATA_FILENAME = 'template.json';
 
-export const BUILTIN_TEMPLATES: readonly TemplateManifest[] = Object.freeze(
-  CATALOG_SEEDS.map((seed) =>
-    TemplateManifest.create({
-      id: seed.id,
-      slug: seed.slug,
-      name: seed.name,
-      category: seed.category,
-      description: seed.description,
-      compiler: seed.compiler,
-      texlive: '2025',
-      mainFile: seed.mainFile,
-      author: seed.author,
-      tags: seed.tags,
-      files: Object.entries(seed.files).map(([p, text]) =>
-        TemplateFileVo.fromText(p, text),
-      ),
-      spaceId: null,
-      createdAt: FIXED_EPOCH,
-      updatedAt: FIXED_EPOCH,
-    }),
-  ),
-);
+function resolveTemplatesRootDir(): string {
+  const candidates = [
+    process.env.FLUX_TEMPLATES_DIR,
+    path.resolve(__dirname, '../../../../../../assets/templates'),
+    path.resolve(__dirname, '../../../../../assets/templates'),
+    path.resolve(process.cwd(), 'assets/templates'),
+    path.resolve(process.cwd(), 'backend/assets/templates'),
+  ].filter((p): p is string => Boolean(p && p.trim()));
+
+  for (const dir of candidates) {
+    if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+      return dir;
+    }
+  }
+  return candidates[0] ?? path.resolve(process.cwd(), 'assets/templates');
+}
+
+function collectPackFiles(
+  packRoot: string,
+  currentDir: string,
+  out: TemplateFileVo[],
+): void {
+  const entries = fs
+    .readdirSync(currentDir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    const absPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      collectPackFiles(packRoot, absPath, out);
+      continue;
+    }
+    if (currentDir === packRoot && entry.name === METADATA_FILENAME) {
+      continue;
+    }
+    const relPath = path.relative(packRoot, absPath).split(path.sep).join('/');
+    const text = fs.readFileSync(absPath, 'utf8');
+    out.push(TemplateFileVo.fromText(relPath, text));
+  }
+}
+
+export function loadTemplatePacksFromDisk(
+  rootDir = resolveTemplatesRootDir(),
+): readonly TemplateManifest[] {
+  if (!fs.existsSync(rootDir)) {
+    return Object.freeze([]);
+  }
+
+  const dirs = fs
+    .readdirSync(rootDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const manifests: TemplateManifest[] = [];
+  for (const dir of dirs) {
+    const packDir = path.join(rootDir, dir.name);
+    const metaPath = path.join(packDir, METADATA_FILENAME);
+    if (!fs.existsSync(metaPath)) continue;
+
+    const meta = JSON.parse(
+      fs.readFileSync(metaPath, 'utf8'),
+    ) as TemplatePackMetadata;
+    const files: TemplateFileVo[] = [];
+    collectPackFiles(packDir, packDir, files);
+    if (files.length === 0) continue;
+
+    manifests.push(
+      TemplateManifest.create({
+        id: meta.id,
+        slug: meta.slug || dir.name,
+        name: meta.name,
+        category: meta.category,
+        description: meta.description,
+        compiler: meta.compiler,
+        texlive: meta.texlive || '2025',
+        mainFile: meta.mainFile,
+        author: meta.author,
+        thumbnail: meta.thumbnail ?? null,
+        tags: meta.tags,
+        files,
+        spaceId: null,
+        createdAt: FIXED_EPOCH,
+        updatedAt: FIXED_EPOCH,
+      }),
+    );
+  }
+
+  return Object.freeze(manifests);
+}
+
+export const BUILTIN_TEMPLATES: readonly TemplateManifest[] =
+  loadTemplatePacksFromDisk();
 
 function buildCategoryIndex(
   templates: readonly TemplateManifest[],

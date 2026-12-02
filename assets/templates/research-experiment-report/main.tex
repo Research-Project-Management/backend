@@ -1,0 +1,42 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\title{\textbf{Experiment Evaluation Report}}
+\author{Research Team}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Hypothesis}
+State the primary experimental hypothesis and expected measurable impact.
+
+\section{Experimental Setup}
+\begin{itemize}
+  \item \textbf{Dataset:} Describe splits, preprocessing, and seed control.
+  \item \textbf{Hardware:} CPU/GPU specification and runtime budget.
+\end{itemize}
+
+\section{Quantitative Results}
+\begin{table}[h]
+\centering
+\caption{Experiment Run Comparison}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Run ID & Accuracy (\%) & Loss & Runtime (s) \\
+\midrule
+exp-001 (Baseline) & 82.4 & 0.412 & 124 \\
+exp-002 (Tuned) & \textbf{87.9} & \textbf{0.289} & 118 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Error Analysis \& Next Steps}
+Summarize failure cases and concrete follow-up experiments~\cite{vaswani2017attention}.
+
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

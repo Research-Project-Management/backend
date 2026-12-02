@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000004",
+  "slug": "arxiv-preprint",
+  "name": "arXiv Minimal Clean Preprint",
+  "category": "journal",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Community",
+  "description": "Clean single-column preprint tailored for arXiv submissions with natbib citations and theorem environments.",
+  "tags": [
+    "arxiv",
+    "preprint",
+    "single-column",
+    "research"
+  ]
+}

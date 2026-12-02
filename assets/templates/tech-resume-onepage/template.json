@@ -1,0 +1,18 @@
+{
+  "id": "10000000-0000-0000-0000-000000000020",
+  "slug": "tech-resume-onepage",
+  "name": "1-Page Tech & Research Resume",
+  "category": "cv",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "resume.tex",
+  "author": "Flux Community",
+  "description": "ATS-friendly single-page engineering and research resume with crisp section rules.",
+  "tags": [
+    "resume",
+    "ats",
+    "one-page",
+    "engineering",
+    "cv"
+  ]
+}

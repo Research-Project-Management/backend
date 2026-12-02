@@ -4,6 +4,7 @@
  * quotas, MIME map, slug normalizer, and `Role`-aligned RBAC predicates.
  */
 
+import { isPersonalSpaceId } from '@/modules/pages/core/utils/page-scope';
 import { InvalidTemplateError } from './errors';
 
 export const TEMPLATE_CATEGORIES = [
@@ -101,7 +102,7 @@ export function deriveTemplateScope(
   if (!spaceId) return null;
   if (spaceType === 'personal') return 'personal';
   if (spaceType === 'project') return 'project';
-  if (createdById && spaceId.toLowerCase() === createdById.toLowerCase()) {
+  if (isPersonalSpaceId(spaceId, createdById)) {
     return 'personal';
   }
   return 'project';

@@ -172,7 +172,7 @@ export const PAGES_REALTIME_DEFAULTS = {
     idleThresholdMs: 15 * 60 * 1000,
     maxActiveDocs: 2_000,
     sweepIntervalMs: 5 * 60 * 1000,
-    redisSnapshotTtlSeconds: 24 * 3600, // 24 hours (covers overnight/restart without holding stale snapshots for a week)
+    redisSnapshotTtlSeconds: 2 * 3600, // 2 hours
   },
   access: {
     cacheTtlSeconds: 30,
