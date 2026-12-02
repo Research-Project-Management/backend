@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@/core';
+import { isUuid, PrismaService } from '@/core';
 import {
   StateGroup,
   WorkItemState,
@@ -69,8 +70,13 @@ export class StateRepository {
     projectId: string,
     states: WorkItemState[],
   ): Promise<WorkItemState[]> {
+    const normalizedStates = states.map((s) => ({
+      ...s,
+      id: isUuid(s.id) ? s.id : randomUUID(),
+    }));
+
     await this.prismaService.$transaction(
-      states.map((s) =>
+      normalizedStates.map((s) =>
         this.prismaService.workItemState.upsert({
           where: {
             id: s.id,
@@ -98,7 +104,7 @@ export class StateRepository {
         }),
       ),
     );
-    return states;
+    return normalizedStates;
   }
 
   async countWorkItemsByState(

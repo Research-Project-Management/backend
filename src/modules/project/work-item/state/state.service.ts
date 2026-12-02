@@ -60,7 +60,7 @@ export class StateService {
     stateId: string,
   ): Promise<WorkItemState> {
     const { states } = await this.getStates(projectId);
-    const state = states.find((state) => state.id === stateId);
+    const state = states.find((s) => s.id === stateId);
     if (!state) {
       throw new NotFoundException(`State with ID '${stateId}' not found`);
     }

@@ -81,6 +81,13 @@ export interface ProjectScopedArchivesResult {
 
 export type ArchiveMutationOutcome =
   | {
+      kind: 'archive';
+      success: true;
+      archivedWorkItems: number;
+      archivedPages: number;
+      message: string;
+    }
+  | {
       kind: 'restore';
       success: true;
       restoredWorkItems: number;

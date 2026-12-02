@@ -102,6 +102,7 @@ describe('Archive Strategy Core (GoF + Big-O + Scale)', () => {
       entityType: 'work-items' as const,
       list: jest.fn().mockResolvedValue({ items: [], nextCursor: null, hasMore: false }),
       count: jest.fn().mockResolvedValue(2500),
+      archive: jest.fn().mockResolvedValue(1),
       restore: jest.fn().mockResolvedValue(1),
       deletePermanently: jest.fn().mockResolvedValue(2),
     };
@@ -109,6 +110,7 @@ describe('Archive Strategy Core (GoF + Big-O + Scale)', () => {
       entityType: 'pages' as const,
       list: jest.fn().mockResolvedValue({ items: [], nextCursor: null, hasMore: false }),
       count: jest.fn().mockResolvedValue(400),
+      archive: jest.fn().mockResolvedValue(0),
       restore: jest.fn().mockResolvedValue(0),
       deletePermanently: jest.fn().mockResolvedValue(1),
     };
@@ -147,5 +149,60 @@ describe('Archive Strategy Core (GoF + Big-O + Scale)', () => {
     expect(delRes.deletedWorkItems).toBe(2);
     expect(delRes.deletedPages).toBe(1);
     expect(cache.del).toHaveBeenCalledWith(`project:archives:counts:${PROJECT_UUID}`);
+  });
+
+  it('ArchiveService coalesces concurrent cold-cache count requests via single-flight', async () => {
+    const workItemsStrategy = {
+      entityType: 'work-items' as const,
+      list: jest.fn().mockResolvedValue({ items: [], nextCursor: null, hasMore: false }),
+      count: jest.fn().mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(1800), 15)),
+      ),
+      archive: jest.fn().mockResolvedValue(0),
+      restore: jest.fn().mockResolvedValue(0),
+      deletePermanently: jest.fn().mockResolvedValue(0),
+    };
+    const pagesStrategy = {
+      entityType: 'pages' as const,
+      list: jest.fn().mockResolvedValue({ items: [], nextCursor: null, hasMore: false }),
+      count: jest.fn().mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(300), 15)),
+      ),
+      archive: jest.fn().mockResolvedValue(0),
+      restore: jest.fn().mockResolvedValue(0),
+      deletePermanently: jest.fn().mockResolvedValue(0),
+    };
+    const registry = new ArchiveStrategyRegistry(
+      workItemsStrategy as unknown as WorkItemArchiveStrategy,
+      pagesStrategy as unknown as PageArchiveStrategy,
+    );
+    const archiveRepo = {
+      resolveCanonicalProjectId: jest.fn().mockResolvedValue(PROJECT_UUID),
+    };
+    const cache = {
+      get: jest.fn().mockResolvedValue(null),
+      set: jest.fn().mockResolvedValue(undefined),
+      del: jest.fn().mockResolvedValue(undefined),
+    };
+
+    const service = new ArchiveService(
+      archiveRepo as never,
+      {} as never,
+      undefined,
+      cache as never,
+      registry,
+    );
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        service.getProjectArchives(PROJECT_UUID, { type: 'work-items', limit: 50 }),
+      ),
+    );
+
+    expect(workItemsStrategy.count).toHaveBeenCalledTimes(1);
+    expect(pagesStrategy.count).toHaveBeenCalledTimes(1);
+    for (const r of results) {
+      expect(r.counts).toEqual({ workItems: 1800, pages: 300, total: 2100 });
+    }
   });
 });

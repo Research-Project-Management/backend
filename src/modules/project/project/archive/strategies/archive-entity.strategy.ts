@@ -62,6 +62,10 @@ export interface ArchiveEntityStrategy<TItem> {
     params: ArchiveListParams,
   ): Promise<ArchivePageSlice<TItem>>;
   count(canonicalProjectId: string, search?: string): Promise<number>;
+  archive(
+    canonicalProjectId: string,
+    ids: readonly string[],
+  ): Promise<number>;
   restore(
     canonicalProjectId: string,
     ids: readonly string[],
@@ -150,6 +154,26 @@ export class WorkItemArchiveStrategy
     return this.prisma.workItem.count({
       where: this.buildWhere(canonicalProjectId, search),
     });
+  }
+
+  async archive(
+    canonicalProjectId: string,
+    ids: readonly string[],
+  ): Promise<number> {
+    const validIds = sanitizeArchiveBatchIds(ids);
+    if (validIds.length === 0) return 0;
+
+    const result = await this.prisma.workItem.updateMany({
+      where: {
+        id: { in: validIds },
+        projectId: canonicalProjectId,
+        archivedAt: null,
+        deletedAt: null,
+      },
+      data: { archivedAt: new Date() },
+    });
+
+    return result.count;
   }
 
   async restore(
@@ -288,6 +312,43 @@ export class PageArchiveStrategy
     return this.prisma.pageNode
       .count({ where: this.buildNodeWhere(spaceIds, search) })
       .catch(() => 0);
+  }
+
+  async archive(
+    _canonicalProjectId: string,
+    ids: readonly string[],
+  ): Promise<number> {
+    const validIds = sanitizeArchiveBatchIds(ids);
+    if (validIds.length === 0) return 0;
+
+    const docs = await this.prisma.pageDoc
+      .findMany({
+        where: { id: { in: validIds }, deletedAt: null },
+        select: { id: true, ranges: true },
+      })
+      .catch(() => []);
+
+    if (docs.length === 0) return 0;
+
+    await this.prisma.$transaction(
+      docs.map((doc) => {
+        const existingRanges =
+          doc.ranges && typeof doc.ranges === 'object' && !Array.isArray(doc.ranges)
+            ? (doc.ranges as Record<string, unknown>)
+            : {};
+        return this.prisma.pageDoc.update({
+          where: { id: doc.id },
+          data: {
+            ranges: {
+              ...existingRanges,
+              status: 'archived',
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }),
+    );
+
+    return docs.length;
   }
 
   async restore(

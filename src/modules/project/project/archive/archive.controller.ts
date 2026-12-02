@@ -21,6 +21,8 @@ import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 import { ArchiveService } from './archive.service';
 import {
+  BulkArchiveProjectItemsDto,
+  BulkArchiveWorkItemsDto,
   BulkDeleteProjectArchivesDto,
   BulkRestoreProjectArchivesDto,
   ProjectResponseDto,
@@ -86,6 +88,36 @@ export class ArchiveController {
     @Query() query: QueryProjectArchivesDto,
   ) {
     return this.archiveService.getProjectArchives(projectId, query);
+  }
+
+  @Post([':projectId/archives', ':projectId/archives/work-items'])
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Archive work items and/or pages within a single project',
+  })
+  archiveProjectItems(
+    @Param('projectId') projectId: string,
+    @Body() dto: BulkArchiveProjectItemsDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.archiveService.archiveProjectItems(projectId, dto, userId);
+  }
+
+  @Post(':projectId/archives/work-items')
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Archive one or more work items within a single project',
+  })
+  archiveProjectWorkItems(
+    @Param('projectId') projectId: string,
+    @Body() dto: BulkArchiveWorkItemsDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.archiveService.archiveProjectWorkItems(projectId, dto, userId);
   }
 
   @Post(':projectId/archives/restore')

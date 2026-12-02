@@ -279,9 +279,53 @@ export class RelationService {
     relationCategory: 'blocks' | 'duplicate_of',
     maxDepth = 30,
   ): Promise<boolean> {
+    const isBlocks = relationCategory === 'blocks';
+    const prisma = this.relationRepository.prisma;
+
+    if (typeof prisma.$queryRaw === 'function') {
+      let rows: Array<{ found: boolean }> | null = null;
+      try {
+        rows = isBlocks
+          ? await prisma.$queryRaw<Array<{ found: boolean }>>`
+              WITH RECURSIVE graph(node_id, depth, path) AS (
+                SELECT ${startId}::uuid, 0, ARRAY[${startId}::uuid]
+                UNION ALL
+                SELECT
+                  CASE WHEN r.type = 'blocked_by' THEN r.source_id ELSE r.target_id END,
+                  g.depth + 1,
+                  g.path || (CASE WHEN r.type = 'blocked_by' THEN r.source_id ELSE r.target_id END)
+                FROM graph g
+                JOIN work_item_relations r
+                  ON (r.source_id = g.node_id AND r.type = 'blocks')
+                  OR (r.target_id = g.node_id AND r.type = 'blocked_by')
+                WHERE g.depth < ${maxDepth}
+                  AND NOT ((CASE WHEN r.type = 'blocked_by' THEN r.source_id ELSE r.target_id END) = ANY(g.path))
+              )
+              SELECT true AS found FROM graph WHERE node_id = ${goalId}::uuid LIMIT 1
+            `
+          : await prisma.$queryRaw<Array<{ found: boolean }>>`
+              WITH RECURSIVE graph(node_id, depth, path) AS (
+                SELECT ${startId}::uuid, 0, ARRAY[${startId}::uuid]
+                UNION ALL
+                SELECT r.target_id, g.depth + 1, g.path || r.target_id
+                FROM graph g
+                JOIN work_item_relations r
+                  ON r.source_id = g.node_id AND r.type = 'duplicate_of'
+                WHERE g.depth < ${maxDepth}
+                  AND NOT (r.target_id = ANY(g.path))
+              )
+              SELECT true AS found FROM graph WHERE node_id = ${goalId}::uuid LIMIT 1
+            `;
+      } catch (_err) {
+        // Fall back to iterative BFS when raw CTE is unavailable (e.g. unit test mocks)
+      }
+      if (rows !== null) {
+        return rows.length > 0;
+      }
+    }
+
     const visited = new Set<string>([startId]);
     const queue: { id: string; depth: number }[] = [{ id: startId, depth: 0 }];
-    const isBlocks = relationCategory === 'blocks';
 
     while (queue.length > 0) {
       const { id: currentId, depth } = queue.shift()!;

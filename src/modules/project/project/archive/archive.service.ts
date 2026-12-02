@@ -7,6 +7,8 @@ import { CACHE_KEYS } from '../core/constants/cache.constant';
 import { CoreRepository } from '../core/core.repository';
 import { ArchiveRepository } from './archive.repository';
 import {
+  BulkArchiveProjectItemsDto,
+  BulkArchiveWorkItemsDto,
   BulkDeleteProjectArchivesDto,
   BulkRestoreProjectArchivesDto,
   QueryProjectArchivesDto,
@@ -33,6 +35,9 @@ const archiveCountsCacheKey = (canonicalProjectId: string) =>
 
 @Injectable()
 export class ArchiveService {
+  /** Single-flight coalescer preventing COUNT(*) cache stampede under 500-1000 concurrent users */
+  private readonly inflightCountLoads = new Map<string, Promise<ArchiveCounts>>();
+
   constructor(
     private readonly archiveRepo: ArchiveRepository,
     private readonly coreRepo: CoreRepository,
@@ -44,13 +49,18 @@ export class ArchiveService {
   private async invalidateProjectCache(
     projectId: string,
     affectedUserIds: string[] = [],
+    workItemIds: readonly string[] = [],
   ): Promise<void> {
     if (!this.cache) return;
     const keys = [
       CACHE_KEYS.detail(projectId),
       CACHE_KEYS.overview(projectId),
       archiveCountsCacheKey(projectId),
+      `flux:wi:work-items:${projectId}`,
+      `flux:analytics:proj:${projectId}:insights`,
+      `flux:analytics:proj:${projectId}:overview`,
       ...affectedUserIds.map((uid) => CACHE_KEYS.userProjects(uid)),
+      ...workItemIds.map((wid) => `flux:wi:work-item:${wid}`),
     ];
     try {
       await Promise.all(keys.map((k) => this.cache!.del(k)));
@@ -151,20 +161,20 @@ export class ArchiveService {
   }
 
   /**
-   * Read or compute project archive counts with a 20s Redis cache when unfiltered
-   * so 500-1000 concurrent users do not hammer PostgreSQL COUNT(*) queries.
+   * Read or compute project archive counts with a 20s Redis cache + Single-Flight coalescer
+   * so 500-1000 concurrent users never cause a COUNT(*) cache stampede on PostgreSQL.
    */
   private async resolveArchiveCounts(
     canonicalId: string,
     search?: string,
   ): Promise<ArchiveCounts> {
     const trimmedSearch = search?.trim();
+    const cacheKey = archiveCountsCacheKey(canonicalId);
+
     if (!trimmedSearch && this.cache) {
       let cached: ArchiveCounts | null | undefined;
       try {
-        cached = await this.cache.get<ArchiveCounts>(
-          archiveCountsCacheKey(canonicalId),
-        );
+        cached = await this.cache.get<ArchiveCounts>(cacheKey);
       } catch (_err) {
         // Fallback to DB on cache miss/error
       }
@@ -173,30 +183,41 @@ export class ArchiveService {
       }
     }
 
-    const [workItemsCount, pagesCount] = await Promise.all([
-      this.strategies!.workItems.count(canonicalId, trimmedSearch),
-      this.strategies!.pages.count(canonicalId, trimmedSearch),
-    ]);
-
-    const counts: ArchiveCounts = {
-      workItems: workItemsCount,
-      pages: pagesCount,
-      total: workItemsCount + pagesCount,
-    };
-
-    if (!trimmedSearch && this.cache) {
-      try {
-        await this.cache.set(
-          archiveCountsCacheKey(canonicalId),
-          counts,
-          ARCHIVE_COUNTS_TTL_SECONDS,
-        );
-      } catch (_err) {
-        // Best-effort cache write
-      }
+    const flightKey = trimmedSearch
+      ? `${canonicalId}::${trimmedSearch}`
+      : canonicalId;
+    const existingFlight = this.inflightCountLoads.get(flightKey);
+    if (existingFlight) {
+      return existingFlight;
     }
 
-    return counts;
+    const loadPromise = (async (): Promise<ArchiveCounts> => {
+      const [workItemsCount, pagesCount] = await Promise.all([
+        this.strategies!.workItems.count(canonicalId, trimmedSearch),
+        this.strategies!.pages.count(canonicalId, trimmedSearch),
+      ]);
+
+      const counts: ArchiveCounts = {
+        workItems: workItemsCount,
+        pages: pagesCount,
+        total: workItemsCount + pagesCount,
+      };
+
+      if (!trimmedSearch && this.cache) {
+        try {
+          await this.cache.set(cacheKey, counts, ARCHIVE_COUNTS_TTL_SECONDS);
+        } catch (_err) {
+          // Best-effort cache write
+        }
+      }
+
+      return counts;
+    })().finally(() => {
+      this.inflightCountLoads.delete(flightKey);
+    });
+
+    this.inflightCountLoads.set(flightKey, loadPromise);
+    return loadPromise;
   }
 
   /**
@@ -285,6 +306,50 @@ export class ArchiveService {
   }
 
   /**
+   * Archive active work items and/or pages within a single project in bounded atomic batches.
+   */
+  async archiveProjectItems(
+    projectId: string,
+    dto: BulkArchiveProjectItemsDto,
+    userId?: string,
+  ): Promise<Extract<ArchiveMutationOutcome, { kind: 'archive' }>> {
+    const workItemIds = dto.workItemIds || dto.ids || [];
+    const pageIds = dto.pageIds || [];
+
+    if (workItemIds.length === 0 && pageIds.length === 0) {
+      throw new BadRequestException('No item IDs provided to archive');
+    }
+
+    const canonicalId =
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
+
+    const [archivedWorkItems, archivedPages] = this.strategies
+      ? await Promise.all([
+          workItemIds.length > 0
+            ? this.strategies.workItems.archive(canonicalId, workItemIds)
+            : Promise.resolve(0),
+          pageIds.length > 0
+            ? this.strategies.pages.archive(canonicalId, pageIds)
+            : Promise.resolve(0),
+        ])
+      : [0, 0];
+
+    await this.invalidateProjectCache(
+      canonicalId,
+      userId ? [userId] : [],
+      workItemIds,
+    );
+
+    return {
+      kind: 'archive',
+      success: true,
+      archivedWorkItems,
+      archivedPages,
+      message: `Archived ${archivedWorkItems + archivedPages} item(s)`,
+    };
+  }
+
+  /**
    * Restore archived work items and/or pages within a single project in bounded atomic batches.
    */
   async restoreProjectItems(
@@ -326,7 +391,11 @@ export class ArchiveService {
             : Promise.resolve(0),
         ]);
 
-    await this.invalidateProjectCache(canonicalId, userId ? [userId] : []);
+    await this.invalidateProjectCache(
+      canonicalId,
+      userId ? [userId] : [],
+      workItemIds,
+    );
 
     return {
       kind: 'restore',
@@ -366,7 +435,11 @@ export class ArchiveService {
         ])
       : [0, 0];
 
-    await this.invalidateProjectCache(canonicalId, userId ? [userId] : []);
+    await this.invalidateProjectCache(
+      canonicalId,
+      userId ? [userId] : [],
+      workItemIds,
+    );
 
     return {
       kind: 'delete',
@@ -374,6 +447,35 @@ export class ArchiveService {
       deletedWorkItems,
       deletedPages,
       message: `Permanently deleted ${deletedWorkItems + deletedPages} item(s)`,
+    };
+  }
+
+  /**
+   * Archive one or more work items within a single project in a bounded atomic batch.
+   */
+  async archiveProjectWorkItems(
+    projectId: string,
+    dto: BulkArchiveWorkItemsDto,
+    userId?: string,
+  ): Promise<{ success: true; archivedWorkItems: number; message: string }> {
+    const workItemIds = dto.workItemIds || [];
+    if (workItemIds.length === 0) {
+      throw new BadRequestException('No work item IDs provided to archive');
+    }
+
+    const canonicalId =
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
+
+    const archivedWorkItems = this.strategies
+      ? await this.strategies.workItems.archive(canonicalId, workItemIds)
+      : 0;
+
+    await this.invalidateProjectCache(canonicalId, userId ? [userId] : []);
+
+    return {
+      success: true,
+      archivedWorkItems,
+      message: `Archived ${archivedWorkItems} work item(s)`,
     };
   }
 }

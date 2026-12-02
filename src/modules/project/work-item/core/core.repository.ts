@@ -497,6 +497,92 @@ export class CoreRepository {
     }));
   }
 
+  async getWorkItemAnalyticsSummary(projectId: string): Promise<{
+    total: number;
+    completed: number;
+    overdue: number;
+    completionRate: number;
+    totalTimeSpent: number;
+    byStateGroup: Record<string, number>;
+    byPriority: Record<string, number>;
+  }> {
+    const baseWhere = {
+      projectId,
+      deletedAt: null,
+      archivedAt: null,
+    };
+
+    const [states, stateGroups, priorityGroups, overdue] = await Promise.all([
+      this.prismaService.projectState.findMany({
+        where: { projectId },
+        select: { id: true, group: true },
+      }),
+      this.prismaService.workItem.groupBy({
+        by: ['stateId', 'completed'],
+        where: baseWhere,
+        _count: { _all: true },
+        _sum: { timeSpent: true },
+      }),
+      this.prismaService.workItem.groupBy({
+        by: ['priority'],
+        where: baseWhere,
+        _count: { _all: true },
+      }),
+      this.prismaService.workItem.count({
+        where: {
+          ...baseWhere,
+          completed: false,
+          dueDate: { lt: new Date() },
+          state: { group: { notIn: ['completed', 'cancelled'] } },
+        },
+      }),
+    ]);
+
+    const stateGroupById = new Map(
+      states.map((s) => [s.id, (s.group || 'unstarted').toLowerCase()]),
+    );
+    const byStateGroup: Record<string, number> = {};
+    const byPriority: Record<string, number> = {};
+    let total = 0;
+    let completed = 0;
+    let cancelled = 0;
+    let totalTimeSpent = 0;
+
+    for (const row of stateGroups) {
+      const count = row._count._all;
+      const group = (row.stateId ? stateGroupById.get(row.stateId) : undefined) || 'unstarted';
+      byStateGroup[group] = (byStateGroup[group] || 0) + count;
+      total += count;
+      if (row.completed || group === 'completed') {
+        completed += count;
+      } else if (group === 'cancelled') {
+        cancelled += count;
+      }
+      if (typeof row._sum.timeSpent === 'number') {
+        totalTimeSpent += row._sum.timeSpent;
+      }
+    }
+
+    for (const row of priorityGroups) {
+      const prio = (row.priority || 'none').toLowerCase();
+      byPriority[prio] = (byPriority[prio] || 0) + row._count._all;
+    }
+
+    const actionableTotal = Math.max(0, total - cancelled);
+    const completionRate =
+      actionableTotal > 0 ? Math.round((completed / actionableTotal) * 100) : 0;
+
+    return {
+      total,
+      completed,
+      overdue,
+      completionRate,
+      totalTimeSpent: Number(totalTimeSpent.toFixed(2)),
+      byStateGroup,
+      byPriority,
+    };
+  }
+
   async bulkAssignLabel(workItemIds: string[], labelId: string): Promise<number> {
     const validIds = workItemIds.filter(isUuid);
     if (validIds.length === 0 || !isUuid(labelId)) return 0;

@@ -788,14 +788,31 @@ export class CoreService {
     const checkColDone = (col?: string | null) =>
       targetStateDone !== undefined ? targetStateDone : isStateCompleted(col);
 
-    const updates = this.rankHandler.calculateReorder(
-      columnItems,
-      item.id,
-      targetColumn,
-      targetRank,
-      checkColDone,
-      item,
-    );
+    const othersInCol = columnItems.filter((c) => c.id !== item.id);
+    const clampedIdx = Math.max(0, Math.min(targetRank, othersInCol.length));
+    const prevRank = clampedIdx > 0 ? othersInCol[clampedIdx - 1]?.rank : null;
+    const nextRank =
+      clampedIdx < othersInCol.length ? othersInCol[clampedIdx]?.rank : null;
+
+    const updates =
+      typeof this.rankHandler.calculateFractionalReorder === 'function'
+        ? this.rankHandler.calculateFractionalReorder(
+            columnItems,
+            item.id,
+            targetColumn,
+            prevRank,
+            nextRank,
+            checkColDone,
+            item,
+          ).updates
+        : this.rankHandler.calculateReorder(
+            columnItems,
+            item.id,
+            targetColumn,
+            targetRank,
+            checkColDone,
+            item,
+          );
 
     if (updates.length > 0) {
       await this.coreRepository.updateWorkItemsRank(updates);
@@ -927,8 +944,10 @@ export class CoreService {
         );
       if (cached) return cached;
     }
-    const items = await this.getProjectWorkItems(projectId);
-    const analytics = calculateWorkItemAnalytics(items);
+    const analytics =
+      typeof this.coreRepository.getWorkItemAnalyticsSummary === 'function'
+        ? await this.coreRepository.getWorkItemAnalyticsSummary(projectId)
+        : calculateWorkItemAnalytics(await this.getProjectWorkItems(projectId));
     if (this.cache) {
       await this.cache.set(cacheKey, analytics, 60);
     }

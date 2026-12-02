@@ -97,6 +97,9 @@ export async function setupFastifyPlugins(
 
   // Rate Limiting (Throttle & Brute-force protection)
   const isProd = process.env.NODE_ENV === 'production';
+  const isHeavyWorkItemRoute = (url: string) =>
+    /\/work-items\/(bulk|bulk-delete|analytics)\b/.test(url);
+
   await fastifyInstance.register(rateLimit, {
     timeWindow: '1 minute',
     max: (req: FastifyRequest) => {
@@ -105,6 +108,9 @@ export async function setupFastifyPlugins(
         return isProd ? 15 : 120;
       }
       if (isSensitiveScrapeRoute(url)) {
+        return isProd ? 30 : 120;
+      }
+      if (isHeavyWorkItemRoute(url)) {
         return isProd ? 30 : 120;
       }
       return isProd ? 150 : 600;
@@ -116,6 +122,9 @@ export async function setupFastifyPlugins(
       }
       if (isSensitiveScrapeRoute(url)) {
         return `scrape:${req.ip}`;
+      }
+      if (isHeavyWorkItemRoute(url)) {
+        return `wi-heavy:${req.ip}`;
       }
       return req.ip;
     },

@@ -55,6 +55,35 @@ export class QueryProjectArchivesDto {
   limit?: number;
 }
 
+export class BulkArchiveProjectItemsDto {
+  @ApiPropertyOptional({
+    description: 'Active work item UUIDs to archive within the project (max 200)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  workItemIds?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Alias for workItemIds',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  ids?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Active page document UUIDs to archive within the project (max 200)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  pageIds?: string[];
+}
+
 export class BulkRestoreProjectArchivesDto {
   @ApiPropertyOptional({
     description: 'Work item UUIDs to restore within the project (max 200)',
@@ -82,6 +111,16 @@ export class BulkRestoreProjectArchivesDto {
   @IsArray()
   @IsString({ each: true })
   pageIds?: string[];
+}
+
+export class BulkArchiveWorkItemsDto {
+  @ApiProperty({
+    description: 'Work item UUIDs to archive within the project (max 200)',
+    type: [String],
+  })
+  @IsArray()
+  @IsString({ each: true })
+  workItemIds!: string[];
 }
 
 export class BulkDeleteProjectArchivesDto {

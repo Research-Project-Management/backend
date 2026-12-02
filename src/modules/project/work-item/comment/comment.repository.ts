@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService, isUuid } from '@/core';
+import { PrismaService } from '@/core';
 import { Prisma } from '@prisma/client';
 import {
   USER_MINIMAL_SELECT,
