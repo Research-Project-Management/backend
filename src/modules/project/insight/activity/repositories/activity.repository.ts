@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { isUUID } from 'class-validator';
-import { DomainActivityEvent } from './events/activity.events';
+import { DomainActivityEvent } from '../events/activity.events';
 import { EntityType, ActivityEvent, Prisma } from '@prisma/client';
 import {
   ActivityEventWithActor,
   ACTOR_MINIMAL_SELECT,
-} from './types/activity.types';
+} from '../types/activity.types';
 
 type RawActivityEventWithActor = Prisma.ActivityEventGetPayload<{
   include: {
@@ -67,6 +67,7 @@ export class ActivityRepository {
     projectId: string,
     options?: {
       entityType?: EntityType;
+      actorId?: string;
       limit?: number;
       offset?: number;
     },
@@ -79,6 +80,9 @@ export class ActivityRepository {
     const where: Prisma.ActivityEventWhereInput = { projectId };
     if (options?.entityType) {
       where.entityType = options.entityType;
+    }
+    if (options?.actorId && isUUID(options.actorId)) {
+      where.actorId = options.actorId;
     }
 
     const [items, total] = await Promise.all([

@@ -3,8 +3,6 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
-import { ArchiveRepository } from '@/modules/project/work-item/archive/archive.repository';
-import { ArchiveService } from '@/modules/project/work-item/archive/archive.service';
 import { AssignmentRepository } from '@/modules/project/work-item/assignment/assignment.repository';
 import { AssignmentService } from '@/modules/project/work-item/assignment/assignment.service';
 import { CoreRepository } from '@/modules/project/work-item/core/core.repository';
@@ -528,19 +526,6 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         [ID_A, ID_B],
         expect.objectContaining({ columnId: 'done', completed: true }),
       );
-
-      const bulkArchive = jest.fn().mockResolvedValue({ count: 2 });
-      const archiveService = new ArchiveService(
-        fromPartial<ArchiveRepository>({
-          findWorkItemsByIds: jest.fn().mockResolvedValue([
-            { id: ID_A, projectId: PROJ_ID },
-            { id: ID_B, projectId: PROJ_ID },
-          ]),
-          bulkArchive,
-        }),
-      );
-      await archiveService.bulkArchive({ workItemIds: [ID_B, ID_A, ID_B] }, 'user-1');
-      expect(bulkArchive).toHaveBeenCalledWith([ID_A, ID_B]);
 
       const bulkAssignWorkItems = jest.fn().mockResolvedValue(2);
       const assignmentService = new AssignmentService(

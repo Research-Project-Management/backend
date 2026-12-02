@@ -23,15 +23,21 @@ export class HistoryRepository {
   async findWorkItemActivityEvents(
     workItemId: string,
     sort: 'asc' | 'desc' = 'desc',
+    pagination?: { cursor?: string; limit?: number },
   ) {
     const itemUuid = await this.resolveWorkItemUuid(workItemId);
     if (!itemUuid) return [];
+    const take = Math.min(Math.max(pagination?.limit ?? 100, 1), 200);
     const events = await this.prismaService.activityEvent.findMany({
       where: {
         entityType: EntityType.work_item,
         entityId: itemUuid,
       },
       orderBy: { createdAt: sort },
+      take,
+      ...(pagination?.cursor
+        ? { cursor: { id: pagination.cursor }, skip: 1 }
+        : {}),
       include: {
         actor: {
           select: USER_MINIMAL_SELECT,

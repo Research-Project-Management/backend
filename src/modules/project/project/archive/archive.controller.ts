@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Patch,
   Post,
@@ -20,6 +21,7 @@ import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 import { ArchiveService } from './archive.service';
 import {
+  BulkDeleteProjectArchivesDto,
   BulkRestoreProjectArchivesDto,
   ProjectResponseDto,
   ProjectScopedArchivesResponseDto,
@@ -100,5 +102,21 @@ export class ArchiveController {
     @CurrentUser('id') userId: string,
   ) {
     return this.archiveService.restoreProjectItems(projectId, dto, userId);
+  }
+
+  @Delete(':projectId/archives')
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('owner', 'coordinator')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Permanently delete archived work items and/or pages within a single project',
+  })
+  deleteProjectArchives(
+    @Param('projectId') projectId: string,
+    @Body() dto: BulkDeleteProjectArchivesDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.archiveService.deleteProjectArchives(projectId, dto, userId);
   }
 }

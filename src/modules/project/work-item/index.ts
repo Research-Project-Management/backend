@@ -1,5 +1,4 @@
 export * from './work-item.module';
-export * from './work-item.facade';
 export * from './common/constants/redis.constant';
 export * from './common/types/shared.types';
 export * from './core/types/core.types';

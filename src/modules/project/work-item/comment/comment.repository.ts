@@ -41,12 +41,20 @@ export class CommentRepository {
     return mapUserMinimal(user);
   }
 
-  async findWorkItemComments(workItemId: string) {
+  async findWorkItemComments(
+    workItemId: string,
+    pagination?: { cursor?: string; limit?: number },
+  ) {
     const itemUuid = await this.resolveWorkItemUuid(workItemId);
     if (!itemUuid) return [];
+    const take = Math.min(Math.max(pagination?.limit ?? 100, 1), 200);
     const comments = await this.prismaService.workItemComment.findMany({
       where: { workItemId: itemUuid },
       orderBy: { createdAt: 'asc' },
+      take,
+      ...(pagination?.cursor
+        ? { cursor: { id: pagination.cursor }, skip: 1 }
+        : {}),
       include: {
         createdBy: { select: USER_MINIMAL_SELECT },
       },

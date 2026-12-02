@@ -2,7 +2,6 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  ForbiddenException,
   Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -167,54 +166,6 @@ export class AssignmentService {
     actorId?: string,
   ): Promise<AssignWorkItemResult> {
     return this.assignWorkItem(projectId, workItemId, null, actorId);
-  }
-
-  /**
-   * Self-assigns the caller to a work item ("Join Issue" action).
-   */
-  async joinWorkItem(
-    projectId: string,
-    workItemId: string,
-    userId: string,
-  ): Promise<AssignWorkItemResult> {
-    const item = await this.requireProjectWorkItem(projectId, workItemId);
-
-    if (item.assigneeId === userId) {
-      throw new BadRequestException(
-        'You are already assigned to this work item',
-      );
-    }
-
-    const member = await this.assignmentRepository.findProjectMember(
-      projectId,
-      userId,
-    );
-    if (!member || !ELIGIBLE_ASSIGNEE_ROLES.includes(member.role)) {
-      throw new ForbiddenException(
-        'You must be an active project owner or contributor to join this work item',
-      );
-    }
-
-    return this.performAssign(projectId, item, userId, userId);
-  }
-
-  /**
-   * Removes caller from being the assignee of a work item ("Leave Issue" action).
-   */
-  async leaveWorkItem(
-    projectId: string,
-    workItemId: string,
-    userId: string,
-  ): Promise<AssignWorkItemResult> {
-    const item = await this.requireProjectWorkItem(projectId, workItemId);
-
-    if (item.assigneeId !== userId) {
-      throw new BadRequestException(
-        'You are not currently assigned to this work item',
-      );
-    }
-
-    return this.performAssign(projectId, item, null, userId);
   }
 
   /**
@@ -470,91 +421,5 @@ export class AssignmentService {
     this.eventEmitter?.emit('work-item.updated', removePayload);
 
     return { assignees: updated, primaryAssigneeId };
-  }
-
-  private async updateSubscription(
-    projectId: string,
-    workItemId: string,
-    userId: string,
-    subscribe: boolean,
-  ): Promise<{
-    subscribers: string[];
-    subscriberIds: string[];
-    workItem: Record<string, unknown>;
-    item: Record<string, unknown>;
-  }> {
-    const item = await this.requireProjectWorkItem(projectId, workItemId);
-
-    const currentSubscribers: string[] = Array.isArray(item.subscriberIds)
-      ? (item.subscriberIds as string[])
-      : [];
-
-    if (subscribe && currentSubscribers.includes(userId)) {
-      const unchangedItem = { ...item, subscriberIds: currentSubscribers };
-      return {
-        subscribers: currentSubscribers,
-        subscriberIds: currentSubscribers,
-        workItem: unchangedItem,
-        item: unchangedItem,
-      };
-    }
-
-    const updated = subscribe
-      ? [...currentSubscribers, userId]
-      : currentSubscribers.filter((id) => id !== userId);
-
-    await this.assignmentRepository.setSubscriberIds(item.id, updated);
-    await this.invalidateCache(projectId, item.id, item.identifier);
-
-    const payload = {
-      entityType: 'work_item',
-      entityId: item.id,
-      workItemId: item.id,
-      subscriberIds: updated,
-      actorId: userId,
-      projectId,
-      verb: 'updated',
-    };
-    this.eventEmitter?.emit('work-item.updated', payload);
-
-    const updatedItem = { ...item, subscriberIds: updated };
-    return {
-      subscribers: updated,
-      subscriberIds: updated,
-      workItem: updatedItem,
-      item: updatedItem,
-    };
-  }
-
-  /**
-   * Subscribe current user to notifications for a work item.
-   */
-  async subscribeMe(
-    projectId: string,
-    workItemId: string,
-    userId: string,
-  ): Promise<{
-    subscribers: string[];
-    subscriberIds: string[];
-    workItem: Record<string, unknown>;
-    item: Record<string, unknown>;
-  }> {
-    return this.updateSubscription(projectId, workItemId, userId, true);
-  }
-
-  /**
-   * Unsubscribe current user from notifications for a work item.
-   */
-  async unsubscribeMe(
-    projectId: string,
-    workItemId: string,
-    userId: string,
-  ): Promise<{
-    subscribers: string[];
-    subscriberIds: string[];
-    workItem: Record<string, unknown>;
-    item: Record<string, unknown>;
-  }> {
-    return this.updateSubscription(projectId, workItemId, userId, false);
   }
 }

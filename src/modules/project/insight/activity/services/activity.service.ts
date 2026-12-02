@@ -4,19 +4,20 @@ import {
   Optional,
   NotFoundException,
 } from '@nestjs/common';
-import { ActivityRepository } from './activity.repository';
-import { DomainActivityEvent } from './events/activity.events';
+import { ActivityRepository } from '../repositories/activity.repository';
+import { shouldRecordActivity } from '../domain/activity.policy';
+import { DomainActivityEvent } from '../events/activity.events';
 import { EntityType } from '@prisma/client';
-import { RecentItemResponse } from './dto/activity.dto';
+import { RecentItemResponse } from '../dto/activity.dto';
 import { RedisCacheService } from '@/core';
-import { ACTIVITY_REDIS_KEYS } from './constants/redis-keys.constant';
-import { ActivityEventWithActor } from './types/activity.types';
+import { ACTIVITY_REDIS_KEYS } from '../constants/redis-keys.constant';
+import { ActivityEventWithActor } from '../types/activity.types';
 import {
   buildAllTabUnifiedWorkItemFeed,
   collectRecentTargets,
   computeWorkItemTransitionsResult,
   mapRecentTargetsToResponses,
-} from './helpers/activity-feed.helper';
+} from '../helpers/activity-feed.helper';
 
 export interface FeedResult {
   items: ActivityEventWithActor[];
@@ -36,6 +37,9 @@ export class ActivityService {
   ) {}
 
   async recordEvent(event: DomainActivityEvent) {
+    if (!shouldRecordActivity(event)) {
+      return null;
+    }
     try {
       const record = await this.activityRepo.create(event);
       await this.invalidateFeedCache(event);
@@ -77,6 +81,7 @@ export class ActivityService {
     projectId: string,
     options?: {
       entityType?: EntityType;
+      actorId?: string;
       page?: number;
       limit?: number;
     },
@@ -85,7 +90,8 @@ export class ActivityService {
     const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
     const offset = (page - 1) * limit;
 
-    const isDefaultQuery = page === 1 && !options?.entityType;
+    const isDefaultQuery =
+      page === 1 && !options?.entityType && !options?.actorId;
     const cacheKey = ACTIVITY_REDIS_KEYS.projectFeed(projectId);
 
     if (this.cache && isDefaultQuery) {
@@ -97,6 +103,7 @@ export class ActivityService {
       projectId,
       {
         entityType: options?.entityType,
+        actorId: options?.actorId,
         limit,
         offset,
       },
@@ -115,6 +122,15 @@ export class ActivityService {
     }
 
     return result;
+  }
+
+  async getEntityHistory(
+    entityType: EntityType,
+    entityId: string,
+    limit = 20,
+  ): Promise<ActivityEventWithActor[]> {
+    const safeLimit = Math.min(50, Math.max(1, limit));
+    return this.activityRepo.findEntityFeed(entityType, entityId, safeLimit);
   }
 
   async getUserFeed(

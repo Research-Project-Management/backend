@@ -3,15 +3,10 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { EntityType } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
-import { DomainActivityEvent } from '@/modules/project/insight/activity/events/activity.events';
-import { ArchiveRepository } from '@/modules/project/work-item/archive/archive.repository';
-import { ArchiveService } from '@/modules/project/work-item/archive/archive.service';
 import { AssignmentRepository } from '@/modules/project/work-item/assignment/assignment.repository';
 import { AssignmentService } from '@/modules/project/work-item/assignment/assignment.service';
-import { AttachmentService } from '@/modules/project/work-item/attachment/attachment.service';
 import { CommentRepository } from '@/modules/project/work-item/comment/comment.repository';
 import { CommentService } from '@/modules/project/work-item/comment/comment.service';
 import { CoreRepository } from '@/modules/project/work-item/core/core.repository';
@@ -25,10 +20,8 @@ import {
 } from '@/modules/project/work-item/history/history.service';
 import { LabelRepository } from '@/modules/project/work-item/label/label.repository';
 import { LabelService } from '@/modules/project/work-item/label/label.service';
-import { RelationService } from '@/modules/project/work-item/relation/relation.service';
 import { StateRepository } from '@/modules/project/work-item/state/state.repository';
 import { StateService } from '@/modules/project/work-item/state/state.service';
-import { WorkItemFacade } from '@/modules/project/work-item/work-item.facade';
 
 describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
   describe('CoreRepository (State Relation Mapping & Hybrid UUID/Name Label Lookup)', () => {
@@ -134,88 +127,14 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
     });
   });
 
-  describe('ArchiveService', () => {
-    it('archives, rejects double-archive, restores, bulk-archives, and lists archived work items', async () => {
-      const mockRepo = fromPartial<jest.Mocked<ArchiveRepository>>({
-        findWorkItemWithProject: jest.fn(),
-        archiveWorkItem: jest.fn(),
-        restoreWorkItem: jest.fn(),
-        findWorkItemsByIds: jest.fn(),
-        bulkArchive: jest.fn(),
-        findArchivedWorkItems: jest.fn(),
-      });
-      const emit = jest.fn();
-      const service = new ArchiveService(
-        mockRepo,
-        fromPartial<EventEmitter2>({ emit }),
-        fromPartial<RedisCacheService>({ del: jest.fn().mockResolvedValue(1) }),
-      );
-
-      const active = {
-        id: 'wi-1',
-        identifier: 'FLUX-1',
-        projectId: 'proj-1',
-        archivedAt: null,
-      };
-      const archived = { ...active, archivedAt: new Date() };
-
-      mockRepo.findWorkItemWithProject.mockResolvedValueOnce(fromPartial(active));
-      mockRepo.archiveWorkItem.mockResolvedValueOnce(fromPartial(archived));
-      const res = await service.archiveWorkItem('wi-1', 'user-1');
-      expect(res.success).toBe(true);
-      expect(emit).toHaveBeenCalledWith(
-        'work-item.archived',
-        expect.objectContaining({
-          entityType: EntityType.work_item,
-          entityId: 'wi-1',
-          verb: 'archived',
-        }),
-      );
-
-      mockRepo.findWorkItemWithProject.mockResolvedValueOnce(fromPartial(archived));
-      await expect(service.archiveWorkItem('wi-1', 'user-1')).rejects.toThrow(
-        BadRequestException,
-      );
-
-      mockRepo.findWorkItemWithProject.mockResolvedValueOnce(fromPartial(archived));
-      mockRepo.restoreWorkItem.mockResolvedValueOnce(fromPartial(active));
-      await expect(
-        service.restoreWorkItem('wi-1', 'user-1'),
-      ).resolves.toMatchObject({ success: true });
-
-      mockRepo.findWorkItemsByIds.mockResolvedValueOnce([
-        fromPartial({ id: 'wi-1', projectId: 'proj-1' }),
-        fromPartial({ id: 'wi-2', projectId: 'proj-1' }),
-      ]);
-      mockRepo.bulkArchive.mockResolvedValueOnce({ count: 2 });
-      const bulkRes = await service.bulkArchive(
-        { workItemIds: ['wi-1', 'wi-2'], reason: 'Sprint cleanup' },
-        'user-1',
-      );
-      expect(bulkRes.count).toBe(2);
-      expect(emit).toHaveBeenCalledWith(
-        'activity.event',
-        expect.any(DomainActivityEvent),
-      );
-
-      mockRepo.findArchivedWorkItems.mockResolvedValueOnce(
-        fromPartial({ workItems: [{ id: 'wi-arch-1' }], total: 1, page: 1, limit: 50 }),
-      );
-      const listRes = await service.getArchivedWorkItems('proj-1', { page: 1 });
-      expect(listRes.archivedItems).toHaveLength(1);
-      expect(listRes.count).toBe(1);
-    });
-  });
-
   describe('AssignmentService', () => {
-    it('assigns eligible members, blocks reviewers, handles join/leave, primary failover, and subscriptions', async () => {
+    it('assigns eligible members, blocks reviewers, and handles primary failover', async () => {
       const mockRepo = fromPartial<jest.Mocked<AssignmentRepository>>({
         findWorkItemWithProject: jest.fn(),
         findProjectMember: jest.fn(),
         findProjectMembers: jest.fn(),
         assignWorkItem: jest.fn(),
         setAssigneeIds: jest.fn(),
-        setSubscriberIds: jest.fn(),
       });
       const emit = jest.fn();
       const service = new AssignmentService(
@@ -245,27 +164,6 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         service.assignWorkItem('proj-1', 'wi-1', 'user-rev', 'actor-1'),
       ).rejects.toThrow(BadRequestException);
 
-      // Join & Leave
-      mockRepo.findProjectMember.mockResolvedValueOnce(
-        fromPartial({ userId: 'user-1', role: 'owner' }),
-      );
-      mockRepo.assignWorkItem.mockResolvedValueOnce(
-        fromPartial({ id: 'wi-1', projectId: 'proj-1', assigneeId: 'user-1' }),
-      );
-      await expect(
-        service.joinWorkItem('proj-1', 'wi-1', 'user-1'),
-      ).resolves.toMatchObject({ newAssigneeId: 'user-1' });
-
-      mockRepo.findWorkItemWithProject.mockResolvedValueOnce(
-        fromPartial({ id: 'wi-1', projectId: 'proj-1', assigneeId: 'user-1' }),
-      );
-      mockRepo.assignWorkItem.mockResolvedValueOnce(
-        fromPartial({ id: 'wi-1', projectId: 'proj-1', assigneeId: null }),
-      );
-      await expect(
-        service.leaveWorkItem('proj-1', 'wi-1', 'user-1'),
-      ).resolves.toMatchObject({ newAssigneeId: null });
-
       // Multi-assignee primary failover
       mockRepo.findWorkItemWithProject.mockResolvedValue(
         fromPartial({
@@ -286,21 +184,6 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       await expect(
         service.removeAssignee('proj-1', 'wi-1', 'u-1', 'u-1'),
       ).resolves.toEqual({ assignees: ['u-2'], primaryAssigneeId: 'u-2' });
-
-      // Subscriptions
-      mockRepo.findWorkItemWithProject.mockResolvedValueOnce(
-        fromPartial({ id: 'wi-1', projectId: 'proj-1', subscriberIds: [] }),
-      );
-      await expect(
-        service.subscribeMe('proj-1', 'wi-1', 'u-1'),
-      ).resolves.toMatchObject({ subscribers: ['u-1'] });
-
-      mockRepo.findWorkItemWithProject.mockResolvedValueOnce(
-        fromPartial({ id: 'wi-1', projectId: 'proj-1', subscriberIds: ['u-1'] }),
-      );
-      await expect(
-        service.unsubscribeMe('proj-1', 'wi-1', 'u-1'),
-      ).resolves.toMatchObject({ subscribers: [] });
     });
   });
 
@@ -549,7 +432,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
     });
   });
 
-  describe('CommentService, HistoryService & WorkItemFacade', () => {
+  describe('CommentService & HistoryService', () => {
     it('parses comment mentions, enforces owner moderation deletes, and handles reactions + replies', async () => {
       const mockCommentRepo = fromPartial<jest.Mocked<CommentRepository>>({
         createComment: jest.fn(),
@@ -621,7 +504,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       expect(replyRes.comment.replies).toHaveLength(1);
     });
 
-    it('formats HistoryService diffs and delegates WorkItemFacade queries cleanly', async () => {
+    it('formats HistoryService diffs cleanly', async () => {
       const historyService = new HistoryService(
         fromPartial<HistoryRepository>({
           findWorkItemActivityEvents: jest.fn().mockResolvedValue([
@@ -659,49 +542,6 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       expect(summarizeDiff('dueDate', null, '2026-12-01')).toBe(
         'Changed due date to 2026-12-01 (was (none))',
       );
-
-      const now = new Date();
-      const facade = new WorkItemFacade(
-        fromPartial<CoreRepository>({
-          findWorkItemById: jest.fn().mockResolvedValue({
-            id: 'wi-1',
-            identifier: 'FLUX-1',
-            sequenceNumber: 1,
-            title: 'Facade Item',
-            columnId: 'col-1',
-            priority: 'high',
-            projectId: 'proj-1',
-            authorId: 'u-1',
-            assigneeId: 'u-2',
-            dueDate: now,
-            completed: false,
-            createdAt: now,
-            updatedAt: now,
-          }),
-          countProjectWorkItems: jest.fn().mockResolvedValue(12),
-        }),
-        fromPartial<StateService>({
-          getStateWorkItemCounts: jest.fn().mockResolvedValue({ 'col-1': 5 }),
-        }),
-        fromPartial<AttachmentService>({
-          getWorkItemsByLinkedEntity: jest.fn().mockResolvedValue([]),
-        }),
-        fromPartial<AssignmentService>({
-          getAssignees: jest
-            .fn()
-            .mockResolvedValue({ assignees: [{ id: 'u-2' }] } as never),
-        }),
-        fromPartial<RelationService>({
-          getWorkItemRelations: jest
-            .fn()
-            .mockResolvedValue({ relations: [] } as never),
-        }),
-        historyService,
-      );
-
-      expect((await facade.getWorkItemById('FLUX-1'))?.identifier).toBe('FLUX-1');
-      expect(await facade.countWorkItemsByProject('proj-1')).toBe(12);
-      expect(await facade.getWorkItemAssignees('wi-1')).toEqual([{ id: 'u-2' }]);
     });
   });
 });

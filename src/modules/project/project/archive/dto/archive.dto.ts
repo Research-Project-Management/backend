@@ -1,7 +1,18 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import { ProjectResponseDto } from '../../core/dto/response.dto';
 import {
+  ArchiveCursorMeta,
+  ArchiveQueryTab,
   ArchivedPageSummary,
   ArchivedWorkItemSummary,
 } from '../types/archive.types';
@@ -18,15 +29,35 @@ export class QueryProjectArchivesDto {
 
   @ApiPropertyOptional({
     description: 'Optional entity filter (all | work-items | pages)',
+    enum: ['all', 'work-items', 'pages'],
+  })
+  @IsOptional()
+  @IsIn(['all', 'work-items', 'pages'])
+  type?: ArchiveQueryTab;
+
+  @ApiPropertyOptional({
+    description: 'Keyset cursor UUID from previous page nextCursor',
   })
   @IsOptional()
   @IsString()
-  type?: 'all' | 'work-items' | 'pages';
+  cursor?: string;
+
+  @ApiPropertyOptional({
+    description: 'Page size (default 50, max 100)',
+    minimum: 1,
+    maximum: 100,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }
 
 export class BulkRestoreProjectArchivesDto {
   @ApiPropertyOptional({
-    description: 'Work item UUIDs to restore within the project',
+    description: 'Work item UUIDs to restore within the project (max 200)',
     type: [String],
   })
   @IsOptional()
@@ -44,7 +75,27 @@ export class BulkRestoreProjectArchivesDto {
   ids?: string[];
 
   @ApiPropertyOptional({
-    description: 'Page document UUIDs to restore to published status',
+    description: 'Page document UUIDs to restore to published status (max 200)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  pageIds?: string[];
+}
+
+export class BulkDeleteProjectArchivesDto {
+  @ApiPropertyOptional({
+    description: 'Archived work item UUIDs to permanently delete (max 200)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  workItemIds?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Archived page document UUIDs to permanently delete (max 200)',
     type: [String],
   })
   @IsOptional()
@@ -68,5 +119,11 @@ export class ProjectScopedArchivesResponseDto {
     workItems: number;
     pages: number;
     total: number;
+  };
+
+  @ApiProperty()
+  pagination!: {
+    workItems: ArchiveCursorMeta;
+    pages: ArchiveCursorMeta;
   };
 }

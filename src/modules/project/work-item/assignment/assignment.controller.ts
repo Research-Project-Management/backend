@@ -94,38 +94,6 @@ export class AssignmentController {
     );
   }
 
-  @Post('projects/:projectId/work-items/:workItemId/join')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
-  @ApiOperation({
-    summary: 'Join a work item (self-assign by current user)',
-  })
-  @ApiResponse({ status: 200, description: 'WorkItem assigned to caller' })
-  async joinWorkItem(
-    @Param('projectId') projectId: string,
-    @Param('workItemId') workItemId: string,
-    @CurrentUser('id') userId: string,
-  ) {
-    return this.assignmentService.joinWorkItem(projectId, workItemId, userId);
-  }
-
-  @Post('projects/:projectId/work-items/:workItemId/leave')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
-  @ApiOperation({
-    summary: 'Leave a work item (remove self-assignment)',
-  })
-  @ApiResponse({ status: 200, description: 'WorkItem unassigned from caller' })
-  async leaveWorkItem(
-    @Param('projectId') projectId: string,
-    @Param('workItemId') workItemId: string,
-    @CurrentUser('id') userId: string,
-  ) {
-    return this.assignmentService.leaveWorkItem(projectId, workItemId, userId);
-  }
-
   @Post('projects/:projectId/work-items/bulk-assign')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
@@ -234,43 +202,5 @@ export class AssignmentController {
       targetUserId,
       userId,
     );
-  }
-
-  @Post('projects/:projectId/work-items/:workItemId/subscribers/me')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
-  @ApiOperation({
-    summary: 'Subscribe current user to notifications for a work item',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Updated subscriber list for the work item',
-  })
-  async subscribeMe(
-    @Param('projectId') projectId: string,
-    @Param('workItemId') workItemId: string,
-    @CurrentUser('id') userId: string,
-  ) {
-    return this.assignmentService.subscribeMe(projectId, workItemId, userId);
-  }
-
-  @Delete('projects/:projectId/work-items/:workItemId/subscribers/me')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
-  @ApiOperation({
-    summary: 'Unsubscribe current user from notifications for a work item',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Updated subscriber list for the work item',
-  })
-  async unsubscribeMe(
-    @Param('projectId') projectId: string,
-    @Param('workItemId') workItemId: string,
-    @CurrentUser('id') userId: string,
-  ) {
-    return this.assignmentService.unsubscribeMe(projectId, workItemId, userId);
   }
 }

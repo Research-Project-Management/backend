@@ -1,13 +1,12 @@
 import { Module } from '@nestjs/common';
-import { ActivityController } from './activity.controller';
-import { ActivityService } from './activity.service';
-import { ActivityRepository } from './activity.repository';
-import { ActivityListener } from './activity.listener';
-import { RedisModule } from '@/core';
 import { AccessModule } from '@/modules/project/project/access';
+import { ActivityController } from './controllers/activity.controller';
+import { ActivityListener } from './listeners/activity.listener';
+import { ActivityRepository } from './repositories/activity.repository';
+import { ActivityService } from './services/activity.service';
 
 @Module({
-  imports: [RedisModule, AccessModule],
+  imports: [AccessModule],
   controllers: [ActivityController],
   providers: [ActivityService, ActivityRepository, ActivityListener],
   exports: [ActivityService],

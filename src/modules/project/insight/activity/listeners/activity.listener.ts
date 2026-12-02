@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PROJECT_REDIS_KEYS } from '@/modules/project/project/core/constants/cache.constant';
 import { OnEvent } from '@nestjs/event-emitter';
-import { ActivityService } from './activity.service';
-import { DomainActivityEvent } from './events/activity.events';
+import { ActivityService } from '../services/activity.service';
+import { DomainActivityEvent } from '../events/activity.events';
 import { RedisCacheService } from '@/core';
 
 export interface WorkItemEventPayload {

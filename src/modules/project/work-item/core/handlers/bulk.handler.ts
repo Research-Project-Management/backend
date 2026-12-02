@@ -68,6 +68,7 @@ export class BulkHandler {
       : allItems;
 
     let canonicalLabelName = labelId;
+    let resolvedLabelUuid: string | undefined;
     if (
       effectiveProjectId &&
       typeof this.coreRepository.findLabelsByIds === 'function'
@@ -75,30 +76,50 @@ export class BulkHandler {
       const matchedLabels = await this.coreRepository
         .findLabelsByIds(effectiveProjectId, [labelId])
         .catch(() => []);
-      if (matchedLabels.length > 0 && matchedLabels[0].name) {
-        canonicalLabelName = matchedLabels[0].name;
+      if (matchedLabels.length > 0) {
+        if (matchedLabels[0].name) {
+          canonicalLabelName = matchedLabels[0].name;
+        }
+        if (matchedLabels[0].id) {
+          resolvedLabelUuid = matchedLabels[0].id;
+        }
       }
     }
 
-    await Promise.all(
-      items.map((t) => {
-        const current = Array.isArray(t.labels) ? t.labels : [];
-        const hasLabel =
-          current.includes(canonicalLabelName) || current.includes(labelId);
-        if (mode === 'add') {
-          if (hasLabel) return Promise.resolve();
+    const itemIds = items.map((t) => t.id);
+    if (
+      resolvedLabelUuid &&
+      mode === 'add' &&
+      typeof this.coreRepository.bulkAssignLabel === 'function'
+    ) {
+      await this.coreRepository.bulkAssignLabel(itemIds, resolvedLabelUuid);
+    } else if (
+      resolvedLabelUuid &&
+      mode === 'remove' &&
+      typeof this.coreRepository.bulkUnassignLabel === 'function'
+    ) {
+      await this.coreRepository.bulkUnassignLabel(itemIds, resolvedLabelUuid);
+    } else {
+      await Promise.all(
+        items.map((t) => {
+          const current = Array.isArray(t.labels) ? t.labels : [];
+          const hasLabel =
+            current.includes(canonicalLabelName) || current.includes(labelId);
+          if (mode === 'add') {
+            if (hasLabel) return Promise.resolve();
+            return this.coreRepository.updateWorkItem(t.id, {
+              labels: [...current, canonicalLabelName],
+            });
+          }
+          if (!hasLabel) return Promise.resolve();
           return this.coreRepository.updateWorkItem(t.id, {
-            labels: [...current, canonicalLabelName],
+            labels: current.filter(
+              (l) => l !== canonicalLabelName && l !== labelId,
+            ),
           });
-        }
-        if (!hasLabel) return Promise.resolve();
-        return this.coreRepository.updateWorkItem(t.id, {
-          labels: current.filter(
-            (l) => l !== canonicalLabelName && l !== labelId,
-          ),
-        });
-      }),
-    );
+        }),
+      );
+    }
 
     await this.notifyCacheInvalidated(effectiveProjectId, onInvalidateCache);
 

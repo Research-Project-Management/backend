@@ -5,7 +5,7 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import { ArchiveRepository } from '@/modules/project/project/archive/archive.repository';
 import { ArchiveService } from '@/modules/project/project/archive/archive.service';
 import { CoreRepository } from '@/modules/project/project/core/core.repository';
-import { OverviewRepository } from '@/modules/project/insight/overview/overview.repository';
+import { OverviewRepository } from '@/modules/project/insight/overview/repositories/overview.repository';
 import { OverviewService } from '@/modules/project/insight/overview/overview.service';
 import { StateRepository } from '@/modules/project/project/state/state.repository';
 import { StateService } from '@/modules/project/project/state/state.service';
@@ -228,89 +228,68 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
 
     it('aggregates project overview metrics, completion percentage, activities, and assets', async () => {
       const overviewRepo = fromPartial<jest.Mocked<OverviewRepository>>({
-        getProjectMetadata: jest.fn().mockResolvedValue({
+        findProjectInfo: jest.fn().mockResolvedValue({
           id: 'proj-1',
           name: 'Research Paper',
           identifier: 'RES',
           description: 'Study on ML',
-          avatar: null,
-          coverImage: null,
-          stateId: 'state-1',
-          state: {
-            id: 'state-1',
-            projectId: 'proj-1',
-            name: 'Experimentation',
-            description: null,
-            color: '#d97706',
-            sequence: 3,
-            isDefault: false,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-          priority: ProjectPriority.urgent,
+          institution: 'MIT CSAIL',
           startDate: new Date('2026-01-01'),
           targetDate: new Date('2026-12-31'),
-          createdBy: { id: 'u-1', profile: { name: 'Dr. John', avatar: null } },
-          members: [
-            {
-              userId: 'u-1',
-              role: 'owner',
-              user: { id: 'u-1', profile: { name: 'Dr. John', avatar: null } },
-            },
-          ],
-          _count: { members: 5 },
+          createdAt: new Date('2026-01-01'),
+          updatedAt: new Date('2026-06-01'),
         }),
-        getWorkItemStateGroupCounts: jest.fn().mockResolvedValue({
-          backlog: 5,
-          unstarted: 5,
-          started: 10,
-          completed: 20,
-          cancelled: 2,
-        }),
-        getOverdueCount: jest.fn().mockResolvedValue(3),
-        getLatestStatusUpdate: jest.fn().mockResolvedValue({
+        resolveSpaceIds: jest.fn().mockResolvedValue(['proj-1', 'space-1']),
+        findLatestStatusUpdate: jest.fn().mockResolvedValue({
           id: 'update-1',
           status: 'on_track',
           message: 'On track',
-          createdAt: new Date(),
-          createdBy: { id: 'u-1', profile: { name: 'Dr. John', avatar: null } },
+          createdAt: new Date('2026-06-01'),
+          authorId: 'u-1',
+          authorName: 'Dr. John',
+          authorAvatar: null,
         }),
-        getRecentActivities: jest.fn().mockResolvedValue([
+        findProjectMembers: jest.fn().mockResolvedValue([
           {
-            id: 'act-1',
-            verb: 'updated',
-            field: 'state',
-            oldValue: 'Started',
-            newValue: 'Completed',
-            oldIdentifier: null,
-            newIdentifier: null,
-            createdAt: new Date(),
-            actor: { id: 'u-3', profile: { name: 'Bob', avatar: null } },
+            userId: 'u-1',
+            name: 'Dr. John',
+            avatarUrl: null,
+            role: 'owner',
           },
         ]),
-        getProjectAssets: jest.fn().mockResolvedValue({
-          pagesCount: 3,
-          libraryCount: 7,
-          filesCount: 12,
-        }),
+        findRecentPages: jest.fn().mockResolvedValue([
+          {
+            id: 'page-1',
+            title: 'Manuscript Draft',
+            status: 'active',
+            updatedAt: new Date('2026-06-01'),
+          },
+        ]),
+        findRecentLibraryItems: jest.fn().mockResolvedValue([
+          {
+            id: 'paper-1',
+            title: 'Attention Is All You Need',
+            year: 2017,
+            firstAuthor: 'Vaswani',
+            createdAt: new Date('2026-06-01'),
+          },
+        ]),
       });
       const service = new OverviewService(overviewRepo);
 
       const overview = await service.getProjectOverview('proj-1');
-      expect(overview.project.lead?.name).toBe('Dr. John');
-      expect(overview.metrics).toMatchObject({
-        totalIssues: 42,
-        completed: 20,
-        overdue: 3,
-        completionPercentage: 50.0,
+      expect(overview.project).toMatchObject({
+        id: 'proj-1',
+        name: 'Research Paper',
+        identifier: 'RES',
+        institution: 'MIT CSAIL',
       });
-      expect(overview.assets).toEqual({
-        pagesCount: 3,
-        libraryCount: 7,
-        filesCount: 12,
-      });
+      expect(overview.latestUpdate?.author.name).toBe('Dr. John');
+      expect(overview.members).toHaveLength(1);
+      expect(overview.recentPages).toHaveLength(1);
+      expect(overview.recentLibraryItems).toHaveLength(1);
 
-      overviewRepo.getProjectMetadata.mockResolvedValueOnce(null);
+      overviewRepo.findProjectInfo.mockResolvedValueOnce(null);
       await expect(service.getProjectOverview('missing')).rejects.toThrow(
         NotFoundException,
       );

@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { CoreModule } from './core/core.module';
-import { WorkItemFacade } from './work-item.facade';
 
 import { LabelModule } from './label/label.module';
 import { CommentModule } from './comment/comment.module';
@@ -10,7 +9,6 @@ import { RelationModule } from './relation/relation.module';
 import { HistoryModule } from './history/history.module';
 import { AttachmentModule } from './attachment/attachment.module';
 import { DraftModule } from './draft/draft.module';
-import { ArchiveModule } from './archive/archive.module';
 
 @Module({
   imports: [
@@ -23,12 +21,9 @@ import { ArchiveModule } from './archive/archive.module';
     HistoryModule,
     AttachmentModule,
     DraftModule,
-    ArchiveModule,
   ],
-  providers: [WorkItemFacade],
   exports: [
     CoreModule,
-    WorkItemFacade,
     LabelModule,
     CommentModule,
     StateModule,
@@ -37,7 +32,6 @@ import { ArchiveModule } from './archive/archive.module';
     HistoryModule,
     AttachmentModule,
     DraftModule,
-    ArchiveModule,
   ],
 })
 export class WorkItemModule {}

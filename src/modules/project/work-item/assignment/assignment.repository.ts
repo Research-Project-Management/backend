@@ -238,21 +238,6 @@ export class AssignmentRepository {
   }
 
   /**
-   * Persist the subscriber IDs list.
-   */
-  async setSubscriberIds(
-    workItemId: string,
-    subscriberIds: string[],
-  ): Promise<void> {
-    await this.prismaService.workItem.update({
-      where: { id: workItemId },
-      data: {
-        subscriberIds: subscriberIds,
-      },
-    });
-  }
-
-  /**
    * Resolve an ordered list of user IDs into user objects.
    */
   async findUsersByIds(userIds: string[]): Promise<

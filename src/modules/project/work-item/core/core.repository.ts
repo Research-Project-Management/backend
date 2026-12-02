@@ -470,6 +470,55 @@ export class CoreRepository {
     });
   }
 
+  async findStateWorkItemsForRank(
+    projectId: string,
+    columnId: string,
+  ): Promise<
+    Array<{ id: string; stateId: string; columnId: string; rank: number; completed: boolean }>
+  > {
+    const items = await this.prismaService.workItem.findMany({
+      where: {
+        projectId,
+        stateId: columnId,
+        deletedAt: null,
+        archivedAt: null,
+      },
+      select: {
+        id: true,
+        stateId: true,
+        rank: true,
+        completed: true,
+      },
+      orderBy: { rank: 'asc' },
+    });
+    return items.map((item) => ({
+      ...item,
+      columnId: item.stateId,
+    }));
+  }
+
+  async bulkAssignLabel(workItemIds: string[], labelId: string): Promise<number> {
+    const validIds = workItemIds.filter(isUuid);
+    if (validIds.length === 0 || !isUuid(labelId)) return 0;
+    const result = await this.prismaService.workItemLabelAssignment.createMany({
+      data: validIds.map((workItemId) => ({ workItemId, labelId })),
+      skipDuplicates: true,
+    });
+    return result.count;
+  }
+
+  async bulkUnassignLabel(workItemIds: string[], labelId: string): Promise<number> {
+    const validIds = workItemIds.filter(isUuid);
+    if (validIds.length === 0 || !isUuid(labelId)) return 0;
+    const result = await this.prismaService.workItemLabelAssignment.deleteMany({
+      where: {
+        workItemId: { in: validIds },
+        labelId,
+      },
+    });
+    return result.count;
+  }
+
   async findStateWorkItems(
     projectId: string,
     columnId: string,

@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -299,10 +300,6 @@ export class UpdateWorkItemDto {
   @IsOptional()
   relations?: Record<string, unknown> | Array<Record<string, unknown>>;
 
-  @ApiPropertyOptional({ description: 'Subscriber user IDs JSON array' })
-  @IsOptional()
-  subscriberIds?: string[];
-
   @ApiPropertyOptional({
     description:
       'Expected last modified timestamp for optimistic concurrency control',
@@ -330,6 +327,7 @@ export class BulkUpdateWorkItemDto {
     example: ['id-1', 'id-2'],
   })
   @IsArray()
+  @ArrayMaxSize(200)
   @IsOptional()
   workItemIds?: string[];
 
@@ -337,6 +335,7 @@ export class BulkUpdateWorkItemDto {
     description: 'Array of work item IDs to update (alias for workItemIds)',
   })
   @IsArray()
+  @ArrayMaxSize(200)
   @IsOptional()
   ids?: string[];
 
@@ -359,6 +358,7 @@ export class BulkDeleteWorkItemDto {
     example: ['id-1', 'id-2'],
   })
   @IsArray()
+  @ArrayMaxSize(200)
   @IsOptional()
   workItemIds?: string[];
 
@@ -366,6 +366,7 @@ export class BulkDeleteWorkItemDto {
     description: 'Array of work item IDs to delete (alias for workItemIds)',
   })
   @IsArray()
+  @ArrayMaxSize(200)
   @IsOptional()
   ids?: string[];
 
@@ -501,11 +502,6 @@ export class QueryWorkItemDto {
   @IsOptional()
   @Transform(toArrayOrString)
   assignees?: string | string[];
-
-  @ApiPropertyOptional({ description: 'Filter by subscriber user ID(s)' })
-  @IsOptional()
-  @Transform(toArrayOrString)
-  subscribers?: string | string[];
 
   @ApiPropertyOptional({ description: 'Filter by mentioned user ID(s)' })
   @IsOptional()

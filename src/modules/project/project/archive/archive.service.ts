@@ -7,10 +7,13 @@ import { CACHE_KEYS } from '../core/constants/cache.constant';
 import { CoreRepository } from '../core/core.repository';
 import { ArchiveRepository } from './archive.repository';
 import {
+  BulkDeleteProjectArchivesDto,
   BulkRestoreProjectArchivesDto,
   QueryProjectArchivesDto,
 } from './dto/archive.dto';
 import {
+  ArchiveCounts,
+  ArchiveMutationOutcome,
   EnrichedProject,
   ProjectScopedArchivesResult,
   ProjectWithMembers,
@@ -19,6 +22,14 @@ import {
   assertProjectArchiveTransition,
   enrichArchivedProjectsForUser,
 } from './domain/archive.domain';
+import {
+  ArchiveStrategyRegistry,
+  clampArchiveLimit,
+} from './strategies/archive-entity.strategy';
+
+const ARCHIVE_COUNTS_TTL_SECONDS = 20;
+const archiveCountsCacheKey = (canonicalProjectId: string) =>
+  `project:archives:counts:${canonicalProjectId}`;
 
 @Injectable()
 export class ArchiveService {
@@ -27,6 +38,7 @@ export class ArchiveService {
     private readonly coreRepo: CoreRepository,
     @Optional() private readonly eventEmitter?: EventEmitter2,
     @Optional() private readonly cache?: RedisCacheService,
+    @Optional() private readonly strategies?: ArchiveStrategyRegistry,
   ) {}
 
   private async invalidateProjectCache(
@@ -37,6 +49,7 @@ export class ArchiveService {
     const keys = [
       CACHE_KEYS.detail(projectId),
       CACHE_KEYS.overview(projectId),
+      archiveCountsCacheKey(projectId),
       ...affectedUserIds.map((uid) => CACHE_KEYS.userProjects(uid)),
     ];
     try {
@@ -138,7 +151,57 @@ export class ArchiveService {
   }
 
   /**
+   * Read or compute project archive counts with a 20s Redis cache when unfiltered
+   * so 500-1000 concurrent users do not hammer PostgreSQL COUNT(*) queries.
+   */
+  private async resolveArchiveCounts(
+    canonicalId: string,
+    search?: string,
+  ): Promise<ArchiveCounts> {
+    const trimmedSearch = search?.trim();
+    if (!trimmedSearch && this.cache) {
+      let cached: ArchiveCounts | null | undefined;
+      try {
+        cached = await this.cache.get<ArchiveCounts>(
+          archiveCountsCacheKey(canonicalId),
+        );
+      } catch (_err) {
+        // Fallback to DB on cache miss/error
+      }
+      if (cached && typeof cached.total === 'number') {
+        return cached;
+      }
+    }
+
+    const [workItemsCount, pagesCount] = await Promise.all([
+      this.strategies!.workItems.count(canonicalId, trimmedSearch),
+      this.strategies!.pages.count(canonicalId, trimmedSearch),
+    ]);
+
+    const counts: ArchiveCounts = {
+      workItems: workItemsCount,
+      pages: pagesCount,
+      total: workItemsCount + pagesCount,
+    };
+
+    if (!trimmedSearch && this.cache) {
+      try {
+        await this.cache.set(
+          archiveCountsCacheKey(canonicalId),
+          counts,
+          ARCHIVE_COUNTS_TTL_SECONDS,
+        );
+      } catch (_err) {
+        // Best-effort cache write
+      }
+    }
+
+    return counts;
+  }
+
+  /**
    * Get project-scoped archived items (work items + pages) strictly for a single project.
+   * Uses GoF Strategy Registry with O(log N + K) keyset cursor pagination + Redis-cached counts.
    */
   async getProjectArchives(
     projectId: string,
@@ -149,40 +212,86 @@ export class ArchiveService {
     const includePages =
       !query.type || query.type === 'all' || query.type === 'pages';
 
-    const [workItems, pages] = await Promise.all([
+    // Backward-compatible fallback if ArchiveService is instantiated without strategies in legacy tests
+    if (!this.strategies) {
+      const [workItems, pages] = await Promise.all([
+        includeWorkItems
+          ? this.archiveRepo.findProjectArchivedWorkItems(projectId, query.search)
+          : Promise.resolve([]),
+        includePages
+          ? this.archiveRepo.findProjectArchivedPages(projectId, query.search)
+          : Promise.resolve([]),
+      ]);
+
+      return {
+        projectId,
+        workItems,
+        pages,
+        counts: {
+          workItems: workItems.length,
+          pages: pages.length,
+          total: workItems.length + pages.length,
+        },
+        pagination: {
+          workItems: { nextCursor: null, hasMore: false },
+          pages: { nextCursor: null, hasMore: false },
+        },
+      };
+    }
+
+    const canonicalId = await this.archiveRepo.resolveCanonicalProjectId(projectId);
+    if (!canonicalId) {
+      return {
+        projectId,
+        workItems: [],
+        pages: [],
+        counts: { workItems: 0, pages: 0, total: 0 },
+        pagination: {
+          workItems: { nextCursor: null, hasMore: false },
+          pages: { nextCursor: null, hasMore: false },
+        },
+      };
+    }
+
+    const limit = clampArchiveLimit(query.limit);
+    const listParams = { search: query.search, cursor: query.cursor, limit };
+
+    const [workItemSlice, pageSlice, counts] = await Promise.all([
       includeWorkItems
-        ? this.archiveRepo.findProjectArchivedWorkItems(projectId, query.search)
-        : Promise.resolve([]),
+        ? this.strategies.workItems.list(canonicalId, listParams)
+        : Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
       includePages
-        ? this.archiveRepo.findProjectArchivedPages(projectId, query.search)
-        : Promise.resolve([]),
+        ? this.strategies.pages.list(canonicalId, listParams)
+        : Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
+      this.resolveArchiveCounts(canonicalId, query.search),
     ]);
 
     return {
-      projectId,
-      workItems,
-      pages,
-      counts: {
-        workItems: workItems.length,
-        pages: pages.length,
-        total: workItems.length + pages.length,
+      projectId: canonicalId,
+      workItems: workItemSlice.items,
+      pages: pageSlice.items,
+      counts,
+      pagination: {
+        workItems: {
+          nextCursor: workItemSlice.nextCursor,
+          hasMore: workItemSlice.hasMore,
+        },
+        pages: {
+          nextCursor: pageSlice.nextCursor,
+          hasMore: pageSlice.hasMore,
+        },
       },
     };
   }
 
   /**
-   * Restore archived work items and/or pages within a single project.
+   * Restore archived work items and/or pages within a single project in bounded atomic batches.
    */
   async restoreProjectItems(
     projectId: string,
     dto: BulkRestoreProjectArchivesDto,
     userId?: string,
-  ): Promise<{
-    success: boolean;
-    restoredWorkItems: number;
-    restoredPages: number;
-    message: string;
-  }> {
+  ): Promise<Extract<ArchiveMutationOutcome, { kind: 'restore' }>> {
     const workItemIds = dto.workItemIds || dto.ids || [];
     const pageIds = dto.pageIds || [];
 
@@ -192,27 +301,79 @@ export class ArchiveService {
       );
     }
 
-    const [restoredWorkItems, pageResults] = await Promise.all([
-      workItemIds.length > 0
-        ? this.archiveRepo.restoreProjectWorkItems(projectId, workItemIds)
-        : Promise.resolve(0),
-      pageIds.length > 0
-        ? Promise.all(
-            pageIds.map((pid) =>
-              this.archiveRepo.restoreProjectPage(projectId, pid),
-            ),
-          )
-        : Promise.resolve([]),
-    ]);
+    const canonicalId =
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
 
-    const restoredPages = pageResults.filter(Boolean).length;
-    await this.invalidateProjectCache(projectId, userId ? [userId] : []);
+    const [restoredWorkItems, restoredPages] = this.strategies
+      ? await Promise.all([
+          workItemIds.length > 0
+            ? this.strategies.workItems.restore(canonicalId, workItemIds)
+            : Promise.resolve(0),
+          pageIds.length > 0
+            ? this.strategies.pages.restore(canonicalId, pageIds)
+            : Promise.resolve(0),
+        ])
+      : await Promise.all([
+          workItemIds.length > 0
+            ? this.archiveRepo.restoreProjectWorkItems(projectId, workItemIds)
+            : Promise.resolve(0),
+          pageIds.length > 0
+            ? Promise.all(
+                pageIds.map((pid) =>
+                  this.archiveRepo.restoreProjectPage(projectId, pid),
+                ),
+              ).then((res) => res.filter(Boolean).length)
+            : Promise.resolve(0),
+        ]);
+
+    await this.invalidateProjectCache(canonicalId, userId ? [userId] : []);
 
     return {
+      kind: 'restore',
       success: true,
       restoredWorkItems,
       restoredPages,
       message: `Successfully restored ${restoredWorkItems + restoredPages} item(s)`,
+    };
+  }
+
+  /**
+   * Permanently delete archived work items and/or pages in bounded atomic batches.
+   */
+  async deleteProjectArchives(
+    projectId: string,
+    dto: BulkDeleteProjectArchivesDto,
+    userId?: string,
+  ): Promise<Extract<ArchiveMutationOutcome, { kind: 'delete' }>> {
+    const workItemIds = dto.workItemIds || [];
+    const pageIds = dto.pageIds || [];
+
+    if (workItemIds.length === 0 && pageIds.length === 0) {
+      throw new BadRequestException('No archived item IDs provided to delete');
+    }
+
+    const canonicalId =
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
+
+    const [deletedWorkItems, deletedPages] = this.strategies
+      ? await Promise.all([
+          workItemIds.length > 0
+            ? this.strategies.workItems.deletePermanently(canonicalId, workItemIds)
+            : Promise.resolve(0),
+          pageIds.length > 0
+            ? this.strategies.pages.deletePermanently(canonicalId, pageIds)
+            : Promise.resolve(0),
+        ])
+      : [0, 0];
+
+    await this.invalidateProjectCache(canonicalId, userId ? [userId] : []);
+
+    return {
+      kind: 'delete',
+      success: true,
+      deletedWorkItems,
+      deletedPages,
+      message: `Permanently deleted ${deletedWorkItems + deletedPages} item(s)`,
     };
   }
 }

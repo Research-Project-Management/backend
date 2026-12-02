@@ -1,41 +1,36 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { OverviewRepository } from './overview.repository';
-import { ProjectOverviewResponseDto } from './dto/project-overview-response.dto';
-import { assembleProjectOverviewResponse } from './domain/overview.domain';
+import { assembleProjectOverview } from './domain/overview.mapper';
+import { OverviewRepository } from './repositories/overview.repository';
+import type { ProjectOverview } from './types/overview.types';
 
 @Injectable()
 export class OverviewService {
   constructor(private readonly overviewRepo: OverviewRepository) {}
 
-  async getProjectOverview(
-    projectId: string,
-  ): Promise<ProjectOverviewResponseDto> {
-    const projectMeta = await this.overviewRepo.getProjectMetadata(projectId);
-    if (!projectMeta) {
+  async getProjectOverview(projectId: string): Promise<ProjectOverview> {
+    const [project, spaceIds] = await Promise.all([
+      this.overviewRepo.findProjectInfo(projectId),
+      this.overviewRepo.resolveSpaceIds(projectId),
+    ]);
+
+    if (!project) {
       throw new NotFoundException(`Project with ID "${projectId}" not found`);
     }
 
-    const [
-      stateCounts,
-      overdueCount,
-      recentActivities,
-      latestStatusUpdate,
-      assets,
-    ] = await Promise.all([
-      this.overviewRepo.getWorkItemStateGroupCounts(projectId),
-      this.overviewRepo.getOverdueCount(projectId),
-      this.overviewRepo.getRecentActivities(projectId, 10),
-      this.overviewRepo.getLatestStatusUpdate(projectId),
-      this.overviewRepo.getProjectAssets(projectId),
-    ]);
+    const [latestUpdate, members, recentPages, recentLibraryItems] =
+      await Promise.all([
+        this.overviewRepo.findLatestStatusUpdate(projectId),
+        this.overviewRepo.findProjectMembers(projectId),
+        this.overviewRepo.findRecentPages(spaceIds),
+        this.overviewRepo.findRecentLibraryItems(spaceIds),
+      ]);
 
-    return assembleProjectOverviewResponse({
-      projectMeta,
-      stateCounts,
-      overdueCount,
-      recentActivities,
-      latestStatusUpdate,
-      assets,
+    return assembleProjectOverview({
+      project,
+      latestUpdate,
+      members,
+      recentPages,
+      recentLibraryItems,
     });
   }
 }

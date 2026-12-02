@@ -12,10 +12,8 @@ export interface ProjectWorkloadBreakdown {
   projectAvatar: string | null;
   assignedCount: number;
   createdCount: number;
-  subscribedCount: number;
   totalCount: number;
   stateGroupBreakdown: Record<StateGroup, number>;
-  subscribedStateGroupBreakdown: Record<StateGroup, number>;
   completionRate: number;
 }
 
@@ -42,10 +40,6 @@ export interface ProjectMinimal {
   states?: unknown;
 }
 
-export interface WorkItemCommentMinimal {
-  id: string;
-}
-
 export interface UserWorkItem extends WorkItem {
   authorId: string;
   columnId: string;
@@ -53,7 +47,6 @@ export interface UserWorkItem extends WorkItem {
   author: UserMinimal;
   assignee: UserMinimal | null;
   project: ProjectMinimal;
-  comments: WorkItemCommentMinimal[];
 }
 
 export interface ActivityFeedActor {

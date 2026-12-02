@@ -27,12 +27,6 @@ export class YourWorkSummaryDto {
   created!: UserWorkItem[];
 
   @ApiProperty({
-    description: 'Work items subscribed by the user (commented on)',
-  })
-  @IsArray()
-  subscribed!: UserWorkItem[];
-
-  @ApiProperty({
     description: 'Formatted activity feed items for the project or user',
   })
   @IsArray()
@@ -48,13 +42,6 @@ export class YourWorkSummaryDto {
   })
   @IsOptional()
   stateGroupBreakdown?: Record<string, number>;
-
-  @ApiProperty({
-    description:
-      'Workload breakdown across canonical state groups for subscribed work items',
-  })
-  @IsOptional()
-  subscribedStateGroupBreakdown?: Record<string, number>;
 
   @ApiProperty({ description: 'Workload breakdown across priority levels' })
   @IsOptional()

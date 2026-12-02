@@ -4,14 +4,13 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { YourWorkRepository } from './your-work.repository';
-import { ActivityService } from '@/modules/project/insight/activity/activity.service';
+import { ActivityService } from '@/modules/project/insight/activity/services/activity.service';
 import { YourWorkSummaryDto } from './dto/your-work.dto';
 import { ActivityFeedItem } from './types/your-work.types';
 import {
   aggregateYourWorkBreakdowns,
   formatYourWorkActivities,
   isUserAssignedToWorkItem,
-  isUserSubscribedToWorkItem,
   normalizeYourWorkScopeProjectId,
 } from './domain/your-work.domain';
 
@@ -63,31 +62,22 @@ export class YourWorkService {
       isUserAssignedToWorkItem(item, userId),
     );
     const created = workItems.filter((item) => item.authorId === userId);
-    const subscribed = workItems.filter((item) =>
-      isUserSubscribedToWorkItem(item, userId),
-    );
 
     const formattedActivities = formatYourWorkActivities(
       activityFeed.items as ActivityFeedItem[],
       userId,
     );
 
-    const {
-      stateGroupBreakdown,
-      subscribedStateGroupBreakdown,
-      priorityBreakdown,
-      projectBreakdown,
-    } = aggregateYourWorkBreakdowns({
-      assigned,
-      created,
-      subscribed,
-      projectList: projectList || [],
-    });
+    const { stateGroupBreakdown, priorityBreakdown, projectBreakdown } =
+      aggregateYourWorkBreakdowns({
+        assigned,
+        created,
+        projectList: projectList || [],
+      });
 
     const isEmpty =
       assigned.length === 0 &&
       created.length === 0 &&
-      subscribed.length === 0 &&
       formattedActivities.length === 0;
 
     return {
@@ -95,11 +85,9 @@ export class YourWorkService {
       userId,
       assigned,
       created,
-      subscribed,
       activity: formattedActivities,
       recent: recentItems,
       stateGroupBreakdown,
-      subscribedStateGroupBreakdown,
       priorityBreakdown,
       projectBreakdown,
       userData: userProfile

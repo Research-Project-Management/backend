@@ -161,7 +161,6 @@ export interface RawWorkItemRecord {
     identifier?: string | null;
   } | null;
   relations?: unknown;
-  subscriberIds?: unknown;
   attachments?: unknown;
   [key: string]: unknown;
 }
@@ -478,9 +477,6 @@ export const formatWorkItem = (
         ? record.parentWorkItemId
         : null,
     parentWorkItem,
-    subscriberIds: Array.isArray(record.subscriberIds)
-      ? (record.subscriberIds as string[])
-      : [],
     attachments,
     createdAt: toIso(record.createdAt),
     updatedAt: toIso(record.updatedAt),

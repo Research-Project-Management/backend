@@ -28,6 +28,7 @@ import {
   calculateWorkItemAnalytics,
   validateHierarchyCycle,
 } from './utils/core.util';
+import type { WorkItemResponse } from './types/core.types';
 import {
   isStateCompleted,
   resolveStateAndCompletionTransition,
@@ -43,6 +44,10 @@ import { ResourceAccessPolicy, Role } from '@/modules/project/project/access';
 @Injectable()
 export class CoreService {
   private readonly bulkHandler: BulkHandler;
+  private readonly inflightProjectQueries = new Map<
+    string,
+    Promise<WorkItemResponse[]>
+  >();
 
   constructor(
     private readonly coreRepository: CoreRepository,
@@ -183,7 +188,6 @@ export class CoreService {
             stateGroup: filter.stateGroup,
             priority: filter.priority,
             assigneeId: filter.assigneeId || filter.assignees,
-            subscribers: filter.subscribers,
             mentions: filter.mentions,
             labels: resolvedFilterLabels,
             attach: filter.attach,
@@ -233,15 +237,29 @@ export class CoreService {
         );
       }
 
-      return records.map((record) => formatWorkItem(record, labelLookup));
+      return records
+        .map((record) => formatWorkItem(record, labelLookup))
+        .filter((item): item is WorkItemResponse => item !== null);
     };
 
     if (this.cache && isUnfiltered) {
-      const cached = await this.cache.get<Record<string, unknown>[]>(cacheKey);
+      const cached = await this.cache.get<WorkItemResponse[]>(cacheKey);
       if (cached) return cached;
-      const result = await fetchWorkItems();
-      await this.cache.set(cacheKey, result, 120);
-      return result;
+
+      const existing = this.inflightProjectQueries.get(cacheKey);
+      if (existing) return existing;
+
+      const promise = fetchWorkItems()
+        .then(async (result) => {
+          await this.cache?.set(cacheKey, result, 120);
+          return result;
+        })
+        .finally(() => {
+          this.inflightProjectQueries.delete(cacheKey);
+        });
+
+      this.inflightProjectQueries.set(cacheKey, promise);
+      return promise;
     }
 
     return fetchWorkItems();
@@ -639,9 +657,6 @@ export class CoreService {
         relations:
           updateWorkItemDto.relations as unknown as Prisma.InputJsonValue,
       }),
-      ...(updateWorkItemDto.subscriberIds !== undefined && {
-        subscriberIds: updateWorkItemDto.subscriberIds,
-      }),
       ...(updateWorkItemDto.startDate !== undefined && {
         startDate: updateWorkItemDto.startDate
           ? new Date(updateWorkItemDto.startDate)
@@ -759,10 +774,16 @@ export class CoreService {
       }
     }
 
-    const columnItems = await this.coreRepository.findStateWorkItems(
-      item.projectId,
-      targetColumn,
-    );
+    const columnItems =
+      typeof this.coreRepository.findStateWorkItemsForRank === 'function'
+        ? await this.coreRepository.findStateWorkItemsForRank(
+            item.projectId,
+            targetColumn,
+          )
+        : await this.coreRepository.findStateWorkItems(
+            item.projectId,
+            targetColumn,
+          );
 
     const checkColDone = (col?: string | null) =>
       targetStateDone !== undefined ? targetStateDone : isStateCompleted(col);
@@ -898,7 +919,19 @@ export class CoreService {
   }
 
   async getWorkItemAnalytics(projectId: string) {
+    const cacheKey = WORK_ITEM_REDIS_KEYS.analyticsProjectInsights(projectId);
+    if (this.cache) {
+      const cached =
+        await this.cache.get<ReturnType<typeof calculateWorkItemAnalytics>>(
+          cacheKey,
+        );
+      if (cached) return cached;
+    }
     const items = await this.getProjectWorkItems(projectId);
-    return calculateWorkItemAnalytics(items);
+    const analytics = calculateWorkItemAnalytics(items);
+    if (this.cache) {
+      await this.cache.set(cacheKey, analytics, 60);
+    }
+    return analytics;
   }
 }

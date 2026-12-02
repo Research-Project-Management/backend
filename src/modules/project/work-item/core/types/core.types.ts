@@ -194,7 +194,6 @@ export interface WorkItemResponse {
   assigneeId?: string | null;
   assigneeIds?: string[];
   assignees?: UserMinimal[];
-  subscriberIds?: string[];
   parentWorkItemId?: string | null;
   parentWorkItem?: ParentWorkItemMinimal | null;
   childWorkItems?: ChildWorkItemMinimal[];
@@ -214,7 +213,6 @@ export interface WorkItemFilterOptions {
   priority?: WorkItemPriority | WorkItemPriority[];
   assigneeId?: string | string[] | null;
   assignees?: string | string[] | null;
-  subscribers?: string | string[];
   mentions?: string | string[];
   labels?: string | string[];
   attach?: string | string[];

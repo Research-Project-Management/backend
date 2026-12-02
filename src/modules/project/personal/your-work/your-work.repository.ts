@@ -53,9 +53,7 @@ export class YourWorkRepository {
         OR: [
           { assigneeId: userId },
           { createdById: userId },
-          { comments: { some: { createdById: userId } } },
           { assignees: { some: { userId } } },
-          { subscriberIds: { array_contains: userId } },
         ],
       },
       include: {
@@ -72,11 +70,6 @@ export class YourWorkRepository {
             identifier: true,
             states: true,
           },
-        },
-        comments: {
-          where: { createdById: userId },
-          select: { id: true },
-          take: 1,
         },
       },
       orderBy: { updatedAt: 'desc' },

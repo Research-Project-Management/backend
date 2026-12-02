@@ -48,22 +48,6 @@ export function isUserAssignedToWorkItem(
   return false;
 }
 
-export function isUserSubscribedToWorkItem(
-  item: UserWorkItem,
-  userId: string,
-): boolean {
-  if (isUserAssignedToWorkItem(item, userId) || item.authorId === userId) {
-    return false;
-  }
-  if (
-    Array.isArray(item.subscriberIds) &&
-    (item.subscriberIds as string[]).includes(userId)
-  ) {
-    return true;
-  }
-  return (item.comments?.length || 0) > 0;
-}
-
 export function resolveWorkItemStateGroup(item: UserWorkItem): StateGroup {
   let colName = item.columnId;
   const states = item.project?.states;
@@ -116,25 +100,15 @@ export function formatYourWorkActivities(
 export function aggregateYourWorkBreakdowns(params: {
   assigned: UserWorkItem[];
   created: UserWorkItem[];
-  subscribed: UserWorkItem[];
   projectList: ProjectMinimal[];
 }): {
   stateGroupBreakdown: Record<string, number>;
-  subscribedStateGroupBreakdown: Record<string, number>;
   priorityBreakdown: Record<string, number>;
   projectBreakdown: ProjectWorkloadBreakdown[];
 } {
-  const { assigned, created, subscribed, projectList } = params;
+  const { assigned, created, projectList } = params;
 
   const stateGroupBreakdown: Record<string, number> = {
-    backlog: 0,
-    unstarted: 0,
-    started: 0,
-    completed: 0,
-    cancelled: 0,
-  };
-
-  const subscribedStateGroupBreakdown: Record<string, number> = {
     backlog: 0,
     unstarted: 0,
     started: 0,
@@ -158,12 +132,6 @@ export function aggregateYourWorkBreakdowns(params: {
     priorityBreakdown[prio] = (priorityBreakdown[prio] || 0) + 1;
   });
 
-  subscribed.forEach((item) => {
-    const group = resolveWorkItemStateGroup(item);
-    subscribedStateGroupBreakdown[group] =
-      (subscribedStateGroupBreakdown[group] || 0) + 1;
-  });
-
   const projectMap = new Map<
     string,
     {
@@ -174,7 +142,6 @@ export function aggregateYourWorkBreakdowns(params: {
       states?: unknown;
       assigned: UserWorkItem[];
       created: UserWorkItem[];
-      subscribed: UserWorkItem[];
     }
   >();
 
@@ -187,13 +154,12 @@ export function aggregateYourWorkBreakdowns(params: {
       states: p.states,
       assigned: [],
       created: [],
-      subscribed: [],
     });
   });
 
   const registerProjectWorkItem = (
     item: UserWorkItem,
-    category: 'assigned' | 'created' | 'subscribed',
+    category: 'assigned' | 'created',
   ) => {
     if (!item.projectId) return;
     if (!projectMap.has(item.projectId)) {
@@ -205,7 +171,6 @@ export function aggregateYourWorkBreakdowns(params: {
         states: item.project?.states,
         assigned: [],
         created: [],
-        subscribed: [],
       });
     }
     projectMap.get(item.projectId)![category].push(item);
@@ -213,7 +178,6 @@ export function aggregateYourWorkBreakdowns(params: {
 
   assigned.forEach((t) => registerProjectWorkItem(t, 'assigned'));
   created.forEach((t) => registerProjectWorkItem(t, 'created'));
-  subscribed.forEach((t) => registerProjectWorkItem(t, 'subscribed'));
 
   const projectBreakdown: ProjectWorkloadBreakdown[] = Array.from(
     projectMap.values(),
@@ -231,19 +195,6 @@ export function aggregateYourWorkBreakdowns(params: {
         pAssignedStateGroup[group] = (pAssignedStateGroup[group] || 0) + 1;
       });
 
-      const pSubscribedStateGroup: Record<StateGroup, number> = {
-        backlog: 0,
-        unstarted: 0,
-        started: 0,
-        completed: 0,
-        cancelled: 0,
-      };
-      p.subscribed.forEach((t) => {
-        const group = resolveWorkItemStateGroup(t);
-        pSubscribedStateGroup[group] =
-          (pSubscribedStateGroup[group] || 0) + 1;
-      });
-
       const totalActiveOrDone =
         pAssignedStateGroup.completed +
         pAssignedStateGroup.started +
@@ -257,6 +208,10 @@ export function aggregateYourWorkBreakdowns(params: {
             )
           : 0;
 
+      const uniqueIds = new Set<string>();
+      for (const item of p.assigned) uniqueIds.add(item.id);
+      for (const item of p.created) uniqueIds.add(item.id);
+
       return {
         projectId: p.id,
         projectName: p.name,
@@ -264,11 +219,8 @@ export function aggregateYourWorkBreakdowns(params: {
         projectAvatar: p.avatar,
         assignedCount: p.assigned.length,
         createdCount: p.created.length,
-        subscribedCount: p.subscribed.length,
-        totalCount:
-          p.assigned.length + p.created.length + p.subscribed.length,
+        totalCount: uniqueIds.size,
         stateGroupBreakdown: pAssignedStateGroup,
-        subscribedStateGroupBreakdown: pSubscribedStateGroup,
         completionRate,
       };
     })
@@ -279,7 +231,6 @@ export function aggregateYourWorkBreakdowns(params: {
 
   return {
     stateGroupBreakdown,
-    subscribedStateGroupBreakdown,
     priorityBreakdown,
     projectBreakdown,
   };

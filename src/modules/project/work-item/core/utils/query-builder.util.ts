@@ -419,21 +419,7 @@ export async function buildWorkItemQuery(
       }
     }
 
-    // 5. Subscribers
-    const subscriberFilters = normalizeFilterArray(filter.subscribers).filter(
-      isUuid,
-    );
-    if (subscriberFilters.length === 1) {
-      where.subscriberIds = { array_contains: [subscriberFilters[0]] };
-    } else if (subscriberFilters.length > 1) {
-      andConditions.push({
-        OR: subscriberFilters.map((subId) => ({
-          subscriberIds: { array_contains: [subId] },
-        })),
-      });
-    }
-
-    // 6. Mentions
+    // 5. Mentions
     const mentionFilters = normalizeFilterArray(filter.mentions);
     if (mentionFilters.length > 0) {
       const mentionOrClauses: Prisma.WorkItemWhereInput[] = [];
@@ -678,8 +664,12 @@ export async function buildWorkItemQuery(
         ],
       });
     }
-    if (filter.limit) take = filter.limit;
-    if (filter.offset) skip = filter.offset;
+    if (filter.limit) take = Math.min(Math.max(Number(filter.limit), 1), 200);
+    if (filter.offset) skip = Math.max(Number(filter.offset), 0);
+  }
+
+  if (take === undefined) {
+    take = 200;
   }
 
   if (andConditions.length > 0) {
