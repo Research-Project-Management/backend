@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000006",
   "slug": "academic-cv",
-  "name": "Academic Curriculum Vitae (moderncv)",
+  "name": "Academic CV",
   "category": "cv",
   "compiler": "pdflatex",
   "texlive": "2025",
   "mainFile": "cv.tex",
   "author": "Flux Community",
-  "description": "Classic academic CV using moderncv for researchers, faculty applications, and PhD candidates.",
+  "description": "Academic curriculum vitae using moderncv for researchers and faculty applications.",
   "tags": [
     "cv",
     "moderncv",

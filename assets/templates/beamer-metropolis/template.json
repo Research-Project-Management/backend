@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000018",
   "slug": "beamer-metropolis",
-  "name": "Modern Beamer Slides (Metropolis 16:9)",
+  "name": "Beamer Metropolis Slides",
   "category": "presentation",
   "compiler": "xelatex",
   "texlive": "2025",
   "mainFile": "slides.tex",
   "author": "Metropolis / Community",
-  "description": "Clean, modern 16:9 presentation deck using the popular Beamer Metropolis theme.",
+  "description": "16:9 presentation slides using the Beamer Metropolis theme with XeLaTeX.",
   "tags": [
     "beamer",
     "metropolis",

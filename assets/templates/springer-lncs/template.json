@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000003",
   "slug": "springer-lncs",
-  "name": "Springer LNCS Conference Proceedings",
+  "name": "Springer LNCS Conference Paper",
   "category": "conference",
   "compiler": "pdflatex",
   "texlive": "2025",
   "mainFile": "llncs.tex",
   "author": "Springer Nature",
-  "description": "Lecture Notes in Computer Science (LNCS) style conference paper.",
+  "description": "Lecture Notes in Computer Science conference proceedings paper.",
   "tags": [
     "springer",
     "lncs",

@@ -7,7 +7,7 @@
   "texlive": "2025",
   "mainFile": "bare_jrnl.tex",
   "author": "IEEE",
-  "description": "Two-column IEEE Transactions journal manuscript with booktabs table, equations, and BibTeX references.",
+  "description": "Two-column IEEE Transactions journal article with tables, equations, and BibTeX.",
   "tags": [
     "ieee",
     "journal",
