@@ -139,7 +139,7 @@ export class DocstoreService {
       docs.map((doc) =>
         doc.inStorage && doc.storageKey
           ? hydrateColdTierDocHelper(this.coldContext, projectId, doc)
-          : doc,
+          : Promise.resolve(doc),
       ),
     );
     return hydrated.map((doc) => this.mapToDto(doc));
