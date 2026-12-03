@@ -231,14 +231,14 @@ export function aggregateFacetGroups(params: {
   const itemTypes: Record<string, number> = {};
   for (const g of params.typeGroups || []) {
     if (g.itemType) {
-      itemTypes[g.itemType] = g._count?._all ?? 1;
+      itemTypes[g.itemType] = g._count?._all ?? 0;
     }
   }
 
   const years: Record<number, number> = {};
   for (const g of params.yearGroups || []) {
     if (g.year != null) {
-      years[Number(g.year)] = g._count?._all ?? 1;
+      years[Number(g.year)] = g._count?._all ?? 0;
     }
   }
 
@@ -719,16 +719,115 @@ export function buildSearchTrgmFallbackSqlQuery(params: {
   if (!isValidUuid(scopeParamVal)) return null;
 
   const foldedQuery = SearchQueryEngine.stripDiacritics(trimmed);
-  const scopeWhere = `space_id = $1::uuid`;
+  const trgmParams: unknown[] = [scopeParamVal, foldedQuery || trimmed, threshold];
+  let pIdx = 4;
+  const whereClauses: string[] = [
+    `space_id = $1::uuid`,
+    options.view === 'trash' ? `deleted_at IS NOT NULL` : `deleted_at IS NULL`,
+  ];
 
-  const deletedWhere =
-    options.view === 'trash' ? `deleted_at IS NOT NULL` : `deleted_at IS NULL`;
+  if (options.itemType && options.itemType !== 'all') {
+    const rawTypes = Array.isArray(options.itemType)
+      ? options.itemType
+      : options.itemType.split(',');
+    const types = rawTypes.map((t: string) => t.trim()).filter(Boolean);
+    if (types.length === 1) {
+      whereClauses.push(`item_type = $${pIdx++}`);
+      trgmParams.push(types[0]);
+    } else if (types.length > 1) {
+      whereClauses.push(`item_type = ANY($${pIdx++}::text[])`);
+      trgmParams.push(types);
+    }
+  }
+  if (options.yearFrom != null) {
+    whereClauses.push(`year >= $${pIdx++}`);
+    trgmParams.push(options.yearFrom);
+  }
+  if (options.yearTo != null) {
+    whereClauses.push(`year <= $${pIdx++}`);
+    trgmParams.push(options.yearTo);
+  }
+  if (options.hasFile === true) {
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM "attachments" a WHERE a.item_id = "library_items".id AND a.deleted_at IS NULL)`,
+    );
+  } else if (options.hasFile === false) {
+    whereClauses.push(
+      `NOT EXISTS (SELECT 1 FROM "attachments" a WHERE a.item_id = "library_items".id AND a.deleted_at IS NULL)`,
+    );
+  }
+  if (options.hasNotes === true) {
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM "library_notes" n WHERE n.item_id = "library_items".id AND n.deleted_at IS NULL)`,
+    );
+  }
+  if (options.retracted === true || options.view === 'retracted') {
+    whereClauses.push(`is_retracted = true`);
+  }
+  if (options.unfiled === true || options.view === 'unfiled') {
+    whereClauses.push(
+      `NOT EXISTS (SELECT 1 FROM "library_collection_items" ci JOIN "library_collections" c ON c.id = ci.collection_id AND c.deleted_at IS NULL WHERE ci.item_id = "library_items".id)`,
+    );
+  }
+  const rawColIds =
+    Array.isArray(options.collectionIds) && options.collectionIds.length > 0
+      ? options.collectionIds
+      : Array.isArray(options.targetCollectionIds)
+        ? options.targetCollectionIds
+        : [];
+  const validColIds = rawColIds.filter(isValidUuid);
+  if (validColIds.length > 1) {
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM "library_collection_items" ci JOIN "library_collections" c ON c.id = ci.collection_id AND c.deleted_at IS NULL WHERE ci.item_id = "library_items".id AND ci.collection_id = ANY($${pIdx++}::uuid[]))`,
+    );
+    trgmParams.push(validColIds);
+  } else if (validColIds.length === 1) {
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM "library_collection_items" ci JOIN "library_collections" c ON c.id = ci.collection_id AND c.deleted_at IS NULL WHERE ci.item_id = "library_items".id AND ci.collection_id = $${pIdx++}::uuid)`,
+    );
+    trgmParams.push(validColIds[0]);
+  } else if (options.collectionId) {
+    if (!isValidUuid(options.collectionId)) return null;
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM "library_collection_items" ci JOIN "library_collections" c ON c.id = ci.collection_id AND c.deleted_at IS NULL WHERE ci.item_id = "library_items".id AND ci.collection_id = $${pIdx++}::uuid)`,
+    );
+    trgmParams.push(options.collectionId);
+  }
+  if (options.tagId) {
+    if (!isValidUuid(options.tagId)) return null;
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM "library_item_tags" it WHERE it.item_id = "library_items".id AND it.tag_id = $${pIdx++}::uuid)`,
+    );
+    trgmParams.push(options.tagId);
+  }
+  if (options.tag) {
+    const tagNames = options.tag.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+    if (tagNames.length === 1) {
+      whereClauses.push(
+        `EXISTS (SELECT 1 FROM "library_item_tags" it JOIN "library_tags" t ON t.id = it.tag_id WHERE it.item_id = "library_items".id AND LOWER(t.name) = $${pIdx++})`,
+      );
+      trgmParams.push(tagNames[0]);
+    } else if (tagNames.length > 1) {
+      whereClauses.push(
+        `EXISTS (SELECT 1 FROM "library_item_tags" it JOIN "library_tags" t ON t.id = it.tag_id WHERE it.item_id = "library_items".id AND LOWER(t.name) = ANY($${pIdx++}::text[]))`,
+      );
+      trgmParams.push(tagNames);
+    }
+  }
+  if ((options.starred === true || options.view === 'starred') && isValidUuid(userId)) {
+    whereClauses.push(
+      `EXISTS (SELECT 1 FROM "library_item_states" s WHERE s.item_id = "library_items".id AND s.user_id = $${pIdx++}::uuid AND s.is_starred = true)`,
+    );
+    trgmParams.push(userId);
+  }
+
+  const limitParamIdx = pIdx++;
+  trgmParams.push(limit + 1);
 
   const sql = `
     SELECT id
     FROM "library_items"
-    WHERE ${scopeWhere}
-      AND ${deletedWhere}
+    WHERE ${whereClauses.join(' AND ')}
       AND (
         word_similarity($2, COALESCE(title, '')) >= $3
         OR word_similarity($2, COALESCE(first_author, '')) >= $3
@@ -737,11 +836,11 @@ export function buildSearchTrgmFallbackSqlQuery(params: {
       word_similarity($2, COALESCE(title, '')),
       word_similarity($2, COALESCE(first_author, ''))
     ) DESC, created_at DESC, id DESC
-    LIMIT $4
+    LIMIT $${limitParamIdx}
   `;
 
   return {
     sql,
-    params: [scopeParamVal, foldedQuery || trimmed, threshold, limit + 1],
+    params: trgmParams,
   };
 }

@@ -658,6 +658,18 @@ export class IngestionRunReporterService {
       throw new NotFoundException(`Ingestion run '${runId}' not found`);
     }
 
+    const envelope = run.inputParams as unknown as IngestionSubmissionEnvelope;
+    if (!envelope || typeof envelope !== 'object') {
+      throw new BadRequestException(
+        `Ingestion run '${runId}' cannot be retried because inputParams is missing or invalid`,
+      );
+    }
+    if (!this.queue) {
+      throw new BadRequestException(
+        `Ingestion run '${runId}' cannot be retried because the ingestion queue is unavailable`,
+      );
+    }
+
     const retryableStatuses = [
       IngestionStatus.FAILED_RETRYABLE,
       IngestionStatus.FAILED_FINAL,
@@ -708,39 +720,32 @@ export class IngestionRunReporterService {
     const queueTargetScope =
       resolvedProjectId || resolvedUserId || effectiveSpaceId;
 
-    const envelope = run.inputParams as unknown as IngestionSubmissionEnvelope;
     let finalStatus: IngestionStatus = IngestionStatus.PENDING;
-    if (envelope && typeof envelope === 'object' && this.queue) {
-      try {
-        await this.queue.enqueue(runId, queueTargetScope, {
-          ...envelope,
-          userId: resolvedUserId,
-          projectId: resolvedProjectId,
-        });
-        this.logger.log(
-          `Retry initiated and re-enqueued for run ${runId} (scope: ${queueTargetScope})`,
-        );
-      } catch (enqueueErr: unknown) {
-        const errMsg =
-          enqueueErr instanceof Error ? enqueueErr.message : String(enqueueErr);
-        this.logger.error(
-          `Failed to enqueue retried ingestion run ${runId}: ${errMsg}`,
-        );
-        finalStatus = IngestionStatus.FAILED_RETRYABLE;
-        await this.repo
-          .updateRunStatus(scope, runId, IngestionStatus.FAILED_RETRYABLE, {
-            lastError: `Failed to enqueue retry run: ${errMsg}`,
-          })
-          .catch((repoErr: unknown) => {
-            this.logger.error(
-              `Failed to revert run ${runId} to FAILED_RETRYABLE after queue failure: ${repoErr instanceof Error ? repoErr.message : String(repoErr)}`,
-            );
-          });
-      }
-    } else {
-      this.logger.warn(
-        `Retry requested for run ${runId}, but inputParams is missing or invalid.`,
+    try {
+      await this.queue.enqueue(runId, queueTargetScope, {
+        ...envelope,
+        userId: resolvedUserId,
+        projectId: resolvedProjectId,
+      });
+      this.logger.log(
+        `Retry initiated and re-enqueued for run ${runId} (scope: ${queueTargetScope})`,
       );
+    } catch (enqueueErr: unknown) {
+      const errMsg =
+        enqueueErr instanceof Error ? enqueueErr.message : String(enqueueErr);
+      this.logger.error(
+        `Failed to enqueue retried ingestion run ${runId}: ${errMsg}`,
+      );
+      finalStatus = IngestionStatus.FAILED_RETRYABLE;
+      await this.repo
+        .updateRunStatus(scope, runId, IngestionStatus.FAILED_RETRYABLE, {
+          lastError: `Failed to enqueue retry run: ${errMsg}`,
+        })
+        .catch((repoErr: unknown) => {
+          this.logger.error(
+            `Failed to revert run ${runId} to FAILED_RETRYABLE after queue failure: ${repoErr instanceof Error ? repoErr.message : String(repoErr)}`,
+          );
+        });
     }
 
     return {

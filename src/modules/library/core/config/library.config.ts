@@ -106,16 +106,20 @@ export const libraryConfig = registerAs('library', (): LibraryConfig => {
     },
     outbox: {
       queue: process.env.LIBRARY_OUTBOX_QUEUE || QUEUES.LIB_OUTBOX,
-      pollIntervalMs: Number(process.env.OUTBOX_POLL_INTERVAL_MS) || 2000,
-      batchSize: Number(process.env.OUTBOX_BATCH_SIZE) || 50,
-      maxRetries: Number(process.env.OUTBOX_MAX_RETRIES) || 5,
-      leaseMs:
-        Number(process.env.OUTBOX_LEASE_MS || process.env.OUTBOX_LOCK_TTL_MS) ||
+      pollIntervalMs: parseEnvInt(process.env.OUTBOX_POLL_INTERVAL_MS, 2000, 1),
+      batchSize: parseEnvInt(process.env.OUTBOX_BATCH_SIZE, 50, 1),
+      maxRetries: parseEnvInt(process.env.OUTBOX_MAX_RETRIES, 5, 0),
+      leaseMs: parseEnvInt(
+        process.env.OUTBOX_LEASE_MS || process.env.OUTBOX_LOCK_TTL_MS,
         30000,
+        1,
+      ),
       workerEnabled: process.env.OUTBOX_WORKER_ENABLED,
-      concurrency:
-        Number(process.env.OUTBOX_CONCURRENCY) ||
+      concurrency: parseEnvInt(
+        process.env.OUTBOX_CONCURRENCY,
         getDefaultResourceGovernor().getTierBudgets().outboxConcurrency,
+        1,
+      ),
     },
     ingestion: {
       priorityQueue:
@@ -126,41 +130,63 @@ export const libraryConfig = registerAs('library', (): LibraryConfig => {
       captureQueue:
         process.env.LIBRARY_INGESTION_QUEUE_CAPTURE ||
         'flux_library_ingestion_capture',
-      concurrency:
-        Number(process.env.INGESTION_QUEUE_CONCURRENCY) ||
+      concurrency: parseEnvInt(
+        process.env.INGESTION_QUEUE_CONCURRENCY,
         getDefaultResourceGovernor().getTierBudgets().ingestionConcurrency,
+        1,
+      ),
     },
     extraction: {
-      pdfMaxPages: Number(process.env.PDF_MAX_PAGES) || 100,
-      webFetchTimeoutMs: Number(process.env.WEB_FETCH_TIMEOUT_MS) || 10000,
-      pdfMaxIndexPages: Number.parseInt(
+      pdfMaxPages: parseEnvInt(process.env.PDF_MAX_PAGES, 100, 1),
+      webFetchTimeoutMs: parseEnvInt(process.env.WEB_FETCH_TIMEOUT_MS, 10000, 1),
+      pdfMaxIndexPages: parseEnvInt(
         process.env.LIBRARY_PDF_MAX_INDEX_PAGES ||
-          process.env.PDF_MAX_INDEX_PAGES ||
-          '100',
-        10,
+          process.env.PDF_MAX_INDEX_PAGES,
+        100,
+        1,
       ),
     },
     capture: {
       secret: process.env.URL_CAPTURE_SECRET,
     },
     retraction: {
-      syncIntervalHours:
-        Number(process.env.RETRACTION_SYNC_INTERVAL_HOURS) || 24,
+      syncIntervalHours: parseEnvInt(
+        process.env.RETRACTION_SYNC_INTERVAL_HOURS,
+        24,
+        1,
+      ),
       enableGitlabDump: process.env.ENABLE_RETRACTION_GITLAB_DUMP === 'true',
     },
     http: {
-      defaultTimeoutMs: Number(process.env.LIBRARY_HTTP_TIMEOUT_MS) || 10000,
-      maxRedirects: Number(process.env.LIBRARY_HTTP_MAX_REDIRECTS) || 5,
+      defaultTimeoutMs: parseEnvInt(process.env.LIBRARY_HTTP_TIMEOUT_MS, 10000, 1),
+      maxRedirects: parseEnvInt(process.env.LIBRARY_HTTP_MAX_REDIRECTS, 5, 0),
     },
   };
 });
 
+function parseEnvInt(
+  raw: string | undefined,
+  fallback: number,
+  min = 0,
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= min ? parsed : fallback;
+}
+
 @Injectable()
 export class LibraryConfigService {
+  private cachedFallback?: LibraryConfig;
+
   constructor(private readonly configService: ConfigService) {}
 
   get config(): LibraryConfig {
-    return this.configService.get<LibraryConfig>('library') || libraryConfig();
+    const fromService = this.configService.get<LibraryConfig>('library');
+    if (fromService) return fromService;
+    if (!this.cachedFallback) {
+      this.cachedFallback = libraryConfig();
+    }
+    return this.cachedFallback;
   }
 
   get app() {

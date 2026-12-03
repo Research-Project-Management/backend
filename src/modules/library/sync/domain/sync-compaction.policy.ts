@@ -72,16 +72,12 @@ export function compactLibraryChanges<T extends CompactableChange>(
             ? (existing.data as {
                 restored?: unknown;
                 isRestored?: unknown;
-                title?: unknown;
               })
             : undefined;
         const isRestoredLifecycle =
           prevData?.restored === true ||
           prevData?.isRestored === true ||
-          (typeof existing.version === 'number' && existing.version > 1) ||
-          (typeof prevData?.title === 'string' &&
-            /^restored\b/i.test(prevData.title.trim()) &&
-            /\bdeleted\b/i.test(prevData.title));
+          (typeof existing.version === 'number' && existing.version > 1);
         if (!isRestoredLifecycle) {
           entityMap.delete(key);
           continue;

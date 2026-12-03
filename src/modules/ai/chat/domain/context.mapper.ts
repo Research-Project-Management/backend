@@ -310,10 +310,14 @@ export function buildEngineChatRequest(params: {
   const allowedDomains = Array.isArray(context.allowed_domains)
     ? context.allowed_domains
     : [];
+  const hasExternalSearch =
+    allowedDomains.length > 0 ||
+    (typeof context.search_mode === 'string' &&
+      context.search_mode.trim().length > 0);
   const resolvedIntent = normalizeIntentHint(
     dto.intentHint,
     documentIds.length > 0,
-    allowedDomains.length > 0,
+    hasExternalSearch,
   );
   const requestedModelId = resolveRequestedModelId(dto.modelId);
 

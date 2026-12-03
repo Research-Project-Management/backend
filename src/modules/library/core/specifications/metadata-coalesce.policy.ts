@@ -75,14 +75,14 @@ export async function resolveOrCreateAutomaticTagsInClient(
   const unresolvedTagNames = normalizedTagNames.filter(
     (name) => !preloadedTagMap.has(name.trim().toLowerCase()),
   );
-  const tagOrFilter = unresolvedTagNames.map((name) => ({
-    name: { equals: name, mode: 'insensitive' as const },
-  }));
+  const unresolvedLowerNames = unresolvedTagNames.map((name) =>
+    name.trim().toLowerCase(),
+  );
   const preExistingTags =
-    unresolvedTagNames.length === 0
+    unresolvedLowerNames.length === 0
       ? Array.from(preloadedTagMap.values())
       : (await db.libraryTag.findMany({
-          where: { ...scopeWhere, OR: tagOrFilter },
+          where: { ...scopeWhere, normalizedName: { in: unresolvedLowerNames } },
           select: { id: true, name: true, normalizedName: true, type: true },
         })) || [];
   const existingLowerNames = new Set(
@@ -138,19 +138,22 @@ export async function resolveOrCreateAutomaticTagsInClient(
                 defaultTagType,
             },
           });
-        } catch {
-          // Concurrent creation
+        } catch (err: unknown) {
+          // Only ignore Prisma P2002 unique-constraint race; propagate real DB errors.
+          if ((err as { code?: string } | null)?.code !== 'P2002') {
+            throw err;
+          }
         }
       }
     }
   }
-  const allTagOrFilter = normalizedTagNames.map((name) => ({
-    name: { equals: name, mode: 'insensitive' as const },
-  }));
+  const allLowerNames = normalizedTagNames.map((name) =>
+    name.trim().toLowerCase(),
+  );
   const allMatchingTags =
     missingTagNames.length > 0
       ? (await db.libraryTag.findMany({
-          where: { ...scopeWhere, OR: allTagOrFilter },
+          where: { ...scopeWhere, normalizedName: { in: allLowerNames } },
           select: { id: true, name: true, normalizedName: true, type: true },
         })) || preExistingTags
       : preExistingTags;

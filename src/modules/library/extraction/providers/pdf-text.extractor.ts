@@ -348,23 +348,12 @@ export class PdfTextMetadataExtractor {
       return {};
     }
 
-    const fallback = this.extractMetadataFromBuffer(buffer);
-    const hasCoreMetadata = Boolean(
-      fallback.title &&
-      fallback.authors &&
-      fallback.authors.length > 0 &&
-      fallback.year,
-    );
-    if (hasCoreMetadata) {
-      return fallback;
-    }
-
+    let pdfLibMeta: ExtractedPdfMetadata = {};
     try {
       const pdfDoc = await PDFDocument.load(buffer, {
         ignoreEncryption: true,
         updateMetadata: false,
       });
-      const pdfLibMeta: ExtractedPdfMetadata = { ...fallback };
 
       const rawTitle = pdfDoc.getTitle();
       if (rawTitle) {
@@ -422,9 +411,20 @@ export class PdfTextMetadataExtractor {
         // Ignore malformed PDF creation date
       }
 
-      return pdfLibMeta;
+      // Merge raw-header regex extraction only for fields missing from structured PDF /Info
+      const hasCore = Boolean(
+        pdfLibMeta.title &&
+          pdfLibMeta.authors &&
+          pdfLibMeta.authors.length > 0 &&
+          pdfLibMeta.year,
+      );
+      if (hasCore) {
+        return pdfLibMeta;
+      }
+      const fallback = this.extractMetadataFromBuffer(buffer);
+      return { ...fallback, ...pdfLibMeta };
     } catch {
-      return fallback;
+      return this.extractMetadataFromBuffer(buffer);
     }
   }
 

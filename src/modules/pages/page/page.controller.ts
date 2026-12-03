@@ -242,8 +242,13 @@ export class PageController {
   async getPageLabels(
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
   ) {
-    return this.pageService.getPageLabels(spaceId, pageId);
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    return this.pageService.getPageLabels(effectiveSpaceId, pageId);
   }
 
   @Post('spaces/:spaceId/docs/:pageId/labels')
@@ -253,8 +258,17 @@ export class PageController {
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,
     @Body() body: AssignPageLabelsDto,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
   ) {
-    return this.pageService.assignPageLabels(spaceId, pageId, body?.labelIds);
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    return this.pageService.assignPageLabels(
+      effectiveSpaceId,
+      pageId,
+      body?.labelIds,
+    );
   }
 
   @Put('spaces/:spaceId/docs/:pageId/labels')
@@ -264,8 +278,17 @@ export class PageController {
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,
     @Body() body: AssignPageLabelsDto,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
   ) {
-    return this.pageService.assignPageLabels(spaceId, pageId, body?.labelIds);
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    return this.pageService.assignPageLabels(
+      effectiveSpaceId,
+      pageId,
+      body?.labelIds,
+    );
   }
 
   @Delete('spaces/:spaceId/docs/:pageId/labels/:labelId')
@@ -275,7 +298,12 @@ export class PageController {
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,
     @Param('labelId') labelId: string,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
   ) {
-    return this.pageService.removePageLabel(spaceId, pageId, labelId);
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    return this.pageService.removePageLabel(effectiveSpaceId, pageId, labelId);
   }
 }

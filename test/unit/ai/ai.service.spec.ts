@@ -928,9 +928,16 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       ) as Record<string, unknown>;
 
       const storedByok = stored.aiByok as Record<string, unknown>;
-      expect(storedByok.encryptedApiKey).toBeDefined();
-      expect(storedByok.encryptedApiKey).not.toContain('secret987654321');
-      expect(storedByok.apiKeyHint).toBe('sk-o••••4321');
+      expect(storedByok.enabled).toBe(true);
+      expect(storedByok.activeProvider).toBe('openrouter');
+      const storedProviders = storedByok.providers as Record<
+        string,
+        Record<string, unknown>
+      >;
+      const storedOpenRouter = storedProviders.openrouter;
+      expect(storedOpenRouter.encryptedApiKey).toBeDefined();
+      expect(storedOpenRouter.encryptedApiKey).not.toContain('secret987654321');
+      expect(storedOpenRouter.apiKeyHint).toBe('sk-o••••4321');
 
       const clientSafe = sanitizeEditorConfigForClient(
         stored as unknown as Parameters<
@@ -939,6 +946,18 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       ) as Record<string, unknown>;
       expect(clientSafe.aiByok).toEqual({
         enabled: true,
+        activeProvider: 'openrouter',
+        providers: {
+          openrouter: {
+            id: 'openrouter',
+            name: 'OpenRouter',
+            provider: 'openrouter',
+            model: 'anthropic/claude-3.7-sonnet',
+            baseUrl: 'https://openrouter.ai/api/v1',
+            hasApiKey: true,
+            apiKeyHint: 'sk-o••••4321',
+          },
+        },
         provider: 'openrouter',
         model: 'anthropic/claude-3.7-sonnet',
         baseUrl: 'https://openrouter.ai/api/v1',

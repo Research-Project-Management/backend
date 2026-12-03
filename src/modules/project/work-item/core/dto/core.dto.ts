@@ -605,7 +605,12 @@ export class QueryWorkItemDto {
 
   @ApiPropertyOptional({ description: 'Filter by completion state' })
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(({ obj, key }) => {
+    const raw = (obj as Record<string, unknown>)[key];
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    if (typeof raw === 'boolean') return raw;
+    return String(raw).toLowerCase() === 'true';
+  })
   @IsBoolean()
   completed?: boolean;
 
@@ -614,7 +619,12 @@ export class QueryWorkItemDto {
       'Filter by archived status (default false: only active work items)',
   })
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(({ obj, key }) => {
+    const raw = (obj as Record<string, unknown>)[key];
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    if (typeof raw === 'boolean') return raw;
+    return String(raw).toLowerCase() === 'true';
+  })
   @IsBoolean()
   archived?: boolean;
 

@@ -24,6 +24,7 @@ import {
 } from '@/modules/identity/auth';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
+import { isSafeExternalUrl } from '../domain/url.validator';
 import {
   QueryDto,
   ResumeDto,
@@ -72,6 +73,132 @@ export class ChatController {
   async listModels() {
     const models = await this.engine.listModels();
     return { models };
+  }
+
+  @Post('byok/test')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Pre-flight test a personal BYOK API key and model' })
+  async testByokConnection(
+    @Body()
+    body: {
+      apiKey?: string;
+      baseUrl?: string;
+      model?: string;
+    },
+  ): Promise<{
+    ok: boolean;
+    code?: string;
+    message: string;
+    latencyMs?: number;
+  }> {
+    const apiKey = typeof body?.apiKey === 'string' ? body.apiKey.trim() : '';
+    const baseUrl =
+      typeof body?.baseUrl === 'string' ? body.baseUrl.trim() : '';
+    const model = typeof body?.model === 'string' ? body.model.trim() : '';
+
+    if (!apiKey || !baseUrl || !model) {
+      return {
+        ok: false,
+        code: 'byok_bad_request',
+        message: 'API key, base URL, and model are required to test.',
+      };
+    }
+    if (!isSafeExternalUrl(baseUrl)) {
+      return {
+        ok: false,
+        code: 'byok_bad_request',
+        message: 'Base URL must be a valid public https:// endpoint.',
+      };
+    }
+
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const started = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1,
+        }),
+        signal: controller.signal,
+      });
+
+      const latencyMs = Date.now() - started;
+      if (res.ok) {
+        return {
+          ok: true,
+          message: `Connection verified (${latencyMs} ms).`,
+          latencyMs,
+        };
+      }
+
+      const rawText = (await res.text().catch(() => '')).slice(0, 400);
+      const lower = rawText.toLowerCase();
+      if (res.status === 401) {
+        return {
+          ok: false,
+          code: 'byok_invalid_key',
+          message: 'API key was rejected (401). Check for typos or generate a new key.',
+        };
+      }
+      if (
+        res.status === 402 ||
+        lower.includes('insufficient_quota') ||
+        lower.includes('credit_balance') ||
+        lower.includes('out of credits')
+      ) {
+        return {
+          ok: false,
+          code: 'byok_insufficient_quota',
+          message: 'Account has run out of credits or hit its spending limit.',
+        };
+      }
+      if (res.status === 403) {
+        return {
+          ok: false,
+          code: 'byok_permission_denied',
+          message: 'API key does not have permission for this model (403).',
+        };
+      }
+      if (res.status === 404) {
+        return {
+          ok: false,
+          code: 'byok_invalid_model',
+          message: `Model "${model}" or endpoint was not found (404).`,
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          code: 'upstream_rate_limited',
+          message: 'Provider rate limit reached (429). Try again shortly.',
+        };
+      }
+      return {
+        ok: false,
+        code: 'byok_bad_request',
+        message: `Provider rejected request (HTTP ${res.status}). Check model ID and endpoint.`,
+      };
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      return {
+        ok: false,
+        code: isAbort ? 'upstream_timeout' : 'byok_connection_error',
+        message: isAbort
+          ? 'Connection timed out after 10 seconds.'
+          : 'Could not reach the endpoint. Check the Base URL.',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   @Post(['chat', 'editor-chat'])

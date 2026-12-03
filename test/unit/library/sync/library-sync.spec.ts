@@ -53,7 +53,7 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
           entityId: 'item-ephemeral',
           action: 'create',
           version: 1,
-          data: { title: 'Restored then Deleted' },
+          data: { title: 'Restored then Deleted', restored: true },
           createdAt: new Date('2026-09-22T10:00:00Z'),
         },
         {

@@ -545,9 +545,10 @@ export class ExportsService {
       };
     }
 
-    const strategy =
-      resolveExportFormatStrategy(format) ??
-      resolveExportFormatStrategy('bibtex')!;
+    const strategy = resolveExportFormatStrategy(format);
+    if (!strategy) {
+      throw new BadRequestException(`Unsupported export format: ${format}`);
+    }
     const itemsToExport = emittedEntries.map(({ item: it, emitCiteKey }) => ({
       ...it,
       citationKey: emitCiteKey,

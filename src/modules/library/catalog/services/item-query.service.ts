@@ -147,10 +147,8 @@ export class ItemQueryService {
     let effectivePerms: readonly string[] | undefined =
       accessHint?.effectivePermissions;
 
-    let roleLookupAttempted = false;
     if (!resolvedRole && this.accessService?.getMemberAccessContext) {
       try {
-        roleLookupAttempted = true;
         const ctx = await this.accessService.getMemberAccessContext(
           projectId,
           userId,
@@ -170,22 +168,19 @@ export class ItemQueryService {
       typeof this.queryRepo?.getProjectMemberRole === 'function'
     ) {
       try {
-        roleLookupAttempted = true;
         const memberRole = await this.queryRepo.getProjectMemberRole(
           userId,
           projectId,
         );
         if (memberRole !== undefined) {
           resolvedRole = memberRole;
-        } else if (!this.accessService?.getMemberAccessContext) {
-          roleLookupAttempted = false;
         }
       } catch {
         resolvedRole = null;
       }
     }
 
-    if (!resolvedRole && roleLookupAttempted) {
+    if (!resolvedRole) {
       return {
         scope: 'project',
         role: 'reviewer',
@@ -203,9 +198,11 @@ export class ItemQueryService {
       };
     }
 
-    const normalizedRole = (
-      resolvedRole ? String(resolvedRole).toLowerCase() : 'reviewer'
-    ) as 'owner' | 'coordinator' | 'contributor' | 'reviewer';
+    const normalizedRole = String(resolvedRole).toLowerCase() as
+      | 'owner'
+      | 'coordinator'
+      | 'contributor'
+      | 'reviewer';
 
     let mask: number;
     if (normalizedRole === 'owner') {

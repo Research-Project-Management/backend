@@ -428,9 +428,13 @@ export class CslEngineService implements OnModuleInit {
       this.loader.getStyleDefaultLocale(styleId, spaceId);
 
     const cite = new Cite(cslItem);
-    const activeTemplate = this.loader.isStyleSupported(styleId, spaceId)
-      ? normalizedStyle
-      : 'apa';
+    const isSupported = this.loader.isStyleSupported(styleId, spaceId);
+    const activeTemplate = isSupported ? normalizedStyle : 'apa';
+    if (!isSupported) {
+      this.logger.warn(
+        `CSL style "${styleId}" is not loaded; falling back to "apa" and reporting actual styleId.`,
+      );
+    }
     let bibliography = cite
       .format('bibliography', { template: activeTemplate, lang: effectiveLang })
       .trim();
@@ -473,7 +477,7 @@ export class CslEngineService implements OnModuleInit {
     }
 
     return this.setCache(cacheKey, {
-      styleId: normalizedStyle,
+      styleId: activeTemplate,
       inText,
       bibliography,
       bibliographyHtml,
@@ -646,9 +650,13 @@ export class CslEngineService implements OnModuleInit {
     };
 
     const effectiveLang = this.loader.getStyleDefaultLocale(styleId, spaceId);
-    const activeTemplate = this.loader.isStyleSupported(styleId, spaceId)
-      ? normalizedStyle
-      : 'apa';
+    const isSupported = this.loader.isStyleSupported(styleId, spaceId);
+    const activeTemplate = isSupported ? normalizedStyle : 'apa';
+    if (!isSupported) {
+      this.logger.warn(
+        `CSL batch style "${styleId}" is not loaded; falling back to "apa".`,
+      );
+    }
     const cite = new Cite(cslItems);
     let bibliographyText = cite
       .format('bibliography', { template: activeTemplate, lang: effectiveLang })
@@ -742,7 +750,7 @@ export class CslEngineService implements OnModuleInit {
       .trim();
 
     return {
-      styleId: baseStyle,
+      styleId: isSupported ? baseStyle : activeTemplate,
       combinedInText,
       citations: batchCitations,
       bibliographyText,

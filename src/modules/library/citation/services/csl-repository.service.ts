@@ -420,24 +420,18 @@ export class CslRepositoryService implements OnModuleInit {
     const sha256 = createHash('sha256').update(cslXml).digest('hex');
 
     if (this.exportsRepo) {
-      try {
-        await this.exportsRepo.upsertCustomStyle({
-          spaceId: resolvedSpaceId,
-          scopeKey,
-          slug,
-          title,
-          xmlContent: cslXml,
-          sha256,
-          userId: actorUserId,
-          projectId: scopeKey.startsWith('proj:')
-            ? scopeKey.slice(5)
-            : undefined,
-        });
-      } catch (dbErr: unknown) {
-        this.logger.warn(
-          `Could not persist custom CSL style "${slug}" to DB: ${dbErr instanceof Error ? dbErr.message : String(dbErr)}`,
-        );
-      }
+      await this.exportsRepo.upsertCustomStyle({
+        spaceId: resolvedSpaceId,
+        scopeKey,
+        slug,
+        title,
+        xmlContent: cslXml,
+        sha256,
+        userId: actorUserId,
+        projectId: scopeKey.startsWith('proj:')
+          ? scopeKey.slice(5)
+          : undefined,
+      });
     }
 
     if (this.cache) {
@@ -847,6 +841,7 @@ export class CslLocaleLoaderService {
           const oldestId = this.dynamicTemplateIds.values().next().value;
           if (oldestId) {
             this.dynamicTemplateIds.delete(oldestId);
+            this.templateDigestMap.delete(oldestId);
             this.evictTemplateFromStore(csl.templates, oldestId);
           }
         }

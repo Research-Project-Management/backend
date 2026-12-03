@@ -1047,9 +1047,7 @@ export function buildCommandCreateInput(
   const resolvedCreatedById =
     data.uploadedById && isUuid(data.uploadedById)
       ? data.uploadedById
-      : userId && isUuid(userId)
-        ? userId
-        : userId;
+      : userId;
   const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
 
   const createData = {

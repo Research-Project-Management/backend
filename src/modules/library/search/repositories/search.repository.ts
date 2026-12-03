@@ -664,10 +664,10 @@ export class SearchRepository implements OnModuleInit {
         );
       }
     } catch (err: unknown) {
-      this.ftsColumnExists = false;
+      // Leave ftsColumnExists as null on transient startup errors so FTS isn't permanently disabled.
       const errMsg = err instanceof Error ? err.message : String(err);
       this.logger.warn(
-        `PostgreSQL FTS: search_vector column check failed (${errMsg}) — falling back to ILIKE.`,
+        `PostgreSQL FTS: search_vector column check failed transiently (${errMsg}) — keeping optimistic FTS mode.`,
       );
     }
   }

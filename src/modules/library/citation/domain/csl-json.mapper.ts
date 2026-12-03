@@ -213,11 +213,16 @@ export class CslJsonMapper {
       return undefined;
     };
 
+    const resolvedTitle =
+      getStr('title', 'caseName', 'nameOfAct', 'subject') || 'Untitled';
     const csl: CslItemData = {
-      id: item.citationKey || item.id || `item_${Date.now()}`,
+      id:
+        item.citationKey ||
+        item.id ||
+        `item_${resolvedTitle.slice(0, 24).toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${item.year ?? 'nd'}`,
       ...(item.citationKey ? { 'citation-key': item.citationKey } : {}),
       type: cslType,
-      title: getStr('title', 'caseName', 'nameOfAct', 'subject') || 'Untitled',
+      title: resolvedTitle,
       _itemType: rawType,
       _version:
         item.version !== undefined && item.version !== null
@@ -370,15 +375,20 @@ export class CslJsonMapper {
     const numPagesVal = getStrOrNum('numPages', 'numberOfPages');
     if (numPagesVal !== undefined) csl['number-of-pages'] = numPagesVal;
 
+    const identMap = new Map<string, string>();
+    if (Array.isArray(item.identifiers)) {
+      for (const ident of item.identifiers) {
+        const key = ident?.type?.toLowerCase();
+        const val = ident?.value?.trim();
+        if (key && val && !identMap.has(key)) {
+          identMap.set(key, val);
+        }
+      }
+    }
     const getIdent = (...types: string[]): string | undefined => {
-      if (!Array.isArray(item.identifiers)) return undefined;
       for (const t of types) {
-        const match = item.identifiers.find(
-          (ident) =>
-            ident?.type?.toLowerCase() === t.toLowerCase() &&
-            ident?.value?.trim(),
-        );
-        if (match?.value) return match.value.trim();
+        const found = identMap.get(t.toLowerCase());
+        if (found) return found;
       }
       return undefined;
     };

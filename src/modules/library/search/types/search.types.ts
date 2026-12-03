@@ -23,6 +23,9 @@ export interface SearchOptions {
   hasFile?: boolean;
   hasNotes?: boolean;
   isRetracted?: boolean;
+  retracted?: boolean;
+  unfiled?: boolean;
+  starred?: boolean;
   onlyFlagged?: boolean;
   readStatus?: string;
   yearFrom?: number;

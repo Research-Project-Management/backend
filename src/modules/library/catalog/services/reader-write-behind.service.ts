@@ -192,8 +192,13 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
           }
         }
 
+        const totalEntries = Object.keys(allItems).length;
         if (flushedItemIds.length > 0) {
           await client.hdel(hashKey, ...flushedItemIds);
+        }
+        if (flushedItemIds.length < totalEntries) {
+          // Re-queue user so failed item progress entries are retried on the next flush cycle.
+          await client.sadd(dirtySetKey, userId);
         }
       }
     } catch (flushErr) {
