@@ -58,6 +58,7 @@ export {
   filterRecordsByPageScope,
   resolveCanonicalPageId,
   resolveProjectIdByEntityId,
+  isPersonalSpaceId,
   isPrismaUniqueConstraintError,
 } from './utils/page-scope';
 export {

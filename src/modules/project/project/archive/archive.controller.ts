@@ -90,7 +90,7 @@ export class ArchiveController {
     return this.archiveService.getProjectArchives(projectId, query);
   }
 
-  @Post([':projectId/archives', ':projectId/archives/work-items'])
+  @Post(':projectId/archives')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.OK)

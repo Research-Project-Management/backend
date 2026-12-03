@@ -4,7 +4,7 @@
  * quotas, MIME map, slug normalizer, and `Role`-aligned RBAC predicates.
  */
 
-import { isPersonalSpaceId } from '@/modules/pages/core/utils/page-scope';
+import { isPersonalSpaceId } from '@/modules/pages/core';
 import { InvalidTemplateError } from './errors';
 
 export const TEMPLATE_CATEGORIES = [

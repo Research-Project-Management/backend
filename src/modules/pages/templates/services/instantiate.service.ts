@@ -7,7 +7,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
-import { isPersonalSpaceId } from '@/modules/pages/core/utils/page-scope';
+import { isPersonalSpaceId } from '@/modules/pages/core';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { type IFilesPort } from '@/modules/files/types/files.type';
 import { InstantiateTemplateDto } from '../dto/template.dto';

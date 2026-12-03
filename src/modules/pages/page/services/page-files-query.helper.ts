@@ -27,44 +27,46 @@ export async function resolvePageFilesList(
   let projectId: string | null = targetProjectId ?? null;
   let rootDoc: PageDoc | null = null;
 
-  let record = await prisma.pageDoc.findUnique({ where: { id: pageId } });
-
-  if (!record) {
-    const pageRow = await Promise.resolve(
+  const [directDoc, pageRow, directNode] = await Promise.all([
+    prisma.pageDoc.findUnique({ where: { id: pageId } }),
+    Promise.resolve(
       prisma.page?.findUnique?.({
         where: { id: pageId },
         select: { id: true, spaceId: true, rootDocId: true, deletedAt: true },
       }),
-    ).catch(() => null);
-    if (pageRow && !isRecordDeleted(pageRow)) {
-      const pageSpaceId = getRecordSpaceId(pageRow);
-      if (targetProjectId && pageSpaceId !== targetProjectId) {
-        throw new NotFoundException({
-          statusCode: 404,
-          code: 'RESOURCE_NOT_FOUND',
-          message: `Document ${pageId} not found`,
-        });
-      }
-      if (!targetProjectId) projectId = pageSpaceId;
-      if (pageRow.rootDocId) {
-        record = await prisma.pageDoc.findUnique({
-          where: { id: pageRow.rootDocId },
-        });
-      }
+    ).catch(() => null),
+    prisma.pageNode.findUnique({
+      where: { id: pageId },
+      include: { doc: true },
+    }),
+  ]);
+
+  let record: PageDoc | null = directDoc;
+
+  if (!record && pageRow && !isRecordDeleted(pageRow)) {
+    const pageSpaceId = getRecordSpaceId(pageRow);
+    if (targetProjectId && pageSpaceId !== targetProjectId) {
+      throw new NotFoundException({
+        statusCode: 404,
+        code: 'RESOURCE_NOT_FOUND',
+        message: `Document ${pageId} not found`,
+      });
+    }
+    if (!targetProjectId) projectId = pageSpaceId;
+    if (pageRow.rootDocId) {
+      record = await prisma.pageDoc.findUnique({
+        where: { id: pageRow.rootDocId },
+      });
     }
   }
 
-  if (!record) {
-    const node = await prisma.pageNode.findUnique({
-      where: { id: pageId },
-      include: { doc: true },
-    });
-    const nodeSpaceId = getRecordSpaceId(node);
-    if (node?.doc) {
-      record = node.doc;
+  if (!record && directNode) {
+    const nodeSpaceId = getRecordSpaceId(directNode);
+    if (directNode.doc) {
+      record = directNode.doc;
       if (!targetProjectId) projectId = nodeSpaceId;
-      rootDoc = node.doc;
-    } else if (node) {
+      rootDoc = directNode.doc;
+    } else {
       if (targetProjectId && nodeSpaceId !== targetProjectId) {
         throw new NotFoundException({
           statusCode: 404,

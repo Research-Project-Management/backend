@@ -82,6 +82,7 @@ model DocChange {
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([docId, status, createdAt(sort: Desc)], map: "idx_doc_changes_doc_status")
+  @@index([docId, createdAt], map: "idx_doc_changes_doc_created")
   @@index([docId, groupId, status], map: "idx_doc_changes_doc_group_status")
   @@index([groupId], map: "idx_doc_changes_group_id")
   @@index([createdById], map: "idx_doc_changes_author")
@@ -113,6 +114,7 @@ model DocComment {
   replies CommentReply[]
 
   @@index([docId, deletedAt, isResolved, createdAt(sort: Desc)], map: "idx_doc_comments_doc_resolved")
+  @@index([docId, deletedAt, createdAt(sort: Desc), id(sort: Desc)], map: "idx_doc_comments_doc_created_id")
   @@index([createdById], map: "idx_doc_comments_author")
   @@map("doc_comments")
 }

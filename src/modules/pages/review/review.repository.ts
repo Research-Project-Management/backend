@@ -273,9 +273,9 @@ export class ReviewRepository {
         },
       },
     });
-    for (const r of thread.replies) {
-      await this.syncMentions(r.id, r.content).catch(() => undefined);
-    }
+    await Promise.all(
+      thread.replies.map((r) => this.syncMentions(r.id, r.content).catch(() => undefined)),
+    );
     return ReviewMapper.toDomainThread(record, thread.spaceId, thread.pageId);
   }
 

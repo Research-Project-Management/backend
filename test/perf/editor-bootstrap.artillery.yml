@@ -1,0 +1,35 @@
+# Authenticated Artillery Load Test for Flux Editor Bootstrap & Files API
+# Usage (from backend/):
+#   AUTH_TOKEN="<jwt>" PAGE_ID="<uuid>" npx -y artillery run test/perf/editor-bootstrap.artillery.yml
+
+config:
+  target: "http://127.0.0.1:18300"
+  phases:
+    - duration: 15
+      arrivalRate: 5
+      rampTo: 20
+      name: "Warmup & Ramp-up"
+    - duration: 30
+      arrivalRate: 20
+      name: "Sustained Editor Open Load"
+  defaults:
+    headers:
+      Authorization: "Bearer {{ $processEnvironment.AUTH_TOKEN }}"
+      Accept: "application/json"
+  ensure:
+    p95: 250
+    p99: 500
+    maxErrorRate: 1
+
+scenarios:
+  - name: "Open Page in Editor (Bootstrap -> Files)"
+    flow:
+      - get:
+          url: "/api/v1/pages/{{ $processEnvironment.PAGE_ID }}/bootstrap"
+          expect:
+            - statusCode: 200
+      - get:
+          url: "/api/v1/pages/{{ $processEnvironment.PAGE_ID }}/files"
+          expect:
+            - statusCode: 200
+      - think: 1

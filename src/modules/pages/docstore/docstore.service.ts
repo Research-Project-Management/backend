@@ -133,6 +133,18 @@ export class DocstoreService {
     return doc;
   }
 
+  public async getDocsByIds(projectId: string, docIds: string[]): Promise<DocResponseDto[]> {
+    const docs = await this.docRepository.getDocsByIds(projectId, docIds);
+    const hydrated = await Promise.all(
+      docs.map((doc) =>
+        doc.inStorage && doc.storageKey
+          ? hydrateColdTierDocHelper(this.coldContext, projectId, doc)
+          : doc,
+      ),
+    );
+    return hydrated.map((doc) => this.mapToDto(doc));
+  }
+
   private async getAllDocEntities(
     projectId: string,
     pageId?: string,

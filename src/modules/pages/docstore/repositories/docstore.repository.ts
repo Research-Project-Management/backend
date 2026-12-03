@@ -126,6 +126,20 @@ export class DocstoreRepository {
     return record ? this.mapToEntity(record) : null;
   }
 
+  public async getDocsByIds(projectId: string, docIds: string[]): Promise<TextDoc[]> {
+    const validIds = Array.from(new Set(docIds.filter((id) => isUuid(id))));
+    if (validIds.length === 0) return [];
+    const records = await this.prisma.pageDoc.findMany({
+      where: {
+        spaceId: projectId,
+        id: { in: validIds },
+        deletedAt: null,
+      },
+    });
+    DocstoreMetrics.recordRead();
+    return records.map((r) => this.mapToEntity(r));
+  }
+
   public async getAllDocs(projectId: string, pageId?: string): Promise<TextDoc[]> {
     const hasPageScope = Boolean(pageId && isUuid(pageId));
     const rawRecords = await this.prisma.pageDoc.findMany({

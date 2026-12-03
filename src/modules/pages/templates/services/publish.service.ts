@@ -16,10 +16,9 @@ import {
   LiveCollaborationPort,
   NOOP_LIVE_COLLABORATION,
   UserResolverService,
+  isPersonalSpaceId,
 } from '@/modules/pages/core';
-import { isPersonalSpaceId } from '@/modules/pages/core/utils/page-scope';
-import { hydratePageDocLines } from '@/modules/pages/docstore/helpers/doc-occ.helper';
-import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
+import { DocstoreService, hydratePageDocLines } from '@/modules/pages/docstore';
 import {
   InvalidTemplateError,
   TemplateForbiddenError,

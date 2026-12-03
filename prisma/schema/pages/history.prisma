@@ -69,5 +69,6 @@ model PageSnapshotLabel {
 
   @@unique([pageId, label], map: "uq_page_snapshot_labels_page_label")
   @@index([snapshotId], map: "idx_page_snapshot_labels_snapshot_id")
+  @@index([pageId, createdAt(sort: Desc)], map: "idx_page_snapshot_labels_page_created")
   @@map("page_snapshot_labels")
 }
