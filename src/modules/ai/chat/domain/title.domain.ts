@@ -30,7 +30,11 @@ export function deriveInitialChatTitle(
 export function isGenericChatTitle(title?: string | null): boolean {
   const trimmed = (title || '').trim();
   if (!trimmed) return true;
-  if (trimmed === 'New Chat' || trimmed === 'Tài liệu đính kèm') {
+  if (
+    trimmed === 'New Chat' ||
+    trimmed === 'Tài liệu đính kèm' ||
+    trimmed === 'Cuộc trò chuyện mới'
+  ) {
     return true;
   }
   return GENERIC_GREETING_REGEX.test(trimmed);

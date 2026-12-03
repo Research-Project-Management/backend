@@ -53,6 +53,47 @@ export function parseErrorSource(raw: unknown): AgentErrorSource | undefined {
   return undefined;
 }
 
+const UNSAFE_CLIENT_ERROR_PATTERNS = [
+  /[\r\n]/,
+  /https?:\/\//i,
+  /\b\d{1,3}(?:\.\d{1,3}){3}\b/,
+  /\b(?:traceback|file\s+"|errno|prisma|sqlstate|stack\s*trace)\b/i,
+  /\bat\s+\S+\s*\(/,
+  /[{<]/,
+];
+
+export function sanitizeClientErrorMessage(
+  raw: unknown,
+  fallback = 'AI service encountered an unexpected error. Please try again.',
+): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+
+  if (/timeout|timed\s*out/i.test(trimmed)) {
+    return 'AI request timed out. Please try again.';
+  }
+  if (/rate\s*limit|too many requests|\b429\b/i.test(trimmed)) {
+    return 'AI service is temporarily rate-limited. Please try again shortly.';
+  }
+  if (
+    /circuit breaker|econnrefused|econnreset|enotfound|fetch failed|unavailable|\b50[234]\b/i.test(
+      trimmed,
+    )
+  ) {
+    return 'AI service is temporarily unavailable. Please try again shortly.';
+  }
+
+  if (
+    trimmed.length > 160 ||
+    UNSAFE_CLIENT_ERROR_PATTERNS.some((pattern) => pattern.test(trimmed))
+  ) {
+    return fallback;
+  }
+
+  return trimmed;
+}
+
 export function parseSpillMeta(raw: unknown): ToolSpillMeta | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const rec = raw as Record<string, unknown>;
@@ -482,7 +523,6 @@ export function normalizeHitlInterrupts(
       ...(plan ? { plan } : {}),
       allowedDecisions:
         allowedDecisions.length > 0 ? allowedDecisions : ['approve', 'reject'],
-      raw: entry,
     };
   });
 }

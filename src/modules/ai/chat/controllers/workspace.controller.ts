@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -22,6 +23,7 @@ import {
 import { SpaceAccessService } from '../../access/services/space.service';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
+import { isSafeExternalUrl } from '../domain/url.validator';
 import {
   QueryDto,
   ResumeDto,
@@ -81,9 +83,14 @@ export class WorkspaceController {
     @Body() dto: UpsertMcpServerDto,
     @Query('spaceId') spaceId?: string,
   ) {
+    if (!isSafeExternalUrl(dto.url)) {
+      throw new BadRequestException(
+        'MCP server URL must be a valid public HTTP(S) endpoint',
+      );
+    }
     const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
     return this.engine.upsertMcpServer(scope.spaceId, slug, {
-      url: dto.url,
+      url: dto.url.trim(),
       ...(dto.toolLoading ? { tool_loading: dto.toolLoading } : {}),
       ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
       ...(dto.headers ? { headers: dto.headers } : {}),

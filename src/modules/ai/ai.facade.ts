@@ -1,4 +1,9 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { AI_ENGINE_PORT } from './ai.constant';
 import type {
   AiAuthorizedScope,
@@ -23,7 +28,9 @@ export class AiFacade {
     params: AiAuthorizeScopeParams,
   ): Promise<AiAuthorizedScope> {
     if (!params.userId || !this.accessService) {
-      return { spaceId: params.spaceId, pageId: params.pageId };
+      throw new ForbiddenException(
+        'Cannot authorize AI scope without user context and access service',
+      );
     }
 
     const cleanPageId = params.pageId?.trim();

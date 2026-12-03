@@ -7,6 +7,7 @@ import { AI_ENGINE_TIMEOUTS_MS } from '../../ai.constant';
 import { StreamResultAccumulator } from '../domain/stream.accumulator';
 import {
   encodeSseEvent,
+  sanitizeClientErrorMessage,
   SseFrameParser,
   translateEngineSseFrame,
 } from '../domain/stream.mapper';
@@ -100,11 +101,16 @@ export class EngineStreamService {
             params.userId,
           );
     } catch (err: unknown) {
+      const rawMessage = getErrorMessage(err);
+      this.logger.warn(`SSE upstream connection error: ${rawMessage}`);
       if (!clientDisconnected && !rawRes.writableEnded) {
         ensureSseHeaders();
-        const message = getErrorMessage(err);
-        this.logger.warn(`SSE upstream connection error: ${message}`);
-        rawRes.write(encodeSseEvent({ type: 'error', message }));
+        rawRes.write(
+          encodeSseEvent({
+            type: 'error',
+            message: sanitizeClientErrorMessage(rawMessage),
+          }),
+        );
         rawRes.write(encodeSseEvent({ type: 'done' }));
         rawRes.end();
       }
@@ -216,6 +222,9 @@ export class EngineStreamService {
         }
 
         for (const frame of parser.flush()) {
+          if (frame.event === 'run.error') {
+            this.logger.warn(`Upstream AI run.error: ${frame.data}`);
+          }
           applyTranslatedFrame(
             translateEngineSseFrame(frame.event, frame.data),
           );
@@ -242,6 +251,9 @@ export class EngineStreamService {
         const buffer =
           typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
         for (const frame of parser.feed(buffer)) {
+          if (frame.event === 'run.error') {
+            this.logger.warn(`Upstream AI run.error: ${frame.data}`);
+          }
           applyTranslatedFrame(
             translateEngineSseFrame(frame.event, frame.data),
           );
@@ -257,18 +269,26 @@ export class EngineStreamService {
       });
 
       nodeStream.on('error', (err: Error) => {
-        if (!clientDisconnected) {
-          this.logger.warn(`Upstream SSE read error: ${err.message}`);
-          if (!rawRes.writableEnded) {
-            rawRes.write(encodeSseEvent({ type: 'error', message: err.message }));
-          }
+        this.logger.warn(`Upstream SSE read error: ${err.message}`);
+        if (!clientDisconnected && !rawRes.writableEnded) {
+          rawRes.write(
+            encodeSseEvent({
+              type: 'error',
+              message: sanitizeClientErrorMessage(err.message),
+            }),
+          );
         }
         void finishStream();
       });
 
       rawRes.once('close', () => {
-        if (!finalized && isFollowOnly) {
-          nodeStream.destroy();
+        if (!finalized) {
+          if (isFollowOnly) {
+            nodeStream.destroy();
+          } else if (backpressured) {
+            backpressured = false;
+            nodeStream.resume();
+          }
         }
       });
     });

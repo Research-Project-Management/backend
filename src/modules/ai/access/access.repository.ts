@@ -11,6 +11,15 @@ import type {
   UserProfileContext,
 } from './types/access.type';
 
+function buildScopeOwnershipFilter(scope: DocumentAccessScope) {
+  const isPersonalScope =
+    scope.isPersonalScope ?? scope.spaceId === scope.userId;
+  const ownershipFilter = isPersonalScope
+    ? { OR: [{ spaceId: scope.spaceId }, { createdById: scope.userId }] }
+    : { spaceId: scope.spaceId };
+  return { isPersonalScope, ownershipFilter };
+}
+
 function matchesScopedRecord(
   record: {
     spaceId?: string | null;
@@ -155,11 +164,8 @@ export class AccessRepository {
     scope: DocumentAccessScope,
   ): Promise<Array<{ id: string; metadata: unknown }>> {
     if (!ids.length || !this.prisma.fileNode?.findMany) return [];
-    const isPersonalScope =
-      scope.isPersonalScope ?? scope.spaceId === scope.userId;
-    const ownershipFilter = isPersonalScope
-      ? { OR: [{ spaceId: scope.spaceId }, { createdById: scope.userId }] }
-      : { spaceId: scope.spaceId };
+    const { isPersonalScope, ownershipFilter } =
+      buildScopeOwnershipFilter(scope);
 
     const rows = await this.prisma.fileNode.findMany({
       where: {
@@ -186,11 +192,8 @@ export class AccessRepository {
     scope: DocumentAccessScope,
   ) {
     if (!ids.length || !this.prisma.libraryItem?.findMany) return [];
-    const isPersonalScope =
-      scope.isPersonalScope ?? scope.spaceId === scope.userId;
-    const ownershipFilter = isPersonalScope
-      ? { OR: [{ spaceId: scope.spaceId }, { createdById: scope.userId }] }
-      : { spaceId: scope.spaceId };
+    const { isPersonalScope, ownershipFilter } =
+      buildScopeOwnershipFilter(scope);
 
     const rows = await this.prisma.libraryItem.findMany({
       where: {

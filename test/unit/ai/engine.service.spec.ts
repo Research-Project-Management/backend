@@ -265,6 +265,82 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
         error: 'TimeoutError',
       });
     });
+
+    it('attaches id:seq only to the final canonical frame, strips raw HITL payloads, sanitizes run.error, and ignores unknown delta events', () => {
+      const routed = translateEngineSseFrame(
+        'agent.routed',
+        JSON.stringify({
+          mode: 'delegate',
+          targets: ['rag_agent'],
+          seq: 11,
+        }),
+      );
+      expect(routed.clientFrames).toHaveLength(2);
+      expect(routed.clientFrames[0].startsWith('id:')).toBe(false);
+      expect(routed.clientFrames[1].startsWith('id: 11\n')).toBe(true);
+
+      const hitl = translateEngineSseFrame(
+        'hitl.interrupted',
+        JSON.stringify({
+          seq: 12,
+          interrupts: [
+            {
+              id: 'int-1',
+              tool: 'delete_task',
+              args: { id: 't1' },
+              internal_secret: 'langgraph-internal-state',
+            },
+          ],
+        }),
+      );
+      expect(hitl.clientFrames).toHaveLength(2);
+      expect(hitl.clientFrames[0].startsWith('id:')).toBe(false);
+      expect(hitl.clientFrames[1].startsWith('id: 12\n')).toBe(true);
+      const parsedHitl = JSON.parse(
+        hitl.clientFrames[0].replace(/^data: /, '').trim(),
+      ) as { interrupts: Array<Record<string, unknown>> };
+      expect('raw' in parsedHitl.interrupts[0]).toBe(false);
+      expect('internal_secret' in parsedHitl.interrupts[0]).toBe(false);
+
+      const finished = translateEngineSseFrame(
+        'run.finished',
+        JSON.stringify({ route: 'direct', seq: 13 }),
+      );
+      expect(finished.clientFrames).toHaveLength(2);
+      expect(finished.clientFrames[0].startsWith('id:')).toBe(false);
+      expect(finished.clientFrames[1].startsWith('id: 13\n')).toBe(true);
+
+      const runErr = translateEngineSseFrame(
+        'run.error',
+        JSON.stringify({
+          seq: 14,
+          error_source: 'tool',
+          message:
+            'Traceback (most recent call last):\n  File "/app/tool.py", line 10\nhttp://10.0.0.5:8000/internal',
+        }),
+      );
+      expect(runErr.clientFrames).toHaveLength(3);
+      const agentDoneFrame = JSON.parse(
+        runErr.clientFrames[0].replace(/^data: /, '').trim(),
+      ) as Record<string, unknown>;
+      const errorFrame = JSON.parse(
+        runErr.clientFrames[1].replace(/^data: /, '').trim(),
+      ) as Record<string, unknown>;
+      expect(agentDoneFrame.errorSource).toBe('tool');
+      expect(agentDoneFrame.error).toBe('AI runtime stream error');
+      expect(errorFrame).toEqual({
+        type: 'error',
+        message: 'AI runtime stream error',
+      });
+      expect(runErr.clientFrames[2].startsWith('id: 14\n')).toBe(true);
+
+      const unknownEvent = translateEngineSseFrame(
+        'custom.unknown',
+        JSON.stringify({ delta: 'should not become text-delta' }),
+      );
+      expect(unknownEvent.clientFrames).toEqual([]);
+      expect(unknownEvent.deltaText).toBeUndefined();
+    });
   });
 
   describe('EngineHttpService', () => {
@@ -541,6 +617,104 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
       );
       expect(writtenHeaders?.['Transfer-Encoding']).toBeUndefined();
       expect(writtenHeaders?.Connection).toBeUndefined();
+    });
+
+    it('resumes backpressured POST SSE stream on client close so onComplete fires without deadlocking', async () => {
+      const mockConfig = fromPartial<ConfigService>({
+        get: jest.fn((key: string) =>
+          key === 'FLUX_AI_URL' ? 'http://127.0.0.1:18420' : 'key-1',
+        ),
+      });
+      const http = new EngineHttpService(mockConfig);
+      const streamService = new EngineStreamService(http);
+
+      let streamCtrl: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const upstreamBody = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          streamCtrl = ctrl;
+          ctrl.enqueue(
+            Buffer.from('event: text.delta\ndata: {"delta":"Chunk1-"}\n\n'),
+          );
+        },
+      });
+      jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValue(new Response(upstreamBody, { status: 200 }));
+
+      const rawRes = createMockRawResponse();
+      // Simulate kernel socket buffer full -> backpressure pauses nodeStream
+      rawRes.write.mockReturnValue(false);
+      const reply = fromPartial<FastifyReply>({
+        hijack: jest.fn(),
+        getHeaders: jest.fn(() => ({})),
+        request: { headers: {} },
+        raw: fromPartial<FastifyReply['raw']>(rawRes),
+      });
+
+      let completedResult: StreamCompletionResult | undefined;
+      const pipePromise = streamService.pipeStream({
+        path: '/chat',
+        body: { messages: [] },
+        reply,
+        options: {
+          onComplete: (res) => {
+            completedResult = res;
+          },
+        },
+      });
+
+      await new Promise((r) => setTimeout(r, 20));
+      // Client disconnects while backpressured (drain event will never arrive)
+      rawRes.emit('close');
+
+      streamCtrl!.enqueue(
+        Buffer.from('event: text.delta\ndata: {"delta":"Chunk2"}\n\n'),
+      );
+      streamCtrl!.enqueue(
+        Buffer.from('event: run.finished\ndata: {"route":"direct"}\n\n'),
+      );
+      streamCtrl!.close();
+
+      await pipePromise;
+      expect(completedResult?.content).toBe('Chunk1-Chunk2');
+    });
+
+    it('sanitizes upstream connection errors before emitting SSE error frame', async () => {
+      const mockConfig = fromPartial<ConfigService>({
+        get: jest.fn((key: string) =>
+          key === 'FLUX_AI_URL' ? 'http://127.0.0.1:18420' : 'key-1',
+        ),
+      });
+      const http = new EngineHttpService(mockConfig);
+      const streamService = new EngineStreamService(http);
+
+      jest
+        .spyOn(global, 'fetch')
+        .mockRejectedValue(
+          new Error('connect ECONNREFUSED 10.0.1.9:18420 at http://10.0.1.9:18420/chat'),
+        );
+
+      const rawRes = createMockRawResponse();
+      const reply = fromPartial<FastifyReply>({
+        hijack: jest.fn(),
+        getHeaders: jest.fn(() => ({})),
+        request: { headers: {} },
+        raw: fromPartial<FastifyReply['raw']>(rawRes),
+      });
+
+      await streamService.pipeStream({
+        path: '/chat',
+        body: { messages: [] },
+        reply,
+      });
+
+      const errorCall = rawRes.write.mock.calls.find(([chunk]) =>
+        chunk.includes('"type":"error"'),
+      );
+      expect(errorCall).toBeDefined();
+      expect(errorCall?.[0]).not.toContain('10.0.1.9');
+      expect(errorCall?.[0]).not.toContain('ECONNREFUSED');
+      expect(errorCall?.[0]).toContain('temporarily unavailable');
     });
   });
 });

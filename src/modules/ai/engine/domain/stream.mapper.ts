@@ -15,12 +15,14 @@ import {
   parseJsonObject,
   parseSpillMeta,
   parseStopReason,
+  sanitizeClientErrorMessage,
 } from './payload.normalizer';
 
 export {
   mapArtifactsToWidgets,
   mapCitationToSourceItem,
   normalizeRawCitations,
+  sanitizeClientErrorMessage,
 };
 
 interface RawSseEvent {
@@ -29,8 +31,7 @@ interface RawSseEvent {
 }
 
 export function encodeSseEvent(event: FluxClientSseEvent): string {
-  const seq = 'seq' in event && typeof event.seq === 'number' ? event.seq : undefined;
-  const idPrefix = seq !== undefined ? `id: ${seq}\n` : '';
+  const idPrefix = typeof event.seq === 'number' ? `id: ${event.seq}\n` : '';
   return `${idPrefix}data: ${JSON.stringify(event)}\n\n`;
 }
 
@@ -107,15 +108,16 @@ export function translateEngineSseFrame(
       const targets = asStringArray(payload?.targets);
       const mode = typeof payload?.mode === 'string' ? payload.mode : 'direct';
       const routeLabel = targets.join(',');
+      const hasHandoff = targets.length > 0;
       const frames = [
         encodeSseEvent({
           type: 'meta',
           agent: routeLabel || mode,
           intent: mode,
-          ...seqField,
+          ...(!hasHandoff ? seqField : {}),
         }),
       ];
-      if (targets.length > 0) {
+      if (hasHandoff) {
         frames.push(
           encodeSseEvent({
             type: 'agent-handoff',
@@ -341,7 +343,6 @@ export function translateEngineSseFrame(
             type: 'hitl-interrupt',
             interruptId,
             interrupts,
-            ...seqField,
           }),
           encodeSseEvent({ type: 'done', ...seqField }),
         ],
@@ -364,7 +365,6 @@ export function translateEngineSseFrame(
             agent: route,
             sources,
             ...(widgets.length > 0 ? { widgets } : {}),
-            ...seqField,
           }),
           encodeSseEvent({ type: 'done', ...seqField }),
         ],
@@ -384,7 +384,7 @@ export function translateEngineSseFrame(
           ...(widgets.length > 0
             ? [encodeSseEvent({ type: 'meta', widgets })]
             : []),
-          encodeSseEvent({ type: 'done' }),
+          encodeSseEvent({ type: 'done', ...seqField }),
         ],
         ...(rawArtifacts ? { artifacts: rawArtifacts } : {}),
         ...(widgets.length > 0 ? { widgets } : {}),
@@ -394,38 +394,35 @@ export function translateEngineSseFrame(
     }
 
     case 'run.error': {
-      const errorMessage =
+      const rawError =
         typeof payload?.message === 'string'
           ? payload.message
           : typeof payload?.error === 'string'
             ? payload.error
-            : 'AI runtime stream error';
+            : '';
+      const errorMessage = sanitizeClientErrorMessage(
+        rawError,
+        'AI runtime stream error',
+      );
+      const errorSource = parseErrorSource(payload?.error_source);
+      const stopReason = parseStopReason(payload?.stop_reason, true);
       return {
         clientFrames: [
           encodeSseEvent({
             type: 'agent-done',
             status: 'error',
-            stopReason: 'error',
-            errorSource: 'upstream_llm',
+            stopReason,
+            ...(errorSource ? { errorSource } : {}),
             error: errorMessage,
           }),
           encodeSseEvent({ type: 'error', message: errorMessage }),
-          encodeSseEvent({ type: 'done' }),
+          encodeSseEvent({ type: 'done', ...seqField }),
         ],
         finished: true,
       };
     }
 
-    default: {
-      if (payload && typeof payload.delta === 'string') {
-        return {
-          clientFrames: [
-            encodeSseEvent({ type: 'text-delta', delta: payload.delta }),
-          ],
-          deltaText: payload.delta,
-        };
-      }
+    default:
       return { clientFrames: [] };
-    }
   }
 }

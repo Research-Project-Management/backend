@@ -259,14 +259,10 @@ export class ChatService {
       attachedSources: dto.context?.attached_sources,
     });
     const enrichedSources = turnAccess.enrichedSources;
-
-    const scopedDocSet = new Set<string>(turnAccess.resolvedDocumentIds);
-    for (const source of enrichedSources) {
-      if (source.source_id) {
-        scopedDocSet.add(source.source_id);
-      }
-    }
-    const scopedDocumentIds = Array.from(scopedDocSet);
+    const scopedDocumentIds = this.mergeScopedDocumentIds(
+      turnAccess.resolvedDocumentIds,
+      enrichedSources,
+    );
 
     let chatId = '';
     let title = '';
@@ -352,25 +348,36 @@ export class ChatService {
       documentIds: dto.documentIds ?? [],
       attachedSources: dto.context?.attached_sources,
     });
-    const scopedDocSet = new Set<string>(turnAccess.resolvedDocumentIds);
-    for (const source of turnAccess.enrichedSources) {
-      if (source.source_id) {
-        scopedDocSet.add(source.source_id);
-      }
-    }
+    const scopedDocumentIds = this.mergeScopedDocumentIds(
+      turnAccess.resolvedDocumentIds,
+      turnAccess.enrichedSources,
+    );
     return buildEngineChatRequest({
       userId,
       spaceId: turnAccess.spaceId,
       projectId: turnAccess.projectId,
       chatId,
       pageId: turnAccess.canonicalPageId ?? dto.pageId,
-      documentIds: Array.from(scopedDocSet),
+      documentIds: scopedDocumentIds,
       enrichedSources: turnAccess.enrichedSources,
       dto,
       delegationToken,
       llmOverride: turnAccess.llmOverride,
       userProfile: turnAccess.userProfile,
     });
+  }
+
+  private mergeScopedDocumentIds(
+    resolvedDocumentIds: string[],
+    enrichedSources: Array<{ source_id?: string | null }>,
+  ): string[] {
+    const scopedDocSet = new Set<string>(resolvedDocumentIds);
+    for (const source of enrichedSources) {
+      if (source.source_id) {
+        scopedDocSet.add(source.source_id);
+      }
+    }
+    return Array.from(scopedDocSet);
   }
 
   async prepareResumeTurn(

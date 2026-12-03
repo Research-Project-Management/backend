@@ -393,7 +393,6 @@ export interface FrontendHitlInterrupt {
   questions?: ClarificationQuestionDto[];
   plan?: string;
   allowedDecisions: Array<'approve' | 'reject' | 'edit'>;
-  raw?: unknown;
 }
 
 export type AgentStopReason =
@@ -416,7 +415,7 @@ export interface ToolSpillMeta {
   omittedChars: number;
 }
 
-export type FluxClientSseEvent =
+type FluxClientSseEventPayload =
   | {
       type: 'meta';
       chatId?: string;
@@ -430,31 +429,26 @@ export type FluxClientSseEvent =
       type: 'block-start';
       index: number;
       blockType: 'text' | 'reasoning';
-      seq?: number;
     }
   | {
       type: 'block-end';
       index: number;
       blockType: 'text' | 'reasoning';
       text?: string;
-      seq?: number;
     }
   | {
       type: 'text-delta';
       delta: string;
       index?: number;
-      seq?: number;
     }
   | {
       type: 'reasoning-delta';
       delta: string;
       index?: number;
-      seq?: number;
     }
   | {
       type: 'todo-update';
       todos: TodoItemDto[];
-      seq?: number;
     }
   | {
       type: 'agent-handoff';
@@ -479,7 +473,6 @@ export type FluxClientSseEvent =
       callId?: string;
       agent?: string;
       input?: Record<string, unknown>;
-      seq?: number;
     }
   | {
       type: 'tool-end';
@@ -494,7 +487,6 @@ export type FluxClientSseEvent =
       count?: number;
       action?: string;
       widgets?: FrontendResponseWidget[];
-      seq?: number;
     }
   | {
       type: 'hitl-interrupt';
@@ -514,6 +506,10 @@ export type FluxClientSseEvent =
   | {
       type: 'done';
     };
+
+export type FluxClientSseEvent = FluxClientSseEventPayload & {
+  seq?: number;
+};
 
 export interface TranslatedSseFrame {
   clientFrames: string[];

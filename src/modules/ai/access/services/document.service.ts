@@ -208,18 +208,28 @@ export class DocumentAccessService {
       knownFileRagIds,
     );
 
-    const resolvedDocumentIds = documentIds.map((id) => {
+    const resolvedDocumentIds: string[] = [];
+    for (const id of documentIds) {
       const trimmed = readTrimmedString(id);
-      const itemInfo =
-        itemInfoMap.get(id) ?? (trimmed ? itemInfoMap.get(trimmed) : undefined);
-      return (
-        docMap.get(id) ??
-        (trimmed ? docMap.get(trimmed) : undefined) ??
-        itemInfo?.ragDocId ??
-        itemInfo?.fileId ??
-        id
-      );
-    });
+      if (!trimmed) continue;
+
+      const ragFromFile = docMap.get(id) ?? docMap.get(trimmed);
+      if (ragFromFile) {
+        resolvedDocumentIds.push(ragFromFile);
+        continue;
+      }
+
+      if (foundFileIds.has(id) || foundFileIds.has(trimmed)) {
+        resolvedDocumentIds.push(foundFileIds.has(id) ? id : trimmed);
+        continue;
+      }
+
+      const itemInfo = itemInfoMap.get(id) ?? itemInfoMap.get(trimmed);
+      const resolvedItemDocId = itemInfo?.ragDocId ?? itemInfo?.fileId;
+      if (resolvedItemDocId) {
+        resolvedDocumentIds.push(resolvedItemDocId);
+      }
+    }
 
     const enrichedSources = this.buildEnrichedSources(
       rawList,

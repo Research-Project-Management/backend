@@ -23,6 +23,8 @@ import {
 } from '@/modules/ai/chat/domain/context.mapper';
 import { ChatController } from '@/modules/ai/chat/controllers/chat.controller';
 import { SessionController } from '@/modules/ai/chat/controllers/session.controller';
+import { WorkspaceController } from '@/modules/ai/chat/controllers/workspace.controller';
+import { isGenericChatTitle } from '@/modules/ai/chat/domain/title.domain';
 import { AppendMessagesDto } from '@/modules/ai/chat/dto/session.dto';
 import { ChatService } from '@/modules/ai/chat/services/chat.service';
 import { PaperChatService } from '@/modules/ai/chat/services/paper.service';
@@ -1057,6 +1059,9 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       expect(isSafeByokBaseUrl('http://host.docker.internal:8000/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://flux-ai:18420/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://service.internal/v1')).toBe(false);
+      expect(isSafeByokBaseUrl('http://[0:0:0:0:0:ffff:127.0.0.1]:8080/v1')).toBe(false);
+      expect(isSafeByokBaseUrl('http://[0:0:0:0:0:ffff:7f00:1]/v1')).toBe(false);
+      expect(isSafeByokBaseUrl('http://[::ffff:169.254.169.254]/latest')).toBe(false);
 
       const blockedSsrfReq = buildEngineChatRequest({
         userId: mockUserId,
@@ -1089,7 +1094,7 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
         { userId: mockUserId, spaceId: mockUserId, isPersonalScope: true },
       );
       expect(resolved.enrichedSources).toEqual([]);
-      expect(resolved.resolvedDocumentIds).not.toContain('rag-victim-secret');
+      expect(resolved.resolvedDocumentIds).toEqual([]);
 
       // Personal chatId cannot be reused in a project space
       mockPrisma.space.findFirst.mockResolvedValueOnce({
@@ -1290,6 +1295,42 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
 
       expect(mockPrisma.aiMessage.createMany).not.toHaveBeenCalled();
       expect(mockEngine.chatStream).not.toHaveBeenCalled();
+    });
+
+    it('rejects unsafe MCP server URLs, fails closed in AiFacade.authorizeScope, and recognizes Vietnamese generic title', async () => {
+      const workspaceController = new WorkspaceController(
+        new SpaceAccessService(
+          new AccessRepository(fromPartial<PrismaService>(mockPrisma)),
+        ),
+        chatService,
+        mockEngine,
+      );
+
+      await expect(
+        workspaceController.upsertMcpServer(mockUserId, 'local-mcp', {
+          url: 'http://[0:0:0:0:0:ffff:127.0.0.1]:8080/mcp',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        workspaceController.upsertMcpServer(mockUserId, 'meta-mcp', {
+          url: 'http://169.254.169.254/latest/meta-data',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        aiFacade.authorizeScope({ userId: '', spaceId: mockUserId }),
+      ).rejects.toThrow(ForbiddenException);
+
+      const facadeWithoutAccess = new AiFacade(mockEngine);
+      await expect(
+        facadeWithoutAccess.authorizeScope({
+          userId: mockUserId,
+          spaceId: mockUserId,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(isGenericChatTitle('Cuộc trò chuyện mới')).toBe(true);
     });
   });
 });
