@@ -54,13 +54,12 @@ export class PageQueryService {
     pageId: string,
     authorizedProjectId?: string | { id: string } | null,
   ) {
-    try {
-      const targetProjectId = resolveActiveProjectId(authorizedProjectId);
-      const record = await findPageRecordWithNode(
-        this.prisma,
-        pageId,
-        targetProjectId,
-      );
+    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+    const record = await findPageRecordWithNode(
+      this.prisma,
+      pageId,
+      targetProjectId,
+    );
 
       if (!record || isRecordDeleted(record)) {
         throw new NotFoundException({
@@ -91,10 +90,6 @@ export class PageQueryService {
       }
 
       return await formatPageByIdResponse(this.docstoreService, record);
-    } catch (err) {
-      if (err instanceof NotFoundException) throw err;
-      throw new NotFoundException(`Document ${pageId} not found`);
-    }
   }
 
   public async getProjectPages(
@@ -327,25 +322,20 @@ export class PageQueryService {
     authorizedProjectId?: string | { id: string } | null,
     options?: { includeContent?: boolean },
   ) {
-    try {
-      if (!isUuid(pageId)) return { files: [] };
-      const targetProjectId = resolveActiveProjectId(authorizedProjectId);
-      const resolvedProjectId =
-        targetProjectId ??
-        (await resolveProjectIdByEntityId(this.prisma, pageId));
-      if (resolvedProjectId) {
-        await this.liveCollab.flushDocs(resolvedProjectId, []).catch(() => []);
-      }
-      return await resolvePageFilesList(
-        this.prisma,
-        this.docstoreService,
-        pageId,
-        targetProjectId,
-        options,
-      );
-    } catch (err) {
-      if (err instanceof NotFoundException) throw err;
-      return { files: [] };
+    if (!isUuid(pageId)) return { files: [] };
+    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+    const resolvedProjectId =
+      targetProjectId ??
+      (await resolveProjectIdByEntityId(this.prisma, pageId));
+    if (resolvedProjectId) {
+      await this.liveCollab.flushDocs(resolvedProjectId, []).catch(() => []);
     }
+    return await resolvePageFilesList(
+      this.prisma,
+      this.docstoreService,
+      pageId,
+      targetProjectId,
+      options,
+    );
   }
 }

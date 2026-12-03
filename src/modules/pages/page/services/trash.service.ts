@@ -49,10 +49,9 @@ export class PageTrashService {
     authorizedProjectId?: string | { id: string } | null,
   ) {
     if (!isUuid(pageId)) {
-      return { success: true };
+      throw new BadRequestException('Invalid page ID');
     }
-    try {
-      const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
       const pageRow = this.prisma.page?.findUnique
         ? await Promise.resolve(
             this.prisma.page.findUnique({
@@ -124,10 +123,15 @@ export class PageTrashService {
         const deletedFileIds = (activeFiles || []).map((f) => f.id);
         const deletedAt = new Date();
 
-        if (canUseBulkSql) {
-          const scopedSpaceId = aggregateSpaceId || null;
-          await Promise.all([
-            this.prisma.$executeRaw`
+        const runSoftDelete = async (
+          tx: Pick<
+            PrismaService,
+            '$executeRaw' | 'page' | 'pageDoc' | 'pageFile'
+          >,
+        ) => {
+          if (canUseBulkSql) {
+            const scopedSpaceId = aggregateSpaceId || null;
+            await tx.$executeRaw`
               UPDATE page_docs d
               SET last_known_path = CASE WHEN LENGTH(n.path) > 1 THEN SUBSTRING(n.path FROM 2) ELSE d.last_known_path END,
                   deleted_at = COALESCE(d.deleted_at, ${deletedAt}),
@@ -136,8 +140,8 @@ export class PageTrashService {
               WHERE n.doc_id = d.id
                 AND n.page_id = ${pageRow.id}::uuid
                 AND (${scopedSpaceId}::uuid IS NULL OR d.space_id = ${scopedSpaceId}::uuid)
-            `,
-            this.prisma.$executeRaw`
+            `;
+            await tx.$executeRaw`
               UPDATE page_files f
               SET last_known_path = CASE WHEN LENGTH(n.path) > 1 THEN SUBSTRING(n.path FROM 2) ELSE f.last_known_path END,
                   deleted_at = COALESCE(f.deleted_at, ${deletedAt}),
@@ -146,65 +150,67 @@ export class PageTrashService {
               WHERE n.file_id = f.id
                 AND n.page_id = ${pageRow.id}::uuid
                 AND (${scopedSpaceId}::uuid IS NULL OR f.space_id = ${scopedSpaceId}::uuid)
-            `,
-          ]);
-        } else {
-          const pathSyncOps: Promise<unknown>[] = [];
-          for (const n of pageNodes || []) {
-            const relPath = NodePathVo.toRelative(n.path || '');
-            if (!relPath) continue;
-            if (n.docId && this.prisma.pageDoc?.updateMany) {
-              pathSyncOps.push(
-                Promise.resolve(
-                  this.prisma.pageDoc.updateMany({
-                    where: { id: n.docId, spaceId: aggregateSpaceId },
-                    data: { lastKnownPath: relPath },
-                  }),
-                ).catch(() => null),
-              );
-            } else if (n.fileId && this.prisma.pageFile?.updateMany) {
-              pathSyncOps.push(
-                Promise.resolve(
-                  this.prisma.pageFile.updateMany({
-                    where: { id: n.fileId, spaceId: aggregateSpaceId },
-                    data: { lastKnownPath: relPath },
-                  }),
-                ).catch(() => null),
-              );
+            `;
+          } else {
+            const pathSyncOps: Promise<unknown>[] = [];
+            for (const n of pageNodes || []) {
+              const relPath = NodePathVo.toRelative(n.path || '');
+              if (!relPath) continue;
+              if (n.docId && tx.pageDoc?.updateMany) {
+                pathSyncOps.push(
+                  Promise.resolve(
+                    tx.pageDoc.updateMany({
+                      where: { id: n.docId, spaceId: aggregateSpaceId },
+                      data: { lastKnownPath: relPath },
+                    }),
+                  ),
+                );
+              } else if (n.fileId && tx.pageFile?.updateMany) {
+                pathSyncOps.push(
+                  Promise.resolve(
+                    tx.pageFile.updateMany({
+                      where: { id: n.fileId, spaceId: aggregateSpaceId },
+                      data: { lastKnownPath: relPath },
+                    }),
+                  ),
+                );
+              }
             }
+            if (pathSyncOps.length > 0) await Promise.all(pathSyncOps);
           }
-          if (pathSyncOps.length > 0) await Promise.all(pathSyncOps);
-        }
 
-        await Promise.all([
-          this.prisma.page.updateMany({
+          await tx.page.updateMany({
             where: {
               id: pageRow.id,
               ...(aggregateSpaceId ? { spaceId: aggregateSpaceId } : {}),
             },
             data: { deletedAt },
-          }),
-          this.prisma.pageDoc
-            .updateMany({
+          });
+          await tx.pageDoc.updateMany({
+            where: {
+              pageId: pageRow.id,
+              ...(aggregateSpaceId ? { spaceId: aggregateSpaceId } : {}),
+              deletedAt: null,
+            },
+            data: { deletedAt },
+          });
+          if (tx.pageFile?.updateMany) {
+            await tx.pageFile.updateMany({
               where: {
                 pageId: pageRow.id,
                 ...(aggregateSpaceId ? { spaceId: aggregateSpaceId } : {}),
                 deletedAt: null,
               },
               data: { deletedAt },
-            })
-            .catch(() => null),
-          this.prisma.pageFile
-            ?.updateMany?.({
-              where: {
-                pageId: pageRow.id,
-                ...(aggregateSpaceId ? { spaceId: aggregateSpaceId } : {}),
-                deletedAt: null,
-              },
-              data: { deletedAt },
-            })
-            .catch(() => null),
-        ]);
+            });
+          }
+        };
+
+        if (typeof this.prisma.$transaction === 'function') {
+          await this.prisma.$transaction(async (tx) => runSoftDelete(tx));
+        } else {
+          await runSoftDelete(this.prisma);
+        }
 
         if (aggregateSpaceId && deletedDocIds.length > 0) {
           await this.domainEventBus.publish({
@@ -319,10 +325,6 @@ export class PageTrashService {
           change: { action: 'delete', node: { id: pageId, docId: doc.id } },
         });
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`Soft-delete fallback for target ${pageId}: ${msg}`);
-    }
     return { success: true };
   }
 

@@ -401,39 +401,42 @@ export function collectExactIdentifierClusters(params: {
     getIdFn: (it: DuplicateCandidateItem) => string | null | undefined,
     matchReason: 'EXACT_DOI' | 'EXACT_ARXIV' | 'EXACT_PMID' | 'EXACT_ISBN',
   ) => {
-    // Absorb ungrouped items matching an existing Tier 0/Tier 1 cluster's exact identifier (transitive equivalence)
+    // Absorb ungrouped items matching an existing Tier 0/Tier 1 cluster's exact identifier in O(C + N)
+    const clustersByIdent = new Map<string, RawDuplicateCluster[]>();
     for (const rc of rawClusters) {
-      const clusterIds = new Set<string>();
+      const seen = new Set<string>();
       for (const member of rc.rawGroup) {
-        const cleanMemberId = String(getIdFn(member) || '')
-          .toLowerCase()
-          .trim();
-        if (cleanMemberId) clusterIds.add(cleanMemberId);
+        const cleanMemberId = String(getIdFn(member) || '').toLowerCase().trim();
+        if (!cleanMemberId || seen.has(cleanMemberId)) continue;
+        seen.add(cleanMemberId);
+        const list = clustersByIdent.get(cleanMemberId);
+        if (list) list.push(rc);
+        else clustersByIdent.set(cleanMemberId, [rc]);
       }
-      if (clusterIds.size === 0) continue;
+    }
 
-      let absorbed = false;
+    if (clustersByIdent.size > 0) {
+      const modified = new Set<RawDuplicateCluster>();
       for (const item of items) {
         if (groupedItemIds.has(item.id)) continue;
-        const cleanItemId = String(getIdFn(item) || '')
-          .toLowerCase()
-          .trim();
-        if (!cleanItemId || !clusterIds.has(cleanItemId)) continue;
-        if (
-          rc.rawGroup.every(
+        const cleanItemId = String(getIdFn(item) || '').toLowerCase().trim();
+        const candidateClusters = cleanItemId ? clustersByIdent.get(cleanItemId) : undefined;
+        if (!candidateClusters) continue;
+        for (const rc of candidateClusters) {
+          const isCompatible = rc.rawGroup.every(
             (existing) =>
               (!isDismissedPair || !isDismissedPair(item, existing)) &&
               areCompatibleIdentifierDuplicates(item, existing, idType),
-          )
-        ) {
-          rc.rawGroup.push(item);
-          groupedItemIds.add(item.id);
-          absorbed = true;
+          );
+          if (isCompatible) {
+            rc.rawGroup.push(item);
+            groupedItemIds.add(item.id);
+            modified.add(rc);
+            break;
+          }
         }
       }
-      if (absorbed) {
-        rc.recommendedMasterId = computeRecommendedMasterId(rc.rawGroup);
-      }
+      for (const rc of modified) rc.recommendedMasterId = computeRecommendedMasterId(rc.rawGroup);
     }
 
     const map = new Map<string, DuplicateCandidateItem[]>();

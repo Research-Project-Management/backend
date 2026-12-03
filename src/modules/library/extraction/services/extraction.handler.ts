@@ -147,9 +147,12 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       lockToken = await this.lockService.acquireLock(lockKey, 120000); // 2 min distributed lease
       if (!lockToken) {
         this.logger.debug(
-          `[AttachmentExtraction] Attachment ${attachmentId} is already locked by another worker. Skipping redundant extraction.`,
+          `[AttachmentExtraction] Attachment ${attachmentId} is already locked by another worker; deferring event ${event.id} for retry.`,
         );
-        return;
+        throw new ExtractionProcessException(
+          `Extraction lock contended for attachment ${attachmentId}; retrying later`,
+          { eventId: event.id, attachmentId },
+        );
       }
     }
 

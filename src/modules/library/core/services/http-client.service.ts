@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { ResilienceRegistryService } from '@/modules/library/core/resilience/resilience-registry.service';
 import {
   LibraryConfigService,
@@ -224,6 +229,12 @@ export class HttpClient {
       };
     } catch (err: unknown) {
       clearTimeout(timeoutId);
+      if (
+        err instanceof ForbiddenException ||
+        err instanceof BadRequestException
+      ) {
+        throw err;
+      }
       const errMsg = err instanceof Error ? err.message : String(err);
       throw new ExternalProviderException(
         `HTTP fetch failed for URL ${url}: ${errMsg}`,

@@ -398,26 +398,29 @@ export function normalizeIssn(issn?: string | null): string | undefined {
   return undefined;
 }
 
+const IDENTIFIER_NORMALIZERS: Record<
+  IdentifierScheme,
+  (val: string | number) => string | undefined
+> = {
+  doi: (v) => normalizeDoi(String(v)),
+  arxiv: (v) => normalizeArxivId(String(v)),
+  pmid: (v) => normalizePmid(v),
+  pmcid: (v) => normalizePmcid(String(v)),
+  isbn: (v) => normalizeIsbn(String(v)),
+  issn: (v) => normalizeIssn(String(v)),
+  url: (v) => String(v).trim() || undefined,
+  urn: (v) => String(v).trim() || undefined,
+  uri: (v) => String(v).trim() || undefined,
+  custom: (v) => String(v).trim() || undefined,
+};
+
 export function formatCanonicalId(
   scheme: IdentifierScheme,
   value?: string | number | null,
 ): string | undefined {
   if (!value) return undefined;
-  const strVal = typeof value === 'number' ? String(value) : value;
-  const normalizers: Record<IdentifierScheme, string | undefined> = {
-    doi: normalizeDoi(strVal),
-    arxiv: normalizeArxivId(strVal),
-    pmid: normalizePmid(value),
-    pmcid: normalizePmcid(strVal),
-    isbn: normalizeIsbn(strVal),
-    issn: normalizeIssn(strVal),
-    url: strVal?.trim() || undefined,
-    urn: strVal?.trim() || undefined,
-    uri: strVal?.trim() || undefined,
-    custom: strVal?.trim() || undefined,
-  };
-
-  const normalized = normalizers[scheme];
+  const normalizer = IDENTIFIER_NORMALIZERS[scheme];
+  const normalized = normalizer ? normalizer(value) : undefined;
   return normalized ? `${scheme}:${normalized}` : undefined;
 }
 
@@ -428,13 +431,14 @@ export function formatCanonicalId(
 export function deriveDoiFromPublisherUrl(rawUrl?: string | null): string {
   if (!rawUrl) return '';
   let parsed: URL;
+  let path: string;
   try {
     parsed = new URL(rawUrl.trim());
+    path = decodeURIComponent(parsed.pathname);
   } catch {
     return '';
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-  const path = decodeURIComponent(parsed.pathname);
 
   // doi.org / dx.doi.org
   if (host === 'doi.org' || host === 'dx.doi.org') {

@@ -374,18 +374,18 @@ export class IdentifyStage implements IWorkflowStage<
         );
       }
     } else if (payload.externalObjectId) {
-      const idCandidate =
-        this.buildIdentifierCandidate('DOI', payload.externalObjectId) ||
-        this.createCandidate({
-          sourceKind: 'RECORD',
-          sourceName: 'ZoteroConnector',
-          sourceRecordId: payload.externalObjectId,
-          rawMetadata: {
-            title: `Zotero Item (${payload.externalObjectId})`,
-            citationKey: payload.externalObjectId,
-          },
-          confidenceScore: 0.85,
-        });
+      const idCandidate = this.doiParser.isValid(payload.externalObjectId)
+        ? this.buildIdentifierCandidate('DOI', payload.externalObjectId)
+        : this.createCandidate({
+            sourceKind: 'RECORD',
+            sourceName: 'ZoteroConnector',
+            sourceRecordId: payload.externalObjectId,
+            rawMetadata: {
+              title: `Zotero Item (${payload.externalObjectId})`,
+              citationKey: payload.externalObjectId,
+            },
+            confidenceScore: 0.85,
+          });
       if (idCandidate) candidates.push(idCandidate);
     }
     return candidates;

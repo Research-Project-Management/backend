@@ -128,7 +128,9 @@ export function mergeScrollPosition(
 
     return merged;
   }
-  return incomingScroll as Record<string, unknown>;
+  return existingScroll && typeof existingScroll === 'object'
+    ? (existingScroll as Record<string, unknown> | unknown[])
+    : null;
 }
 
 export function toStateResponse(

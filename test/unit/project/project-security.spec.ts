@@ -143,7 +143,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         ),
       ).rejects.toThrow(BadRequestException);
 
-      // Unknown user email -> 404
+      // Unknown user email -> allowed (invite by email token)
       mockRepo.findUserByEmail.mockResolvedValueOnce(null);
       await expect(
         invitationService.createInvitation(
@@ -151,7 +151,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
           { email: 'outsider@gmail.com', role: Role.contributor },
           'inviter-uuid',
         ),
-      ).rejects.toThrow(NotFoundException);
+      ).resolves.toMatchObject({ message: 'Invitation created' });
 
       // Already a member -> 400
       mockRepo.findMember.mockResolvedValueOnce(

@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsObject,
@@ -83,8 +84,18 @@ export class FormatBatchCitationDto {
   styleId?: CitationStyleId;
 }
 
+const ALLOWED_EXPORT_FORMATS = [
+  'bibtex',
+  'ris',
+  'csl_json',
+  'csl-json',
+  'csv',
+  'markdown',
+] as const;
+
 export class ExportLibraryDto {
   @IsString()
+  @IsIn(ALLOWED_EXPORT_FORMATS)
   format!: ExportFormatType;
 
   @IsOptional()
@@ -133,5 +144,6 @@ export class ExportByKeysDto {
   @ApiPropertyOptional({ description: 'Export format', example: 'bibtex' })
   @IsOptional()
   @IsString()
+  @IsIn(ALLOWED_EXPORT_FORMATS)
   format?: ExportFormatType;
 }

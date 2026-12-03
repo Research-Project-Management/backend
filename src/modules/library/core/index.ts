@@ -5,6 +5,7 @@ export * from './config/library.config';
 
 // Ports
 export * from './ports/catalog.port';
+export * from './ports/catalog-role.ports';
 
 // Errors
 export * from './errors/domain.exception';
@@ -32,6 +33,7 @@ export * from './domain/tag-taxonomy.lexicon';
 export * from './domain/regex.domain';
 export * from './domain/renamer.domain';
 export * from './domain/field-harmonizer.domain';
+export * from './domain/provider-authority.policy';
 export * from './domain/reconciler.domain';
 export * from './specifications/metadata-coalesce.policy';
 export * from './domain/item-provenance.domain';

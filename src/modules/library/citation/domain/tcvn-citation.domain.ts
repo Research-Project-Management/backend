@@ -218,7 +218,6 @@ export class TcvnCitationFormatterService {
     const pageWord = 'tr.';
     const inWord = 'Trong:';
     const confPrefix = 'Kỷ yếu ';
-    const thesisDefault = isVn ? 'Luận án tiến sĩ' : 'Ph.D. dissertation';
     const accessPrefix = ', truy cập ngày ';
     const atPrefix = ', tại ';
 
@@ -303,29 +302,29 @@ export class TcvnCitationFormatterService {
       const tailParts = [publisher, place, page, doi]
         .filter(Boolean)
         .join(', ');
-      const defaultContainer = isVn ? 'Sách chuyên khảo' : 'Monograph';
-      const inContainer = journal
-        ? `${inWord} ${journal}`
-        : `${inWord} ${defaultContainer}`;
+      const inContainer = journal ? `, ${inWord} ${journal}` : '';
       const inContainerHtml = journal
-        ? `${inWord} <i>${escapeCitationHtml(journal)}</i>`
-        : `${inWord} <i>${escapeCitationHtml(defaultContainer)}</i>`;
-      details = `"${title}", ${inContainer}${tailParts ? `, ${tailParts}` : ''}.`;
-      detailsHtml = `"${escapeCitationHtml(title)}", ${inContainerHtml}${tailParts ? `, ${escapeCitationHtml(tailParts)}` : ''}.`;
+        ? `, ${inWord} <i>${escapeCitationHtml(journal)}</i>`
+        : '';
+      details = `"${title}"${inContainer}${tailParts ? `, ${tailParts}` : ''}.`;
+      detailsHtml = `"${escapeCitationHtml(title)}"${inContainerHtml}${tailParts ? `, ${escapeCitationHtml(tailParts)}` : ''}.`;
     } else if (type === 'book') {
       const pubParts = [publisher, place, page, doi].filter(Boolean).join(', ');
       details = `${title}${pubParts ? `, ${pubParts}` : ''}.`;
       detailsHtml = `<i>${escapeCitationHtml(title)}</i>${pubParts ? `, ${escapeCitationHtml(pubParts)}` : ''}.`;
     } else if (type === 'paper-conference') {
       const confTail = [place, publisher, page, doi].filter(Boolean).join(', ');
-      const defaultConf = isVn ? 'Hội nghị Khoa học' : 'Scientific Conference';
-      details = `"${title}", ${confPrefix}${journal || defaultConf}${confTail ? `, ${confTail}` : ''}.`;
-      detailsHtml = `"${escapeCitationHtml(title)}", <i>${escapeCitationHtml(confPrefix)}${escapeCitationHtml(journal || defaultConf)}</i>${confTail ? `, ${escapeCitationHtml(confTail)}` : ''}.`;
+      const confVenue = journal ? `, ${confPrefix}${journal}` : '';
+      const confVenueHtml = journal
+        ? `, <i>${escapeCitationHtml(confPrefix)}${escapeCitationHtml(journal)}</i>`
+        : '';
+      details = `"${title}"${confVenue}${confTail ? `, ${confTail}` : ''}.`;
+      detailsHtml = `"${escapeCitationHtml(title)}"${confVenueHtml}${confTail ? `, ${escapeCitationHtml(confTail)}` : ''}.`;
     } else if (type === 'thesis') {
-      const genre = cslItem.genre || thesisDefault;
-      const thesisTail = [publisher, place].filter(Boolean).join(', ');
-      details = `${title}, ${genre}${thesisTail ? `, ${thesisTail}` : ''}.`;
-      detailsHtml = `<i>${escapeCitationHtml(title)}</i>, ${escapeCitationHtml(genre)}${thesisTail ? `, ${escapeCitationHtml(thesisTail)}` : ''}.`;
+      const genre = cslItem.genre || '';
+      const thesisTail = [genre, publisher, place].filter(Boolean).join(', ');
+      details = `${title}${thesisTail ? `, ${thesisTail}` : ''}.`;
+      detailsHtml = `<i>${escapeCitationHtml(title)}</i>${thesisTail ? `, ${escapeCitationHtml(thesisTail)}` : ''}.`;
     } else {
       const accessClause = accessedDateStr
         ? `${accessPrefix}${accessedDateStr}`

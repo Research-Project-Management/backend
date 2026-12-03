@@ -468,27 +468,29 @@ export class PageContentService {
     pdfThumbnail: string = '',
     authorizedProjectId?: string | { id: string } | null,
   ) {
-    if (isUuid(pageId)) {
-      await (async () => {
-        const targetSpaceId = resolveActiveProjectId(authorizedProjectId);
-        const directPage = targetSpaceId
-          ? await this.pageRepo.findActivePageInSpace(targetSpaceId, pageId)
-          : null;
-        let canonicalPageId = directPage?.id;
-        if (!canonicalPageId) {
-          const record = targetSpaceId
-            ? await this.pageScopeRepo.findDocInProject(targetSpaceId, pageId)
-            : await this.prisma.pageDoc.findUnique({
-                where: { id: pageId },
-                select: { id: true, pageId: true, spaceId: true },
-              });
-          canonicalPageId = record?.pageId || pageId;
-        }
-        await this.pageRepo
-          .updatePageThumbnail(canonicalPageId, pdfThumbnail, targetSpaceId)
-          .catch(() => null);
-      })().catch(() => null);
+    if (!isUuid(pageId)) {
+      throw new BadRequestException('Invalid page ID');
     }
+
+    const targetSpaceId = resolveActiveProjectId(authorizedProjectId);
+    const directPage = targetSpaceId
+      ? await this.pageRepo.findActivePageInSpace(targetSpaceId, pageId)
+      : null;
+    let canonicalPageId = directPage?.id;
+    if (!canonicalPageId) {
+      const record = targetSpaceId
+        ? await this.pageScopeRepo.findDocInProject(targetSpaceId, pageId)
+        : await this.prisma.pageDoc.findUnique({
+            where: { id: pageId },
+            select: { id: true, pageId: true, spaceId: true },
+          });
+      canonicalPageId = record?.pageId || pageId;
+    }
+    await this.pageRepo.updatePageThumbnail(
+      canonicalPageId,
+      pdfThumbnail,
+      targetSpaceId,
+    );
 
     return {
       page: {

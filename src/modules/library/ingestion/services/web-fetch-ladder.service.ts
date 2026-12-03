@@ -244,8 +244,10 @@ export class WebFetchLadderService implements IWebFetchPort {
       return {
         url: canonicalUrl,
         finalUrl: canonicalUrl,
-        status: 400,
-        isBlocked: false,
+        status: 403,
+        isBlocked: true,
+        wafKind: 'SSRF_BLOCKED',
+        promptUploadPdf: false,
         isPdf: false,
         ladderStepReached: 0,
         derivedIdentifier,
@@ -328,6 +330,7 @@ export class WebFetchLadderService implements IWebFetchPort {
           new URL(canonicalUrl).pathname.toLowerCase().endsWith('.pdf') ||
           new URL(finalUrl).pathname.toLowerCase().endsWith('.pdf');
 
+        let prefetchedBodyText: string | undefined;
         if (isPdfHeader) {
           try {
             const buffer = await readSafeResponseBuffer(fetchRes);
@@ -351,6 +354,8 @@ export class WebFetchLadderService implements IWebFetchPort {
                 derivedIdentifier,
               };
             }
+            // Body stream is already consumed; reuse the buffered bytes as UTF-8 text for HTML/WAF inspection.
+            prefetchedBodyText = buffer.toString('utf-8');
           } catch (bufferErr: unknown) {
             const bufferMsg =
               bufferErr instanceof Error
@@ -362,7 +367,8 @@ export class WebFetchLadderService implements IWebFetchPort {
 
         // HTML Response
         try {
-          const bodyText = await readSafeResponseText(fetchRes);
+          const bodyText =
+            prefetchedBodyText ?? (await readSafeResponseText(fetchRes));
           const htmlBlocked = this.verifier?.detectBlockedStatus(
             finalUrl,
             bodyText,
@@ -464,7 +470,19 @@ export class WebFetchLadderService implements IWebFetchPort {
         ? 'HTTP_403_FORBIDDEN'
         : lastStatus === 429
           ? 'RATE_LIMITED'
-          : 'CLOUDFLARE_TURNSTILE';
+          : lastStatus === 404
+            ? 'HTTP_404_NOT_FOUND'
+            : lastStatus >= 500 || fetchError
+              ? 'UPSTREAM_ERROR'
+              : 'CLOUDFLARE_TURNSTILE';
+    const terminalWarning =
+      wafKind === 'HTTP_404_NOT_FOUND'
+        ? 'Target URL returned 404 Not Found.'
+        : wafKind === 'UPSTREAM_ERROR'
+          ? 'Upstream server or network error prevented retrieval.'
+          : wafKind === 'RATE_LIMITED'
+            ? 'Upstream server rate-limited the request (HTTP 429).'
+            : 'Site is protected by anti-bot WAF / Cloudflare Turnstile. Direct PDF upload required.';
 
     return {
       url: canonicalUrl,
@@ -476,10 +494,7 @@ export class WebFetchLadderService implements IWebFetchPort {
       isPdf: false,
       ladderStepReached: 4,
       derivedIdentifier,
-      warnings: [
-        ...warnings,
-        'Site is protected by anti-bot WAF / Cloudflare Turnstile. Direct PDF upload required.',
-      ],
+      warnings: [...warnings, terminalWarning],
     };
   }
 }

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Inject,
   Logger,
@@ -291,7 +292,9 @@ export class ItemService {
       return res;
     }
     if (context?.tx) {
-      return execute(context.tx, {} as TransactionHelpers);
+      throw new BadRequestException(
+        'ItemService.createItem requires both tx and helpers when running inside an external transaction',
+      );
     }
     return executeWithPostCommit(
       this.libraryTx,

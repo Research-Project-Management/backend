@@ -323,21 +323,19 @@ export class InvitationService {
       throw new BadRequestException('You cannot invite yourself');
     }
 
-    // Enforce Internal System Scope: Invited user must already exist in the system (IAM / users table)
+    // If the invited email already belongs to a registered user, ensure they are not already a member.
+    // Unregistered emails are allowed (pre-registration invitation) and will match upon signup.
     const existingUser = await this.repository.findUserByEmail(email);
-    if (!existingUser) {
-      throw new NotFoundException(
-        'User with this email does not exist in the system',
+    if (existingUser) {
+      const isMember = await this.repository.findMember(
+        project.id,
+        existingUser.id,
       );
-    }
-
-    // Prevent inviting someone who is already a member of this project
-    const isMember = await this.repository.findMember(
-      project.id,
-      existingUser.id,
-    );
-    if (isMember) {
-      throw new BadRequestException('User is already a member of this project');
+      if (isMember) {
+        throw new BadRequestException(
+          'User is already a member of this project',
+        );
+      }
     }
 
     // Check if duplicate pending invite exists (using canonical project.id)
@@ -367,7 +365,7 @@ export class InvitationService {
     });
 
     return {
-      message: 'Invitation sent successfully',
+      message: 'Invitation created',
       invitation,
       token: rawToken,
     };

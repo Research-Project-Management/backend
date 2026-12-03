@@ -217,6 +217,10 @@ export class MetadataExecutorService {
     callerSignal?: AbortSignal,
   ): Promise<ProviderResult | null> {
     return new Promise<ProviderResult | null>((resolve, reject) => {
+      if (callerSignal?.aborted) {
+        reject(new Error('Micro-batch request aborted by caller'));
+        return;
+      }
       let bucket = this.pendingMicroBatches.get(batchKey);
       if (!bucket) {
         const timer = setTimeout(() => {
@@ -228,9 +232,6 @@ export class MetadataExecutorService {
 
       bucket.items.push({ key: itemKey, rawQuery, resolve, reject });
       if (bucket.items.length >= MetadataExecutorService.MICRO_BATCH_MAX_SIZE) {
-        clearTimeout(bucket.timer);
-        void this.flushMicroBatch(batchKey, provider);
-      } else if (callerSignal?.aborted) {
         clearTimeout(bucket.timer);
         void this.flushMicroBatch(batchKey, provider);
       }
@@ -389,8 +390,29 @@ export class MetadataExecutorService {
                 result: null,
                 durationMs: Date.now() - startTime,
               };
-        } catch {
-          // Fall back to standard single-item retry loop on batch failure
+        } catch (batchErr: unknown) {
+          const batchMsg =
+            batchErr instanceof Error ? batchErr.message : String(batchErr);
+          if (callerSignal?.aborted) {
+            return {
+              provider: provider.id,
+              status: 'timeout',
+              result: null,
+              error: batchMsg,
+              durationMs: Date.now() - startTime,
+            };
+          }
+          // Record failure and avoid 40x single-item retry amplification on upstream rate-limit/5xx/timeout errors.
+          circuitBreaker.recordFailure();
+          if (/\b(?:429|500|502|503|504)\b|timeout|rate.?limit/i.test(batchMsg)) {
+            return {
+              provider: provider.id,
+              status: /429|rate.?limit/i.test(batchMsg) ? 'rate_limited' : 'unavailable',
+              result: null,
+              error: batchMsg,
+              durationMs: Date.now() - startTime,
+            };
+          }
         }
       }
 

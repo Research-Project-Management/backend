@@ -125,23 +125,23 @@ export function harmonizeDomainMetadataAndIdentifiersPartial(
 ): void {
   const extraFields = it.extraFields || {};
 
-  const parsePositiveIntOrNull = (
+  const parseNonNegativeIntOrNull = (
     val: unknown,
     fallback: unknown,
   ): number | null => {
-    const candidate =
-      val === undefined || val === null || val === 0 || val === '0'
-        ? fallback
-        : val;
-    const num = candidate ? Number(candidate) : null;
-    return num && num > 0 ? num : null;
+    const candidate = val === undefined || val === null || val === '' ? fallback : val;
+    if (candidate === undefined || candidate === null || candidate === '') {
+      return null;
+    }
+    const num = Number(candidate);
+    return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : null;
   };
 
-  it.citationCount = parsePositiveIntOrNull(
+  it.citationCount = parseNonNegativeIntOrNull(
     it.citationCount,
     extraFields.citationCount,
   );
-  it.referenceCount = parsePositiveIntOrNull(
+  it.referenceCount = parseNonNegativeIntOrNull(
     it.referenceCount,
     extraFields.referenceCount,
   );
