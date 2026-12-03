@@ -24,6 +24,7 @@ enum MessageType {
   image
   file
   system
+  call
 }
 
 // 1. Quản lý Bạn bè & Lời mời kết bạn
@@ -68,8 +69,9 @@ model Conversation {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  members  ConversationMember[]
-  messages Message[]
+  members      ConversationMember[]
+  messages     Message[]
+  callSessions CallSession[]
 
   @@index([type])
   @@index([projectId])

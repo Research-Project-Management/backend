@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { RealtimeServerAdaptersModule } from '../adapters/server.module';
 import { RealtimeChatChannelModule } from '../channels/chat/module';
+import { RealtimeCallChannelModule } from '../channels/call/module';
 import { RealtimePagesModule } from '../channels/pages/module';
 import { RealtimeWorkItemsChannelModule } from '../channels/work-items/module';
 import { RealtimeCoreModule } from '../core/module';
@@ -17,6 +18,7 @@ import { RealtimeFacade } from '../realtime.facade';
     RealtimeServerAdaptersModule,
     RealtimePagesModule,
     RealtimeChatChannelModule,
+    RealtimeCallChannelModule,
     RealtimeWorkItemsChannelModule,
   ],
   controllers: [RealtimeControlController],
@@ -27,6 +29,7 @@ import { RealtimeFacade } from '../realtime.facade';
     RealtimeServerAdaptersModule,
     RealtimePagesModule,
     RealtimeChatChannelModule,
+    RealtimeCallChannelModule,
     RealtimeWorkItemsChannelModule,
   ],
 })

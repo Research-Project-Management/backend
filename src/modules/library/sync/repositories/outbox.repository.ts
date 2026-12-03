@@ -360,10 +360,14 @@ export class OutboxRepository {
           lease_expires_at,
           created_at,
           ROW_NUMBER() OVER (
-            PARTITION BY space_id
+            PARTITION BY COALESCE(
+              to_jsonb(outbox_events) ->> 'space_id',
+              to_jsonb(outbox_events) ->> 'project_id',
+              to_jsonb(outbox_events) ->> 'user_id'
+            )
             ORDER BY created_at ASC
           ) AS tenant_seq
-        FROM outbox_events
+        FROM "public"."outbox_events"
         WHERE (
           (status = 'PENDING'::"OutboxStatus" AND (scheduled_at IS NULL OR scheduled_at <= ${now}))
           OR
@@ -372,13 +376,13 @@ export class OutboxRepository {
       ),
       candidates AS (
         SELECT e.id, e.status, e.lease_expires_at
-        FROM outbox_events e
+        FROM "public"."outbox_events" e
         INNER JOIN eligible el ON el.id = e.id
         ORDER BY el.tenant_seq ASC, e.created_at ASC
         LIMIT ${batchSize}
         FOR UPDATE OF e SKIP LOCKED
       )
-      UPDATE outbox_events e
+      UPDATE "public"."outbox_events" e
       SET status = 'PROCESSING'::"OutboxStatus",
           claimed_at = ${now},
           lease_expires_at = ${newLeaseExpiresAt},
@@ -389,8 +393,15 @@ export class OutboxRepository {
       WHERE e.id = c.id
       RETURNING 
         e.id,
-        e.space_id AS "spaceId",
-        e.actor_id AS "actorId",
+        COALESCE(
+          to_jsonb(e) ->> 'space_id',
+          to_jsonb(e) ->> 'project_id',
+          to_jsonb(e) ->> 'user_id'
+        ) AS "spaceId",
+        COALESCE(
+          to_jsonb(e) ->> 'actor_id',
+          to_jsonb(e) ->> 'user_id'
+        ) AS "actorId",
         e.aggregate_id AS "aggregateId",
         e.event_type AS "eventType",
         e.payload,

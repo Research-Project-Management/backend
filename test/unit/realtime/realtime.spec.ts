@@ -52,6 +52,7 @@ import {
   classifyPagesEvent,
   emitToLocalRoom,
   evictUserFromRoom,
+  formatCallRoom,
   formatConversationRoom,
   formatDocRoom,
   formatProjectRoom,
@@ -112,7 +113,9 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         for (const filePath of collectTsFiles(
           path.join(REALTIME_ROOT, dirName),
         )) {
-          const rel = path.relative(REALTIME_ROOT, filePath).replace(/\\/g, '/');
+          const rel = path
+            .relative(REALTIME_ROOT, filePath)
+            .replace(/\\/g, '/');
           for (const spec of extractModuleSpecifiers(
             fs.readFileSync(filePath, 'utf8'),
           )) {
@@ -126,11 +129,13 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         }
       }
 
-      for (const channelName of ['chat', 'work-items']) {
+      for (const channelName of ['chat', 'work-items', 'call']) {
         for (const filePath of collectTsFiles(
           path.join(REALTIME_ROOT, 'channels', channelName),
         )) {
-          const rel = path.relative(REALTIME_ROOT, filePath).replace(/\\/g, '/');
+          const rel = path
+            .relative(REALTIME_ROOT, filePath)
+            .replace(/\\/g, '/');
           for (const spec of extractModuleSpecifiers(
             fs.readFileSync(filePath, 'utf8'),
           )) {
@@ -154,7 +159,9 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         PAGES: '/pages',
         CHAT: '/chat',
         WORK_ITEMS: '/work-items',
+        CALL: '/call',
       });
+      expect(formatCallRoom('call-1')).toBe('call:call-1');
       expect(formatProjectRoom('sp-1')).toBe('project:sp-1');
       expect(formatDocRoom('sp-1', 'doc-1')).toBe('doc:sp-1:doc-1');
       expect(formatUserRoom('u-1')).toBe('user:u-1');

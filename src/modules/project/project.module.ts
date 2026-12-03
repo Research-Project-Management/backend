@@ -13,6 +13,7 @@ import { OverviewModule } from './insight/overview/overview.module';
 import { YourWorkModule } from './personal/your-work/your-work.module';
 import { ActivityModule } from './insight/activity/activity.module';
 import { ChatModule } from './chat/chat.module';
+import { CallModule } from './call/call.module';
 import { MilestoneModule } from './milestone/milestone.module';
 
 @Module({
@@ -32,6 +33,7 @@ import { MilestoneModule } from './milestone/milestone.module';
     YourWorkModule,
     ActivityModule,
     ChatModule,
+    CallModule,
   ],
   exports: [
     AccessModule,
@@ -49,6 +51,7 @@ import { MilestoneModule } from './milestone/milestone.module';
     YourWorkModule,
     ActivityModule,
     ChatModule,
+    CallModule,
   ],
 })
 export class ProjectModule {}
