@@ -1,0 +1,58 @@
+// -- 7. Voice & Video Calls (WebRTC Signaling & Call History) -----------------
+
+enum CallType {
+  audio
+  video
+}
+
+enum CallMode {
+  direct
+  huddle
+}
+
+enum CallStatus {
+  ringing
+  active
+  ended
+  missed
+  declined
+  busy
+  failed
+}
+
+model CallSession {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  conversationId  String     @map("conversation_id") @db.Uuid
+  initiatorId     String     @map("initiator_id") @db.Uuid
+  type            CallType
+  mode            CallMode
+  status          CallStatus @default(ringing)
+  startedAt       DateTime   @default(now()) @map("started_at") @db.Timestamptz(6)
+  answeredAt      DateTime?  @map("answered_at") @db.Timestamptz(6)
+  endedAt         DateTime?  @map("ended_at") @db.Timestamptz(6)
+  durationSeconds Int?       @map("duration_seconds")
+  endReason       String?    @map("end_reason") @db.VarChar(64)
+
+  conversation Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  initiator    User              @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Restrict)
+  participants CallParticipant[]
+
+  @@index([conversationId, startedAt(sort: Desc)])
+  @@index([status])
+  @@map("call_sessions")
+}
+
+model CallParticipant {
+  id       String    @id @default(uuid(7)) @db.Uuid
+  callId   String    @map("call_id") @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  joinedAt DateTime  @default(now()) @map("joined_at") @db.Timestamptz(6)
+  leftAt   DateTime? @map("left_at") @db.Timestamptz(6)
+
+  call CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user User        @relation("UserCallParticipations", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId], map: "uq_call_participant")
+  @@index([userId])
+  @@map("call_participants")
+}

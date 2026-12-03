@@ -62,6 +62,7 @@ export {
   formatDocRoom,
   formatUserRoom,
   formatConversationRoom,
+  formatCallRoom,
   isSocketInRoom,
   emitToLocalRoom,
   evictUserFromRoom,
@@ -82,6 +83,11 @@ export {
   type ChatRealtimePort,
   type ChatSendMessageInput,
 } from './ports/chat';
+export {
+  CALL_REALTIME_PORT,
+  type CallRealtimePort,
+  type CallMediaPatchInput,
+} from './ports/call';
 export {
   WORK_ITEMS_ACCESS_PORT,
   type WorkItemsAccessPort,
@@ -149,3 +155,17 @@ export {
   type WorkItemsRateBucket,
   type WorkItemsRateLimitBudgets,
 } from './channels/work-items/config';
+
+// Channel 4: /call (Voice & Video WebRTC Signaling)
+export { RealtimeCallChannelModule } from './channels/call/module';
+export { CallGateway } from './channels/call/gateway';
+export {
+  CallRealtimeConfigService,
+  CALL_EVENTS,
+  CALL_ROOMS,
+  CALL_RATE_CLASS_MAP,
+  CALL_REALTIME_DEFAULTS,
+  classifyCallEvent,
+  type CallRateBucket,
+  type CallRateLimitBudgets,
+} from './channels/call/config';
