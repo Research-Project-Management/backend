@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000013",
   "slug": "ieee-conference",
-  "name": "IEEE Conference Paper (2-Column)",
+  "name": "IEEE Conference Paper",
   "category": "conference",
   "compiler": "pdflatex",
   "texlive": "2025",
   "mainFile": "main.tex",
   "author": "IEEE",
-  "description": "Standard two-column IEEE conference proceedings paper (IEEEtran conference mode) with BibTeX.",
+  "description": "Two-column IEEE conference paper using IEEEtran with BibTeX references.",
   "tags": [
     "ieee",
     "conference",

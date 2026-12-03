@@ -1,7 +1,7 @@
 {
   "id": "10000000-0000-0000-0000-000000000009",
   "slug": "formal-letter",
-  "name": "Formal Academic & Cover Letter",
+  "name": "Formal Academic Letter",
   "category": "letter",
   "compiler": "pdflatex",
   "texlive": "2025",

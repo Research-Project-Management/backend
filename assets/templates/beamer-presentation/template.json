@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000007",
   "slug": "beamer-presentation",
-  "name": "Beamer Presentation Slides (Madrid)",
+  "name": "Beamer Madrid Slides",
   "category": "presentation",
   "compiler": "pdflatex",
   "texlive": "2025",
   "mainFile": "presentation.tex",
   "author": "Flux Community",
-  "description": "Classic academic slide deck built on the LaTeX Beamer Madrid theme (16:9 widescreen).",
+  "description": "16:9 academic slide deck using the Beamer Madrid theme.",
   "tags": [
     "beamer",
     "slides",

@@ -5,7 +5,7 @@
 \usepackage{cite}
 \usepackage[hidelinks]{hyperref}
 
-\title{Scalable Real-Time Collaborative Authoring for Scientific Manuscripts}
+\title{Journal Article Title}
 \author{First Author, Second Author, and Third Author%
 \thanks{F. Author and S. Author are with the Department of Computer Science.}}
 
@@ -17,28 +17,28 @@ Modern scientific publishing requires reproducible typesetting, low-latency coll
 \end{abstract}
 
 \begin{IEEEkeywords}
-LaTeX, CRDT, Collaborative Editing, Typesetting, Scientific Publishing.
+LaTeX, Typesetting, Scientific Publishing, Reproducibility.
 \end{IEEEkeywords}
 
 \section{Introduction}
 \IEEEPARstart{S}{cientific} manuscripts rely heavily on structured typesetting systems such as \TeX{}~\cite{knuth1984texbook} and \LaTeX{}~\cite{lamport1994latex}. Recent advances in sequence modeling~\cite{vaswani2017attention} further accelerate literature synthesis.
 
 \section{Methodology}
-We model the synchronization latency $L$ as a function of concurrent editors $N$ and operation rate $\lambda$:
+We model the processing time $L$ as a function of input size $N$ and arrival rate $\lambda$:
 \begin{equation}
   L(N, \lambda) = t_{\text{net}} + \alpha \log_2(N) + \beta \lambda.
 \end{equation}
 
 \begin{table}[!t]
 \centering
-\caption{Benchmark Comparison of Compilation Pipelines}
+\caption{Benchmark Comparison of Evaluated Methods}
 \label{tab:benchmark}
 \begin{tabular}{@{}lcc@{}}
 \toprule
 Pipeline & Cold Build (s) & Incremental (s) \\
 \midrule
 Baseline Local & 4.82 & 2.15 \\
-Isolated Worker & 3.10 & 0.84 \\
+Proposed Method & 3.10 & 0.84 \\
 \bottomrule
 \end{tabular}
 \end{table}

@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000015",
   "slug": "clean-academic-article",
-  "name": "Clean Two-Column Academic Article",
+  "name": "Two-Column Academic Article",
   "category": "journal",
   "compiler": "pdflatex",
   "texlive": "2025",
   "mainFile": "main.tex",
   "author": "Flux Community",
-  "description": "General-purpose two-column academic journal paper with clean typography and zero exotic dependencies.",
+  "description": "General-purpose two-column journal article using standard LaTeX packages.",
   "tags": [
     "article",
     "two-column",

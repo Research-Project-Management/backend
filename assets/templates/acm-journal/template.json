@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000014",
   "slug": "acm-journal",
-  "name": "ACM Transactions Journal (acmart)",
+  "name": "ACM Journal Article",
   "category": "journal",
   "compiler": "pdflatex",
   "texlive": "2025",
   "mainFile": "main.tex",
   "author": "ACM",
-  "description": "Standard ACM Transactions journal manuscript built on the official acmart acmsmall class.",
+  "description": "ACM Transactions journal manuscript using the acmart acmsmall class.",
   "tags": [
     "acm",
     "journal",

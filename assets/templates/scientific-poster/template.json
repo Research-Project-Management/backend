@@ -1,13 +1,13 @@
 {
   "id": "10000000-0000-0000-0000-000000000011",
   "slug": "scientific-poster",
-  "name": "Scientific Conference Poster (A0 Landscape)",
+  "name": "Landscape Research Poster",
   "category": "poster",
   "compiler": "pdflatex",
   "texlive": "2025",
   "mainFile": "main.tex",
   "author": "Flux Academic Team",
-  "description": "Landscape A0 conference poster built with tikzposter.",
+  "description": "Landscape A0 scientific conference poster built with tikzposter.",
   "tags": [
     "poster",
     "tikzposter",
