@@ -280,8 +280,7 @@ export class PdfTextMetadataExtractor {
         }
       }
 
-      const rawTitle = titleLines
-        .filter((l, i, arr) => arr.indexOf(l) === i)
+      const rawTitle = Array.from(new Set(titleLines))
         .join(' ')
         .replace(/\s+/g, ' ')
         .trim();

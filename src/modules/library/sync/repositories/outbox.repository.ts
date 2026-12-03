@@ -473,6 +473,27 @@ export class OutboxRepository {
     return renewResult.count > 0;
   }
 
+  async renewLeaseBatch(
+    ids: string[],
+    workerId: string,
+    leaseMs: number = 60000,
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+    const now = new Date();
+    const renewResult = await this.prisma.outboxEvent.updateMany({
+      where: {
+        id: { in: ids },
+        status: OutboxStatus.PROCESSING,
+        claimedBy: workerId,
+        leaseExpiresAt: { gt: now },
+      },
+      data: {
+        leaseExpiresAt: new Date(now.getTime() + leaseMs),
+      },
+    });
+    return renewResult.count;
+  }
+
   async getDiagnosticData(): Promise<{
     groupedPending: Array<{ eventType: string; count: number }>;
     oldestPendingCreatedAt: Date | null;

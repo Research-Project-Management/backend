@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import {
   ProjectMinimal,
+  PersonalProjectScope,
+  PersonalMilestoneItem,
   UserWorkItem,
   UserProfileData,
   UserMinimal,
@@ -132,6 +134,168 @@ export class YourWorkRepository {
         states: true,
       },
       orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async findMemberProjectsWithRole(
+    projectId: string | undefined,
+    userId: string,
+  ): Promise<PersonalProjectScope[]> {
+    const projects = await this.prisma.project.findMany({
+      where: {
+        ...(projectId ? { id: projectId } : {}),
+        members: { some: { userId } },
+        isActive: true,
+        isArchived: false,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        identifier: true,
+        avatar: true,
+        states: true,
+        members: {
+          where: { userId },
+          select: { role: true },
+          take: 1,
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+    });
+
+    return projects.map((p) => {
+      const memberRole = p.members[0]?.role ?? 'reviewer';
+      const canWrite =
+        memberRole === 'owner' ||
+        memberRole === 'coordinator' ||
+        memberRole === 'contributor';
+      return {
+        id: p.id,
+        name: p.name,
+        identifier: p.identifier,
+        avatar: p.avatar,
+        states: p.states,
+        memberRole,
+        canWrite,
+      };
+    });
+  }
+
+  async findCrossProjectWorkItems(
+    projectId: string | undefined,
+    userId: string,
+  ): Promise<UserWorkItem[]> {
+    const items = await this.prisma.workItem.findMany({
+      where: {
+        project: {
+          ...(projectId ? { id: projectId } : {}),
+          members: { some: { userId } },
+          isActive: true,
+          isArchived: false,
+          deletedAt: null,
+        },
+        deletedAt: null,
+        archivedAt: null,
+      },
+      include: {
+        createdBy: { select: USER_SELECT },
+        assignee: { select: USER_SELECT },
+        assignees: {
+          select: { userId: true },
+        },
+        project: {
+          select: {
+            id: true,
+            name: true,
+            avatar: true,
+            identifier: true,
+            states: true,
+          },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 300,
+    });
+
+    return items.map((item) => ({
+      ...item,
+      authorId: item.createdById,
+      columnId: item.stateId,
+      assigneeIds: item.assignees.map((a) => a.userId),
+      author: mapUserMinimal(item.createdBy)!,
+      assignee: mapUserMinimal(item.assignee),
+    }));
+  }
+
+  async findCrossProjectMilestones(
+    projectId: string | undefined,
+    userId: string,
+  ): Promise<PersonalMilestoneItem[]> {
+    const milestones = await this.prisma.projectMilestone.findMany({
+      where: {
+        project: {
+          ...(projectId ? { id: projectId } : {}),
+          members: { some: { userId } },
+          isActive: true,
+          isArchived: false,
+          deletedAt: null,
+        },
+      },
+      include: {
+        project: {
+          select: {
+            id: true,
+            name: true,
+            identifier: true,
+            avatar: true,
+            states: true,
+          },
+        },
+        workItems: {
+          where: { deletedAt: null, archivedAt: null },
+          select: { id: true, stateId: true },
+        },
+      },
+      orderBy: [{ targetDate: 'asc' }, { sequence: 'asc' }],
+      take: 200,
+    });
+
+    return milestones.map((m) => {
+      const statesList = Array.isArray(m.project.states)
+        ? (m.project.states as Array<{ id?: string; group?: string }>)
+        : [];
+      const completedStateIds = new Set(
+        statesList
+          .filter((s) => s.group === 'completed' && typeof s.id === 'string')
+          .map((s) => s.id as string),
+      );
+      const totalItems = m.workItems.length;
+      const completedItems = m.workItems.filter(
+        (wi) => wi.stateId !== null && completedStateIds.has(wi.stateId),
+      ).length;
+      const progress =
+        totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
+
+      return {
+        id: m.id,
+        projectId: m.projectId,
+        name: m.name,
+        description: m.description,
+        targetDate: m.targetDate,
+        status: m.status,
+        sequence: m.sequence,
+        project: {
+          id: m.project.id,
+          name: m.project.name,
+          identifier: m.project.identifier,
+          avatar: m.project.avatar,
+        },
+        totalItems,
+        completedItems,
+        progress,
+      };
     });
   }
 

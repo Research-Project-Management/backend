@@ -185,23 +185,23 @@ export class XmlLegacyFormatsParser {
 
   parse(content: string, formatHint?: string): ItemMetadata[] {
     if (!content || typeof content !== 'string' || !content.trim()) return [];
-    const detected =
-      this.detectFormat(content, formatHint) ||
-      ((formatHint || '').toUpperCase() as LegacyRecordFormat);
-    switch (detected) {
-      case 'ENDNOTE_XML':
-        return this.parseEndnoteXml(content);
-      case 'MODS':
-        return this.parseModsXml(content);
-      case 'ZOTERO_RDF':
-        return this.parseZoteroRdf(content);
-      case 'MEDLINE':
-        return this.parseMedlineNbib(content);
-      case 'CSV':
-        return this.parseCsvBibliography(content);
-      default:
-        return [];
+    const parsers = {
+      ENDNOTE_XML: (raw: string) => this.parseEndnoteXml(raw),
+      MODS: (raw: string) => this.parseModsXml(raw),
+      ZOTERO_RDF: (raw: string) => this.parseZoteroRdf(raw),
+      MEDLINE: (raw: string) => this.parseMedlineNbib(raw),
+      CSV: (raw: string) => this.parseCsvBibliography(raw),
+    } satisfies Record<LegacyRecordFormat, (raw: string) => ItemMetadata[]>;
+
+    const detected = this.detectFormat(content, formatHint);
+    if (detected) {
+      return parsers[detected](content);
     }
+    const normalizedHint = (formatHint || '').toUpperCase();
+    if (normalizedHint in parsers) {
+      return parsers[normalizedHint as LegacyRecordFormat](content);
+    }
+    return [];
   }
 
   /**

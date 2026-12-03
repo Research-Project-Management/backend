@@ -10,6 +10,24 @@ import {
   isUuid,
 } from '@/modules/library/core';
 
+function partitionUniqueFoundIds(
+  itemIds: string[],
+  found: { has(id: string): boolean },
+): { succeededIds: string[]; failedIds: string[] } {
+  const seen = new Set<string>();
+  const succeededIds: string[] = [];
+  const failedIds: string[] = [];
+  for (const id of itemIds) {
+    if (!seen.has(id) && found.has(id)) {
+      seen.add(id);
+      succeededIds.push(id);
+    } else {
+      failedIds.push(id);
+    }
+  }
+  return { succeededIds, failedIds };
+}
+
 interface CommandBulkTarget {
   softDeleteMany(
     userId: string,
@@ -218,11 +236,9 @@ export class CommandBulkOperations {
     });
 
     const foundSet = new Set(existingItems.map((it) => it.id));
-    const succeededIds = itemIds.filter(
-      (id, idx) => foundSet.has(id) && itemIds.indexOf(id) === idx,
-    );
-    const failedIds = itemIds.filter(
-      (id, idx) => !foundSet.has(id) || itemIds.indexOf(id) !== idx,
+    const { succeededIds, failedIds } = partitionUniqueFoundIds(
+      itemIds,
+      foundSet,
     );
 
     if (succeededIds.length > 0) {
@@ -339,11 +355,9 @@ export class CommandBulkOperations {
       });
     }
 
-    const succeededIds = itemIds.filter(
-      (id, idx) => restorableMap.has(id) && itemIds.indexOf(id) === idx,
-    );
-    const failedIds = itemIds.filter(
-      (id, idx) => !restorableMap.has(id) || itemIds.indexOf(id) !== idx,
+    const { succeededIds, failedIds } = partitionUniqueFoundIds(
+      itemIds,
+      restorableMap,
     );
 
     if (succeededIds.length > 0) {
@@ -511,11 +525,9 @@ export class CommandBulkOperations {
     });
 
     const purgeableSet = new Set(existingItems.map((it) => it.id));
-    const succeededIds = itemIds.filter(
-      (id, idx) => purgeableSet.has(id) && itemIds.indexOf(id) === idx,
-    );
-    const failedIds = itemIds.filter(
-      (id, idx) => !purgeableSet.has(id) || itemIds.indexOf(id) !== idx,
+    const { succeededIds, failedIds } = partitionUniqueFoundIds(
+      itemIds,
+      purgeableSet,
     );
 
     let storagePaths: string[] = [];

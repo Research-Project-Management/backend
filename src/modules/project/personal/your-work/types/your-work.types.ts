@@ -93,3 +93,37 @@ export interface YourWorkActivityItem {
     name: string;
   };
 }
+
+export interface PersonalProjectScope extends ProjectMinimal {
+  memberRole: string;
+  canWrite: boolean;
+}
+
+export interface PersonalMilestoneItem {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string | null;
+  targetDate: Date | null;
+  status: string;
+  sequence: number;
+  project: {
+    id: string;
+    name: string;
+    identifier: string | null;
+    avatar: string | null;
+  };
+  totalItems: number;
+  completedItems: number;
+  progress: number;
+}
+
+export interface PersonalWorkItemsResponse {
+  workItems: UserWorkItem[];
+  projects: PersonalProjectScope[];
+}
+
+export interface PersonalMilestonesResponse {
+  milestones: PersonalMilestoneItem[];
+  projects: PersonalProjectScope[];
+}

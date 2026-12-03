@@ -635,27 +635,53 @@ export async function syncSpaceLabelsToLibraryTags(
         }>
       >;
     };
-    libraryTag?: { upsert: (args: unknown) => Promise<unknown> };
+    libraryTag?: {
+      createMany?: (args: unknown) => Promise<unknown>;
+      upsert?: (args: unknown) => Promise<unknown>;
+    };
   };
-  if (!db.spaceLabel?.findMany || !db.libraryTag?.upsert) return;
+  if (
+    !db.spaceLabel?.findMany ||
+    (!db.libraryTag?.createMany && !db.libraryTag?.upsert)
+  ) {
+    return;
+  }
   try {
     const spaceLabels = await db.spaceLabel.findMany({
       where: { spaceId, type: 'library' },
+      select: { name: true, color: true, createdById: true },
     });
-    for (const sl of spaceLabels) {
-      const norm = sl.name.trim().toLowerCase();
-      await db.libraryTag.upsert({
-        where: { spaceId_normalizedName: { spaceId, normalizedName: norm } },
-        update: {},
-        create: {
-          spaceId,
-          createdById: sl.createdById || userId,
-          name: sl.name,
-          normalizedName: norm,
-          color: sl.color || '#3b82f6',
-          type: TagType.manual,
-        },
+    if (spaceLabels.length === 0) return;
+
+    const tagPayloads = spaceLabels.map((sl) => ({
+      spaceId,
+      createdById: sl.createdById || userId,
+      name: sl.name,
+      normalizedName: sl.name.trim().toLowerCase(),
+      color: sl.color || '#3b82f6',
+      type: TagType.manual,
+    }));
+
+    if (db.libraryTag.createMany) {
+      await db.libraryTag.createMany({
+        data: tagPayloads,
+        skipDuplicates: true,
       });
+    } else if (db.libraryTag.upsert) {
+      await Promise.all(
+        tagPayloads.map((tag) =>
+          db.libraryTag!.upsert!({
+            where: {
+              spaceId_normalizedName: {
+                spaceId,
+                normalizedName: tag.normalizedName,
+              },
+            },
+            update: {},
+            create: tag,
+          }),
+        ),
+      );
     }
   } catch {
     // Non-blocking sync

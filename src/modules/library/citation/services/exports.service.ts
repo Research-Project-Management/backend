@@ -62,10 +62,12 @@ export class ExportsService {
 
     const effectiveProjectId = normalizeProjectSpaceId(dto.spaceId);
     if (effectiveProjectId) {
-      const member = await this.exportsRepo.findProjectMember(
-        effectiveProjectId,
-        userId,
-      );
+      const [member, collection] = await Promise.all([
+        this.exportsRepo.findProjectMember(effectiveProjectId, userId),
+        dto.collectionId
+          ? this.exportsRepo.findCollection(dto.collectionId)
+          : Promise.resolve(null),
+      ]);
       if (!member) {
         throw new NotFoundException(
           `Project ${effectiveProjectId} not found or access denied`,
@@ -73,9 +75,6 @@ export class ExportsService {
       }
       scopeWhere = { spaceId: effectiveProjectId, deletedAt: null };
       if (dto.collectionId) {
-        const collection = await this.exportsRepo.findCollection(
-          dto.collectionId,
-        );
         const colProjectId =
           (collection as { projectId?: string | null } | null)?.projectId ??
           (collection && collection.spaceId !== collection.createdById

@@ -383,6 +383,15 @@ export class CitationService {
       spaceId,
     );
 
+    const cslItemById = new Map(cslItems.map((c) => [c.id, c]));
+    const itemByKey = new Map<string, (typeof items)[number]>();
+    for (const it of items) {
+      itemByKey.set(it.id, it);
+      if (it.citationKey && !itemByKey.has(it.citationKey)) {
+        itemByKey.set(it.citationKey, it);
+      }
+    }
+
     const citationMap = new Map<string, FormattedCitationResult>();
     for (let idx = 0; idx < batchRes.citations.length; idx++) {
       const single = batchRes.citations[idx];
@@ -394,14 +403,8 @@ export class CitationService {
         source: 'csl-engine',
       };
       const explicitSingleItemId = (single as { itemId?: string }).itemId;
-      const matchedCsl = single.id
-        ? cslItems.find((c) => c.id === single.id)
-        : undefined;
-      const matchedItem = single.id
-        ? items.find(
-            (it) => it.id === single.id || it.citationKey === single.id,
-          )
-        : undefined;
+      const matchedCsl = single.id ? cslItemById.get(single.id) : undefined;
+      const matchedItem = single.id ? itemByKey.get(single.id) : undefined;
       const origItemId =
         (typeof explicitSingleItemId === 'string' && explicitSingleItemId
           ? explicitSingleItemId

@@ -120,12 +120,10 @@ export class ItemLifecycleSubscriber {
         }
       }
 
-      if (this.annotationsRepo) {
-        await this.annotationsRepo.deleteManyByItemId(itemId);
-      }
-      if (this.attachmentsRepo?.deleteManyByItemId) {
-        await this.attachmentsRepo.deleteManyByItemId(itemId);
-      }
+      await Promise.all([
+        this.annotationsRepo?.deleteManyByItemId(itemId),
+        this.attachmentsRepo?.deleteManyByItemId?.(itemId),
+      ]);
 
       if (this.filesPort?.deleteFile && candidateFileIdsToDelete.size > 0) {
         const candidateFileIds = Array.from(candidateFileIdsToDelete);

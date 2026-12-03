@@ -186,25 +186,28 @@ export class CslRepositoryService implements OnModuleInit {
     // 2. Cache & DB lookup (scoped custom style lookup first, then global official cache)
     const scopeKey = spaceId?.trim() || 'global';
     if (this.cache) {
-      const scoped = await this.cache.get<string>(
-        LIBRARY_REDIS_KEYS.cslStyleXml(normalized, scopeKey),
-      );
-      if (scoped && typeof scoped === 'string' && scoped.includes('<style'))
-        return scoped;
-      if (!spaceId) {
-        const legacyCustom = await this.cache.get<string>(
-          LIBRARY_REDIS_KEYS.cslStyleXml(normalized, 'custom'),
-        );
+      const scopedKey = LIBRARY_REDIS_KEYS.cslStyleXml(normalized, scopeKey);
+      const legacyKey = !spaceId
+        ? LIBRARY_REDIS_KEYS.cslStyleXml(normalized, 'custom')
+        : null;
+      const [scoped, legacyCustom, cached] = await Promise.all([
+        this.cache.get<string>(scopedKey),
+        legacyKey
+          ? this.cache.get<string>(legacyKey)
+          : Promise.resolve(undefined),
+        scopedKey !== cacheKey
+          ? this.cache.get<string>(cacheKey)
+          : Promise.resolve(undefined),
+      ]);
+      for (const candidate of [scoped, legacyCustom, cached]) {
         if (
-          legacyCustom &&
-          typeof legacyCustom === 'string' &&
-          legacyCustom.includes('<style')
-        )
-          return legacyCustom;
+          candidate &&
+          typeof candidate === 'string' &&
+          candidate.includes('<style')
+        ) {
+          return candidate;
+        }
       }
-      const cached = await this.cache.get<string>(cacheKey);
-      if (cached && typeof cached === 'string' && cached.includes('<style'))
-        return cached;
     }
 
     if (this.exportsRepo) {

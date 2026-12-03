@@ -629,8 +629,16 @@ export class OutboxWorker
     );
     const batchHeartbeatIntervalMs = Math.max(1000, Math.floor(leaseMs / 3));
     const batchHeartbeatTimer = setInterval(() => {
-      if (waitingEventIds.size === 0 || !this.outboxRepo.renewLease) return;
-      for (const waitingId of Array.from(waitingEventIds)) {
+      if (waitingEventIds.size === 0) return;
+      const ids = Array.from(waitingEventIds);
+      if (typeof this.outboxRepo.renewLeaseBatch === 'function') {
+        void this.outboxRepo
+          .renewLeaseBatch(ids, this.workerId, leaseMs)
+          .catch(() => undefined);
+        return;
+      }
+      if (!this.outboxRepo.renewLease) return;
+      for (const waitingId of ids) {
         void this.outboxRepo
           .renewLease(waitingId, this.workerId, leaseMs)
           .catch(() => undefined);

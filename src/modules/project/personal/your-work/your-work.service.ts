@@ -8,7 +8,11 @@ import { RedisCacheService } from '@/core';
 import { YourWorkRepository } from './your-work.repository';
 import { ActivityService } from '@/modules/project/insight/activity/services/activity.service';
 import { YourWorkSummaryDto } from './dto/your-work.dto';
-import { ActivityFeedItem } from './types/your-work.types';
+import {
+  ActivityFeedItem,
+  PersonalMilestonesResponse,
+  PersonalWorkItemsResponse,
+} from './types/your-work.types';
 import {
   aggregateYourWorkBreakdowns,
   formatYourWorkActivities,
@@ -143,5 +147,75 @@ export class YourWorkService {
 
     this.inflight.set(cacheKey, loadPromise);
     return loadPromise;
+  }
+
+  /**
+   * Cross-project Work Items aggregator for Personal Space (/work-items).
+   * Strictly scoped to projects where the user is an active member.
+   */
+  async getPersonalWorkItems(
+    rawProjectId: string | undefined,
+    userId: string,
+  ): Promise<PersonalWorkItemsResponse> {
+    const projectId = normalizeYourWorkScopeProjectId(rawProjectId, userId);
+
+    if (projectId) {
+      const accessCheck = await this.yourWorkRepo.checkProjectAccess(
+        projectId,
+        userId,
+      );
+      if (!accessCheck.exists) {
+        throw new NotFoundException(
+          `Project with ID "${projectId}" was not found`,
+        );
+      }
+      if (!accessCheck.hasAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to access this project work items',
+        );
+      }
+    }
+
+    const [workItems, projects] = await Promise.all([
+      this.yourWorkRepo.findCrossProjectWorkItems(projectId, userId),
+      this.yourWorkRepo.findMemberProjectsWithRole(undefined, userId),
+    ]);
+
+    return { workItems, projects };
+  }
+
+  /**
+   * Cross-project Milestones aggregator for Personal Space (/milestones).
+   * Strictly scoped to projects where the user is an active member.
+   */
+  async getPersonalMilestones(
+    rawProjectId: string | undefined,
+    userId: string,
+  ): Promise<PersonalMilestonesResponse> {
+    const projectId = normalizeYourWorkScopeProjectId(rawProjectId, userId);
+
+    if (projectId) {
+      const accessCheck = await this.yourWorkRepo.checkProjectAccess(
+        projectId,
+        userId,
+      );
+      if (!accessCheck.exists) {
+        throw new NotFoundException(
+          `Project with ID "${projectId}" was not found`,
+        );
+      }
+      if (!accessCheck.hasAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to access this project milestones',
+        );
+      }
+    }
+
+    const [milestones, projects] = await Promise.all([
+      this.yourWorkRepo.findCrossProjectMilestones(projectId, userId),
+      this.yourWorkRepo.findMemberProjectsWithRole(undefined, userId),
+    ]);
+
+    return { milestones, projects };
   }
 }

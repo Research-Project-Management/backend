@@ -340,36 +340,32 @@ export class ItemMatchQueryRepository {
         ...scopeWhere,
         OR: exactOrConditions,
       };
-      const firstMatch = (await activeClient.libraryItem.findFirst({
-        where: whereSpec,
-        select: selectSpec,
-      })) as CandidateRow | null;
-      const matches: CandidateRow[] = firstMatch ? [firstMatch] : [];
       const appliedSpecCount = [
         matchInput.cleanDoi,
         matchInput.cleanArxiv,
         matchInput.cleanPmid,
         matchInput.cleanIsbn,
       ].filter(Boolean).length;
-      if (
-        firstMatch &&
-        (appliedSpecCount > 1 || Boolean(matchInput.cleanIsbn)) &&
-        typeof activeClient.libraryItem.findMany === 'function'
-      ) {
-        const extraRows = (await activeClient.libraryItem
+      const takeLimit =
+        appliedSpecCount > 1 || Boolean(matchInput.cleanIsbn) ? 10 : 1;
+      let matches: CandidateRow[] = [];
+      if (typeof activeClient.libraryItem.findMany === 'function') {
+        const rows = (await activeClient.libraryItem
           .findMany({
             where: whereSpec,
             select: selectSpec,
-            take: 10,
+            take: takeLimit,
           })
           .catch(() => null)) as CandidateRow[] | null;
-        if (Array.isArray(extraRows) && extraRows.length > 0) {
-          for (const row of extraRows) {
-            if (!matches.some((m) => m.id === row.id)) {
-              matches.push(row);
-            }
-          }
+        if (Array.isArray(rows)) {
+          matches = rows;
         }
+      } else {
+        const firstMatch = (await activeClient.libraryItem.findFirst({
+          where: whereSpec,
+          select: selectSpec,
+        })) as CandidateRow | null;
+        if (firstMatch) matches = [firstMatch];
       }
       if (matches.length > 0) {
         const evaluated = evaluateExactMatchCandidates(matchInput, matches);

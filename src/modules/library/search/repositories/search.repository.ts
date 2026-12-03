@@ -855,9 +855,6 @@ export class SearchRepository implements OnModuleInit {
         ? pageIndexOrSearchTerm
         : searchTerm;
     const trimmedTerm = resolvedSearchTerm?.trim();
-    const escapedTerm = trimmedTerm
-      ? escapeLikePattern(trimmedTerm)
-      : undefined;
     const baseWhere: Prisma.FullTextIndexWhereInput = {
       attachmentId,
       attachment: { deletedAt: null, item: { deletedAt: null } },
@@ -865,6 +862,11 @@ export class SearchRepository implements OnModuleInit {
         ? { pageIndex: resolvedPageIndex }
         : {}),
     };
+    const pageSelect = {
+      pageIndex: true,
+      textContent: true,
+      charOffset: true,
+    } as const;
 
     const dbPages = await this.prisma.fullTextIndex.findMany({
       where: {
@@ -873,6 +875,7 @@ export class SearchRepository implements OnModuleInit {
           ? { textContent: { contains: trimmedTerm, mode: 'insensitive' } }
           : {}),
       },
+      select: pageSelect,
       orderBy: { pageIndex: 'asc' },
       take: trimmedTerm ? 200 : 1000,
     });
@@ -882,6 +885,7 @@ export class SearchRepository implements OnModuleInit {
       if (foldedTerm.length >= 2) {
         const allPages = await this.prisma.fullTextIndex.findMany({
           where: baseWhere,
+          select: pageSelect,
           orderBy: { pageIndex: 'asc' },
           take: 500,
         });

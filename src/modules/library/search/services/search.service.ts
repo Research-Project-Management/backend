@@ -171,16 +171,21 @@ export class FullTextProvider {
         }
 
         // Diacritic-insensitive fallback on the page if exact lowercase had no hits
-        if (pageMatches === 0 && foldedTerm.length >= 2) {
-          let foldedText = '';
+        if (
+          pageMatches === 0 &&
+          foldedTerm.length >= 2 &&
+          SearchQueryEngine.stripDiacritics(lower).includes(foldedTerm)
+        ) {
+          const foldedChunks: string[] = [];
           const foldedToRawIdx: number[] = [];
           for (let i = 0; i < lower.length; i++) {
             const chFolded = SearchQueryEngine.stripDiacritics(lower[i]);
             for (let j = 0; j < chFolded.length; j++) {
               foldedToRawIdx.push(i);
             }
-            foldedText += chFolded;
+            foldedChunks.push(chFolded);
           }
+          const foldedText = foldedChunks.join('');
           foldedToRawIdx.push(lower.length);
 
           let fPos = 0;

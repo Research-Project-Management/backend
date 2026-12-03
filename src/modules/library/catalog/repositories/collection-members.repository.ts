@@ -35,6 +35,7 @@ export async function validateCollectionReorderNoCycle(
   if (allCollections.length === 0) return;
   const simulated: Array<{ id: string; parentId: string | null }> =
     allCollections.map((c) => ({ id: c.id, parentId: c.parentId }));
+  const simulatedById = new Map(simulated.map((c) => [c.id, c]));
   for (const colUpdate of collections) {
     if (colUpdate.parentId !== undefined) {
       const normalizedParent = normalizeParentId(colUpdate.parentId);
@@ -44,8 +45,7 @@ export async function validateCollectionReorderNoCycle(
             'A collection cannot be its own parent',
           );
         }
-        const parentInScope = simulated.some((c) => c.id === normalizedParent);
-        if (!parentInScope) {
+        if (!simulatedById.has(normalizedParent)) {
           const parentRecord = await repo.findById(
             userId,
             normalizedParent,
@@ -57,14 +57,16 @@ export async function validateCollectionReorderNoCycle(
               `Parent collection not found: ${normalizedParent}`,
             );
           }
-          simulated.push({
+          const parentNode = {
             id: parentRecord.id,
             parentId: parentRecord.parentId,
-          });
+          };
+          simulated.push(parentNode);
+          simulatedById.set(parentNode.id, parentNode);
         }
         tree.assertNoCycle(simulated, colUpdate.id, normalizedParent);
       }
-      const target = simulated.find((c) => c.id === colUpdate.id);
+      const target = simulatedById.get(colUpdate.id);
       if (target) target.parentId = normalizedParent;
     }
   }

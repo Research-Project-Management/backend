@@ -48,4 +48,26 @@ export class YourWorkController {
     );
     return this.yourWorkService.getYourWork(targetProjectId, userId);
   }
+
+  @Get('your-work/work-items')
+  @ApiOperation({
+    summary: 'Get cross-project work items and member project roles for Personal Space',
+  })
+  async getPersonalWorkItems(
+    @CurrentUser('id') userId: string,
+    @Query('projectId') projectId?: string,
+  ) {
+    return this.yourWorkService.getPersonalWorkItems(projectId, userId);
+  }
+
+  @Get('your-work/milestones')
+  @ApiOperation({
+    summary: 'Get cross-project milestones for Personal Space',
+  })
+  async getPersonalMilestones(
+    @CurrentUser('id') userId: string,
+    @Query('projectId') projectId?: string,
+  ) {
+    return this.yourWorkService.getPersonalMilestones(projectId, userId);
+  }
 }

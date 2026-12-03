@@ -395,24 +395,48 @@ export class AttachmentsRepository {
         const extractComment = (a: { comment?: string | null }) =>
           (a.comment ?? '').trim();
 
+        const survivorIndex = new Map<string, Set<string>>();
+        const buildAnnotKey = (
+          pageIndex: number,
+          type: string,
+          quote: string,
+        ) => `${pageIndex}\0${type}\0${quote}`;
+        for (const sa of survivorAnnots) {
+          const saQuote = extractQuote(sa);
+          if (saQuote.length === 0) continue;
+          const key = buildAnnotKey(sa.pageIndex, sa.type, saQuote);
+          let comments = survivorIndex.get(key);
+          if (!comments) {
+            comments = new Set<string>();
+            survivorIndex.set(key, comments);
+          }
+          comments.add(extractComment(sa));
+        }
+
         for (const dupAnn of dupAnnots) {
           const dupQuote = extractQuote(dupAnn);
           const dupComment = extractComment(dupAnn);
-          const isIdentical = survivorAnnots.some((sa) => {
-            const saQuote = extractQuote(sa);
-            const saComment = extractComment(sa);
-            return (
-              sa.pageIndex === dupAnn.pageIndex &&
-              sa.type === dupAnn.type &&
-              dupQuote.length > 0 &&
-              saQuote === dupQuote &&
-              (dupComment.length === 0 || dupComment === saComment)
-            );
-          });
-          if (isIdentical) duplicateAnnotIdsToDelete.push(dupAnn.id);
-          else {
+          const key =
+            dupQuote.length > 0
+              ? buildAnnotKey(dupAnn.pageIndex, dupAnn.type, dupQuote)
+              : null;
+          const existingComments = key ? survivorIndex.get(key) : undefined;
+          const isIdentical =
+            existingComments !== undefined &&
+            (dupComment.length === 0 || existingComments.has(dupComment));
+          if (isIdentical) {
+            duplicateAnnotIdsToDelete.push(dupAnn.id);
+          } else {
             annotIdsToMove.push(dupAnn.id);
             survivorAnnots.push(dupAnn);
+            if (key) {
+              let comments = survivorIndex.get(key);
+              if (!comments) {
+                comments = new Set<string>();
+                survivorIndex.set(key, comments);
+              }
+              comments.add(dupComment);
+            }
           }
         }
 
