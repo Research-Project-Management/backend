@@ -17,7 +17,7 @@ import {
   FilestoreRepository,
   PlatformBinaryStorageAdapter,
   LocalDiskBinaryStorageAdapter,
-} from './filestore.repository';
+} from './repositories/filestore.repository';
 import { IBinaryStoragePort } from './domain/filestore.ports';
 
 @Module({

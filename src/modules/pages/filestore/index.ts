@@ -34,6 +34,6 @@ export {
   ContentHasherAdapter,
   PlatformBinaryStorageAdapter,
   LocalDiskBinaryStorageAdapter,
-} from './filestore.repository';
+} from './repositories/filestore.repository';
 export { FilestoreService } from './filestore.service';
 export { FilestoreModule } from './filestore.module';

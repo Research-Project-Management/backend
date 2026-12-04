@@ -366,21 +366,25 @@ export class CompileService {
       prepared.inputFiles,
       prepared.target,
     );
-    const bibBackend = await BibBackendDetector.detect(
+    const scratchEntries = await fs.readdir(scratchDir).catch(() => undefined);
+    const bibBackend = BibBackendDetector.detect(
       prepared.mainSource,
-      scratchDir,
+      scratchEntries,
       prepared.engineDetect.bibProgramHint,
     );
     const rawUserRc = dto.files?.['.latexmkrc'] ?? dto.files?.['latexmkrc'];
-    await BibBackendDetector.writeLatexmkrc(
-      scratchDir,
+    const rcContent = BibBackendDetector.buildLatexmkrcContent(
       { engine: prepared.resolvedEngine, bibBackend, shellEscape: false },
       rawUserRc !== undefined
         ? Buffer.isBuffer(rawUserRc)
           ? rawUserRc.toString('utf8')
           : String(rawUserRc)
         : undefined,
-      prepared.target.latexmkrcFilename,
+    );
+    await fs.writeFile(
+      path.join(scratchDir, prepared.target.latexmkrcFilename),
+      rcContent,
+      'utf8',
     );
     return shouldForceLatexmk;
   }

@@ -4,8 +4,6 @@
  * with in-flight load deduplication, bounded LRU caching, and CPU DoS guardrails.
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
 import nspell from 'nspell';
 import { LRUCache } from 'lru-cache';
 import {
@@ -106,6 +104,10 @@ export function validateCustomWord(raw: string): string {
   return normalized;
 }
 
+export interface DictionaryLoader {
+  load(packageName: string): Promise<{ aff: Buffer; dic: Buffer }>;
+}
+
 export class SpellingEngine {
   private readonly spellers = new Map<string, NSpellInstance>();
   private readonly loadingSpellers = new Map<string, Promise<NSpellInstance>>();
@@ -114,28 +116,7 @@ export class SpellingEngine {
     { correct: boolean; suggestions?: string[] }
   >({ max: MAX_CACHE_ENTRIES });
 
-  private async resolveDictionaryDir(packageName: string): Promise<string> {
-    const candidates: string[] = [
-      path.join(process.cwd(), 'node_modules', packageName),
-      path.join(process.cwd(), 'backend', 'node_modules', packageName),
-    ];
-    let dir = __dirname;
-    for (let i = 0; i < 8; i++) {
-      candidates.push(path.join(dir, 'node_modules', packageName));
-      const parent = path.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-    for (const candidate of candidates) {
-      try {
-        await fs.promises.access(path.join(candidate, 'index.aff'));
-        return candidate;
-      } catch {
-        // try next candidate
-      }
-    }
-    throw new Error(`Hunspell dictionary package '${packageName}' not found`);
-  }
+  constructor(private readonly loader: DictionaryLoader) {}
 
   private async getSpeller(
     language: SupportedLanguage,
@@ -147,11 +128,7 @@ export class SpellingEngine {
     let pending = this.loadingSpellers.get(packageName);
     if (!pending) {
       pending = (async () => {
-        const packageDir = await this.resolveDictionaryDir(packageName);
-        const [aff, dic] = await Promise.all([
-          fs.promises.readFile(path.join(packageDir, 'index.aff')),
-          fs.promises.readFile(path.join(packageDir, 'index.dic')),
-        ]);
+        const { aff, dic } = await this.loader.load(packageName);
         const instance = nspell(aff, dic);
         this.spellers.set(packageName, instance);
         return instance;

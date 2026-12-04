@@ -282,13 +282,13 @@ export class ConvertService {
           docPageId,
         );
         if (projectDocs.length > 0) {
-          const hydratedProjectDocs: IncludedProjectDoc[] = projectDocs.map(
-            (pd) => ({
-              id: pd.id || pd._id,
+          const hydratedProjectDocs: IncludedProjectDoc[] = projectDocs
+            .filter((pd): pd is typeof pd & { id: string } => Boolean(pd.id))
+            .map((pd) => ({
+              id: pd.id,
               path: pd.path,
               lines: pd.lines || [],
-            }),
-          );
+            }));
           const rootKey = rawFilename.toLowerCase();
           content = resolveIncludedLatexContent(
             content,

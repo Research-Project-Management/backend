@@ -118,11 +118,13 @@ export class SyncService {
         const doc = await this.docstore.createDoc(spaceId, { path: path.project, lines, pageId });
         const created = await this.structure.createNode(
           spaceId,
-          { name: path.name, parentId, type: 'DOC', docId: doc._id, pageId },
+          { name: path.name, parentId, type: 'DOC', docId: doc.id, pageId },
           pageId,
         );
         if (created && nodesByPath) nodesByPath.set(path.project, created);
-        await this.publishDocChange(spaceId, doc._id, lines, doc.version ?? 1);
+        if (doc.id) {
+          await this.publishDocChange(spaceId, doc.id, lines, doc.version ?? 1);
+        }
       },
       file: async ({ spaceId, pageId, path, parentId, content, nodesByPath }) => {
         const file = await this.filestore.uploadFileFromBuffer(

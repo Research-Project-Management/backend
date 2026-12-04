@@ -284,6 +284,12 @@ export class LatexWarningRule implements TexLogRule {
       nextIndex = j;
     }
 
+    const prefixMatch =
+      /^(?:LaTeX(?:\s+Font)?|Package\s+[a-zA-Z0-9_.-]+|Class\s+[a-zA-Z0-9_.-]+)\s+Warning/.exec(
+        line.trim(),
+      );
+    const warnPrefix = prefixMatch ? prefixMatch[0] : 'LaTeX Warning';
+
     const explanation = ctx.explainer.explain(warnMsg, context) ?? undefined;
     return {
       item: new DiagnosticItem({
@@ -293,7 +299,7 @@ export class LatexWarningRule implements TexLogRule {
         category: 'warning',
         warningSubtype: classifyWarningSubtype(`${line} ${warnMsg}`),
         source: 'tex',
-        message: `LaTeX Warning: ${warnMsg}`,
+        message: `${warnPrefix}: ${warnMsg}`,
         context,
         code: explanation?.code,
         explanation,

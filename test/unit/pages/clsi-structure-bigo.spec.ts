@@ -19,7 +19,7 @@ import {
   BUILTIN_CATALOG_INDEX,
   filterBuiltinTemplates,
   findBuiltinTemplate,
-} from '@/modules/pages/templates/domain/catalog.domain';
+} from '@/modules/pages/templates/adapters/catalog.adapter';
 
 const SPACE_ID = '11111111-1111-4111-8111-111111111111';
 const PAGE_ID = '22222222-2222-4222-8222-222222222222';

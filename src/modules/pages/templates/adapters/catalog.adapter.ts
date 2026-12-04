@@ -7,9 +7,9 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { TemplateFileVo } from './file.domain';
-import { TemplateManifest } from './manifest.domain';
-import { TemplateCategory, TemplateCompiler } from './policy';
+import { TemplateFileVo } from '../domain/file.domain';
+import { TemplateManifest } from '../domain/manifest.domain';
+import { TemplateCategory, TemplateCompiler } from '../domain/policy';
 
 interface TemplatePackMetadata {
   readonly id: string;

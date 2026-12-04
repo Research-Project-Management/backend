@@ -165,6 +165,7 @@ export class SearchReplaceService {
       const [docs, rootDocIds] = await Promise.all([
         this.prisma.pageDoc.findMany({
           where,
+          take: 1000,
           select: {
             id: true,
             lastKnownPath: true,

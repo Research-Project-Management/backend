@@ -15,24 +15,24 @@ import {
   ContentHasherAdapter,
   LocalDiskBinaryStorageAdapter,
   PlatformBinaryStorageAdapter,
-} from './adapters/filestore.adapters';
+} from '../adapters/filestore.adapters';
 import {
   ContentHash,
   PageBinaryAsset,
   StorageKey,
-} from './domain/file.entity';
-import { IBinaryStoragePort } from './domain/filestore.ports';
+} from '../domain/file.entity';
+import { IBinaryStoragePort } from '../domain/filestore.ports';
 import {
   assertUploadPathAvailableHelper,
   resolveFilestorePageIdHelper,
   syncFileNodeHelper,
-} from './filestore-node-sync.helper';
+} from '../filestore-node-sync.helper';
 import {
   StorageObjectMetadata,
   StorageRangeOptions,
   StorageUploadOptions,
   StreamHashResult,
-} from './types/filestore.types';
+} from '../types/filestore.types';
 
 export {
   ContentHasherAdapter,

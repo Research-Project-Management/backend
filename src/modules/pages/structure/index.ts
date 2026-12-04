@@ -39,7 +39,7 @@ export {
 export {
   StructureRepository,
   ensurePrismaFolderChain,
-} from './structure.repository';
+} from './repositories/structure.repository';
 export {
   StructureService,
   type ProjectSymbolLabelDto,

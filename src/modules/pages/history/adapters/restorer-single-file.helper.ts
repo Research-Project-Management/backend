@@ -62,11 +62,10 @@ export async function restoreOrCreateDoc(
     });
     const createdRef = createdDoc as {
       id?: string;
-      _id?: string;
       rev?: number;
       version?: number;
     };
-    targetDocId = createdRef.id || createdRef._id || null;
+    targetDocId = createdRef.id || null;
     syncedRev = createdRef.rev;
     syncedVersion = createdRef.version;
   }

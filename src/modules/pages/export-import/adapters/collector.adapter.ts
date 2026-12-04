@@ -186,7 +186,7 @@ export class PageArchiveAggregatorAdapter {
       const map = new Map<string, string[]>();
       for (let i = 0; i < allDocs.length; i++) {
         const doc = allDocs[i];
-        const id = doc._id || doc.id;
+        const id = doc.id;
         if (id) map.set(id, doc.lines || []);
       }
       return map;

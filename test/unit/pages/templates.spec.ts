@@ -1,4 +1,4 @@
-import { BUILTIN_TEMPLATES } from '@/modules/pages/templates/domain/catalog.domain';
+import { BUILTIN_TEMPLATES } from '@/modules/pages/templates/adapters/catalog.adapter';
 import {
   InvalidTemplateError,
   TemplateForbiddenError,

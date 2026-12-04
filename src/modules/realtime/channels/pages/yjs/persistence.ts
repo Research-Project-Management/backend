@@ -234,7 +234,7 @@ export async function executeFlushDocHelper(
 
   try {
     const tasks: Promise<unknown>[] = [];
-    let convergedOnConflict = false;
+    let expectedSettledText = flushedText;
     let docWasDeleted = false;
 
     if (ctx.docstoreService) {
@@ -299,21 +299,35 @@ export async function executeFlushDocHelper(
                 reconciledText,
                 'rest-api',
               );
-              if (captured && ctx.server) {
-                const enc = encoding.createEncoder();
-                syncProtocol.writeUpdate(enc, captured);
-                ctx.server
-                  .to(PAGES_ROOMS.doc(projectId, docId))
-                  .emit(PAGES_EVENTS.YJS_SYNC_UPDATE, {
-                    spaceId: projectId,
+              if (captured && captured.byteLength > 0) {
+                publishClusterRelayHelper(
+                  ctx.redis,
+                  ctx.logger,
+                  ctx.instanceId,
+                  {
+                    type: 'yjs-update',
+                    projectId,
                     docId,
-                    data: Buffer.from(encoding.toUint8Array(enc)),
-                  });
+                    updateBase64: Buffer.from(captured).toString('base64'),
+                  },
+                  ctx.pubSub,
+                );
+                if (ctx.server) {
+                  const enc = encoding.createEncoder();
+                  syncProtocol.writeUpdate(enc, captured);
+                  ctx.server
+                    .to(PAGES_ROOMS.doc(projectId, docId))
+                    .emit(PAGES_EVENTS.YJS_SYNC_UPDATE, {
+                      spaceId: projectId,
+                      docId,
+                      data: Buffer.from(encoding.toUint8Array(enc)),
+                    });
+                }
               }
             }
 
             if (reconciledText === freshText) {
-              convergedOnConflict = true;
+              expectedSettledText = reconciledText;
               return;
             }
 
@@ -330,7 +344,7 @@ export async function executeFlushDocHelper(
               rebasedRes.doc?.version ?? (fresh.version ?? 0) + 1;
             session.lastFlushedRev = rebasedRes.rev ?? rebasedRes.doc?.rev;
             session.lastFlushedText = reconciledText;
-            convergedOnConflict = true;
+            expectedSettledText = reconciledText;
           }),
       );
     }
@@ -370,7 +384,7 @@ export async function executeFlushDocHelper(
       });
     }
 
-    if (convergedOnConflict || session.yText.toJSON() === flushedText) {
+    if (session.yText.toJSON() === expectedSettledText) {
       session.firstUnflushedAt = undefined;
     } else {
       session.firstUnflushedAt = session.firstUnflushedAt ?? Date.now();
