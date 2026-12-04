@@ -5,7 +5,7 @@
 
 import { Injectable } from '@nestjs/common';
 import { LRUCache } from 'lru-cache';
-import { SpellingRepository } from './spelling.repository';
+import { SpellingRepository } from './repositories/spelling.repository';
 import {
   normalizeLanguageCode,
   SpellingEngine,

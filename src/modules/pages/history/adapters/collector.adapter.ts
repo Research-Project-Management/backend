@@ -115,7 +115,7 @@ export class SnapshotCollectorAdapter {
             .getAllDocs(projectId, pageId)
             .then((docs) => {
               for (const doc of docs ?? []) {
-                const key = doc.id || doc._id;
+                const key = doc.id;
                 if (key) prefetchedDocs.set(key, doc);
               }
             })

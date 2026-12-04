@@ -296,7 +296,10 @@ export class PageArchiveHydratorAdapter {
       ...(initialTitle ? { ranges: { title: initialTitle } } : {}),
       ...(session.pageId ? { pageId: session.pageId } : {}),
     });
-    const docId = doc.id || doc._id;
+    const docId = doc.id;
+    if (!docId) {
+      throw new Error('Created doc is missing id');
+    }
     if (initialTitle) session.titledDocIds.add(docId);
 
     const createdNode = await this.createScopedNode(session, { path: task.normalizedPath, name: task.baseName, type: 'DOC', docId });

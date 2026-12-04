@@ -4,10 +4,11 @@ import {
   normalizeLanguageCode,
 } from '@/modules/pages/spelling/domain/spelling.engine';
 import { UnsupportedLanguageException } from '@/modules/pages/spelling/domain/spelling.errors';
-import type { SpellingRepository } from '@/modules/pages/spelling/spelling.repository';
+import type { SpellingRepository } from '@/modules/pages/spelling/repositories/spelling.repository';
+import { FsDictionaryLoader } from '@/modules/pages/spelling/adapters/dictionary.loader';
 
 describe('Pages Spelling Seam', () => {
-  const engine = new SpellingEngine();
+  const engine = new SpellingEngine(new FsDictionaryLoader());
 
   it('checks English words, deduplicates batch inputs, honors custom dictionaries, and skips suggest() on long garbage tokens', async () => {
     const report = await engine.checkWords(

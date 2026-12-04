@@ -10,7 +10,7 @@ import type { Readable } from 'node:stream';
 import { mapWithConcurrency } from '@/core';
 import { BlobStatus, type IFilesPort } from '@/modules/files/types/files.type';
 import { ContentHash, PageBinaryAsset, StorageKey } from '../domain/file.entity';
-import { FilestoreRepository } from '../filestore.repository';
+import { FilestoreRepository } from '../repositories/filestore.repository';
 
 const CAS_RECLAIM_CONCURRENCY = 8;
 const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/i;

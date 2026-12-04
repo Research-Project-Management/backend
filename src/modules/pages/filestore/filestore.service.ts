@@ -18,7 +18,7 @@ import {
   MAX_FILE_SIZE_BYTES,
   StorageQuotaExceededException,
 } from './domain/filestore.errors';
-import { FilestoreRepository } from './filestore.repository';
+import { FilestoreRepository } from './repositories/filestore.repository';
 import {
   type FilestoreCasContext,
   applyUploadQuotaDelta,

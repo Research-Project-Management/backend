@@ -171,8 +171,8 @@ describe('Pages Export & Import Seam', () => {
         .fn()
         .mockResolvedValue({ lines: ['\\documentclass{article}'] });
       const getAllDocs = jest.fn().mockResolvedValue([
-        { _id: 'd1', lines: ['\\documentclass{article}'] },
-        { _id: 'd2', lines: ['\\section{Two}'] },
+        { id: 'd1', lines: ['\\documentclass{article}'] },
+        { id: 'd2', lines: ['\\section{Two}'] },
       ]);
       const collector = new PageArchiveAggregatorAdapter(
         {

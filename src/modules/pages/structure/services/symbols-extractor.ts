@@ -12,7 +12,7 @@ import { type DocResponseDto, DocstoreService } from '@/modules/pages/docstore';
 import { type LatexOutlineEntryDto, LatexOutlineExtractor } from '../domain/latex-outline.extractor';
 import { type CachedDocSymbols, extractSingleDocSymbols } from '../domain/latex-symbols.scanner';
 import { PageNodeEntity } from '../domain/node.entity';
-import type { StructureRepository } from '../structure.repository';
+import type { StructureRepository } from '../repositories/structure.repository';
 import type {
   ProjectSymbolCitationDto, ProjectSymbolCommandDto, ProjectSymbolEnvironmentDto,
   ProjectSymbolLabelDto, ProjectSymbolOutlineDto, ProjectSymbolPackageDto, ProjectSymbolsResponseDto,
@@ -138,7 +138,7 @@ async function hydrateCachedProjectSymbols(
   const linesByIdOrPath = new Map<string, string[]>();
   const docTagByIdOrPath = new Map<string, string>();
   for (const d of fetchedDocs) {
-    const dId = d.id || d._id;
+    const dId = d.id;
     const tag = d.hash ? `${d.hash}:${d.rev ?? 0}:${d.sizeBytes ?? 0}` : '';
     if (dId && Array.isArray(d.lines)) {
       linesByIdOrPath.set(dId, d.lines);
@@ -181,7 +181,7 @@ async function hydrateCachedProjectSymbols(
     for (const d of fetchedDocs) {
       const relPath = NodePathVo.toRelative(d.path || '');
       if (!relPath || !Array.isArray(d.lines) || symbolsByPath.has(relPath)) continue;
-      const dId = d.id || d._id || relPath;
+      const dId = d.id || relPath;
       const tag =
         docTagByIdOrPath.get(dId) ||
         `${d.lines.length}:${d.lines[0]?.length ?? 0}:${d.lines[d.lines.length - 1] ?? ''}`;

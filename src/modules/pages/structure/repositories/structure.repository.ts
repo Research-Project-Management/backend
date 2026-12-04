@@ -10,19 +10,19 @@ import {
   ensureCanonicalPageId,
   filterRecordsByPageScope,
 } from '@/modules/pages/core';
-import { CreateNodeParams } from './domain/structure.ports';
-import { PageNodeEntity } from './domain/node.entity';
+import { CreateNodeParams } from '../domain/structure.ports';
+import { PageNodeEntity } from '../domain/node.entity';
 import {
   NODE_HYDRATION_INCLUDE,
   type HydratedPageNodeRow,
   ensurePrismaFolderChain,
   mapHydratedRowToPageNodeEntity,
-} from './repositories/folder-chain';
+} from './folder-chain';
 import {
   deleteSubtreeHelper,
   moveSubtreeHelper,
   renameSingleNodeHelper,
-} from './repositories/subtree-mutation';
+} from './subtree-mutation';
 
 export { ensurePrismaFolderChain };
 

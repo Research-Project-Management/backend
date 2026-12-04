@@ -12,7 +12,7 @@ import { AccessService } from '@/modules/project/project/access';
 import {
   filterBuiltinTemplates,
   findBuiltinTemplate,
-} from '../domain/catalog.domain';
+} from '../adapters/catalog.adapter';
 import {
   TemplateForbiddenError,
   TemplateNotFoundError,

@@ -106,8 +106,10 @@ export class DocSyncController {
     );
     const docs = body?.forceAll
       ? allDocs
-      : allDocs.filter((d) => requested.includes(d.id || d._id));
-    const docIds = docs.map((d) => d.id || d._id);
+      : allDocs.filter((d) => Boolean(d.id) && requested.includes(d.id!));
+    const docIds = docs
+      .map((d) => d.id)
+      .filter((id): id is string => Boolean(id));
 
     const flushedLive = await this.liveCollab.flushDocs(projectId, docIds);
 

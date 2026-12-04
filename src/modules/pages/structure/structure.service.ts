@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { StructureRepository } from './structure.repository';
+import { StructureRepository } from './repositories/structure.repository';
 import { PageNodeEntity } from './domain/node.entity';
 import { FileTreeBuilder } from './domain/tree-builder';
 import { StructureError, NodeNotFoundError } from './domain/structure.errors';

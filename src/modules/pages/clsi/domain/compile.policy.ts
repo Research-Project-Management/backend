@@ -6,9 +6,6 @@
  * - BibBackendDetector (auto-detect biber vs bibtex + .latexmkrc generation)
  */
 
-import * as fs from 'fs/promises';
-import * as path from 'path';
-
 export interface DraftModeApplication {
   source: string;
   isModified: boolean;
@@ -290,20 +287,17 @@ export interface LatexmkrcOptions {
 }
 
 export class BibBackendDetector {
-  public static async detect(
+  public static detect(
     source: string,
-    scratchDir?: string,
+    scratchEntries?: readonly string[],
     magicBibHint?: 'biber' | 'bibtex',
-  ): Promise<BibBackend> {
+  ): BibBackend {
     if (magicBibHint) {
       return magicBibHint;
     }
 
-    if (scratchDir) {
-      const entries = await fs.readdir(scratchDir).catch(() => null);
-      if (entries?.some((file) => file.endsWith('.bcf'))) {
-        return 'biber';
-      }
+    if (scratchEntries?.some((file) => file.endsWith('.bcf'))) {
+      return 'biber';
     }
 
     if (!source) {
@@ -392,25 +386,20 @@ export class BibBackendDetector {
       .trim();
   }
 
-  public static async writeLatexmkrc(
-    scratchDir: string,
+  public static buildLatexmkrcContent(
     options: LatexmkrcOptions,
     userCustomContent?: string,
-    rcFilename = '.latexmkrc',
-  ): Promise<string> {
-    const filePath = path.join(scratchDir, rcFilename);
+  ): string {
     const securityConfig = this.generateLatexmkrc(options);
-    let content = securityConfig;
     if (userCustomContent && userCustomContent.trim().length > 0) {
       const sanitized = this.sanitizeUserLatexmkrc(userCustomContent);
       if (sanitized.length > 0) {
         // Place user-defined safe settings BEFORE Flux's mandatory security compiler overrides
         // so user configuration can never override $pdflatex/$xelatex/$lualatex/-no-shell-escape.
-        content = `# --- User-Defined .latexmkrc (Allowlisted) ---\n${sanitized}\n\n${securityConfig}`;
+        return `# --- User-Defined .latexmkrc (Allowlisted) ---\n${sanitized}\n\n${securityConfig}`;
       }
     }
-    await fs.writeFile(filePath, content, 'utf8');
-    return filePath;
+    return securityConfig;
   }
 }
 

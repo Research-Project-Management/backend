@@ -265,7 +265,7 @@ export async function deleteNodeHelper(
         // non-blocking fallback to filename-based root detection
       }
       for (const d of allDocs) {
-        const dId = d.id || d._id;
+        const dId = d.id;
         if (dId && Array.isArray(d.lines)) {
           docContentsMap.set(dId, d.lines);
         }

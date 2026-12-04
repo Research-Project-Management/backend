@@ -29,7 +29,6 @@ function formatErr(err: unknown): string {
 
 function readRecordId(record: unknown): string | undefined {
   if (!record || typeof record !== 'object') return undefined;
-  if ('_id' in record && typeof record._id === 'string') return record._id;
   if ('id' in record && typeof record.id === 'string') return record.id;
   return undefined;
 }

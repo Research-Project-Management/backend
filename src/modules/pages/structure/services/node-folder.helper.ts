@@ -14,7 +14,7 @@ import {
   NodeNotFoundError,
   StructureError,
 } from '../domain/structure.errors';
-import type { StructureRepository } from '../structure.repository';
+import type { StructureRepository } from '../repositories/structure.repository';
 
 export interface NodeMutationContext {
   readonly repository: StructureRepository;

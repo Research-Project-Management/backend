@@ -358,59 +358,62 @@ export class DocstoreRepository {
     docId: string,
     patch: PatchDocData,
   ): Promise<TextDoc> {
-    const current = await this.prisma.pageDoc.findFirst({
-      where: { id: docId, spaceId: projectId },
-    });
-
-    if (!current) {
-      throw new DocNotFoundError(
-        `Document ${docId} not found in project ${projectId}`,
-      );
-    }
-
-    const updateData: Prisma.PageDocUpdateInput = {};
-    let nextLastKnownPath: string | undefined;
-    if (patch.deleted !== undefined) {
-      updateData.deletedAt = patch.deleted
-        ? patch.deletedAt || new Date()
-        : null;
-    }
-    if (patch.name !== undefined) {
-      const parsedName = NodePathVo.parse(
-        patch.name || 'document.tex',
-        'document.tex',
-      );
-      nextLastKnownPath = parsedName.relativePath;
-      updateData.lastKnownPath = nextLastKnownPath;
-    }
-    if (patch.ranges !== undefined) {
-      const existingRanges = (current.ranges as DocRanges) || {};
-      updateData.ranges = toInputJson({
-        ...existingRanges,
-        ...patch.ranges,
-        ...(patch.ranges.review === undefined && existingRanges.review
-          ? { review: existingRanges.review }
-          : {}),
-      });
-    }
-
     const runPatch = async (
       db: Pick<PrismaService, 'pageDoc' | 'pageNode'>,
     ) => {
+      const current = await db.pageDoc.findFirst({
+        where: { id: docId, spaceId: projectId },
+      });
+
+      if (!current) {
+        throw new DocNotFoundError(
+          `Document ${docId} not found in project ${projectId}`,
+        );
+      }
+
+      const updateData: Prisma.PageDocUpdateInput = {};
+      let nextLastKnownPath: string | undefined;
+      if (patch.deleted !== undefined) {
+        updateData.deletedAt = patch.deleted
+          ? patch.deletedAt || new Date()
+          : null;
+      }
+      if (patch.name !== undefined) {
+        const parsedName = NodePathVo.parse(
+          patch.name || 'document.tex',
+          'document.tex',
+        );
+        nextLastKnownPath = parsedName.relativePath;
+        updateData.lastKnownPath = nextLastKnownPath;
+      }
+      if (patch.ranges !== undefined) {
+        const existingRanges = (current.ranges as DocRanges) || {};
+        updateData.ranges = toInputJson({
+          ...existingRanges,
+          ...patch.ranges,
+          ...(patch.ranges.review === undefined && existingRanges.review
+            ? { review: existingRanges.review }
+            : {}),
+        });
+      }
+
+      const hasRev = typeof current.rev === 'number';
+      if (hasRev) {
+        updateData.rev = { increment: 1 };
+      }
+
       const docRecord = await db.pageDoc.update({
-        where: { id: docId },
+        where: hasRev ? { id: docId, rev: current.rev } : { id: docId },
         data: updateData,
       });
 
       if (patch.deleted === true) {
-        await db.pageNode
-          ?.deleteMany({
-            where: {
-              spaceId: projectId,
-              OR: [{ docId }, { id: docId }],
-            },
-          })
-          ?.catch(() => undefined);
+        await db.pageNode?.deleteMany({
+          where: {
+            spaceId: projectId,
+            OR: [{ docId }, { id: docId }],
+          },
+        });
       } else if (patch.name !== undefined && nextLastKnownPath) {
         const parsed = NodePathVo.parse(nextLastKnownPath, nextLastKnownPath);
         const parentId = await ensurePrismaFolderChain(
@@ -450,7 +453,7 @@ export class DocstoreRepository {
       const errObj = err as { code?: string; message?: string } | null;
       if (errObj?.code === 'P2002' || errObj?.message?.includes('P2002')) {
         throw new ConflictException(
-          `File path already exists: ${nextLastKnownPath ?? patch.name ?? docId}`,
+          `File path already exists: ${patch.name ?? docId}`,
         );
       }
       throw err;

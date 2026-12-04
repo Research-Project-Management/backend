@@ -46,9 +46,7 @@ export async function moveSubtreeHelper(
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const canUseAdvisoryLock =
-        typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function' &&
-        !(tx.$executeRaw as { _isMockFunction?: boolean } | undefined)
-          ?._isMockFunction;
+        typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function';
       if (canUseAdvisoryLock) {
         const lockScope = `page_tree:${optionPageId || projectId}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockScope}))`;
