@@ -132,11 +132,19 @@ export class ReviewStatusService {
       throw new NotFoundException(`Document ${targetId} not found`);
     }
 
-    const doc = await this.docstoreService.getDoc(spaceId, docId);
-    const legacyReview = doc.ranges?.review;
+    let legacyReview: ReviewRoundInfo | undefined;
+    let legacyLoaded = false;
+    const loadLegacyReview = async (): Promise<ReviewRoundInfo | undefined> => {
+      if (!legacyLoaded) {
+        legacyLoaded = true;
+        const doc = await this.docstoreService.getDoc(spaceId, docId);
+        legacyReview = doc.ranges?.review;
+      }
+      return legacyReview;
+    };
 
     const MAX_CAS_ATTEMPTS = 3;
-    let prevReview: ReviewRoundInfo = legacyReview || {
+    let prevReview: ReviewRoundInfo = {
       roundNumber: 1,
       status: 'draft',
     };
@@ -146,7 +154,7 @@ export class ReviewStatusService {
       const existingRow = await this.repo.findDocReview(docId);
       prevReview = existingRow
         ? this.toReviewInfo(existingRow)
-        : legacyReview || { roundNumber: 1, status: 'draft' };
+        : (await loadLegacyReview()) || { roundNumber: 1, status: 'draft' };
 
       assertReviewTransitionAllowed({
         role: String(currentRole),

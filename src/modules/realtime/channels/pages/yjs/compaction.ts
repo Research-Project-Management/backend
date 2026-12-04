@@ -60,6 +60,8 @@ async function migrateOpenReviewAnchorsToCompactedDoc(
       return copy;
     };
 
+    const pendingOps: Array<ReturnType<typeof prisma.docChange.update> | ReturnType<typeof prisma.docComment.update>> = [];
+
     for (const ch of pendingChanges) {
       if (!ch.anchorStart) continue;
       const range = resolveDocRelativeRange(
@@ -70,13 +72,15 @@ async function migrateOpenReviewAnchorsToCompactedDoc(
         flushedText,
       );
       if (!range) return false;
-      await prisma.docChange.update({
-        where: { id: ch.id },
-        data: {
-          anchorStart: encodeAt(range.startLine, range.startCol),
-          anchorEnd: ch.anchorEnd ? encodeAt(range.endLine, range.endCol) : null,
-        },
-      });
+      pendingOps.push(
+        prisma.docChange.update({
+          where: { id: ch.id },
+          data: {
+            anchorStart: encodeAt(range.startLine, range.startCol),
+            anchorEnd: ch.anchorEnd ? encodeAt(range.endLine, range.endCol) : null,
+          },
+        }),
+      );
     }
 
     for (const cm of openComments) {
@@ -89,13 +93,19 @@ async function migrateOpenReviewAnchorsToCompactedDoc(
         flushedText,
       );
       if (!range) return false;
-      await prisma.docComment.update({
-        where: { id: cm.id },
-        data: {
-          anchorStart: encodeAt(range.startLine, range.startCol),
-          anchorEnd: cm.anchorEnd ? encodeAt(range.endLine, range.endCol) : null,
-        },
-      });
+      pendingOps.push(
+        prisma.docComment.update({
+          where: { id: cm.id },
+          data: {
+            anchorStart: encodeAt(range.startLine, range.startCol),
+            anchorEnd: cm.anchorEnd ? encodeAt(range.endLine, range.endCol) : null,
+          },
+        }),
+      );
+    }
+
+    if (pendingOps.length > 0) {
+      await prisma.$transaction(pendingOps);
     }
     return true;
   } catch (_err: unknown) {

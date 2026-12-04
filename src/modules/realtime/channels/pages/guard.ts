@@ -217,6 +217,7 @@ export class WsAccessGuard implements CanActivate {
       if (isPersonalSpaceAlias(data.spaceId)) {
         data.spaceId = resolvePersonalSpaceId(data.spaceId, userId);
       } else if (
+        socketData?.spaceId !== data.spaceId &&
         typeof this.realtimeAccess.resolveCanonicalSpaceAndPage === 'function'
       ) {
         const canonical =

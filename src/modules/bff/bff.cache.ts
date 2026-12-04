@@ -80,9 +80,8 @@ export class BffCacheService {
       return value;
     };
 
-    const value = bypassRead
-      ? await executeAndWrite()
-      : await this.singleflight.run(key, executeAndWrite);
+    const singleflightKey = bypassRead ? `${key}:refresh` : key;
+    const value = await this.singleflight.run(singleflightKey, executeAndWrite);
 
     return { value, cacheHit: false };
   }

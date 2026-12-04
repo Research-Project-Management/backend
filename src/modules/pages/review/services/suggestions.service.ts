@@ -25,7 +25,7 @@ import { ReviewRepository } from '../review.repository';
 import { CreateSuggestionDto } from '../dto/review.dto';
 import { resolveReviewTarget } from './review-target.resolver';
 
-interface ResolvedPageSummary {
+export interface ResolvedPageSummary {
   id: string;
   content: string;
   version: number;
