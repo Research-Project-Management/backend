@@ -1041,4 +1041,52 @@ export class IntegrationsService {
       summary: summary.toJSON(),
     };
   }
+
+  async listPageGithubFiles(userId: string, pageId: string, branch?: string) {
+    await this.repo.requireAuthorizedPage(userId, pageId, 'read');
+    const link = await this.repo.findGithubLink(pageId);
+    if (!link) {
+      throw new NotFoundException(
+        'This page is not linked to a GitHub repository.',
+      );
+    }
+    const { token } = await this.getDecryptedGithubToken(userId);
+    const targetBranch = branch?.trim() || link.branch || 'main';
+    const result = await this.githubProvider.listRepoFiles({
+      decryptedToken: token,
+      repoFullName: link.repoFullName,
+      branch: targetBranch,
+    });
+    return {
+      repoFullName: link.repoFullName,
+      branch: result.branch,
+      commitSha: result.commitSha,
+      files: result.files,
+    };
+  }
+
+  async readPageGithubFile(
+    userId: string,
+    pageId: string,
+    filePath: string,
+    ref?: string,
+  ) {
+    if (!filePath?.trim()) {
+      throw new BadRequestException('path query parameter is required');
+    }
+    await this.repo.requireAuthorizedPage(userId, pageId, 'read');
+    const link = await this.repo.findGithubLink(pageId);
+    if (!link) {
+      throw new NotFoundException(
+        'This page is not linked to a GitHub repository.',
+      );
+    }
+    const { token } = await this.getDecryptedGithubToken(userId);
+    return await this.githubProvider.readRepoFile({
+      decryptedToken: token,
+      repoFullName: link.repoFullName,
+      path: filePath.trim(),
+      ref: ref?.trim() || link.branch || 'main',
+    });
+  }
 }

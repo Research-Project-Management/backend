@@ -211,16 +211,24 @@ export class ClsiRepository {
       else written++;
     }
 
+    const stalePaths: string[] = [];
     for (const oldRelPath of Object.keys(manifest.files)) {
       if (!currentFileKeys.has(oldRelPath)) {
         const oldFilePath = this.tryResolveSafePath(scratchDir, oldRelPath);
-        if (oldFilePath) {
-          const removed = await fs.unlink(oldFilePath).then(
+        if (oldFilePath) stalePaths.push(oldFilePath);
+      }
+    }
+    if (stalePaths.length > 0) {
+      const unlinkResults = await Promise.all(
+        stalePaths.map((oldFilePath) =>
+          fs.unlink(oldFilePath).then(
             () => true,
             () => false,
-          );
-          if (removed) deleted++;
-        }
+          ),
+        ),
+      );
+      for (const removed of unlinkResults) {
+        if (removed) deleted++;
       }
     }
 

@@ -154,7 +154,9 @@ export class DocstoreService {
       docs,
       COLD_HYDRATION_CONCURRENCY,
       async (doc: TextDoc) =>
-        doc.inStorage ? (await this.peekDoc(projectId, doc.id)).doc : doc,
+        doc.inStorage && doc.storageKey
+          ? hydrateColdTierDocHelper(this.coldContext, projectId, doc)
+          : doc,
     );
   }
 

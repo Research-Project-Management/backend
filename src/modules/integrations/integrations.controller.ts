@@ -126,6 +126,31 @@ export class IntegrationsController {
     return await this.service.getPageGithubLink(userId, pageId);
   }
 
+  @Get('github/pages/:pageId/files')
+  @ApiOperation({
+    summary: 'List files in the GitHub repository linked to a page',
+  })
+  async listPageGithubFiles(
+    @CurrentUser('id') userId: string,
+    @Param('pageId') pageId: string,
+    @Query('branch') branch?: string,
+  ) {
+    return await this.service.listPageGithubFiles(userId, pageId, branch);
+  }
+
+  @Get('github/pages/:pageId/file')
+  @ApiOperation({
+    summary: 'Read a file from the GitHub repository linked to a page',
+  })
+  async readPageGithubFile(
+    @CurrentUser('id') userId: string,
+    @Param('pageId') pageId: string,
+    @Query('path') filePath: string,
+    @Query('ref') ref?: string,
+  ) {
+    return await this.service.readPageGithubFile(userId, pageId, filePath, ref);
+  }
+
   @Post('github/pages/link')
   @ApiOperation({ summary: 'Link a page to a GitHub repository' })
   async linkPageGithub(

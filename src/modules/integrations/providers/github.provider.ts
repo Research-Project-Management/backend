@@ -710,4 +710,150 @@ export class GithubProvider implements IIntegrationProvider {
 
     return Object.assign(pulledFiles, { commitSha: latestCommitSha });
   }
+
+  async listRepoFiles(params: {
+    decryptedToken: string;
+    repoFullName: string;
+    branch?: string;
+  }): Promise<{ commitSha: string; branch: string; files: string[] }> {
+    const { decryptedToken, repoFullName } = params;
+    const safeRepo = this.validateRepoFullName(repoFullName);
+    const branch = params.branch || 'main';
+    const encodedBranch = this.encodeGitRef(branch);
+
+    const headers = {
+      Authorization: `Bearer ${decryptedToken}`,
+      Accept: 'application/vnd.github.v3+json',
+      'User-Agent': 'FluxResearchPlatform/1.0',
+    };
+
+    const refRes = await fetch(
+      `https://api.github.com/repos/${safeRepo}/git/ref/heads/${encodedBranch}`,
+      { headers },
+    );
+    if (!refRes.ok) {
+      throw new Error(
+        `Failed to find branch ${branch} on ${repoFullName}: HTTP ${refRes.status}`,
+      );
+    }
+    const refData = (await refRes.json()) as { object: { sha: string } };
+    const commitSha = refData.object.sha;
+
+    const commitRes = await fetch(
+      `https://api.github.com/repos/${safeRepo}/git/commits/${commitSha}`,
+      { headers },
+    );
+    if (!commitRes.ok) {
+      throw new Error(
+        `Failed to inspect commit ${commitSha}: HTTP ${commitRes.status}`,
+      );
+    }
+    const commitData = (await commitRes.json()) as { tree: { sha: string } };
+
+    const treeRes = await fetch(
+      `https://api.github.com/repos/${safeRepo}/git/trees/${commitData.tree.sha}?recursive=1`,
+      { headers },
+    );
+    if (!treeRes.ok) {
+      throw new Error(`Failed to fetch tree hierarchy: HTTP ${treeRes.status}`);
+    }
+    const treeData = (await treeRes.json()) as {
+      tree: Array<{ path: string; type: string }>;
+    };
+
+    const files = (treeData.tree || [])
+      .filter(
+        (item) =>
+          item.type === 'blob' &&
+          !item.path.startsWith('.git/') &&
+          this.isSafeGitTreePath(item.path),
+      )
+      .map((item) => item.path)
+      .slice(0, 500);
+
+    return { commitSha, branch, files };
+  }
+
+  async readRepoFile(params: {
+    decryptedToken: string;
+    repoFullName: string;
+    path: string;
+    ref?: string;
+  }): Promise<{
+    repoFullName: string;
+    branch: string;
+    commitSha: string;
+    path: string;
+    content: string;
+    url: string;
+  }> {
+    const { decryptedToken, repoFullName } = params;
+    const safeRepo = this.validateRepoFullName(repoFullName);
+    const cleanPath = params.path.trim().replace(/^\/+/, '');
+    if (!cleanPath || !this.isSafeGitTreePath(cleanPath)) {
+      throw new Error(`Invalid repository file path: ${params.path}`);
+    }
+    const branch = params.ref?.trim() || 'main';
+    const encodedBranch = this.encodeGitRef(branch);
+    const encodedPath = cleanPath
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+
+    const headers = {
+      Authorization: `Bearer ${decryptedToken}`,
+      Accept: 'application/vnd.github.v3+json',
+      'User-Agent': 'FluxResearchPlatform/1.0',
+    };
+
+    const contentRes = await fetch(
+      `https://api.github.com/repos/${safeRepo}/contents/${encodedPath}?ref=${encodedBranch}`,
+      { headers },
+    );
+    if (!contentRes.ok) {
+      throw new Error(
+        `Failed to read '${cleanPath}' from ${repoFullName}@${branch}: HTTP ${contentRes.status}`,
+      );
+    }
+    const payload = (await contentRes.json()) as {
+      type?: string;
+      content?: string;
+      encoding?: string;
+      sha?: string;
+      html_url?: string;
+    };
+    if (payload.type !== 'file' || typeof payload.content !== 'string') {
+      throw new Error(`Path '${cleanPath}' is not a readable text file`);
+    }
+
+    const content =
+      payload.encoding === 'base64'
+        ? Buffer.from(payload.content.replace(/\n/g, ''), 'base64').toString(
+            'utf8',
+          )
+        : payload.content;
+
+    let commitSha = payload.sha || branch;
+    const refRes = await fetch(
+      `https://api.github.com/repos/${safeRepo}/git/ref/heads/${encodedBranch}`,
+      { headers },
+    );
+    if (refRes.ok) {
+      const refData = (await refRes.json()) as { object?: { sha?: string } };
+      if (refData.object?.sha) {
+        commitSha = refData.object.sha;
+      }
+    }
+
+    return {
+      repoFullName: safeRepo,
+      branch,
+      commitSha,
+      path: cleanPath,
+      content,
+      url:
+        payload.html_url ||
+        `https://github.com/${safeRepo}/blob/${branch}/${cleanPath}`,
+    };
+  }
 }

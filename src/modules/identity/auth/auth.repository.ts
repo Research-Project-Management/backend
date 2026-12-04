@@ -68,12 +68,14 @@ export class AuthRepository {
           },
         },
       });
-      await tx.space.create({
-        data: {
+      await tx.space.upsert({
+        where: { id: user.id },
+        create: {
           id: user.id,
           type: 'personal',
           ownerUserId: user.id,
         },
+        update: {},
       });
       return user;
     });
