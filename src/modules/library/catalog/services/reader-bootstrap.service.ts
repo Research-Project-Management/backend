@@ -5,6 +5,7 @@ import {
 } from '@/modules/library/core';
 import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';
 import { ItemFulltextService } from '@/modules/library/catalog/services/relations.service';
+import { ReaderWriteBehindService } from '@/modules/library/catalog/services/reader-write-behind.service';
 import { ItemDetail } from '@/modules/library/core/types/bibliographic.types';
 import { normalizeRectCoordsToBoxes } from '@/modules/library/extraction/domain/annotations.domain';
 
@@ -29,6 +30,7 @@ export class ReaderBootstrapService {
   constructor(
     private readonly itemQueryService: ItemQueryService,
     @Optional() private readonly fulltextService?: ItemFulltextService,
+    @Optional() private readonly writeBehind?: ReaderWriteBehindService,
   ) {}
 
   private withBranchDeadline<T>(promise: Promise<T>): Promise<T | undefined> {
@@ -87,26 +89,32 @@ export class ReaderBootstrapService {
     ].join(':');
 
     return this.singleFlight.execute(flightKey, async () => {
-      const [rawItem, fulltextResult, accessContract] = await Promise.all([
-        this.itemQueryService.getItem(userId, itemId, validProjectId),
-        this.fulltextService?.getFulltext
-          ? this.withBranchDeadline(
-              this.fulltextService.getFulltext(
-                userId,
-                itemId,
-                validProjectId,
-                requestedAttachmentId,
-              ),
-            )
-          : Promise.resolve(undefined),
-        this.withBranchDeadline(
-          this.itemQueryService.getPermissions(
-            userId,
-            validProjectId,
-            accessHint,
+      const [rawItem, fulltextResult, accessContract, bufferedProgress] =
+        await Promise.all([
+          this.itemQueryService.getItem(userId, itemId, validProjectId),
+          this.fulltextService?.getFulltext
+            ? this.withBranchDeadline(
+                this.fulltextService.getFulltext(
+                  userId,
+                  itemId,
+                  validProjectId,
+                  requestedAttachmentId,
+                ),
+              )
+            : Promise.resolve(undefined),
+          this.withBranchDeadline(
+            this.itemQueryService.getPermissions(
+              userId,
+              validProjectId,
+              accessHint,
+            ),
           ),
-        ),
-      ]);
+          this.writeBehind?.getBufferedProgress
+            ? this.withBranchDeadline(
+                this.writeBehind.getBufferedProgress(userId, itemId),
+              )
+            : Promise.resolve(undefined),
+        ]);
 
       if (!rawItem) {
         return null;
@@ -186,6 +194,12 @@ export class ReaderBootstrapService {
         ? (resolvedAttachment.annotations as Array<Record<string, unknown>>)
         : [];
 
+      const resolvedCurrentPage =
+        typeof bufferedProgress?.currentPage === 'number'
+          ? bufferedProgress.currentPage
+          : typeof itemRec.currentPage === 'number'
+            ? itemRec.currentPage
+            : null;
       const readingState = {
         readStatus:
           typeof itemRec.readStatus === 'string'
@@ -193,21 +207,29 @@ export class ReaderBootstrapService {
             : 'unread',
         isStarred: Boolean(itemRec.isStarred),
         rating: typeof itemRec.rating === 'number' ? itemRec.rating : 0,
-        currentPage:
-          typeof itemRec.currentPage === 'number' ? itemRec.currentPage : null,
+        currentPage: resolvedCurrentPage,
         lastReadPage:
-          typeof itemRec.lastReadPage === 'number'
-            ? itemRec.lastReadPage
-            : typeof itemRec.currentPage === 'number'
-              ? itemRec.currentPage
-              : null,
-        scrollPosition: itemRec.scrollPosition ?? null,
+          typeof bufferedProgress?.currentPage === 'number'
+            ? bufferedProgress.currentPage
+            : typeof itemRec.lastReadPage === 'number'
+              ? itemRec.lastReadPage
+              : resolvedCurrentPage,
+        scrollPosition:
+          bufferedProgress?.scrollPosition !== undefined
+            ? bufferedProgress.scrollPosition
+            : (itemRec.scrollPosition ?? null),
         lastReadAt:
-          typeof itemRec.lastReadAt === 'string' ? itemRec.lastReadAt : null,
+          typeof bufferedProgress?.lastReadAt === 'string'
+            ? bufferedProgress.lastReadAt
+            : typeof itemRec.lastReadAt === 'string'
+              ? itemRec.lastReadAt
+              : null,
         lastOpenedAt:
-          typeof itemRec.lastOpenedAt === 'string'
-            ? itemRec.lastOpenedAt
-            : null,
+          typeof bufferedProgress?.lastOpenedAt === 'string'
+            ? bufferedProgress.lastOpenedAt
+            : typeof itemRec.lastOpenedAt === 'string'
+              ? itemRec.lastOpenedAt
+              : null,
       };
       itemRec.readingState = readingState;
 

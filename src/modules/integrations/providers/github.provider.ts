@@ -727,39 +727,20 @@ export class GithubProvider implements IIntegrationProvider {
       'User-Agent': 'FluxResearchPlatform/1.0',
     };
 
-    const refRes = await fetch(
-      `https://api.github.com/repos/${safeRepo}/git/ref/heads/${encodedBranch}`,
-      { headers },
-    );
-    if (!refRes.ok) {
-      throw new Error(
-        `Failed to find branch ${branch} on ${repoFullName}: HTTP ${refRes.status}`,
-      );
-    }
-    const refData = (await refRes.json()) as { object: { sha: string } };
-    const commitSha = refData.object.sha;
-
-    const commitRes = await fetch(
-      `https://api.github.com/repos/${safeRepo}/git/commits/${commitSha}`,
-      { headers },
-    );
-    if (!commitRes.ok) {
-      throw new Error(
-        `Failed to inspect commit ${commitSha}: HTTP ${commitRes.status}`,
-      );
-    }
-    const commitData = (await commitRes.json()) as { tree: { sha: string } };
-
     const treeRes = await fetch(
-      `https://api.github.com/repos/${safeRepo}/git/trees/${commitData.tree.sha}?recursive=1`,
+      `https://api.github.com/repos/${safeRepo}/git/trees/${encodedBranch}?recursive=1`,
       { headers },
     );
     if (!treeRes.ok) {
-      throw new Error(`Failed to fetch tree hierarchy: HTTP ${treeRes.status}`);
+      throw new Error(
+        `Failed to list files on ${repoFullName}@${branch}: HTTP ${treeRes.status}`,
+      );
     }
     const treeData = (await treeRes.json()) as {
+      sha?: string;
       tree: Array<{ path: string; type: string }>;
     };
+    const commitSha = treeData.sha || branch;
 
     const files = (treeData.tree || [])
       .filter(
@@ -806,10 +787,16 @@ export class GithubProvider implements IIntegrationProvider {
       'User-Agent': 'FluxResearchPlatform/1.0',
     };
 
-    const contentRes = await fetch(
-      `https://api.github.com/repos/${safeRepo}/contents/${encodedPath}?ref=${encodedBranch}`,
-      { headers },
-    );
+    const [contentRes, refRes] = await Promise.all([
+      fetch(
+        `https://api.github.com/repos/${safeRepo}/contents/${encodedPath}?ref=${encodedBranch}`,
+        { headers },
+      ),
+      fetch(
+        `https://api.github.com/repos/${safeRepo}/git/ref/heads/${encodedBranch}`,
+        { headers },
+      ),
+    ]);
     if (!contentRes.ok) {
       throw new Error(
         `Failed to read '${cleanPath}' from ${repoFullName}@${branch}: HTTP ${contentRes.status}`,
@@ -834,10 +821,6 @@ export class GithubProvider implements IIntegrationProvider {
         : payload.content;
 
     let commitSha = payload.sha || branch;
-    const refRes = await fetch(
-      `https://api.github.com/repos/${safeRepo}/git/ref/heads/${encodedBranch}`,
-      { headers },
-    );
     if (refRes.ok) {
       const refData = (await refRes.json()) as { object?: { sha?: string } };
       if (refData.object?.sha) {

@@ -144,7 +144,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
     const lockKey = LIBRARY_REDIS_KEYS.extractionLock(attachmentId);
     let lockToken: string | null = null;
     if (this.lockService && this.cache?.isReady()) {
-      lockToken = await this.lockService.acquireLock(lockKey, 120000); // 2 min distributed lease
+      lockToken = await this.lockService.acquireLock(lockKey, 300000); // 5 min distributed lease (aligned with staleThresholdMs)
       if (!lockToken) {
         this.logger.debug(
           `[AttachmentExtraction] Attachment ${attachmentId} is already locked by another worker; deferring event ${event.id} for retry.`,
@@ -390,7 +390,8 @@ export class ExtractionHandler implements OutboxDispatchHandler {
         { select: { extractionAttempts: true } },
       );
       const currentAttempts = updatedAttachment?.extractionAttempts ?? 1;
-      const isFinal = currentAttempts >= this.maxAttempts;
+      const isAborted = Boolean(signal?.aborted);
+      const isFinal = !isAborted && currentAttempts >= this.maxAttempts;
       const nextStatus = isFinal ? 'FAILED_FINAL' : 'FAILED_RETRYABLE';
       const message = err instanceof Error ? err.message : String(err);
       const sanitizedError = String(message || 'Extraction error').slice(

@@ -121,7 +121,9 @@ export class CitationController {
     ProjectRole.CONTRIBUTOR,
     ProjectRole.REVIEWER,
   )
-  format(@Body() dto: FormatCitationDto) {
+  format(
+    @Body() dto: FormatCitationDto,
+  ) {
     const hasContext = Boolean(
       dto.locator ||
       dto.label ||
@@ -152,7 +154,9 @@ export class CitationController {
     ProjectRole.CONTRIBUTOR,
     ProjectRole.REVIEWER,
   )
-  formatBatch(@Body() dto: FormatBatchCitationDto) {
+  formatBatch(
+    @Body() dto: FormatBatchCitationDto,
+  ) {
     return this.citationService.formatBatchAsync(
       dto.items || [],
       dto.styleId || 'apa-7th',

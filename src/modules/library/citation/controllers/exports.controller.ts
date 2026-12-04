@@ -67,7 +67,7 @@ export class ExportsController {
     @Body() dto: ExportLibraryDto,
     @Param('spaceId') routeProjectId?: string,
   ) {
-    if (routeProjectId && !dto.spaceId) {
+    if (routeProjectId) {
       dto.spaceId = routeProjectId;
     }
     return this.exportsService.exportLibrary(userId, dto);

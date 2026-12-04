@@ -55,9 +55,10 @@ export class StateRepository {
       where: {
         userId,
         itemId: { in: itemIds },
-        ...(validProjectId
-          ? { item: { spaceId: validProjectId, deletedAt: null } }
-          : {}),
+        item: {
+          spaceId: validProjectId ?? userId,
+          deletedAt: null,
+        },
       },
       select: STATE_SELECT,
     });
@@ -108,12 +109,35 @@ export class StateRepository {
       !Array.isArray(data.scrollPosition)
         ? data.scrollPosition
         : null;
-    const resolvedAttachmentId =
+    const rawAttachmentId =
       data.attachmentId?.trim() ||
       (typeof scrollObj?.attachmentId === 'string' &&
       scrollObj.attachmentId.trim()
         ? scrollObj.attachmentId.trim()
         : undefined);
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    let resolvedAttachmentId =
+      rawAttachmentId && uuidPattern.test(rawAttachmentId)
+        ? rawAttachmentId
+        : undefined;
+
+    if (
+      resolvedAttachmentId &&
+      typeof client.attachment?.findFirst === 'function'
+    ) {
+      const ownedAttachment = await client.attachment.findFirst({
+        where: {
+          id: resolvedAttachmentId,
+          itemId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!ownedAttachment) {
+        resolvedAttachmentId = undefined;
+      }
+    }
 
     if (
       resolvedAttachmentId &&

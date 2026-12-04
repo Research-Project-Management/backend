@@ -27,7 +27,7 @@ interface ReaderScrollPositionDto {
 
 export class UpdateStateDto {
   @IsOptional()
-  @IsString()
+  @IsUUID('all')
   attachmentId?: string;
 
   @IsOptional()
