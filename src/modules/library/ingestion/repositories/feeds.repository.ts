@@ -269,6 +269,7 @@ export class FeedsRepository {
     limit: number;
     cursor?: string;
     page?: number;
+    pageSize?: number;
     search?: string;
     cleanupReadAfter?: number;
     cleanupUnreadAfter?: number;
@@ -281,6 +282,7 @@ export class FeedsRepository {
       limit,
       cursor,
       page,
+      pageSize,
       search,
       cleanupReadAfter,
       cleanupUnreadAfter,
@@ -355,7 +357,7 @@ export class FeedsRepository {
       ...(cursor && isUuid(cursor)
         ? { cursor: { id: cursor }, skip: 1 }
         : validPage > 1
-          ? { skip: (validPage - 1) * limit }
+          ? { skip: (validPage - 1) * (pageSize ?? limit) }
           : {}),
     });
 

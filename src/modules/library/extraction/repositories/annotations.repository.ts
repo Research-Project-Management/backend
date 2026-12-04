@@ -430,6 +430,15 @@ export class AnnotationsRepository {
           ...(isResurrecting ? { deletedAt: null } : {}),
         };
 
+        if (!isResurrecting && item.expectedVersion === undefined) {
+          throw new VersionMismatchException({
+            aggregateType: 'Annotation',
+            entityId: current.id,
+            currentVersion: current.version,
+            providedVersion: 0,
+          });
+        }
+
         if (
           !isResurrecting &&
           item.expectedVersion !== undefined &&
@@ -494,9 +503,12 @@ export class AnnotationsRepository {
         const now = new Date();
         const createPayloads: Prisma.AnnotationCreateManyInput[] = [];
         const createdEntities: AnnotationEntity[] = [];
+        const seenCreateIds = new Set<string>();
 
         for (const item of newItemsToCreate) {
           const id = item.id || uuidv7();
+          if (seenCreateIds.has(id)) continue;
+          seenCreateIds.add(id);
           const topLeft = this.deriveTopLeftFromRectCoords(
             item.rectCoords,
             item.y,

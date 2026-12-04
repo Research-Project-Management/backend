@@ -37,7 +37,7 @@ export class SearchController {
     @Query() dto: SearchItemsQueryDto,
     @Param('spaceId') routeProjectId?: string,
   ) {
-    if (routeProjectId && !dto.spaceId) {
+    if (routeProjectId) {
       dto.spaceId = routeProjectId;
     }
     return this.searchService.search(userId, dto);

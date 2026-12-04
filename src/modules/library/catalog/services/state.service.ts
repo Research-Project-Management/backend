@@ -187,14 +187,32 @@ export class StateService {
               ).trim()
             : undefined);
 
+        const buffered = await this.writeBehind.getBufferedProgress(
+          userId,
+          itemId,
+        );
+        const baseScrollPosition =
+          buffered?.scrollPosition !== undefined
+            ? buffered.scrollPosition
+            : existing?.scrollPosition;
+
         const mergedScrollPosition =
           dto.scrollPosition !== undefined
             ? mergeScrollPosition(
-                existing?.scrollPosition,
+                baseScrollPosition,
                 dto.scrollPosition,
                 resolvedAttachmentId,
               )
             : undefined;
+
+        if (
+          mergedScrollPosition !== undefined &&
+          !isValidScrollPosition(mergedScrollPosition)
+        ) {
+          throw new BadRequestException(
+            'Invalid scrollPosition payload: must be a plain object or null within size limits',
+          );
+        }
 
         await this.writeBehind.bufferProgress(userId, itemId, {
           currentPage: dto.currentPage,

@@ -138,6 +138,14 @@ export class FeedsService {
     let targetFeedId: string | undefined = undefined;
     if (data.url && data.url.trim() && data.url.trim() !== existing.feed.url) {
       const cleanUrl = data.url.trim();
+      if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+        throw new BadRequestException('A valid HTTP/HTTPS URL is required');
+      }
+      try {
+        new URL(cleanUrl);
+      } catch (_err) {
+        throw new BadRequestException('A valid HTTP/HTTPS URL is required');
+      }
       let feed = await this.feedsRepo.findFeedByUrl(cleanUrl);
       if (!feed) {
         const resolvedCustomTitle = data.customTitle?.trim();
@@ -220,6 +228,7 @@ export class FeedsService {
       feedId: resolvedFeedId,
       readStatus,
       limit: limit + 1,
+      pageSize: limit,
       cursor: options?.cursor,
       page: options?.page,
       search: options?.search,
@@ -345,17 +354,25 @@ export class FeedsService {
       throw new NotFoundException('Feed subscription not found');
     }
     const resolvedFeedId = subscription.feedId || feedId;
-    const unreadItems = await this.feedsRepo.findFeedItemsForUser({
-      userId,
-      feedId: resolvedFeedId,
-      readStatus: 'unread',
-      limit: 500,
-    });
-    const ids = unreadItems.map((it) => it.id).filter(Boolean);
-    if (ids.length > 0) {
+    const batchSize = 500;
+    const maxBatches = 20;
+    let totalMarked = 0;
+
+    for (let batch = 0; batch < maxBatches; batch++) {
+      const unreadItems = await this.feedsRepo.findFeedItemsForUser({
+        userId,
+        feedId: resolvedFeedId,
+        readStatus: 'unread',
+        limit: batchSize,
+      });
+      const ids = unreadItems.map((it) => it.id).filter(Boolean);
+      if (ids.length === 0) break;
       await this.feedsRepo.markManyItemsRead(userId, ids);
+      totalMarked += ids.length;
+      if (ids.length < batchSize) break;
     }
-    return { markedCount: ids.length };
+
+    return { markedCount: totalMarked };
   }
 
   async exportOpml(userId: string): Promise<string> {

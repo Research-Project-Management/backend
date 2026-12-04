@@ -144,7 +144,7 @@ export class AnnotationsController {
       ...(body.id ? { id: body.id } : {}),
       attachmentId,
       type: body.type,
-      pageIndex: body.pageIndex,
+      pageIndex: body.pageIndex ?? 0,
       pageLabel: body.pageLabel,
       annotationSortIndex: body.annotationSortIndex,
       y: body.y,
@@ -315,6 +315,7 @@ export class AnnotationsController {
 
     const normalizedUpserts = (body.upserts ?? []).map((u) => ({
       ...u,
+      pageIndex: u.pageIndex ?? u.pageNumber ?? 0,
       quoteText: u.quoteText ?? u.text,
       rectCoords:
         u.rectCoords ??

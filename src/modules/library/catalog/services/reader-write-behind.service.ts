@@ -215,8 +215,28 @@ return deleted
                 flushedEntries.push([itemId, progressJson]);
                 flushedCount++;
               } catch (writeErr) {
+                const errCode =
+                  typeof writeErr === 'object' &&
+                  writeErr !== null &&
+                  'code' in writeErr
+                    ? String((writeErr as { code?: unknown }).code)
+                    : '';
+                const errMsg =
+                  writeErr instanceof Error
+                    ? writeErr.message
+                    : String(writeErr);
+                const isPermanentError =
+                  writeErr instanceof SyntaxError ||
+                  errCode === 'P2003' ||
+                  errCode === 'P2025' ||
+                  errCode === 'P2023' ||
+                  errMsg.includes('invalid input syntax for type uuid');
+                if (isPermanentError) {
+                  // Evict poison-pill entry so it does not retry forever.
+                  flushedEntries.push([itemId, progressJson]);
+                }
                 this.logger.warn(
-                  `Failed flushing progress for user ${userId}, item ${itemId}: ${(writeErr as Error).message}`,
+                  `Failed flushing progress for user ${userId}, item ${itemId}${isPermanentError ? ' (evicting permanent error)' : ''}: ${errMsg}`,
                 );
               }
             }),

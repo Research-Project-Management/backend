@@ -182,23 +182,17 @@ export class DuplicateMergerService {
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
         const now = new Date();
 
-        try {
-          const lockKeys = Array.from(
-            new Set(
-              [primary.id, ...uniqueDupIds].map((lockTargetId) =>
-                BigInt(
-                  (RetractionBloomFilter.fnv1a(lockTargetId) | 0) & 0x7fffffff,
-                ),
+        const lockKeys = Array.from(
+          new Set(
+            [primary.id, ...uniqueDupIds].map((lockTargetId) =>
+              BigInt(
+                (RetractionBloomFilter.fnv1a(lockTargetId) | 0) & 0x7fffffff,
               ),
             ),
-          ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-          if (lockKeys.length > 0) {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(k) FROM unnest(ARRAY[${Prisma.join(lockKeys)}]::bigint[]) AS k`;
-          }
-        } catch (err) {
-          this.logger.warn(
-            `Could not acquire pg_advisory_xact_lock: ${(err as Error).message}`,
-          );
+          ),
+        ).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        if (lockKeys.length > 0 && typeof tx.$executeRaw === 'function') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(k) FROM unnest(ARRAY[${Prisma.join(lockKeys)}]::bigint[]) AS k`;
         }
 
         const eventScope = { userId, projectId: effectiveProjectId };

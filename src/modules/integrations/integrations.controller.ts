@@ -23,6 +23,7 @@ import { Public } from '@/modules/identity/auth/decorators/public.decorator';
 import { JwtAuthGuard } from '@/modules/identity/auth/guards/auth.guard';
 import { BypassEnvelope } from '@/core';
 import { IntegrationsService } from './integrations.service';
+import { GithubPageSyncService } from './github-page-sync.service';
 import {
   IntegrationProviderType,
   isValidProvider,
@@ -58,6 +59,7 @@ function escapeHtml(str: string): string {
 export class IntegrationsController {
   constructor(
     private readonly service: IntegrationsService,
+    private readonly githubSync: GithubPageSyncService,
     @Optional() private readonly config?: ConfigService,
   ) {}
 
@@ -105,7 +107,7 @@ export class IntegrationsController {
     if (!repoFullName) {
       throw new BadRequestException('repoFullName query parameter is required');
     }
-    return await this.service.listGithubBranches(userId, repoFullName);
+    return await this.githubSync.listGithubBranches(userId, repoFullName);
   }
 
   @Post('github/repos')
@@ -114,7 +116,7 @@ export class IntegrationsController {
     @CurrentUser('id') userId: string,
     @Body() dto: CreateGithubRepoDto,
   ) {
-    return await this.service.createGithubRepo(userId, dto);
+    return await this.githubSync.createGithubRepo(userId, dto);
   }
 
   @Get('github/pages/:pageId')
@@ -123,7 +125,7 @@ export class IntegrationsController {
     @CurrentUser('id') userId: string,
     @Param('pageId') pageId: string,
   ) {
-    return await this.service.getPageGithubLink(userId, pageId);
+    return await this.githubSync.getPageGithubLink(userId, pageId);
   }
 
   @Get('github/pages/:pageId/files')
@@ -135,7 +137,7 @@ export class IntegrationsController {
     @Param('pageId') pageId: string,
     @Query('branch') branch?: string,
   ) {
-    return await this.service.listPageGithubFiles(userId, pageId, branch);
+    return await this.githubSync.listPageGithubFiles(userId, pageId, branch);
   }
 
   @Get('github/pages/:pageId/file')
@@ -148,7 +150,12 @@ export class IntegrationsController {
     @Query('path') filePath: string,
     @Query('ref') ref?: string,
   ) {
-    return await this.service.readPageGithubFile(userId, pageId, filePath, ref);
+    return await this.githubSync.readPageGithubFile(
+      userId,
+      pageId,
+      filePath,
+      ref,
+    );
   }
 
   @Post('github/pages/link')
@@ -157,7 +164,7 @@ export class IntegrationsController {
     @CurrentUser('id') userId: string,
     @Body() dto: LinkGithubRepoDto,
   ) {
-    return await this.service.linkPageGithub(userId, dto);
+    return await this.githubSync.linkPageGithub(userId, dto);
   }
 
   @Post('github/pages/push')
@@ -168,7 +175,7 @@ export class IntegrationsController {
     @CurrentUser('id') userId: string,
     @Body() dto: PushGithubDto,
   ) {
-    return await this.service.pushPageToGithub(userId, dto);
+    return await this.githubSync.pushPageToGithub(userId, dto);
   }
 
   @Post('github/pages/pull')
@@ -179,7 +186,7 @@ export class IntegrationsController {
     @CurrentUser('id') userId: string,
     @Body() dto: PullGithubDto,
   ) {
-    return await this.service.pullPageFromGithub(userId, dto);
+    return await this.githubSync.pullPageFromGithub(userId, dto);
   }
 
   @Post('github/pages/import')
@@ -190,7 +197,7 @@ export class IntegrationsController {
     @CurrentUser('id') userId: string,
     @Body() dto: ImportGithubRepoDto,
   ) {
-    return await this.service.importGithubRepo(userId, dto);
+    return await this.githubSync.importGithubRepo(userId, dto);
   }
 
   // ============================================================================

@@ -98,13 +98,13 @@ export class CreateAnnotationDto {
       if (typeof obj?.pageNumber === 'number' && obj.pageNumber >= 1) {
         return obj.pageNumber - 1;
       }
-      return 0;
+      return obj?.id ? undefined : 0;
     },
   )
   @IsInt()
   @Min(0)
   @IsOptional()
-  pageIndex: number = 0;
+  pageIndex?: number;
 
   @IsInt()
   @Min(1)
@@ -325,13 +325,13 @@ class UpsertAnnotationItemDto {
       if (typeof obj?.pageNumber === 'number' && obj.pageNumber >= 1) {
         return obj.pageNumber - 1;
       }
-      return 0;
+      return obj?.id ? undefined : 0;
     },
   )
   @IsInt()
   @Min(0)
   @IsOptional()
-  pageIndex: number = 0;
+  pageIndex?: number;
 
   @IsInt()
   @Min(1)

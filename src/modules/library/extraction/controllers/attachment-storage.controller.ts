@@ -423,7 +423,7 @@ export class AttachmentStorageController {
   @ApiOperation({ summary: 'Stream binary content directly by fileId' })
   async streamLibraryFile(
     @CurrentUser('id') userId: string,
-    @Param('fileId') fileId: string,
+    @Param('fileId', new ParseUUIDPipe()) fileId: string,
     @Res() res: FastifyReply,
     @Param('spaceId', new ParseUUIDPipe({ optional: true }))
     paramProjectId?: string,
@@ -576,6 +576,7 @@ export class AttachmentStorageController {
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Req() req: FastifyRequest,
     @Res() res: FastifyReply,
+    @Param('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
     @Param('spaceId', new ParseUUIDPipe({ optional: true }))
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
@@ -583,7 +584,7 @@ export class AttachmentStorageController {
     const projectId = paramProjectId || queryProjectId;
     const { attachment } = await this.attachmentsService.getItemAttachment(
       userId,
-      undefined,
+      itemId,
       attachmentId,
       projectId,
     );

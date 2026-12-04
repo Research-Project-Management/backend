@@ -7,6 +7,7 @@ import { FilestoreModule } from '@/modules/pages/filestore';
 import { StructureModule } from '@/modules/pages/structure';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
+import { GithubPageSyncService } from './github-page-sync.service';
 import { IntegrationsRepository } from './integrations.repository';
 import { ZoteroProvider } from './providers/zotero.provider';
 import { MendeleyProvider } from './providers/mendeley.provider';
@@ -24,11 +25,12 @@ import { GithubProvider } from './providers/github.provider';
   controllers: [IntegrationsController],
   providers: [
     IntegrationsService,
+    GithubPageSyncService,
     IntegrationsRepository,
     ZoteroProvider,
     MendeleyProvider,
     GithubProvider,
   ],
-  exports: [IntegrationsService],
+  exports: [IntegrationsService, GithubPageSyncService],
 })
 export class IntegrationsModule {}
