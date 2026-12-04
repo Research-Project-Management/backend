@@ -407,20 +407,34 @@ export class CommandRepository {
               })
             : []) || [];
       const normStr = (s?: string | null) => (s || '').trim().toLowerCase();
+      const byNamePair = new Map<string, (typeof updatedContributors)[number]>();
+      const byFullName = new Map<string, (typeof updatedContributors)[number]>();
+      const byOrderIndex = new Map<number, (typeof updatedContributors)[number]>();
+      for (const nc of updatedContributors) {
+        const last = normStr(nc.lastName);
+        if (last) {
+          const pairKey = `${last}\0${normStr(nc.firstName)}`;
+          if (!byNamePair.has(pairKey)) byNamePair.set(pairKey, nc);
+        }
+        const full = normStr(nc.fullName);
+        if (full && !byFullName.has(full)) byFullName.set(full, nc);
+        if (
+          typeof nc.orderIndex === 'number' &&
+          !byOrderIndex.has(nc.orderIndex)
+        ) {
+          byOrderIndex.set(nc.orderIndex, nc);
+        }
+      }
       for (const pub of savedUserPubContributors) {
         const oldContrib = pub.contributor;
         if (!oldContrib || updatedContributors.length === 0) continue;
-        const matchedByName = updatedContributors.find(
-          (nc) =>
-            (normStr(oldContrib.lastName) &&
-              normStr(nc.lastName) === normStr(oldContrib.lastName) &&
-              normStr(nc.firstName) === normStr(oldContrib.firstName)) ||
-            (normStr(oldContrib.fullName) &&
-              normStr(nc.fullName) === normStr(oldContrib.fullName)),
-        );
-        const matchedByIndex = updatedContributors.find(
-          (nc) => nc.orderIndex === oldContrib.orderIndex,
-        );
+        const oldLast = normStr(oldContrib.lastName);
+        const oldFull = normStr(oldContrib.fullName);
+        const matchedByName =
+          (oldLast
+            ? byNamePair.get(`${oldLast}\0${normStr(oldContrib.firstName)}`)
+            : undefined) ?? (oldFull ? byFullName.get(oldFull) : undefined);
+        const matchedByIndex = byOrderIndex.get(oldContrib.orderIndex);
         const matched = matchedByName ?? matchedByIndex;
         if (matched?.id) {
           await client.userPublication.update({

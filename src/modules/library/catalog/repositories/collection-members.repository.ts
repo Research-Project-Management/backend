@@ -64,10 +64,32 @@ export async function validateCollectionReorderNoCycle(
           simulated.push(parentNode);
           simulatedById.set(parentNode.id, parentNode);
         }
-        tree.assertNoCycle(simulated, colUpdate.id, normalizedParent);
       }
       const target = simulatedById.get(colUpdate.id);
       if (target) target.parentId = normalizedParent;
+    }
+  }
+
+  // O(V + E) single-pass 3-color cycle detection across the entire simulated hierarchy
+  const visitState = new Map<string, 1 | 2>();
+  for (const node of simulated) {
+    if (visitState.has(node.id)) continue;
+    let cursor: string | null = node.id;
+    const path: string[] = [];
+    while (cursor !== null) {
+      const state = visitState.get(cursor);
+      if (state === 1) {
+        throw new BadRequestException(
+          'Reordering collections would create a circular hierarchy',
+        );
+      }
+      if (state === 2) break;
+      visitState.set(cursor, 1);
+      path.push(cursor);
+      cursor = simulatedById.get(cursor)?.parentId ?? null;
+    }
+    for (const visitedId of path) {
+      visitState.set(visitedId, 2);
     }
   }
 }

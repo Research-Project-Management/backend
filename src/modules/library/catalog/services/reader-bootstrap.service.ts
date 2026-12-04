@@ -6,6 +6,7 @@ import {
 import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';
 import { ItemFulltextService } from '@/modules/library/catalog/services/relations.service';
 import { ItemDetail } from '@/modules/library/core/types/bibliographic.types';
+import { normalizeRectCoordsToBoxes } from '@/modules/library/extraction/domain/annotations.domain';
 
 export interface ReaderBootstrapOptions {
   projectId?: string;
@@ -48,62 +49,6 @@ export class ReaderBootstrapService {
     );
   }
 
-  private normalizeReaderRects(rawRects: unknown) {
-    const rects: Array<Record<string, unknown>> = [];
-    if (!Array.isArray(rawRects)) return rects;
-    if (rawRects.length === 4 && rawRects.every((n) => typeof n === 'number')) {
-      const [x1, y1, x2, y2] = rawRects as [number, number, number, number];
-      rects.push({
-        x1,
-        y1,
-        x2,
-        y2,
-        width: Math.max(0, x2 - x1),
-        height: Math.max(0, y2 - y1),
-      });
-      return rects;
-    }
-    for (const entry of rawRects) {
-      if (
-        Array.isArray(entry) &&
-        entry.length === 4 &&
-        entry.every((n) => typeof n === 'number')
-      ) {
-        const [x1, y1, x2, y2] = entry as [number, number, number, number];
-        rects.push({
-          x1,
-          y1,
-          x2,
-          y2,
-          width: Math.max(0, x2 - x1),
-          height: Math.max(0, y2 - y1),
-        });
-      } else if (entry && typeof entry === 'object') {
-        const r = entry as Record<string, unknown>;
-        const x1 =
-          typeof r.x1 === 'number' ? r.x1 : typeof r.x === 'number' ? r.x : 0;
-        const y1 =
-          typeof r.y1 === 'number' ? r.y1 : typeof r.y === 'number' ? r.y : 0;
-        const w = typeof r.width === 'number' ? r.width : undefined;
-        const h = typeof r.height === 'number' ? r.height : undefined;
-        const x2 =
-          typeof r.x2 === 'number' ? r.x2 : w !== undefined ? x1 + w : x1;
-        const y2 =
-          typeof r.y2 === 'number' ? r.y2 : h !== undefined ? y1 + h : y1;
-        rects.push({
-          ...r,
-          x1,
-          y1,
-          x2,
-          y2,
-          width: w ?? Math.max(0, x2 - x1),
-          height: h ?? Math.max(0, y2 - y1),
-        });
-      }
-    }
-    return rects;
-  }
-
   private normalizeReaderAnnotation(
     raw: Record<string, unknown>,
   ): Record<string, unknown> {
@@ -117,7 +62,7 @@ export class ReaderBootstrapService {
       ...raw,
       text: textVal,
       quoteText: typeof raw.quoteText === 'string' ? raw.quoteText : textVal,
-      rects: this.normalizeReaderRects(raw.rects ?? raw.rectCoords),
+      rects: normalizeRectCoordsToBoxes(raw.rects ?? raw.rectCoords),
     };
   }
 
@@ -172,21 +117,6 @@ export class ReaderBootstrapService {
         ? (itemRec.attachments as Array<Record<string, unknown>>)
         : [];
 
-      const normalizedAttachments: Array<Record<string, unknown>> =
-        rawAttachments.map((att) => {
-          if (!att || typeof att !== 'object') return att;
-          const rawAnns = Array.isArray(att.annotations)
-            ? (att.annotations as Array<Record<string, unknown>>)
-            : [];
-          return {
-            ...att,
-            annotations: rawAnns.map((ann) =>
-              this.normalizeReaderAnnotation(ann),
-            ),
-          };
-        });
-      itemRec.attachments = normalizedAttachments;
-
       const primaryFileObj =
         itemRec.primaryFile && typeof itemRec.primaryFile === 'object'
           ? (itemRec.primaryFile as Record<string, unknown>)
@@ -196,42 +126,64 @@ export class ReaderBootstrapService {
           ? primaryFileObj.attachmentId
           : null;
 
-      const selectedAttachment =
+      const selectedRawAttachment =
         (requestedAttachmentId
-          ? normalizedAttachments.find(
+          ? rawAttachments.find(
               (a) =>
                 a?.id === requestedAttachmentId ||
                 a?.attachmentId === requestedAttachmentId,
             )
           : undefined) ||
         (primaryAttachmentId
-          ? normalizedAttachments.find(
+          ? rawAttachments.find(
               (a) =>
                 a?.id === primaryAttachmentId ||
                 a?.attachmentId === primaryAttachmentId,
             )
           : undefined) ||
-        normalizedAttachments.find(
+        rawAttachments.find(
           (a) =>
             a?.attachmentType === 'primary_pdf' && Boolean(a?.fileId || a?.url),
         ) ||
-        normalizedAttachments.find(
+        rawAttachments.find(
           (a) =>
             a?.mimeType === 'application/pdf' && Boolean(a?.fileId || a?.url),
         ) ||
-        normalizedAttachments.find((a) => Boolean(a?.fileId || a?.url)) ||
-        normalizedAttachments[0] ||
+        rawAttachments.find((a) => Boolean(a?.fileId || a?.url)) ||
+        rawAttachments[0] ||
         null;
 
+      // Only normalize annotations for the active attachment: O(|Ann_active|) instead of O(sum |Ann_a|).
+      let selectedAttachment: Record<string, unknown> | null = null;
+      const normalizedAttachments: Array<Record<string, unknown>> =
+        rawAttachments.map((att) => {
+          if (!att || typeof att !== 'object') return att;
+          if (att !== selectedRawAttachment) return att;
+          const rawAnns = Array.isArray(att.annotations)
+            ? (att.annotations as Array<Record<string, unknown>>)
+            : [];
+          const normalized = {
+            ...att,
+            annotations: rawAnns.map((ann) =>
+              this.normalizeReaderAnnotation(ann),
+            ),
+          };
+          selectedAttachment = normalized;
+          return normalized;
+        });
+      itemRec.attachments = normalizedAttachments;
+
+      const resolvedAttachment =
+        selectedAttachment as Record<string, unknown> | null;
       const activeAttachmentId =
-        typeof selectedAttachment?.id === 'string'
-          ? selectedAttachment.id
-          : typeof selectedAttachment?.attachmentId === 'string'
-            ? selectedAttachment.attachmentId
+        typeof resolvedAttachment?.id === 'string'
+          ? resolvedAttachment.id
+          : typeof resolvedAttachment?.attachmentId === 'string'
+            ? resolvedAttachment.attachmentId
             : primaryAttachmentId;
 
-      const annotations = Array.isArray(selectedAttachment?.annotations)
-        ? (selectedAttachment.annotations as Array<Record<string, unknown>>)
+      const annotations = Array.isArray(resolvedAttachment?.annotations)
+        ? (resolvedAttachment.annotations as Array<Record<string, unknown>>)
         : [];
 
       const readingState = {

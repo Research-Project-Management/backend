@@ -424,6 +424,7 @@ export class ChangeLogRepository {
               entityTypes.length === 1 ? entityTypes[0] : { in: entityTypes },
             entityId: { in: entityIds },
           },
+          distinct: ['entityType', 'entityId'],
           orderBy: { seq: 'desc' },
           select: {
             entityType: true,

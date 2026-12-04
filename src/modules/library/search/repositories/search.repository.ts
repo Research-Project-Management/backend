@@ -610,17 +610,11 @@ export class SearchRepository implements OnModuleInit {
         }
       }
       this.setLocalScopeVersion(normalizedScope, nextVer);
-      await Promise.all([
-        this.cache.delPattern?.(
-          LIBRARY_REDIS_KEYS.searchFacetsPattern(normalizedScope),
-        ),
-        this.cache.delPattern?.(
-          LIBRARY_REDIS_KEYS.searchItemsPattern(normalizedScope),
-        ),
-        typeof cacheWithIncr.incr !== 'function'
-          ? this.cache.set?.(versionKey, nextVer, 86400)
-          : Promise.resolve(),
-      ]);
+      // All search & facet keys are version-stamped by searchVersion; atomic INCR/SET
+      // invalidates them in O(1) without O(K_redis) SCAN+DEL keyspace sweeps.
+      if (typeof cacheWithIncr.incr !== 'function') {
+        await this.cache.set?.(versionKey, nextVer, 86400);
+      }
     } else {
       this.setLocalScopeVersion(normalizedScope, nextVer);
     }
@@ -784,6 +778,7 @@ export class SearchRepository implements OnModuleInit {
               setweight(to_tsvector('english', COALESCE(i."abstract", '') || ' ' || ${foldedAbstractPub}), 'B') ||
               setweight(to_tsvector('english', COALESCE(i."publication_title", '')), 'C')
             WHERE i."id" = ${itemId}::uuid
+              AND i."deleted_at" IS NULL
           `;
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -823,18 +818,30 @@ export class SearchRepository implements OnModuleInit {
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.fullTextIndex.deleteMany({ where: { attachmentId } });
-      if (pages.length > 0) {
-        for (let i = 0; i < pages.length; i += 100) {
-          const chunk = pages.slice(i, i + 100);
-          await tx.fullTextIndex.createMany({
-            data: chunk.map((page) => ({
-              attachmentId,
-              pageIndex: page.pageIndex,
-              textContent: (page.textContent || '').replace(/\0/g, ''),
-              charOffset: page.charOffset ?? 0,
-            })),
-          });
-        }
+      if (pages.length === 0) {
+        return;
+      }
+      const activeAttachment = await tx.attachment.findFirst({
+        where: {
+          id: attachmentId,
+          deletedAt: null,
+          item: { deletedAt: null },
+        },
+        select: { id: true },
+      });
+      if (!activeAttachment) {
+        return;
+      }
+      for (let i = 0; i < pages.length; i += 100) {
+        const chunk = pages.slice(i, i + 100);
+        await tx.fullTextIndex.createMany({
+          data: chunk.map((page) => ({
+            attachmentId,
+            pageIndex: page.pageIndex,
+            textContent: (page.textContent || '').replace(/\0/g, ''),
+            charOffset: page.charOffset ?? 0,
+          })),
+        });
       }
     });
   }

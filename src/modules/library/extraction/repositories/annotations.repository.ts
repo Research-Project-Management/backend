@@ -91,6 +91,7 @@ export class AnnotationsRepository {
         { annotationSortIndex: 'asc' },
         { createdAt: 'asc' },
       ],
+      take: 2000,
     });
     return rows.map((r) => this.mapEntity(r));
   }
@@ -394,7 +395,6 @@ export class AnnotationsRepository {
         const isResurrecting = current.deletedAt !== null;
 
         if (
-          !isResurrecting &&
           item.expectedVersion !== undefined &&
           current.version !== item.expectedVersion
         ) {
