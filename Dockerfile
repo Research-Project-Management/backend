@@ -45,7 +45,7 @@ WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 RUN pnpm exec prisma generate
-ENV NODE_OPTIONS="--max-old-space-size=1024"
+ENV NODE_OPTIONS="--max-old-space-size=2048"
 RUN pnpm run build
 RUN pnpm prune --prod || pnpm install --prod --ignore-scripts
 
