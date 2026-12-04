@@ -67,6 +67,11 @@ export class ClientTurnContextDto {
   attached_sources?: unknown[];
 
   @NormalizeNull()
+  @IsArray()
+  @IsOptional()
+  images?: unknown[];
+
+  @NormalizeNull()
   @IsIn(['supervised', 'balanced', 'autonomous'])
   @IsOptional()
   autonomy_level?: 'supervised' | 'balanced' | 'autonomous';

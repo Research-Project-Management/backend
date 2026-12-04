@@ -63,6 +63,34 @@ function cleanStringList(value: unknown): string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
+const SAFE_IMAGE_DATA_URL_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_TURN_IMAGES = 4;
+
+function cleanImageAttachments(
+  value: unknown,
+): Array<{ name: string; data_url: string }> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: Array<{ name: string; data_url: string }> = [];
+  for (const item of value) {
+    if (out.length >= MAX_TURN_IMAGES) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawUrl =
+      typeof rec.data_url === 'string' ? rec.data_url.trim() : '';
+    if (!rawUrl || rawUrl.length > 4_000_000) continue;
+    if (!SAFE_IMAGE_DATA_URL_RE.test(rawUrl) && !isSafeExternalUrl(rawUrl)) {
+      continue;
+    }
+    const name =
+      typeof rec.name === 'string' && rec.name.trim()
+        ? rec.name.trim().slice(0, 120)
+        : `image-${out.length + 1}`;
+    out.push({ name, data_url: rawUrl });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 export function extractClientTurnOptions(
   raw?: ClientTurnContextDto | null,
 ): Record<string, unknown> {
@@ -101,6 +129,8 @@ export function extractClientTurnOptions(
   if (blockedDomains) out.blocked_domains = blockedDomains;
   const targetUrls = cleanStringList(raw.target_urls);
   if (targetUrls) out.target_urls = targetUrls;
+  const images = cleanImageAttachments(raw.images);
+  if (images) out.images = images;
   return out;
 }
 
