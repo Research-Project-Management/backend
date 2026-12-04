@@ -138,10 +138,29 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
       const raw = await client.hget(hashKey, itemId);
       if (!raw) return null;
       return JSON.parse(raw) as BufferedReadingProgress;
-    } catch {
+    } catch (_err) {
+      // Non-fatal: ignore malformed or unreadable buffered progress JSON
       return null;
     }
   }
+
+  /**
+   * Atomically deletes hash fields only if their current Redis value still matches
+   * the exact JSON snapshot that was flushed to PostgreSQL (prevents lost updates
+   * when a newer heartbeat arrives mid-flush).
+   */
+  private readonly CAS_HDEL_LUA = `
+local deleted = 0
+for i = 1, #ARGV, 2 do
+  local field = ARGV[i]
+  local expected = ARGV[i + 1]
+  if redis.call('HGET', KEYS[1], field) == expected then
+    redis.call('HDEL', KEYS[1], field)
+    deleted = deleted + 1
+  end
+end
+return deleted
+`;
 
   /**
    * Background Flusher: Pops dirty users from the set and flushes their coalesced
@@ -161,45 +180,74 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
       const dirtyUsers = await client.spop(dirtySetKey, batchLimit);
       if (!dirtyUsers || dirtyUsers.length === 0) return 0;
 
-      for (const userId of dirtyUsers) {
+      const USER_CONCURRENCY = 6;
+      const WRITE_CONCURRENCY = 8;
+
+      const flushUser = async (userId: string): Promise<void> => {
         const hashKey = LIBRARY_REDIS_KEYS.readerProgress(userId);
         const allItems = await client.hgetall(hashKey);
-        if (!allItems || Object.keys(allItems).length === 0) continue;
+        if (!allItems || Object.keys(allItems).length === 0) return;
 
-        const flushedItemIds: string[] = [];
+        const entries = Object.entries(allItems);
+        const flushedEntries: Array<[string, string]> = [];
 
-        for (const [itemId, progressJson] of Object.entries(allItems)) {
-          try {
-            const data = JSON.parse(progressJson) as BufferedReadingProgress;
-            await this.stateRepository.upsertState(userId, itemId, {
-              currentPage: data.currentPage,
-              scrollPosition: data.scrollPosition as
-                Record<string, unknown> | unknown[] | null | undefined,
-              attachmentId: data.attachmentId,
-              lastReadAt: data.lastReadAt
-                ? new Date(data.lastReadAt)
-                : undefined,
-              lastOpenedAt: data.lastOpenedAt
-                ? new Date(data.lastOpenedAt)
-                : undefined,
-            });
-            flushedItemIds.push(itemId);
-            flushedCount++;
-          } catch (writeErr) {
-            this.logger.warn(
-              `Failed flushing progress for user ${userId}, item ${itemId}: ${(writeErr as Error).message}`,
-            );
-          }
+        for (let i = 0; i < entries.length; i += WRITE_CONCURRENCY) {
+          const chunk = entries.slice(i, i + WRITE_CONCURRENCY);
+          await Promise.all(
+            chunk.map(async ([itemId, progressJson]) => {
+              try {
+                const data = JSON.parse(progressJson) as BufferedReadingProgress;
+                await this.stateRepository!.upsertState(userId, itemId, {
+                  currentPage: data.currentPage,
+                  scrollPosition: data.scrollPosition as
+                    | Record<string, unknown>
+                    | unknown[]
+                    | null
+                    | undefined,
+                  attachmentId: data.attachmentId,
+                  lastReadAt: data.lastReadAt
+                    ? new Date(data.lastReadAt)
+                    : undefined,
+                  lastOpenedAt: data.lastOpenedAt
+                    ? new Date(data.lastOpenedAt)
+                    : undefined,
+                });
+                flushedEntries.push([itemId, progressJson]);
+                flushedCount++;
+              } catch (writeErr) {
+                this.logger.warn(
+                  `Failed flushing progress for user ${userId}, item ${itemId}: ${(writeErr as Error).message}`,
+                );
+              }
+            }),
+          );
         }
 
-        const totalEntries = Object.keys(allItems).length;
-        if (flushedItemIds.length > 0) {
-          await client.hdel(hashKey, ...flushedItemIds);
+        const totalEntries = entries.length;
+        let deletedCount = 0;
+        if (flushedEntries.length > 0) {
+          const luaArgs = flushedEntries.flatMap(([id, json]) => [id, json]);
+          const evalResult = await client.eval(
+            this.CAS_HDEL_LUA,
+            1,
+            hashKey,
+            ...luaArgs,
+          );
+          deletedCount = typeof evalResult === 'number' ? evalResult : 0;
         }
-        if (flushedItemIds.length < totalEntries) {
-          // Re-queue user so failed item progress entries are retried on the next flush cycle.
+        if (
+          flushedEntries.length < totalEntries ||
+          deletedCount < flushedEntries.length
+        ) {
+          // Re-queue user so failed items or newer heartbeats written mid-flush are retried.
           await client.sadd(dirtySetKey, userId);
         }
+      };
+
+      for (let i = 0; i < dirtyUsers.length; i += USER_CONCURRENCY) {
+        await Promise.all(
+          dirtyUsers.slice(i, i + USER_CONCURRENCY).map((u) => flushUser(u)),
+        );
       }
     } catch (flushErr) {
       this.logger.warn(

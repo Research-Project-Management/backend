@@ -476,6 +476,7 @@ export class ExtractionMetadataSynchronizer {
                   itemPatch,
                   tx,
                 );
+                if (!updatedItem) return;
                 const domainSnapshot =
                   ItemsMapper.stripPersonalOverlayForSharedScope(
                     ItemsMapper.toDomain({

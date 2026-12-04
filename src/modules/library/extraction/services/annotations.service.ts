@@ -387,7 +387,7 @@ export class AnnotationsService {
             entityType: 'Annotation',
             entityId: id,
             action: 'delete',
-            version: existing.version,
+            version: existing.version + 1,
             data: {
               id,
               attachmentId: existing.attachmentId,

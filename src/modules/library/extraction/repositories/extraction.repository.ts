@@ -72,6 +72,8 @@ export class ExtractionRepository {
     return client.attachment.updateMany({
       where: {
         id: attachmentId,
+        deletedAt: null,
+        item: { deletedAt: null },
         extractionStatus: { in: ['PENDING', 'FAILED_RETRYABLE'] },
       },
       data: {
@@ -91,6 +93,8 @@ export class ExtractionRepository {
     return client.attachment.updateMany({
       where: {
         id: attachmentId,
+        deletedAt: null,
+        item: { deletedAt: null },
         extractionStatus: 'PROCESSING',
         extractionStartedAt: { lt: staleCutoff },
       },
@@ -284,69 +288,96 @@ export class ExtractionRepository {
     tx?: Prisma.TransactionClient,
   ) {
     const client = this.getClient(tx);
-    const freshItem = await client.libraryItem.findUnique({
-      where: { id: itemId },
-      select: {
-        spaceId: true,
-        createdById: true,
-        citationKey: true,
-        title: true,
-        doi: true,
-        arxivId: true,
-        pmid: true,
-        pmcid: true,
-        isbn: true,
-        issn: true,
-        abstract: true,
-        year: true,
-        publicationTitle: true,
-        itemType: true,
-        metadata: true,
-      },
-    });
+    const MAX_CAS_ATTEMPTS = 3;
 
-    const { sanitizedData, mergedMetadata } =
-      await sanitizeExtractedItemUpdateAgainstFreshState({
-        data,
-        freshItem,
-        resolveCitationKey: freshItem
-          ? (candidateKey: string) =>
-              disambiguateCitationKey(
-                client,
-                candidateKey,
-                {
-                  userId: freshItem.createdById,
-                  projectId:
-                    freshItem.spaceId !== freshItem.createdById
-                      ? freshItem.spaceId
-                      : null,
-                },
-                itemId,
-              )
-          : undefined,
+    for (let attempt = 1; attempt <= MAX_CAS_ATTEMPTS; attempt++) {
+      const freshItem = await client.libraryItem.findUnique({
+        where: { id: itemId },
+        select: {
+          version: true,
+          deletedAt: true,
+          spaceId: true,
+          createdById: true,
+          citationKey: true,
+          title: true,
+          doi: true,
+          arxivId: true,
+          pmid: true,
+          pmcid: true,
+          isbn: true,
+          issn: true,
+          abstract: true,
+          year: true,
+          publicationTitle: true,
+          itemType: true,
+          metadata: true,
+        },
       });
 
-    return client.libraryItem.update({
-      where: { id: itemId },
-      data: {
-        ...sanitizedData,
-        ...(mergedMetadata !== undefined
-          ? { metadata: mergedMetadata as Prisma.InputJsonValue }
-          : {}),
-        version: { increment: 1 },
-      },
-      include: {
-        contributors: { orderBy: { orderIndex: 'asc' } },
-        itemTags: { include: { tag: true } },
-        attachments: {
-          where: { deletedAt: null },
-          include: { revisions: true },
+      if (!freshItem || freshItem.deletedAt !== null) {
+        return null;
+      }
+
+      const { sanitizedData, mergedMetadata } =
+        await sanitizeExtractedItemUpdateAgainstFreshState({
+          data,
+          freshItem,
+          resolveCitationKey: (candidateKey: string) =>
+            disambiguateCitationKey(
+              client,
+              candidateKey,
+              {
+                userId: freshItem.createdById,
+                projectId:
+                  freshItem.spaceId !== freshItem.createdById
+                    ? freshItem.spaceId
+                    : null,
+              },
+              itemId,
+            ),
+        });
+
+      const cas = await client.libraryItem.updateMany({
+        where: {
+          id: itemId,
+          version: freshItem.version,
+          deletedAt: null,
         },
-        notesList: { where: { deletedAt: null } },
-        collectionItems: { include: { collection: true } },
-        identifiers: true,
-      },
-    });
+        data: {
+          version: { increment: 1 },
+        },
+      });
+
+      if (cas.count === 0) {
+        if (attempt < MAX_CAS_ATTEMPTS) {
+          continue;
+        }
+        return null;
+      }
+
+      return client.libraryItem.update({
+        where: { id: itemId },
+        data: {
+          ...sanitizedData,
+          ...(mergedMetadata !== undefined
+            ? { metadata: mergedMetadata as Prisma.InputJsonValue }
+            : {}),
+        },
+        include: {
+          contributors: { orderBy: { orderIndex: 'asc' } },
+          itemTags: { include: { tag: true } },
+          attachments: {
+            where: { deletedAt: null },
+            include: { revisions: true },
+          },
+          notesList: { where: { deletedAt: null } },
+          collectionItems: { include: { collection: true } },
+          identifiers: true,
+        },
+      });
+    }
+
+    return null;
   }
 
   async indexAttachmentPages(

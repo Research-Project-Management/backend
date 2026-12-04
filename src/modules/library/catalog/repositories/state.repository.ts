@@ -70,6 +70,27 @@ export class StateRepository {
     tx?: Prisma.TransactionClient,
   ): Promise<StateEntity> {
     const client = this.getClient(tx);
+
+    // Monotonic LWW guard for write-behind progress flushes:
+    // Prevent an out-of-order delayed flush from overwriting a newer lastReadAt state.
+    if (
+      data.lastReadAt &&
+      data.isStarred === undefined &&
+      data.readStatus === undefined &&
+      data.rating === undefined &&
+      typeof client.libraryItemState?.findUnique === 'function'
+    ) {
+      const existing = await client.libraryItemState.findUnique({
+        where: { userId_itemId: { userId, itemId } },
+      });
+      if (
+        existing?.lastReadAt &&
+        existing.lastReadAt.getTime() > data.lastReadAt.getTime()
+      ) {
+        return existing;
+      }
+    }
+
     const dbReadStatus = data.readStatus
       ? (data.readStatus as unknown as ReadStatus)
       : undefined;

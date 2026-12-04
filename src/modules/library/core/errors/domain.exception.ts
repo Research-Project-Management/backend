@@ -35,7 +35,7 @@ interface VersionMismatchOptions {
 
 export class VersionMismatchException extends BaseDomainException {
   override readonly code = 'VERSION_MISMATCH';
-  public readonly statusCode = HttpStatus.PRECONDITION_FAILED;
+  public readonly statusCode = HttpStatus.CONFLICT;
   public readonly currentVersion?: number;
   public readonly expectedVersion?: number;
 
@@ -67,8 +67,8 @@ export class VersionMismatchException extends BaseDomainException {
     }
 
     super(message, {
-      statusCode: HttpStatus.PRECONDITION_FAILED,
-      error: 'Precondition Failed',
+      statusCode: HttpStatus.CONFLICT,
+      error: 'Conflict',
       code: 'VERSION_MISMATCH',
       ...(aggregateType ? { aggregateType } : {}),
       ...(entityId ? { entityId } : {}),
@@ -87,7 +87,7 @@ export class VersionMismatchException extends BaseDomainException {
   getResponse(): Record<string, unknown> {
     return {
       statusCode: this.statusCode,
-      error: 'Precondition Failed',
+      error: 'Conflict',
       message: this.message,
       code: this.code,
       currentVersion: this.currentVersion,

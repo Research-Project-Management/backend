@@ -38,12 +38,39 @@ export class PdfAnnotationImporterService {
     private readonly normalizer: AnnotationNormalizer = new AnnotationNormalizer(),
   ) {}
 
+  private readonly inFlightImports = new Map<
+    string,
+    Promise<ImportAnnotationsResult>
+  >();
+
   /**
    * Import annotations directly from the PDF file attached to attachmentId.
    * Reads standard PDF /Annots dictionaries (Highlight, Underline, StrikeOut, FreeText, Square)
    * and persists them as non-destructive W3C-compliant annotations in Flux.
    */
   async importFromAttachment(
+    userId: string,
+    attachmentId: string,
+    projectId?: string,
+  ): Promise<ImportAnnotationsResult> {
+    const flightKey = `${attachmentId}:${userId}`;
+    const existingFlight = this.inFlightImports.get(flightKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const promise = this.runImportFromAttachment(
+      userId,
+      attachmentId,
+      projectId,
+    ).finally(() => {
+      this.inFlightImports.delete(flightKey);
+    });
+    this.inFlightImports.set(flightKey, promise);
+    return promise;
+  }
+
+  private async runImportFromAttachment(
     userId: string,
     attachmentId: string,
     projectId?: string,
@@ -521,6 +548,18 @@ export class PdfAnnotationImporterService {
       return '';
     }
 
+    // Precompute aggregate AABB of all rects (O(R)) for O(1) rejection of non-overlapping text items
+    let minRx1 = Infinity;
+    let minRy1 = Infinity;
+    let maxRx2 = -Infinity;
+    let maxRy2 = -Infinity;
+    for (const r of normalizedRects) {
+      if (r.x1 < minRx1) minRx1 = r.x1;
+      if (r.y1 < minRy1) minRy1 = r.y1;
+      if (r.x2 > maxRx2) maxRx2 = r.x2;
+      if (r.y2 > maxRy2) maxRy2 = r.y2;
+    }
+
     const matchedChunks: string[] = [];
 
     for (const item of items) {
@@ -547,6 +586,9 @@ export class PdfAnnotationImporterService {
         1,
         (pageHeight - pdfY + fontHeight * 0.25) / pageHeight,
       );
+      if (ix2 < minRx1 || ix1 > maxRx2 || iy2 < minRy1 || iy1 > maxRy2) {
+        continue;
+      }
 
       const intersects = normalizedRects.some((r) => {
         const overlapX = Math.min(ix2, r.x2) - Math.max(ix1, r.x1);
