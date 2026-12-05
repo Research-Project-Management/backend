@@ -7,7 +7,7 @@ import { ItemQueryService } from '@/modules/library/catalog/services/item-query.
 import { ItemFulltextService } from '@/modules/library/catalog/services/relations.service';
 import { ReaderWriteBehindService } from '@/modules/library/catalog/services/reader-write-behind.service';
 import { ItemDetail } from '@/modules/library/core/types/bibliographic.types';
-import { normalizeRectCoordsToBoxes } from '@/modules/library/extraction/domain/annotations.domain';
+import { normalizeRectCoordsToBoxes } from '@/modules/library/core/domain/annotation-coords.domain';
 
 export interface ReaderBootstrapOptions {
   projectId?: string;
