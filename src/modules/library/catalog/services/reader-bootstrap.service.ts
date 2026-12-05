@@ -9,7 +9,7 @@ import { ReaderWriteBehindService } from '@/modules/library/catalog/services/rea
 import { ItemDetail } from '@/modules/library/core/types/bibliographic.types';
 import { normalizeRectCoordsToBoxes } from '@/modules/library/core/domain/annotation-coords.domain';
 
-export interface ReaderBootstrapOptions {
+interface ReaderBootstrapOptions {
   projectId?: string;
   attachmentId?: string;
 }

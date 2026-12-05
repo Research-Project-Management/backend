@@ -56,10 +56,7 @@ import { ItemTypeConversionService } from '@/modules/library/catalog/services/ty
 
 @ApiTags('Library Collections')
 @ApiBearerAuth('JWT-auth')
-@Controller([
-  'api/v1/library/collections',
-  'api/v1/spaces/:spaceId/library/collections',
-])
+@Controller('api/v1/spaces/:spaceId/library/collections')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class CollectionsController {
   constructor(protected readonly collectionsService: CollectionsService) {}

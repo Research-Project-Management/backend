@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { lookup } from 'node:dns/promises';
+import { createRequire } from 'node:module';
 import { isIP } from 'node:net';
 import { libraryConfig } from '@/modules/library/core/config/library.config';
 import { SingleFlightCoalescer } from '@/modules/library/core/resilience/circuit-breaker';
@@ -217,6 +218,63 @@ export class SsrfGuardService {
     return Object.assign(url, { resolvedIps });
   }
 
+  private static createPinnedDispatcher(
+    targetUrl: string,
+    resolvedIps?: string[],
+  ): { close?: () => Promise<void> } | undefined {
+    if (!resolvedIps || resolvedIps.length === 0) return undefined;
+    let parsedHostname: string;
+    try {
+      parsedHostname = new URL(targetUrl).hostname.toLowerCase();
+    } catch {
+      return undefined;
+    }
+    const pinnedIp = resolvedIps[0];
+    const family = isIP(pinnedIp);
+    if (!family) return undefined;
+
+    try {
+      const req = createRequire(__filename);
+      const undici = req('undici') as {
+        Agent?: new (opts: {
+          connect: {
+            lookup: (
+              hostname: string,
+              opts: { all?: boolean },
+              cb: (
+                err: NodeJS.ErrnoException | null,
+                address: string | Array<{ address: string; family: number }>,
+                family?: number,
+              ) => void,
+            ) => void;
+          };
+        }) => { close?: () => Promise<void> };
+      };
+      if (!undici?.Agent) return undefined;
+      return new undici.Agent({
+        connect: {
+          lookup: (hostname, opts, cb) => {
+            if (hostname.toLowerCase() === parsedHostname) {
+              if (opts?.all) {
+                cb(null, [{ address: pinnedIp, family }]);
+              } else {
+                cb(null, pinnedIp, family);
+              }
+              return;
+            }
+            cb(
+              new Error(`Unexpected DNS lookup for unpinned host: ${hostname}`),
+              '',
+            );
+          },
+        },
+      });
+    } catch {
+      // If undici is unavailable in this runtime, fall back to standard fetch
+      return undefined;
+    }
+  }
+
   /**
    * Shared multi-hop redirect fetch loop that validates every hop using the provided validator
    * (or this.assertSafeUrl) and returns both the final Response and resolved finalUrl.
@@ -258,14 +316,30 @@ export class SsrfGuardService {
       }
 
       const effectiveSignal = init.signal ?? AbortSignal.timeout(15000);
-      const res = await fetch(currentUrl, {
-        ...init,
-        method: currentMethod,
-        headers: currentHeaders,
-        body: currentBody,
-        signal: effectiveSignal,
-        redirect: 'manual',
-      });
+      const pinnedDispatcher = SsrfGuardService.createPinnedDispatcher(
+        currentUrl,
+        lastResolvedIps,
+      );
+      let res: Response;
+      try {
+        const fetchInit: RequestInit & { dispatcher?: unknown } = {
+          ...init,
+          method: currentMethod,
+          headers: currentHeaders,
+          body: currentBody,
+          signal: effectiveSignal,
+          redirect: 'manual',
+          ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
+        };
+        res = await fetch(currentUrl, fetchInit);
+      } finally {
+        if (
+          pinnedDispatcher &&
+          typeof pinnedDispatcher.close === 'function'
+        ) {
+          void pinnedDispatcher.close().catch(() => undefined);
+        }
+      }
 
       const status = res.status;
       const isRedirect =

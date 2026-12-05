@@ -111,6 +111,8 @@ export class AttachmentsService {
     // If incoming upload has a valid fileHash without an existing fileId, reuse storage blob within the same space and acquire CAS ref + quota
     let storageKey = input.storageKey;
     let deduplicated = false;
+    let acquiredCasBlob: { fileId: string; sizeBytes: bigint } | null = null;
+    let reservedCasQuota = false;
     if (!resolvedFileId && input.fileHash && isValidFileHash(input.fileHash)) {
       const existingWithHash = await this.attachmentsRepo.findFirst({
         fileHash: input.fileHash.trim(),
@@ -127,10 +129,29 @@ export class AttachmentsService {
             const acquired = await this.filesPort.acquireBlob(
               existingWithHash.fileId,
             );
-            if (acquired && this.filesPort.reserveQuota) {
-              await this.filesPort
-                .reserveQuota(targetSpaceId, acquired.sizeBytes)
-                .catch(() => {});
+            if (acquired) {
+              acquiredCasBlob = {
+                fileId: existingWithHash.fileId,
+                sizeBytes: acquired.sizeBytes,
+              };
+              if (this.filesPort.reserveQuota) {
+                try {
+                  await this.filesPort.reserveQuota(
+                    targetSpaceId,
+                    acquired.sizeBytes,
+                  );
+                  reservedCasQuota = true;
+                } catch (quotaErr: unknown) {
+                  await this.filesPort
+                    .releaseBlob?.(existingWithHash.fileId)
+                    .catch((releaseErr: unknown) => {
+                      this.logger.warn(
+                        `Failed to release CAS blob ${existingWithHash.fileId} after quota error: ${String(releaseErr)}`,
+                      );
+                    });
+                  throw quotaErr;
+                }
+              }
             }
           }
         }
@@ -323,6 +344,27 @@ export class AttachmentsService {
           );
         }
         return attachment;
+      })
+      .catch(async (txErr: unknown) => {
+        if (reservedCasQuota && acquiredCasBlob) {
+          await this.filesPort
+            ?.releaseQuota?.(targetSpaceId, acquiredCasBlob.sizeBytes)
+            .catch((releaseErr: unknown) => {
+              this.logger.warn(
+                `Failed to release CAS quota for space ${targetSpaceId}: ${String(releaseErr)}`,
+              );
+            });
+        }
+        if (acquiredCasBlob) {
+          await this.filesPort
+            ?.releaseBlob?.(acquiredCasBlob.fileId)
+            .catch((releaseErr: unknown) => {
+              this.logger.warn(
+                `Failed to release CAS blob ${acquiredCasBlob.fileId}: ${String(releaseErr)}`,
+              );
+            });
+        }
+        throw txErr;
       });
   }
 

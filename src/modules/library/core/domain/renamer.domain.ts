@@ -52,7 +52,7 @@ const INSTITUTIONAL_NAME_REGEX =
 /**
  * Extracts author token variations from a list of contributors.
  */
-export function extractAuthorTokens(
+function extractAuthorTokens(
   contributors?: RenamerContributor[] | null,
 ): {
   authors: string;

@@ -43,10 +43,7 @@ const MAX_BENCHMARK_PDF_BYTES = 50 * 1024 * 1024; // 50 MB
 @ApiTags('Library Extraction Telemetry')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
-@Controller([
-  'api/v1/library/extraction',
-  'api/v1/spaces/:spaceId/library/extraction',
-])
+@Controller('api/v1/spaces/:spaceId/library/extraction')
 export class ExtractionTelemetryController {
   constructor(
     @Inject(EXTRACTION_FACADE)
@@ -152,6 +149,7 @@ export class ExtractionTelemetryController {
       parts: () => AsyncIterable<{
         type: string;
         filename?: string;
+        file?: AsyncIterable<Buffer | Uint8Array>;
         toBuffer: () => Promise<Buffer>;
       }>;
     }
@@ -161,11 +159,30 @@ export class ExtractionTelemetryController {
         const parts = multipartReq.parts();
         for await (const part of parts) {
           if (part.type === 'file') {
-            buffer = await part.toBuffer();
             filename = part.filename || filename;
+            if (part.file && Symbol.asyncIterator in part.file) {
+              const chunks: Buffer[] = [];
+              let totalBytes = 0;
+              for await (const chunk of part.file) {
+                const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                totalBytes += buf.length;
+                if (totalBytes > MAX_BENCHMARK_PDF_BYTES) {
+                  throw new PayloadTooLargeException(
+                    'Benchmark PDF payload exceeds the 50MB size limit',
+                  );
+                }
+                chunks.push(buf);
+              }
+              buffer = Buffer.concat(chunks, totalBytes);
+            } else {
+              buffer = await part.toBuffer();
+            }
           }
         }
-      } catch {
+      } catch (err: unknown) {
+        if (err instanceof PayloadTooLargeException) {
+          throw err;
+        }
         // Non-multipart request falls through
       }
     }

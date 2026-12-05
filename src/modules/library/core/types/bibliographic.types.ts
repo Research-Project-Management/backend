@@ -41,7 +41,7 @@ export type CreatorType =
   | 'commenter'
   | (string & {});
 
-export interface CreatorCredit {
+interface CreatorCredit {
   id?: string | null;
   orderIndex: number;
   creatorType: CreatorType;
@@ -451,7 +451,7 @@ export interface ItemCreator {
   creatorType?: string;
 }
 
-export interface BoundingBoxCoordinates {
+interface BoundingBoxCoordinates {
   page: number;
   x: number;
   y: number;

@@ -25,10 +25,7 @@ import { QualityService } from '@/modules/library/ingestion/services/ingestion-v
 
 @ApiTags('Library Curation')
 @ApiBearerAuth()
-@Controller([
-  'api/v1/library/curation',
-  'api/v1/spaces/:spaceId/library/curation',
-])
+@Controller('api/v1/spaces/:spaceId/library/curation')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class CurationController {
   constructor(

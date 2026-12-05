@@ -51,14 +51,11 @@ import { FeedsService } from '@/modules/library/ingestion/services/feeds.service
 
 /**
  * Unified Library Ingestion Controller.
- * Serves both User Library (/api/v1/library/ingestion) and Project Library (/api/v1/projects/:projectId/library/ingestion).
+ * Serves both User Library (/api/v1/library/ingestion) and Project Library (/api/v1/spaces/:spaceId/library/ingestion).
  */
 @ApiTags('Library Ingestion')
 @ApiBearerAuth('JWT-auth')
-@Controller([
-  'api/v1/library/ingestion',
-  'api/v1/spaces/:spaceId/library/ingestion',
-])
+@Controller('api/v1/spaces/:spaceId/library/ingestion')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class IngestionController {
   constructor(

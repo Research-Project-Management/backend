@@ -25,7 +25,7 @@ export type AttachmentType =
 
 export type AttachmentExtractionStatus = PrismaExtractionStatus;
 
-export interface AttachmentRevisionEntity {
+interface AttachmentRevisionEntity {
   id: string;
   attachmentId: string;
   revisionNumber: number;
@@ -257,7 +257,7 @@ export type ExtractionEngineKind = 'XMP' | 'REGEX' | 'LAYOUT' | 'HYBRID';
 /**
  * Full provenance audit for local-first trusted extraction.
  */
-export interface PdfMetadataExtractionProvenance {
+interface PdfMetadataExtractionProvenance {
   extractedAt: string;
   engineUsed: ExtractionEngineKind;
   executionTimeMs: number;

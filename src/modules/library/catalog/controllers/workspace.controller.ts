@@ -135,7 +135,7 @@ export function buildGetItemsOptions(
 
 @ApiTags('Library Workspace')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library', 'api/v1/spaces/:spaceId/library'])
+@Controller('api/v1/spaces/:spaceId/library')
 @UseGuards(JwtAuthGuard, ProjectRoleGuard)
 export class LibraryWorkspaceController {
   constructor(

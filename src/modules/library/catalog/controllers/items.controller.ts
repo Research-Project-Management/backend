@@ -39,7 +39,7 @@ import {
 
 @ApiTags('Library Items')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library/items', 'api/v1/spaces/:spaceId/library/items'])
+@Controller('api/v1/spaces/:spaceId/library/items')
 @UseGuards(JwtAuthGuard, ProjectRoleGuard)
 export class ItemsController {
   constructor(

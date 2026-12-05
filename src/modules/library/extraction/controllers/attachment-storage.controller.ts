@@ -36,12 +36,12 @@ import {
 import { MAX_SAFE_HTTP_PAYLOAD_BYTES } from '@/modules/library/core';
 
 /**
- * Unified Library Storage Controller (`/api/v1/library` and `/api/v1/projects/:projectId/library`).
+ * Unified Library Storage Controller (`/api/v1/library` and `/api/v1/spaces/:spaceId/library`).
  * Enforces JwtAuthGuard and ProjectAccessGuard.
  */
 @ApiTags('Library Attachments - Storage Gateway')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library', 'api/v1/spaces/:spaceId/library'])
+@Controller('api/v1/spaces/:spaceId/library')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class AttachmentStorageController {
   constructor(
@@ -59,7 +59,7 @@ export class AttachmentStorageController {
   async uploadLibraryFile(
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -156,7 +156,7 @@ export class AttachmentStorageController {
   async presignUpload(
     @CurrentUser('id') userId: string,
     @Body() dto: PresignUploadDto,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -202,7 +202,7 @@ export class AttachmentStorageController {
   async completePresignedUpload(
     @CurrentUser('id') userId: string,
     @Body() dto: CompletePresignDto,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -243,7 +243,7 @@ export class AttachmentStorageController {
   async initiateMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: InitiateMultipartDto,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -281,7 +281,7 @@ export class AttachmentStorageController {
   }
 
   @Get('attachments/multipart/:sessionId/part-url')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({
     summary: 'Get presigned URL for specific S3 multipart chunk',
   })
@@ -289,7 +289,7 @@ export class AttachmentStorageController {
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
     @Query('partNumber') partNumberStr: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -322,7 +322,7 @@ export class AttachmentStorageController {
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
     @Body() dto: FilesBatchPartUrlsDto,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -346,7 +346,7 @@ export class AttachmentStorageController {
   async completeMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: CompleteMultipartDto,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -379,7 +379,7 @@ export class AttachmentStorageController {
   async abortMultipart(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -425,7 +425,7 @@ export class AttachmentStorageController {
     @CurrentUser('id') userId: string,
     @Param('fileId', new ParseUUIDPipe()) fileId: string,
     @Res() res: FastifyReply,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: FastifyRequest,
@@ -508,7 +508,7 @@ export class AttachmentStorageController {
   async getAttachmentPresignedUrl(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -577,7 +577,7 @@ export class AttachmentStorageController {
     @Req() req: FastifyRequest,
     @Res() res: FastifyReply,
     @Param('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {

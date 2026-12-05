@@ -10,7 +10,7 @@ import { RedisCacheService } from '@/core';
 import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config';
 import { StateRepository } from '@/modules/library/catalog/repositories/state.repository';
 
-export interface BufferedReadingProgress {
+interface BufferedReadingProgress {
   currentPage?: number;
   scrollPosition?: unknown;
   attachmentId?: string;

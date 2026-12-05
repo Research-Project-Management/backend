@@ -64,7 +64,7 @@ export function splitCitationSentences(text: string): string[] {
 /**
  * Finds the index where the leading author segment ends in an unstructured citation.
  */
-export function findAuthorSegmentEnd(text: string): number {
+function findAuthorSegmentEnd(text: string): number {
   const dotSpaceRe = /\.\s+/g;
   for (const match of text.matchAll(dotSpaceRe)) {
     const dotIdx = match.index;

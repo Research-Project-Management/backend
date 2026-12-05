@@ -29,7 +29,7 @@ import {
 
 @ApiTags('Library Notes')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library/notes', 'api/v1/spaces/:spaceId/library/notes'])
+@Controller('api/v1/spaces/:spaceId/library/notes')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class NoteController {
   constructor(private readonly notesService: NotesService) {}

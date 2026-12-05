@@ -78,7 +78,7 @@ function parseSafeBigInt(val?: string): bigint | undefined {
 
 @ApiTags('Library Sync')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library/sync', 'api/v1/spaces/:spaceId/library/sync'])
+@Controller('api/v1/spaces/:spaceId/library/sync')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class SyncController {
   constructor(

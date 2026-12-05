@@ -237,7 +237,7 @@ export class CircuitBreaker {
   }
 }
 
-export interface IRateLimitRedisClient {
+interface IRateLimitRedisClient {
   eval(
     script: string,
     numKeys: number,
@@ -245,7 +245,7 @@ export interface IRateLimitRedisClient {
   ): Promise<unknown>;
 }
 
-export interface IRateLimitStore {
+interface IRateLimitStore {
   isReady?: () => boolean;
   getClient?: () => IRateLimitRedisClient | null;
 }
@@ -599,7 +599,7 @@ export function sortLockKeys(ids: readonly string[]): string[] {
   return unique.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-export interface BulkheadSemaphoreOptions {
+interface BulkheadSemaphoreOptions {
   name?: string;
   maxConcurrent: number;
   maxQueueSize?: number;

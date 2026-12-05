@@ -153,7 +153,7 @@ export const VALID_READING_TRANSITIONS: Record<
   [ReadingStatus.COMPLETED]: [ReadingStatus.READING, ReadingStatus.UNREAD],
 };
 
-export type SavedSearchField =
+type SavedSearchField =
   | 'anyField'
   | 'title'
   | 'abstract'

@@ -31,10 +31,7 @@ import { ExportsService } from '@/modules/library/citation/services/exports.serv
 
 @ApiTags('Library Citation')
 @ApiBearerAuth()
-@Controller([
-  'api/v1/spaces/:spaceId/library/citation',
-  'api/v1/library/citation',
-])
+@Controller('api/v1/spaces/:spaceId/library/citation')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class CitationController {
   constructor(private readonly citationService: CitationService) {}

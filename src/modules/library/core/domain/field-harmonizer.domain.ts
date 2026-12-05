@@ -554,7 +554,7 @@ export function mergeExtraTextLines(variants: unknown[]): string {
 
 export const harmonizeFields = harmonizeBibliographicFields;
 
-export interface VenueSynchronizationOptions {
+interface VenueSynchronizationOptions {
   primaryVenue?: string;
   pruneForeignContainerKeys?: boolean;
   syncExtraFields?: boolean;
@@ -668,7 +668,7 @@ export function synchronizeVenueBaseFields<T extends Record<string, unknown>>(
   return record;
 }
 
-export interface BibliographicMutationPayloadResult {
+interface BibliographicMutationPayloadResult {
   harmonized: Record<string, unknown>;
   resolvedType: string;
   resolvedTitle: string | undefined;

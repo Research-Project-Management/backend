@@ -1,17 +1,17 @@
 import { VersionMismatchException } from '../errors/domain.exception';
 
-export type ConflictResolutionStrategy =
+type ConflictResolutionStrategy =
   | 'strict-cas'
   | 'merge-and-retry'
   | 'monotonic-lww';
 
-export interface VersionedSnapshot {
+interface VersionedSnapshot {
   version: number;
   deletedAt?: Date | null;
   clientUpdatedAt?: Date | null;
 }
 
-export interface VersionedMutationCommand<TSnapshot extends VersionedSnapshot, TResult> {
+interface VersionedMutationCommand<TSnapshot extends VersionedSnapshot, TResult> {
   aggregateType: string;
   entityId: string;
   strategy: ConflictResolutionStrategy;
@@ -22,7 +22,7 @@ export interface VersionedMutationCommand<TSnapshot extends VersionedSnapshot, T
   applyCasWrite: (snapshot: TSnapshot) => Promise<{ matched: boolean; result?: TResult }>;
 }
 
-export interface VersionedMutationResult<TResult> {
+interface VersionedMutationResult<TResult> {
   status: 'applied' | 'skipped-stale' | 'skipped-deleted';
   result?: TResult;
   attempts: number;

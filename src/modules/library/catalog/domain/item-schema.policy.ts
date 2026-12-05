@@ -98,7 +98,7 @@ export function getSchemaPrimaryCreatorType(
   return def?.primaryCreatorType ?? 'author';
 }
 
-export function validateSchemaItemType(
+function validateSchemaItemType(
   rawType?: string | null,
   snapshot: SchemaRegistrySnapshot = SCHEMA_V42_DATA,
 ): string {

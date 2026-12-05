@@ -83,7 +83,7 @@ export interface ItemFilterOptions {
  * - 'fields_tags': all bibliographic fields + tags
  * - 'everything' (default): all bibliographic fields + tags + notes + attachments + fulltext
  */
-export function buildItemSearchCondition(
+function buildItemSearchCondition(
   search: string,
   searchMode?: string,
 ): Prisma.LibraryItemWhereInput[] {

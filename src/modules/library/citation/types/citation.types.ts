@@ -15,7 +15,7 @@ export type CitationStyleId =
   | 'ris'
   | (string & {});
 
-export interface CitationCreator {
+interface CitationCreator {
   firstName?: string | null;
   lastName?: string | null;
   name?: string | null;
@@ -137,7 +137,7 @@ export interface ReferenceData {
   [key: string]: unknown;
 }
 
-export interface CatalogItemCreator {
+interface CatalogItemCreator {
   creatorType?: string | null;
   firstName?: string | null;
   lastName?: string | null;

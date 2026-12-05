@@ -2,14 +2,14 @@ import { LIBRARY_REDIS_KEYS } from '../config/library.config';
 import { IItemCacheInvalidator } from '../ports/catalog.port';
 import { normalizeProjectSpaceId } from '../specifications/specification.domain';
 
-export interface IRawLibraryCache {
+interface IRawLibraryCache {
   del(key: string): Promise<unknown>;
   delPattern?(pattern: string): Promise<unknown>;
   incr?(key: string): Promise<number>;
   get?<T>(key: string): Promise<T | null>;
 }
 
-export interface StandardLibraryCacheInvalidationParams {
+interface StandardLibraryCacheInvalidationParams {
   userId?: string;
   projectId?: string | null;
   itemIds?: string[];
@@ -20,7 +20,7 @@ export interface StandardLibraryCacheInvalidationParams {
   preserveContentCaches?: boolean;
 }
 
-export type CacheInvalidatorOrGateway =
+type CacheInvalidatorOrGateway =
   | IItemCacheInvalidator
   | {
       invalidateForWrite?: (params: {

@@ -22,7 +22,7 @@ import {
   CreatorTypeDefinition,
 } from '@/modules/library/core/types/schema.types';
 
-export interface TypeConversionRuleContext {
+interface TypeConversionRuleContext {
   sourceType: string;
   targetType: string;
   sourceValues: Record<string, unknown>;
@@ -34,7 +34,7 @@ export interface TypeConversionRuleContext {
   retainUnmappedInExtra: boolean;
 }
 
-export interface ITypeConversionRule {
+interface ITypeConversionRule {
   readonly id: string;
   readonly description: string;
   matches(sourceType: string, targetType: string): boolean;
@@ -277,7 +277,7 @@ const TYPE_CONVERSION_RULES: readonly ITypeConversionRule[] = [
   new ToStatuteConversionRule(),
 ];
 
-export function applyStructuralTypeConversionRules(
+function applyStructuralTypeConversionRules(
   sourceType: string,
   targetType: string,
   ctx: Omit<TypeConversionRuleContext, 'sourceType' | 'targetType'>,
@@ -293,7 +293,7 @@ export function applyStructuralTypeConversionRules(
   }
 }
 
-export interface ITypeConversionSchemaPort {
+interface ITypeConversionSchemaPort {
   isValidItemType(itemType: string): boolean;
   isBibliographic(itemType: string): boolean;
   getOrderedFields(itemType: string): ItemFieldDefinition[];
@@ -318,7 +318,7 @@ function normalizeSchemaKey(key: string): string {
   );
 }
 
-export const DEFAULT_TYPE_CONVERSION_SCHEMA_PORT: ITypeConversionSchemaPort = {
+const DEFAULT_TYPE_CONVERSION_SCHEMA_PORT: ITypeConversionSchemaPort = {
   isValidItemType(itemType: string): boolean {
     return Boolean(
       itemType &&
