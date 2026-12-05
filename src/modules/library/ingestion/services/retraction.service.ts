@@ -35,7 +35,7 @@ import {
 import { libraryConfig } from '@/modules/library/core/config/library.config';
 import { RetractionSeederService } from '@/modules/library/ingestion/services/retraction-seeder.service';
 
-export interface RetractionSyncOptions {
+interface RetractionSyncOptions {
   maxDays?: number;
   limit?: number;
   concurrency?: number;

@@ -136,7 +136,7 @@ interface ExportStrategyOptions {
   citationKeyMap?: Map<string, string>;
 }
 
-export interface IExportFormatStrategy {
+interface IExportFormatStrategy {
   readonly format: ExportFormatType;
   readonly aliases?: readonly string[];
   readonly extension: string;

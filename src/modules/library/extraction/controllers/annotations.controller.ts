@@ -42,10 +42,7 @@ import { AnnotationsService } from '@/modules/library/extraction/services/annota
 
 @ApiTags('Annotations')
 @ApiBearerAuth('JWT-auth')
-@Controller([
-  'api/v1/library/attachments/:attachmentId/annotations',
-  'api/v1/spaces/:spaceId/library/attachments/:attachmentId/annotations',
-])
+@Controller('api/v1/spaces/:spaceId/library/attachments/:attachmentId/annotations')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class AnnotationsController {
   constructor(

@@ -25,7 +25,7 @@ export type { ISearchFacade, SearchOptions, FacetResult };
 
 @ApiTags('Library Search')
 @ApiBearerAuth()
-@Controller(['api/v1/library/search', 'api/v1/spaces/:spaceId/library/search'])
+@Controller('api/v1/spaces/:spaceId/library/search')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class SearchController {
   constructor(private readonly searchService: SearchService) {}

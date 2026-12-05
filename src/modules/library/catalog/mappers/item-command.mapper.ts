@@ -410,7 +410,7 @@ export function resolveCanonicalCommandFields(
   };
 }
 
-export const SERVER_RESERVED_METADATA_KEYS = new Set([
+const SERVER_RESERVED_METADATA_KEYS = new Set([
   '__proto__',
   'constructor',
   'prototype',

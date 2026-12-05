@@ -8,7 +8,7 @@ import {
 import { ItemService } from './items.service';
 import { shouldRunWorkerConsumers } from '@/core';
 
-export interface TrashMaintenanceResult {
+interface TrashMaintenanceResult {
   purgedItems: number;
   purgedNotes: number;
   purgedCollections: number;

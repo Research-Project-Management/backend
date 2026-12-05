@@ -44,12 +44,12 @@ import { Inject } from '@nestjs/common';
 // Services
 
 /**
- * Unified Library Attachments Controller (`/api/v1/library` and `/api/v1/projects/:projectId/library`).
+ * Unified Library Attachments Controller (`/api/v1/library` and `/api/v1/spaces/:spaceId/library`).
  * Enforces JwtAuthGuard and ProjectAccessGuard (which allows user-scoped routes without :projectId).
  */
 @ApiTags('Library Attachments')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library', 'api/v1/spaces/:spaceId/library'])
+@Controller('api/v1/spaces/:spaceId/library')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class AttachmentController {
   constructor(
@@ -65,7 +65,7 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Res() res: FastifyReply,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -88,7 +88,7 @@ export class AttachmentController {
   async getItemAttachments(
     @CurrentUser('id') userId: string,
     @Param('itemId', new ParseUUIDPipe()) itemId: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -107,7 +107,7 @@ export class AttachmentController {
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Param('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
     @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
   ) {
     return this.attachmentsService.getItemAttachment(
@@ -128,7 +128,7 @@ export class AttachmentController {
     paramItemId: string | undefined,
     @Body() dto: CreateAttachmentDto,
     @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
   ) {
     const itemId = paramItemId || dto.itemId;
@@ -155,7 +155,7 @@ export class AttachmentController {
   async reExtractAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -172,7 +172,7 @@ export class AttachmentController {
   async deleteAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
@@ -197,7 +197,7 @@ export class AttachmentController {
     paramItemId?: string,
     @Query('itemId') queryItemId?: string,
     @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
   ) {
     const effectiveProjectId = paramProjectId || queryProjectId;
@@ -226,7 +226,7 @@ export class AttachmentController {
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Body() dto: RenameAttachmentDto,
     @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
   ) {
     return this.attachmentsService.renameAttachment(
@@ -244,7 +244,7 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Body() dto: BatchRenameAttachmentsDto,
     @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
   ) {
     return this.attachmentsService.batchRenameAttachments(
@@ -264,7 +264,7 @@ export class AttachmentController {
     @Param('itemId', new ParseUUIDPipe()) itemId: string,
     @Body() body: CaptureSnapshotDto,
     @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId', new ParseUUIDPipe({ optional: true }))
+    @Param('spaceId')
     paramProjectId?: string,
   ) {
     if (!this.webSnapshotService) {

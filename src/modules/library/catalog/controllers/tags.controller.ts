@@ -29,7 +29,7 @@ import {
 
 @ApiTags('Library Tags')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library/tags', 'api/v1/spaces/:spaceId/library/tags'])
+@Controller('api/v1/spaces/:spaceId/library/tags')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class TagController {
   constructor(private readonly tagsService: TagsService) {}

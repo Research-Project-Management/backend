@@ -47,7 +47,7 @@ import { ItemTypeConversionService } from '@/modules/library/catalog/services/ty
 
 @ApiTags('Library Items - Curation & Enrichment')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/library/items', 'api/v1/spaces/:spaceId/library/items'])
+@Controller('api/v1/spaces/:spaceId/library/items')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class ItemCurationController {
   constructor(

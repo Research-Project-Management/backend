@@ -25,10 +25,7 @@ import { RetractionService } from '@/modules/library/ingestion/services/retracti
 
 @ApiTags('Library Retraction')
 @ApiBearerAuth()
-@Controller([
-  'api/v1/library/retraction',
-  'api/v1/spaces/:spaceId/library/retraction',
-])
+@Controller('api/v1/spaces/:spaceId/library/retraction')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class RetractionController {
   private lastForceSeedAt = 0;

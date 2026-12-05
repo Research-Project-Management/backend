@@ -30,10 +30,7 @@ import {
 
 @ApiTags('Library Saved Searches (Smart Collections)')
 @ApiBearerAuth('JWT-auth')
-@Controller([
-  'api/v1/library/saved-searches',
-  'api/v1/spaces/:spaceId/library/saved-searches',
-])
+@Controller('api/v1/spaces/:spaceId/library/saved-searches')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class SavedSearchesController {
   constructor(protected readonly savedSearchesService: SavedSearchesService) {}

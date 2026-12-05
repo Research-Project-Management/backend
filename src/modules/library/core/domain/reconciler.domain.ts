@@ -71,7 +71,7 @@ export function isPaperLevelKeywordSource(
 
 export const PREPRINT_SERVER_VENUE_REGEX =
   /^(?:arxiv(?:\.org)?|corr|biorxiv|medrxiv|chemrxiv|techrxiv|ssrn|research\s+square|osf\s+preprints|hal|zenodo)(?:\s*\([^)]+\))?(?:\s+preprints?|\s+e-?prints?)?$/i;
-export const PREPRINT_DOI_PREFIX_REGEX =
+const PREPRINT_DOI_PREFIX_REGEX =
   /^10\.(?:48550\/arxiv\.|1101\/|21203\/|26434\/|20944\/)/i;
 export const PUBLISHED_UPGRADE_FIELDS = [
   'doi',
@@ -1001,7 +1001,7 @@ export function verifyTitleLookupCorroboration(
   return { accepted: true, similarity: sim };
 }
 
-export interface CoalesceFieldEvidence {
+interface CoalesceFieldEvidence {
   path?: string;
   value?: unknown;
   rawValue?: unknown;
@@ -1013,7 +1013,7 @@ export interface CoalesceFieldEvidence {
   isUserOverride?: boolean;
   readonly __isAlreadyWeighted?: boolean;
 }
-export interface CoalesceMetadataCandidate {
+interface CoalesceMetadataCandidate {
   candidateId?: string;
   sourceKind:
     'IDENTIFIER' | 'RECORD' | 'URL' | 'FILE' | 'PROVIDER' | 'CONNECTOR';
@@ -1029,7 +1029,7 @@ export interface CoalesceMetadataCandidate {
   confidenceScore?: number;
   overallConfidence?: number;
 }
-export interface CoalesceConflictDetail {
+interface CoalesceConflictDetail {
   field: string;
   description: string;
   severity: 'low' | 'medium' | 'high';
@@ -1039,7 +1039,7 @@ export interface CoalesceConflictDetail {
     confidenceScore: number;
   }[];
 }
-export interface CoalesceDecision {
+interface CoalesceDecision {
   selectedFields: Record<string, CoalesceFieldEvidence>;
   rejectedFields: Record<string, CoalesceFieldEvidence[]>;
   conflicts: CoalesceConflictDetail[];
@@ -1619,7 +1619,7 @@ export class MetadataCoalescePolicy {
   }
 }
 
-export interface ReconcileBibliographicOptions {
+interface ReconcileBibliographicOptions {
   existingSourceProvider?: string;
   incomingSourceProvider?: string;
   existingConfidence?: number;

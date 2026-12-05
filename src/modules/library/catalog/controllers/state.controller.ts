@@ -38,10 +38,7 @@ import {
 
 @ApiTags('Library Reading State')
 @ApiBearerAuth('JWT-auth')
-@Controller([
-  'api/v1/library/items/:itemId/state',
-  'api/v1/spaces/:spaceId/library/items/:itemId/state',
-])
+@Controller('api/v1/spaces/:spaceId/library/items/:itemId/state')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class StateController {
   constructor(protected readonly stateService: StateService) {}

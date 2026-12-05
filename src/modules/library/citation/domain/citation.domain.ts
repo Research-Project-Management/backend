@@ -360,7 +360,7 @@ export function normalizeEngineStyleId(styleId: string): string {
  * Authoritative catalogue of supported citation styles in the Flux system.
  * The single rendering engine is CslEngineService (@citation-js + TcvnCitationFormatterService).
  */
-export const SUPPORTED_CITATION_STYLES: ReadonlyArray<StyleSummary> = [
+const SUPPORTED_CITATION_STYLES: ReadonlyArray<StyleSummary> = [
   {
     id: 'auto',
     name: 'Tự động nhận diện (Auto-Detect)',

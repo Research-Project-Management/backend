@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Optional,
   OnModuleInit,
   OnModuleDestroy,
@@ -12,6 +13,7 @@ import {
   LIBRARY_REDIS_KEYS,
   CircuitBreaker,
   ResilienceRegistryService,
+  SsrfGuardService,
 } from '@/modules/library/core';
 import {
   FeedRetrievalService,
@@ -38,8 +40,30 @@ export class FeedsService {
     urlCaptureOrFeedRetrieval: FeedRetrievalService,
     @Optional() private readonly cache?: RedisCacheService,
     @Optional() feedRetrievalService?: FeedRetrievalService,
+    @Optional() private readonly ssrfGuard?: SsrfGuardService,
   ) {
     this.feedFetcher = feedRetrievalService ?? urlCaptureOrFeedRetrieval;
+  }
+
+  private async createFeedOrFindExisting(data: {
+    url: string;
+    title: string;
+    siteUrl?: string | null;
+    description?: string | null;
+  }) {
+    try {
+      return await this.feedsRepo.createFeed(data);
+    } catch (err: unknown) {
+      const prismaCode =
+        err && typeof err === 'object' && 'code' in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (prismaCode === 'P2002') {
+        const existing = await this.feedsRepo.findFeedByUrl(data.url);
+        if (existing) return existing;
+      }
+      throw err;
+    }
   }
 
   private async invalidateSubscriptionsCache(userId: string): Promise<void> {
@@ -66,13 +90,17 @@ export class FeedsService {
       throw new BadRequestException('A valid HTTP/HTTPS URL is required');
     }
 
+    if (this.ssrfGuard) {
+      await this.ssrfGuard.assertSafeUrl(cleanUrl);
+    }
+
     let feed = await this.feedsRepo.findFeedByUrl(cleanUrl);
 
     if (!feed) {
       const resolvedCustomTitle = customTitle?.trim();
       if (resolvedCustomTitle && resolvedCustomTitle !== cleanUrl) {
         // Fast-path: Client-Side Protocol Virtualizer already resolved the feed title
-        feed = await this.feedsRepo.createFeed({
+        feed = await this.createFeedOrFindExisting({
           url: cleanUrl,
           title: resolvedCustomTitle,
           siteUrl: cleanUrl,
@@ -83,7 +111,7 @@ export class FeedsService {
           const fetched = await this.feedFetcher.fetchAcademicFeed(cleanUrl);
           feed = await this.feedsRepo.findFeedByUrl(cleanUrl);
           if (!feed) {
-            feed = await this.feedsRepo.createFeed({
+            feed = await this.createFeedOrFindExisting({
               url: cleanUrl,
               title: fetched.feedTitle || cleanUrl,
               siteUrl: fetched.feedUrl || null,
@@ -91,10 +119,16 @@ export class FeedsService {
             });
           }
         } catch (err: unknown) {
+          if (
+            err instanceof ForbiddenException ||
+            err instanceof BadRequestException
+          ) {
+            throw err;
+          }
           this.logger.warn(
             `Could not parse feed at ${cleanUrl} during subscribe: ${err}`,
           );
-          feed = await this.feedsRepo.createFeed({
+          feed = await this.createFeedOrFindExisting({
             url: cleanUrl,
             title: customTitle || cleanUrl,
           });

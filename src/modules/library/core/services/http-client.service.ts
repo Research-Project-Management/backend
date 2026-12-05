@@ -31,7 +31,7 @@ export function getUserAgent(subsystem = 'Platform'): string {
   return `FluxResearch${subsystem}/1.0 (mailto:${email}; https://flux.study)`;
 }
 
-export interface HttpRequestOptions {
+interface HttpRequestOptions {
   method?: 'GET' | 'POST' | 'HEAD';
   headers?: Record<string, string>;
   timeoutMs?: number;

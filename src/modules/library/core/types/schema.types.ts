@@ -431,7 +431,7 @@ export type IngestionStatus =
   | 'failed'
   | 'stalled';
 
-export interface IngestionStageSnapshot {
+interface IngestionStageSnapshot {
   id: string;
   ingestionRunId: string;
   stageName: string;
@@ -444,7 +444,7 @@ export interface IngestionStageSnapshot {
   executedAt: Date;
 }
 
-export interface IngestionCandidateSnapshot {
+interface IngestionCandidateSnapshot {
   id: string;
   ingestionRunId: string;
   sourceProvider: string;
@@ -455,7 +455,7 @@ export interface IngestionCandidateSnapshot {
   fetchedAt: Date;
 }
 
-export interface IngestionDecisionSnapshot {
+interface IngestionDecisionSnapshot {
   id: string;
   ingestionRunId: string;
   decisionType: string;
@@ -466,7 +466,7 @@ export interface IngestionDecisionSnapshot {
   decidedAt: Date;
 }
 
-export interface IngestionReviewCaseSnapshot {
+interface IngestionReviewCaseSnapshot {
   id: string;
   userId?: string | null;
   projectId?: string | null;
@@ -504,7 +504,7 @@ export interface IngestionRunSnapshot {
   errors: unknown[];
 }
 
-export interface DuplicateClusterItemSnapshot {
+interface DuplicateClusterItemSnapshot {
   id: string;
   title: string;
   itemType?: string;

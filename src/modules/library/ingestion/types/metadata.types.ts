@@ -49,7 +49,7 @@ export type ItemMetadata = CanonicalItemMetadata;
 
 // Candidate & Reconciliation Types
 
-export type CandidateSourceKind =
+type CandidateSourceKind =
   'IDENTIFIER' | 'RECORD' | 'URL' | 'FILE' | 'PROVIDER' | 'CONNECTOR';
 
 export interface FieldEvidence {
@@ -85,7 +85,7 @@ export interface MetadataCandidate {
   fetchedAt?: string;
 }
 
-export interface MetadataConflictDetail {
+interface MetadataConflictDetail {
   field: string;
   description: string;
   severity: 'low' | 'medium' | 'high';
@@ -284,7 +284,7 @@ export interface IWebFetchPort {
   fetch(url: string, options?: WebFetchOptions): Promise<WebFetchResponse>;
 }
 
-export type IngestionErrorCategory =
+type IngestionErrorCategory =
   | 'validation_failed'
   | 'unsupported_source'
   | 'metadata_not_found'
@@ -317,7 +317,7 @@ export class IngestionValidationException extends IngestionException {
   }
 }
 
-export interface PipelineErrorClassificationDelegate {
+interface PipelineErrorClassificationDelegate {
   isNonRetryableError?: (err: unknown) => boolean;
   isRetryableError?: (err: unknown) => boolean;
 }

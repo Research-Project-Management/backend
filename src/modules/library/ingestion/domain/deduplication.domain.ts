@@ -604,7 +604,7 @@ export function firstAuthorMatches(authorA: string, authorB: string): boolean {
   return jaroWinkler(normA, normB) >= 0.85;
 }
 
-export interface ExistingItemSummary {
+interface ExistingItemSummary {
   id: string;
   title: string;
   doi?: string | null;
