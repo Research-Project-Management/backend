@@ -200,6 +200,11 @@ export class InvitationService {
     // 2. Try finding project by active link sharing token (Overleaf Parity)
     const linkProject = await this.repository.findProjectByLinkToken(trimmed);
     if (linkProject) {
+      if (!linkProject.isActive) {
+        throw new ForbiddenException(
+          'Cannot join an archived or inactive project',
+        );
+      }
       const settings = (
         linkProject.settings as {
           linkSharing?: {

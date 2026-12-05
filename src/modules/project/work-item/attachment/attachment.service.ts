@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Optional,
   Inject,
 } from '@nestjs/common';
@@ -599,8 +600,6 @@ export class AttachmentService {
 
     if (target) {
       await this.deleteAttachment(target.id, authorId);
-    } else {
-      await this.attachmentRepository.delete(fileId).catch(() => undefined);
     }
 
     return this.buildAttachmentMutationResponse(
@@ -670,14 +669,45 @@ export class AttachmentService {
     );
   }
 
+  private async assertAttachmentAccess(
+    attachment: { projectId?: string | null; uploadedBy?: string | null },
+    userId: string | undefined,
+    requireWrite = false,
+  ): Promise<void> {
+    if (!userId || !this.prismaService) return;
+    if (attachment.projectId) {
+      const member = await this.prismaService.projectMember.findUnique({
+        where: {
+          projectId_userId: { projectId: attachment.projectId, userId },
+        },
+        select: { role: true },
+      });
+      if (!member) {
+        throw new ForbiddenException(
+          'You do not have access to this attachment',
+        );
+      }
+      if (requireWrite && member.role === 'reviewer') {
+        throw new ForbiddenException(
+          'Reviewers cannot delete project attachments',
+        );
+      }
+      return;
+    }
+    if (attachment.uploadedBy && attachment.uploadedBy !== userId) {
+      throw new ForbiddenException('You do not have access to this attachment');
+    }
+  }
+
   /**
    * Retrieves a single attachment by ID.
    */
-  async getAttachmentById(id: string) {
+  async getAttachmentById(id: string, userId?: string) {
     const attachment = await this.attachmentRepository.findById(id);
     if (!attachment) {
       throw new NotFoundException(`Attachment ${id} not found`);
     }
+    await this.assertAttachmentAccess(attachment, userId, false);
     return attachment;
   }
 
@@ -689,6 +719,7 @@ export class AttachmentService {
     if (!attachment) {
       throw new NotFoundException(`Attachment ${id} not found`);
     }
+    await this.assertAttachmentAccess(attachment, authorId, true);
 
     const metaFileId = getAttachmentMeta(attachment).fileId;
     const urlMatch = attachment.url?.match(
@@ -738,7 +769,11 @@ export class AttachmentService {
   /**
    * Retrieves all work items linked to a specific entity (e.g. page or paper).
    */
-  async getWorkItemsByLinkedEntity(entityType: EntityType, entityId: string) {
+  async getWorkItemsByLinkedEntity(
+    entityType: EntityType,
+    entityId: string,
+    userId?: string,
+  ) {
     const links = this.attachmentRepository.findLinkedWorkItems
       ? await this.attachmentRepository.findLinkedWorkItems(
           entityType,
@@ -766,7 +801,28 @@ export class AttachmentService {
           })
         : [];
 
-    return links.map((link) => ({
+    let authorizedLinks = links;
+    if (userId && this.prismaService && links.length > 0) {
+      const projectIds = Array.from(
+        new Set(
+          links
+            .map((l) => l.workItem?.projectId)
+            .filter((pid): pid is string => Boolean(pid)),
+        ),
+      );
+      if (projectIds.length > 0) {
+        const memberships = await this.prismaService.projectMember.findMany({
+          where: { userId, projectId: { in: projectIds } },
+          select: { projectId: true },
+        });
+        const allowed = new Set(memberships.map((m) => m.projectId));
+        authorizedLinks = links.filter(
+          (l) => !l.workItem?.projectId || allowed.has(l.workItem.projectId),
+        );
+      }
+    }
+
+    return authorizedLinks.map((link) => ({
       linkId: link.id,
       entityType: link.entityType,
       entityId: link.entityId,

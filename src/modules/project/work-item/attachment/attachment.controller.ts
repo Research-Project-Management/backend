@@ -33,7 +33,7 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Work Item Attachments')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class AttachmentController {
   constructor(private readonly attachmentService: AttachmentService) {}
@@ -199,7 +199,7 @@ export class AttachmentController {
 
   @Post('work-items/:workItemId/attachments/presign')
   @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('contributor')
+  @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Generate presigned URL for direct attachment upload',
@@ -221,7 +221,7 @@ export class AttachmentController {
 
   @Post(['attachments/upload', 'work-items/:workItemId/attachments/upload'])
   @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('contributor')
+  @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Multipart stream upload attachment directly' })
   async upload(@Req() req: FastifyRequest, @CurrentUser('id') userId: string) {
@@ -231,8 +231,8 @@ export class AttachmentController {
   @Get('attachments/:id')
   @ApiOperation({ summary: 'Get single attachment metadata by ID' })
   @ApiParam({ name: 'id', description: 'Attachment UUID' })
-  async getOne(@Param('id') id: string) {
-    return this.attachmentService.getAttachmentById(id);
+  async getOne(@Param('id') id: string, @CurrentUser('id') userId: string) {
+    return this.attachmentService.getAttachmentById(id, userId);
   }
 
   @Delete('attachments/:id')
@@ -257,10 +257,12 @@ export class AttachmentController {
   async getWorkItemsByLinkedEntity(
     @Param('entityType') entityType: EntityType,
     @Param('entityId') entityId: string,
+    @CurrentUser('id') userId: string,
   ) {
     return this.attachmentService.getWorkItemsByLinkedEntity(
       entityType,
       entityId,
+      userId,
     );
   }
 }

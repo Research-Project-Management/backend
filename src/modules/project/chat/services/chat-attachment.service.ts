@@ -256,7 +256,11 @@ export class ChatAttachmentService {
       range?: { start: number; end: number };
     },
   ) {
-    if (!storageKey.startsWith('chat/')) {
+    if (
+      !storageKey ||
+      typeof storageKey !== 'string' ||
+      !storageKey.startsWith('chat/')
+    ) {
       throw new BadRequestException('Invalid chat storage key');
     }
 

@@ -37,6 +37,14 @@ function mapActivityEvent(
 export class ActivityRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  async findUserProjectIds(userId: string): Promise<string[]> {
+    const memberships = await this.prisma.projectMember.findMany({
+      where: { userId },
+      select: { projectId: true },
+    });
+    return memberships.map((m) => m.projectId);
+  }
+
   async create(event: DomainActivityEvent): Promise<ActivityEvent> {
     const effectiveSpaceId = event.spaceId ?? event.projectId ?? undefined;
     const isPersonalActorSpace = Boolean(

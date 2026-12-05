@@ -55,17 +55,17 @@ export class BffController {
     });
   }
 
-  @Get('projects/:projectId/bootstrap')
+  @Get('spaces/:spaceId/bootstrap')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
     summary:
       'Hydrate Web project screen (project overview + shaped chat channels)',
   })
-  @ApiParam({ name: 'projectId', description: 'Project UUID' })
+  @ApiParam({ name: 'spaceId', description: 'Project UUID' })
   @ApiQuery({ name: 'refresh', required: false })
   getProjectBootstrap(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Query('refresh') refresh?: string,
   ): Promise<BffEnvelope<WebProjectBootstrapData>> {
@@ -76,7 +76,7 @@ export class BffController {
 
   @Get([
     'pages/:pageId/editor-bootstrap',
-    'projects/:projectId/editor-bootstrap',
+    'spaces/:spaceId/editor-bootstrap',
   ])
   @UseGuards(ProjectAccessGuard)
   @RequireRole(Role.REVIEWER)
@@ -88,7 +88,7 @@ export class BffController {
   getEditorBootstrap(
     @Req() req: { resolvedPageId?: string },
     @Param('pageId') pageId?: string,
-    @Param('projectId') projectId?: string,
+    @Param('spaceId') projectId?: string,
     @Query('fileId') fileId?: string,
     @CurrentUser('id') userId?: string,
     @ResolvedSpace() resolvedSpace?: string | null,

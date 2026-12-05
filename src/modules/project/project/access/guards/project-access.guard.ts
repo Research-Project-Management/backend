@@ -129,8 +129,9 @@ export class ProjectAccessGuard implements CanActivate {
       await this.resourceResolver.resolveAuthoritativeProjectId(request);
 
     if (!resolvedResult || !resolvedResult.projectId) {
-      // Check if dual-context library route in personal scope
-      const url = request.url || request.raw?.url || '';
+      // Check if dual-context library route in personal scope (pathname only, never query string)
+      const rawUrl = request.url || request.raw?.url || '';
+      const url = rawUrl.split('?')[0];
       const isLibraryOrAttachmentRoute =
         !url.includes('/pages/') &&
         (url.includes('/library') ||

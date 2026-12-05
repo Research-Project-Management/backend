@@ -23,7 +23,7 @@ import { SessionService } from '../services/session.service';
 
 @ApiTags('AI - Chats')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/ai/chats')
+@Controller('api/v1/ai/chats')
 @UseGuards(JwtAuthGuard)
 export class SessionController {
   constructor(private readonly sessionService: SessionService) {}

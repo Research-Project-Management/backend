@@ -37,7 +37,7 @@ import { ThreadService } from '../services/thread.service';
 
 @ApiTags('AI - Chat')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/ai')
+@Controller('api/v1/ai')
 @UseGuards(JwtAuthGuard)
 export class ChatController {
   constructor(

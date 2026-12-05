@@ -41,12 +41,12 @@ export class ActivityController {
     );
   }
 
-  @Get('api/v1/projects/:projectId/activities')
+  @Get('api/v1/spaces/:spaceId/activities')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get project activity feed' })
   getProjectActivityFeed(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @Query() query: GetProjectActivityQueryDto,
   ) {
     return this.activityService.getProjectFeed(projectId, {
@@ -63,11 +63,13 @@ export class ActivityController {
     @Param('entityType', new ParseEnumPipe(EntityType)) entityType: EntityType,
     @Param('entityId', ParseUUIDPipe) entityId: string,
     @Query() query: GetEntityActivityQueryDto,
+    @CurrentUser('id') userId: string,
   ) {
     return this.activityService.getEntityHistory(
       entityType,
       entityId,
       query.limit ?? 20,
+      userId,
     );
   }
 }

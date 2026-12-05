@@ -11,7 +11,7 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Work Item History & Activity')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class HistoryController {
   constructor(private readonly historyService: HistoryService) {}

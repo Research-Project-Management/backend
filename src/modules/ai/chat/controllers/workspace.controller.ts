@@ -34,7 +34,7 @@ import { ChatService } from '../services/chat.service';
 
 @ApiTags('AI - Workspace')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/ai')
+@Controller('api/v1/ai')
 @UseGuards(JwtAuthGuard)
 export class WorkspaceController {
   constructor(

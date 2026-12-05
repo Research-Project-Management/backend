@@ -17,6 +17,7 @@ NestJS + Fastify + Prisma (PostgreSQL) backend. Keep changes small, typed, and v
 - **No empty `catch {}`** — handle the error, or name the variable and explain in a comment why ignoring is safe.
 - **Keep `domain/` pure** — do not import `@prisma/client` or `@nestjs/*` inside `**/domain/**`.
 - **No new `@Global()` modules** — declare explicit `imports` in NestJS modules.
+- **Single canonical API route standard (no aliases)** — always use a single `/api/v1/...` route string in `@Controller('...')` and HTTP method decorators; use `/api/v1/spaces/:spaceId/<resource>` for space-scoped resources and `/api/v1/projects` only for core Project CRUD. Never add multi-route backward-compatibility arrays like `@Controller(['api/v1', 'api'])`.
 - **Do not weaken or bypass quality gates** — never edit `lefthook.yml`, `.oxlintrc*.json`, `eslint.config.mjs`, `.github/workflows/**`, or `AGENTS.md` to silence a check; never use `--no-verify`.
 - **Keep `scripts/` clean** — never leave temporary test/debug/benchmark files in the repo root or `scripts/`.
 

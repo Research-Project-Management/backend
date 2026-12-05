@@ -58,14 +58,14 @@ function normalizeLabelProjectId(
 
 @ApiTags('Work Item Labels')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class LabelController {
   constructor(private readonly labelService: LabelService) {}
 
   // ── 1. Project-Scoped Endpoints (Canonical) ──────────────────────────────
 
-  @Get('projects/:projectId/labels')
+  @Get('spaces/:spaceId/labels')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
@@ -73,7 +73,7 @@ export class LabelController {
   })
   @ApiResponse({ status: 200, description: 'Project labels tree' })
   async getProjectLabels(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Query() query?: QueryLabelDto,
     @CurrentUser('id') userId?: string,
   ) {
@@ -87,14 +87,14 @@ export class LabelController {
     );
   }
 
-  @Post('projects/:projectId/labels')
+  @Post('spaces/:spaceId/labels')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Create a new project label' })
   @ApiResponse({ status: 201, description: 'Label created successfully' })
   async createProjectLabel(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Body() dto: CreateProjectLabelDto,
   ) {
@@ -112,52 +112,52 @@ export class LabelController {
     );
   }
 
-  @Get('projects/:projectId/labels/:labelId')
+  @Get('spaces/:spaceId/labels/:labelId')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get details of a specific project label' })
   async getProjectLabelById(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('labelId') labelId: string,
   ) {
     return this.labelService.getProjectLabelById(projectId, labelId);
   }
 
-  @Patch('projects/:projectId/labels/:labelId')
-  @Put('projects/:projectId/labels/:labelId')
+  @Patch('spaces/:spaceId/labels/:labelId')
+  @Put('spaces/:spaceId/labels/:labelId')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({
     summary: 'Update project label attributes or parent',
   })
   async updateProjectLabel(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('labelId') labelId: string,
     @Body() dto: UpdateProjectLabelDto,
   ) {
     return this.labelService.updateProjectLabel(projectId, labelId, dto);
   }
 
-  @Delete('projects/:projectId/labels/:labelId')
+  @Delete('spaces/:spaceId/labels/:labelId')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({
     summary: 'Delete project label and detach from work items',
   })
   async deleteProjectLabel(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('labelId') labelId: string,
   ) {
     return this.labelService.deleteProjectLabel(projectId, labelId);
   }
 
-  @Post('projects/:projectId/labels/reorder')
+  @Post('spaces/:spaceId/labels/reorder')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Reorder project labels sequence' })
   async reorderProjectLabels(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Body() dto: ReorderLabelsDto,
   ) {
     return this.labelService.reorderProjectLabels(projectId, dto);

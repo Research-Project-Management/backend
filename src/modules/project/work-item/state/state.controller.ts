@@ -30,12 +30,12 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Work Item States')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class StateController {
   constructor(private readonly stateService: StateService) {}
 
-  @Get(['projects/:projectId/states', 'projects/:projectId/columns'])
+  @Get('spaces/:spaceId/states')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
@@ -45,11 +45,11 @@ export class StateController {
     status: 200,
     description: 'List of states grouped by sequence and lifecycle group',
   })
-  async getStates(@Param('projectId') projectId: string) {
+  async getStates(@Param('spaceId') projectId: string) {
     return this.stateService.getStates(projectId);
   }
 
-  @Get('projects/:projectId/states/counts')
+  @Get('spaces/:spaceId/states/counts')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
@@ -59,23 +59,23 @@ export class StateController {
     status: 200,
     description: 'Map of stateId to WorkItem count',
   })
-  async getStateWorkItemCounts(@Param('projectId') projectId: string) {
+  async getStateWorkItemCounts(@Param('spaceId') projectId: string) {
     return this.stateService.getStateWorkItemCounts(projectId);
   }
 
-  @Get('projects/:projectId/states/:stateId')
+  @Get('spaces/:spaceId/states/:stateId')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get details of a specific state' })
   @ApiResponse({ status: 200, description: 'State details' })
   async getStateById(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('stateId') stateId: string,
   ) {
     return this.stateService.getStateById(projectId, stateId);
   }
 
-  @Post(['projects/:projectId/states', 'projects/:projectId/columns'])
+  @Post('spaces/:spaceId/states')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
@@ -85,17 +85,14 @@ export class StateController {
   })
   @ApiResponse({ status: 201, description: 'Created state object' })
   async createState(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Body() createStateDto: CreateStateDto,
   ) {
     return this.stateService.createState(projectId, createStateDto, userId);
   }
 
-  @Put([
-    'projects/:projectId/states/reorder',
-    'projects/:projectId/columns/reorder',
-  ])
+  @Put('spaces/:spaceId/states/reorder')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({
@@ -104,17 +101,14 @@ export class StateController {
   })
   @ApiResponse({ status: 200, description: 'Updated list of states' })
   async reorderStates(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Body() reorderStatesDto: ReorderStatesDto,
   ) {
     return this.stateService.reorderStates(projectId, reorderStatesDto, userId);
   }
 
-  @Post([
-    'projects/:projectId/states/reset',
-    'projects/:projectId/columns/reset',
-  ])
+  @Post('spaces/:spaceId/states/reset')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({
@@ -122,16 +116,13 @@ export class StateController {
   })
   @ApiResponse({ status: 200, description: 'Standard preset states' })
   async resetStates(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.stateService.resetToDefaultStates(projectId, userId);
   }
 
-  @Put([
-    'projects/:projectId/states/:stateId',
-    'projects/:projectId/columns/:stateId',
-  ])
+  @Put('spaces/:spaceId/states/:stateId')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({
@@ -139,7 +130,7 @@ export class StateController {
   })
   @ApiResponse({ status: 200, description: 'Updated state object' })
   async updateState(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('stateId') stateId: string,
     @CurrentUser('id') userId: string,
     @Body() updateStateDto: UpdateStateDto,
@@ -152,10 +143,7 @@ export class StateController {
     );
   }
 
-  @Delete([
-    'projects/:projectId/states/:stateId',
-    'projects/:projectId/columns/:stateId',
-  ])
+  @Delete('spaces/:spaceId/states/:stateId')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({
@@ -176,7 +164,7 @@ export class StateController {
     description: 'Updated states after deletion and migration',
   })
   async deleteState(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('stateId') stateId: string,
     @Query('targetStateId') targetStateId?: string,
     @Query('targetColumnId') targetColumnId?: string,
