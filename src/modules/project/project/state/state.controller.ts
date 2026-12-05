@@ -33,7 +33,7 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 @ApiTags('Project States')
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
-@Controller(['api/v1/projects', 'api/projects'])
+@Controller('api/v1/projects')
 export class StateController {
   constructor(private readonly stateService: StateService) {}
 

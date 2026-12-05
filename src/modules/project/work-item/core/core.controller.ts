@@ -28,7 +28,7 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Planning Work Items')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class CoreController {
   constructor(private readonly coreService: CoreService) {}
@@ -45,30 +45,30 @@ export class CoreController {
     return this.coreService.getUserWorkItems(userId, queryWorkItemDto);
   }
 
-  @Get('projects/:projectId/work-items')
+  @Get('spaces/:spaceId/work-items')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
     summary: 'Get all work items in a project with optional filters',
   })
   async getProjectWorkItems(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Query() queryWorkItemDto: QueryWorkItemDto,
   ) {
     return this.coreService.getProjectWorkItems(projectId, queryWorkItemDto);
   }
 
-  @Get('projects/:projectId/work-items/analytics')
+  @Get('spaces/:spaceId/work-items/analytics')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
     summary: 'Get project work item analytics and dimensional breakdowns',
   })
-  async getProjectWorkItemAnalytics(@Param('projectId') projectId: string) {
+  async getProjectWorkItemAnalytics(@Param('spaceId') projectId: string) {
     return this.coreService.getWorkItemAnalytics(projectId);
   }
 
-  @Get(['work-items/:workItemId', 'projects/:projectId/work-items/:workItemId'])
+  @Get(['work-items/:workItemId', 'spaces/:spaceId/work-items/:workItemId'])
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get a single work item by ID or identifier' })
@@ -76,13 +76,13 @@ export class CoreController {
     return this.coreService.getWorkItemById(workItemId);
   }
 
-  @Post('projects/:projectId/work-items')
+  @Post('spaces/:spaceId/work-items')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Create a new work item in a project' })
   async createWorkItem(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Body() createWorkItemDto: CreateWorkItemDto,
   ) {
@@ -93,7 +93,7 @@ export class CoreController {
     );
   }
 
-  @Put(['work-items/:workItemId', 'projects/:projectId/work-items/:workItemId'])
+  @Put(['work-items/:workItemId', 'spaces/:spaceId/work-items/:workItemId'])
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Update a work item' })
@@ -111,7 +111,7 @@ export class CoreController {
 
   @Delete([
     'work-items/:workItemId',
-    'projects/:projectId/work-items/:workItemId',
+    'spaces/:spaceId/work-items/:workItemId',
   ])
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
@@ -144,7 +144,7 @@ export class CoreController {
   }
 
   @Put([
-    'projects/:projectId/work-items/reorder',
+    'spaces/:spaceId/work-items/reorder',
     'work-items/reorder',
     'work-items/:workItemId/reorder',
   ])
@@ -170,13 +170,13 @@ export class CoreController {
     );
   }
 
-  @Put(['projects/:projectId/work-items/bulk', 'work-items/bulk'])
+  @Put(['spaces/:spaceId/work-items/bulk', 'work-items/bulk'])
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Bulk update multiple work items' })
   async bulkUpdate(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Body() bulkUpdateWorkItemDto: BulkUpdateWorkItemDto,
   ) {
@@ -190,7 +190,7 @@ export class CoreController {
   }
 
   @Post([
-    'projects/:projectId/work-items/bulk-delete',
+    'spaces/:spaceId/work-items/bulk-delete',
     'work-items/bulk-delete',
   ])
   @HttpCode(HttpStatus.OK)
@@ -198,7 +198,7 @@ export class CoreController {
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Bulk delete multiple work items' })
   async bulkDelete(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Body() bulkDeleteWorkItemDto: BulkDeleteWorkItemDto,
   ) {

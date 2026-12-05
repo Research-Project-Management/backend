@@ -11,13 +11,18 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { PartialType } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import { ProjectChannelService } from '../services/project-channel.service';
 import { CreateProjectChannelDto } from '../dto/create-project-channel.dto';
 
+export class UpdateProjectChannelDto extends PartialType(
+  CreateProjectChannelDto,
+) {}
+
 @ApiTags('Chat')
 @ApiBearerAuth('JWT-auth')
-@Controller(['projects/:projectId', 'api/projects/:projectId'])
+@Controller('api/v1/spaces/:spaceId')
 @UseGuards(JwtAuthGuard)
 export class ProjectChatController {
   constructor(private readonly projectChannelService: ProjectChannelService) {}
@@ -26,37 +31,37 @@ export class ProjectChatController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Enable project chat for the project (creates default #general channel and auto-enrolls members)',
+      'Enable project chat for the space (creates default #general channel and auto-enrolls members)',
   })
   async enableProjectChat(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.projectChannelService.enableProjectChat(projectId, userId);
+    return this.projectChannelService.enableProjectChat(spaceId, userId);
   }
 
   @Get('channels')
   @ApiOperation({
-    summary: 'List all chat channels belonging to the specified project',
+    summary: 'List all chat channels belonging to the specified space',
   })
   async listChannels(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.projectChannelService.listProjectChannels(projectId, userId);
+    return this.projectChannelService.listProjectChannels(spaceId, userId);
   }
 
   @Post('channels')
   @ApiOperation({
     summary:
-      'Create a new custom channel in the project (Owner / Coordinator only)',
+      'Create a new custom channel in the space (Owner / Coordinator only)',
   })
   async createChannel(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() dto: CreateProjectChannelDto,
   ) {
-    return this.projectChannelService.createChannel(projectId, userId, dto);
+    return this.projectChannelService.createChannel(spaceId, userId, dto);
   }
 
   @Patch('channels/:channelId')
@@ -64,13 +69,13 @@ export class ProjectChatController {
     summary: 'Update channel name or topic (Owner / Coordinator only)',
   })
   async updateChannel(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('channelId') channelId: string,
     @CurrentUser('id') userId: string,
-    @Body() dto: Partial<CreateProjectChannelDto>,
+    @Body() dto: UpdateProjectChannelDto,
   ) {
     return this.projectChannelService.updateChannel(
-      projectId,
+      spaceId,
       channelId,
       userId,
       dto,
@@ -81,17 +86,13 @@ export class ProjectChatController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Delete a custom channel from the project (cannot delete default channel)',
+      'Delete a custom channel from the space (cannot delete default channel)',
   })
   async deleteChannel(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('channelId') channelId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.projectChannelService.deleteChannel(
-      projectId,
-      channelId,
-      userId,
-    );
+    return this.projectChannelService.deleteChannel(spaceId, channelId, userId);
   }
 }

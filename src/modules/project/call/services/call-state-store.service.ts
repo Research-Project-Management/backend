@@ -48,12 +48,17 @@ export class CallStateStoreService {
       `call:getSession:${key}`,
       (client) => client.get(key),
     );
+    if (raw === null) {
+      this.memSessions.delete(callId);
+      return null;
+    }
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as ActiveCallState;
         this.setMem(this.memSessions, callId, parsed);
         return parsed;
-      } catch {
+      } catch (_err) {
+        // Malformed JSON in Redis session key
         return null;
       }
     }
@@ -83,7 +88,11 @@ export class CallStateStoreService {
       `call:getUserBusy:${key}`,
       (client) => client.get(key),
     );
-    if (raw !== undefined && raw !== null) {
+    if (raw === null) {
+      this.memUserBusy.delete(userId);
+      return null;
+    }
+    if (raw !== undefined) {
       this.setMem(this.memUserBusy, userId, raw);
       return raw;
     }
@@ -134,7 +143,11 @@ export class CallStateStoreService {
       `call:getConvActive:${key}`,
       (client) => client.get(key),
     );
-    if (raw !== undefined && raw !== null) {
+    if (raw === null) {
+      this.memConvActive.delete(conversationId);
+      return null;
+    }
+    if (raw !== undefined) {
       this.setMem(this.memConvActive, conversationId, raw);
       return raw;
     }
@@ -166,14 +179,53 @@ export class CallStateStoreService {
     );
   }
 
+  private static readonly MAX_MEM_ENTRIES = 2000;
+  private readonly sessionLocks = new Map<string, Promise<unknown>>();
+
+  /**
+   * Serializes read-modify-write mutations for the same callId within this process
+   * to prevent lost participant/media updates on concurrent join/leave/toggle calls.
+   */
+  public async withSessionLock<T>(
+    callId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const prev = this.sessionLocks.get(callId) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => next);
+    this.sessionLocks.set(callId, chained);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.sessionLocks.get(callId) === chained) {
+        this.sessionLocks.delete(callId);
+      }
+    }
+  }
+
   private setMem<T>(
     store: Map<string, MemoryEntry<T>>,
     key: string,
     value: T,
   ): void {
+    const now = Date.now();
+    if (store.size >= CallStateStoreService.MAX_MEM_ENTRIES) {
+      for (const [k, entry] of store) {
+        if (now > entry.expiresAt) store.delete(k);
+      }
+      if (store.size >= CallStateStoreService.MAX_MEM_ENTRIES) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey !== undefined) store.delete(oldestKey);
+      }
+    }
     store.set(key, {
       value,
-      expiresAt: Date.now() + CALL_STATE_TTL_SECONDS * 1000,
+      expiresAt: now + CALL_STATE_TTL_SECONDS * 1000,
     });
   }
 

@@ -33,7 +33,7 @@ import {
 @ApiTags('Project Archiving')
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
-@Controller(['api/v1/projects', 'api/projects'])
+@Controller('api/v1/projects')
 export class ArchiveController {
   constructor(private readonly archiveService: ArchiveService) {}
 

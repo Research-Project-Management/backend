@@ -22,7 +22,7 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Work Items')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class CommentController {
   constructor(private readonly commentService: CommentService) {}

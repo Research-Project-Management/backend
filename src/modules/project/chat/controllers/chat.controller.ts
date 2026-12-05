@@ -34,7 +34,7 @@ import { MAX_CHAT_FILE_BYTES } from '../chat.constant';
 
 @ApiTags('Chat')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/chat', 'chat'])
+@Controller('api/v1/chat')
 @UseGuards(AuthGuard)
 export class ChatController {
   constructor(
@@ -154,7 +154,6 @@ export class ChatController {
   }
 
   @Get('attachments/stream')
-  @Public()
   @BypassEnvelope()
   @ApiOperation({
     summary:
@@ -164,13 +163,9 @@ export class ChatController {
     @Query('key') storageKey: string,
     @Query('download') queryDownload: string | undefined,
     @Query('filename') queryFilename: string | undefined,
-    @Req() req: FastifyRequest,
+    @CurrentUser('id') userId: string,
     @Res() res: FastifyReply,
   ) {
-    const reqAuth = req as FastifyRequest & {
-      user?: { id?: string; sub?: string };
-    };
-    const userId = reqAuth.user?.id || reqAuth.user?.sub || 'anonymous';
     const isDownload = queryDownload === 'true' || queryDownload === '1';
 
     const outcome = await this.chatAttachmentService.resolveAttachmentAccess(
@@ -193,7 +188,7 @@ export class ChatController {
       res.status(HttpStatus.PARTIAL_CONTENT);
     }
     res.header('Accept-Ranges', 'bytes');
-    res.header('Cache-Control', 'public, max-age=31536000, immutable');
+    res.header('Cache-Control', 'private, max-age=31536000, immutable');
     return res.send(outcome.stream);
   }
 

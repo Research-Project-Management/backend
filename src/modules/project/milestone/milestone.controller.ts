@@ -28,11 +28,7 @@ import {
 @ApiTags('Project Milestones')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
-@Controller([
-  'projects/:projectId/milestones',
-  'api/projects/:projectId/milestones',
-  'api/v1/projects/:projectId/milestones',
-])
+@Controller('api/v1/spaces/:spaceId/milestones')
 export class MilestoneController {
   constructor(private readonly milestoneService: MilestoneService) {}
 
@@ -40,7 +36,7 @@ export class MilestoneController {
   @RequireProjectPermissions(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'List milestones for a project with progress' })
   async list(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @Query() query: QueryMilestoneDto,
   ) {
     return this.milestoneService.list(projectId, query);
@@ -50,7 +46,7 @@ export class MilestoneController {
   @RequireProjectPermissions(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get milestone details with linked work items' })
   async findOne(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
   ) {
     return this.milestoneService.findById(projectId, milestoneId);
@@ -60,7 +56,7 @@ export class MilestoneController {
   @RequireProjectPermissions(Permission.WORK_ITEM_CREATE)
   @ApiOperation({ summary: 'Create a new project milestone' })
   async create(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @CurrentUser('id') userId: string,
     @Body() dto: CreateMilestoneDto,
   ) {
@@ -71,7 +67,7 @@ export class MilestoneController {
   @RequireProjectPermissions(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Update an existing project milestone' })
   async update(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
     @Body() dto: UpdateMilestoneDto,
   ) {
@@ -82,7 +78,7 @@ export class MilestoneController {
   @RequireProjectPermissions(Permission.WORK_ITEM_DELETE)
   @ApiOperation({ summary: 'Delete a project milestone (work items remain)' })
   async remove(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
   ) {
     return this.milestoneService.remove(projectId, milestoneId);
@@ -92,7 +88,7 @@ export class MilestoneController {
   @RequireProjectPermissions(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Link work items to a milestone' })
   async linkWorkItems(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
     @Body() dto: LinkMilestoneWorkItemsDto,
   ) {
@@ -107,7 +103,7 @@ export class MilestoneController {
   @RequireProjectPermissions(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Unlink a work item from a milestone' })
   async unlinkWorkItem(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
     @Param('workItemId', ParseUUIDPipe) workItemId: string,
   ) {

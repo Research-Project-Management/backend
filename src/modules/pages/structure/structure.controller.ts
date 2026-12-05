@@ -47,13 +47,7 @@ import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 
 @ApiTags('Pages - Virtual Tree & Structure')
 @ApiBearerAuth('JWT-auth')
-@Controller([
-  'api/v1/pages',
-  'api/v1/pages/spaces/:spaceId/structure',
-  'api/v1/pages/pages/:pageId/structure',
-  'api/v1/pages/:spaceId/structure',
-  'api/v1/pages/docs/:docId/structure',
-])
+@Controller('api/v1/pages/spaces/:spaceId/structure')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 @RequireRole(Role.REVIEWER)
 export class StructureController {

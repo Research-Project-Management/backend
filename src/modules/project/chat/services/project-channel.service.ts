@@ -76,10 +76,9 @@ export class ProjectChannelService {
       throw new NotFoundException('Project not found');
     }
 
-    const isOwner = project.createdById === userId;
     const isMember = project.members.length > 0;
 
-    if (!isOwner && !isMember) {
+    if (!isMember) {
       throw new ForbiddenException('You are not a member of this project');
     }
 
@@ -101,10 +100,6 @@ export class ProjectChannelService {
 
     if (!project) {
       throw new NotFoundException('Project not found');
-    }
-
-    if (project.createdById === userId) {
-      return true;
     }
 
     const member = project.members[0];
@@ -133,14 +128,13 @@ export class ProjectChannelService {
       },
     });
 
-    // Fetch all current project members + creator
+    // Fetch all current project members
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
       include: { members: true },
     });
 
     const userIds = new Set<string>();
-    if (project?.createdById) userIds.add(project.createdById);
     project?.members.forEach((m) => userIds.add(m.userId));
 
     if (!generalChannel) {

@@ -13,21 +13,17 @@ import { normalizeYourWorkScopeProjectId } from './domain/your-work.domain';
 
 @ApiTags('Your Work')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/analytics', 'api/analytics'])
+@Controller('api/v1/analytics')
 @UseGuards(JwtAuthGuard)
 export class YourWorkController {
   constructor(private readonly yourWorkService: YourWorkService) {}
 
-  @Get([
-    'your-work',
-    'projects/:projectId/your-work',
-    'project/:projectId/your-work',
-  ])
+  @Get(['your-work', 'spaces/:spaceId/your-work'])
   @ApiOperation({
     summary: 'Get user summary workload and metrics across projects',
   })
   @ApiParam({
-    name: 'projectId',
+    name: 'spaceId',
     required: false,
     description: 'Optional project UUID to scope workload',
   })
@@ -39,7 +35,7 @@ export class YourWorkController {
   })
   async getYourWork(
     @CurrentUser('id') userId: string,
-    @Param('projectId') projectId?: string,
+    @Param('spaceId') projectId?: string,
     @Query('projectId') queryProjectId?: string,
   ): Promise<YourWorkSummaryDto> {
     const targetProjectId = normalizeYourWorkScopeProjectId(

@@ -23,7 +23,7 @@ import type { ProjectOverview } from '../types/overview.types';
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
-@Controller('api/v1/projects/:projectId/overview')
+@Controller('api/v1/spaces/:spaceId/overview')
 export class OverviewController {
   constructor(private readonly overviewService: OverviewService) {}
 
@@ -34,7 +34,7 @@ export class OverviewController {
   })
   @ApiResponse({ status: 200, description: 'Project overview payload' })
   getProjectOverview(
-    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) projectId: string,
   ): Promise<ProjectOverview> {
     return this.overviewService.getProjectOverview(projectId);
   }

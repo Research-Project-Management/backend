@@ -27,7 +27,7 @@ import { KnowledgeService } from './services/knowledge.service';
 
 @ApiTags('AI - Knowledge')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/ai/documents')
+@Controller('api/v1/ai/documents')
 @UseGuards(JwtAuthGuard)
 export class KnowledgeController {
   constructor(

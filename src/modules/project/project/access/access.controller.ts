@@ -25,7 +25,7 @@ import { MemberAccessResponseDto } from './dto/access-response.dto';
 
 @ApiTags('Project Access Control')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/projects', 'api/projects', 'api/v1/authz', 'api/authz'])
+@Controller('api/v1/projects')
 @UseGuards(JwtAuthGuard)
 export class AccessController {
   constructor(private readonly accessService: AccessService) {}
@@ -41,14 +41,14 @@ export class AccessController {
     type: MemberAccessResponseDto,
   })
   async getMyAccess(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
   ): Promise<MemberAccessResponseDto> {
     return this.buildAccessResponse(projectId, userId);
   }
 
   // Legacy route compatibility for frontend
-  @Get('projects/:projectId/permissions')
+  @Get('spaces/:spaceId/permissions')
   @ApiOperation({
     summary: 'Legacy endpoint: Get user role and permissions in a project',
   })
@@ -57,7 +57,7 @@ export class AccessController {
     type: MemberAccessResponseDto,
   })
   async getProjectPermissions(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
   ): Promise<MemberAccessResponseDto> {
     return this.buildAccessResponse(projectId, userId);

@@ -27,7 +27,7 @@ import type {
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
-@Controller('api/v1/projects/:projectId/analytics')
+@Controller('api/v1/spaces/:spaceId/analytics')
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 
@@ -38,7 +38,7 @@ export class AnalyticsController {
   })
   @ApiResponse({ status: 200, description: 'Project research analytics summary' })
   getSummary(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
   ): Promise<ProjectAnalyticsSummary> {
     return this.analyticsService.getSummary(projectId);
   }
@@ -49,7 +49,7 @@ export class AnalyticsController {
   })
   @ApiResponse({ status: 200, description: 'Throughput time-series data' })
   getThroughput(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Query() query: GetThroughputQueryDto,
   ): Promise<ProjectThroughputSeries> {
     return this.analyticsService.getThroughput(
@@ -66,7 +66,7 @@ export class AnalyticsController {
   })
   @ApiResponse({ status: 200, description: 'Project analytics breakdown' })
   getBreakdown(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Query() query: GetBreakdownQueryDto,
   ): Promise<ProjectAnalyticsBreakdown> {
     return this.analyticsService.getBreakdown(projectId, query.milestoneId);
@@ -78,7 +78,7 @@ export class AnalyticsController {
   })
   @ApiResponse({ status: 200, description: 'Markdown weekly progress report' })
   getWeeklyReport(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Query() query: GetReportQueryDto,
   ): Promise<WeeklyProgressReport> {
     return this.analyticsService.getWeeklyReport(projectId, query.days ?? 7);

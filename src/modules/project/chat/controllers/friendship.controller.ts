@@ -15,7 +15,7 @@ import { FriendshipService } from '../services/friendship.service';
 
 @ApiTags('Chat')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/chat/friends', 'chat/friends', 'api/friends', 'friends'])
+@Controller('api/v1/chat/friends')
 @UseGuards(AuthGuard)
 export class FriendshipController {
   constructor(private readonly friendshipService: FriendshipService) {}

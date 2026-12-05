@@ -22,7 +22,7 @@ import { PaperChatService } from '../services/paper.service';
 
 @ApiTags('AI - Paper Q&A')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/ai')
+@Controller('api/v1/ai')
 @UseGuards(JwtAuthGuard)
 export class PaperController {
   constructor(private readonly paperChatService: PaperChatService) {}

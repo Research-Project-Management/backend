@@ -29,12 +29,12 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Work Item Assignments')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class AssignmentController {
   constructor(private readonly assignmentService: AssignmentService) {}
 
-  @Get('projects/:projectId/work-items/assignees')
+  @Get('spaces/:spaceId/work-items/assignees')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
@@ -45,11 +45,11 @@ export class AssignmentController {
     description:
       'List of active project members with owner or contributor roles',
   })
-  async getEligibleAssignees(@Param('projectId') projectId: string) {
+  async getEligibleAssignees(@Param('spaceId') projectId: string) {
     return this.assignmentService.getEligibleAssignees(projectId);
   }
 
-  @Post('projects/:projectId/work-items/:workItemId/assign')
+  @Post('spaces/:spaceId/work-items/:workItemId/assign')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
@@ -61,7 +61,7 @@ export class AssignmentController {
     description: 'WorkItem assignment updated successfully',
   })
   async assignWorkItem(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
     @Body() assignWorkItemDto: AssignWorkItemDto,
@@ -74,7 +74,7 @@ export class AssignmentController {
     );
   }
 
-  @Post('projects/:projectId/work-items/:workItemId/unassign')
+  @Post('spaces/:spaceId/work-items/:workItemId/unassign')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
@@ -83,7 +83,7 @@ export class AssignmentController {
   })
   @ApiResponse({ status: 200, description: 'WorkItem unassigned successfully' })
   async unassignWorkItem(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
   ) {
@@ -94,7 +94,7 @@ export class AssignmentController {
     );
   }
 
-  @Post('projects/:projectId/work-items/bulk-assign')
+  @Post('spaces/:spaceId/work-items/bulk-assign')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
@@ -103,7 +103,7 @@ export class AssignmentController {
   })
   @ApiResponse({ status: 200, description: 'Work items updated count' })
   async bulkAssign(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @CurrentUser('id') userId: string,
     @Body() bulkAssignWorkItemDto: BulkAssignWorkItemDto,
   ) {
@@ -116,7 +116,7 @@ export class AssignmentController {
 
   // ── MULTI-ASSIGNEE ENDPOINTS ────────────────────────────────────────────────
 
-  @Get('projects/:projectId/work-items/:workItemId/assignees')
+  @Get('spaces/:spaceId/work-items/:workItemId/assignees')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
@@ -127,13 +127,13 @@ export class AssignmentController {
     description: 'Ordered list of assignee user objects',
   })
   async getAssignees(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('workItemId') workItemId: string,
   ) {
     return this.assignmentService.getAssignees(projectId, workItemId);
   }
 
-  @Put('projects/:projectId/work-items/:workItemId/assignees')
+  @Put('spaces/:spaceId/work-items/:workItemId/assignees')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
@@ -146,7 +146,7 @@ export class AssignmentController {
     description: 'Updated assignee list and primary assignee ID',
   })
   async setAssignees(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
     @Body() setAssigneesDto: SetAssigneesDto,
@@ -159,7 +159,7 @@ export class AssignmentController {
     );
   }
 
-  @Post('projects/:projectId/work-items/:workItemId/assignees')
+  @Post('spaces/:spaceId/work-items/:workItemId/assignees')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
@@ -168,7 +168,7 @@ export class AssignmentController {
   })
   @ApiResponse({ status: 200, description: 'Updated assignee list' })
   async addAssignee(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
     @Body() addAssigneeDto: AddAssigneeDto,
@@ -181,7 +181,7 @@ export class AssignmentController {
     );
   }
 
-  @Delete('projects/:projectId/work-items/:workItemId/assignees/:targetUserId')
+  @Delete('spaces/:spaceId/work-items/:workItemId/assignees/:targetUserId')
   @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
@@ -191,7 +191,7 @@ export class AssignmentController {
     description: 'Updated assignee list after removal',
   })
   async removeAssignee(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') projectId: string,
     @Param('workItemId') workItemId: string,
     @Param('targetUserId') targetUserId: string,
     @CurrentUser('id') userId: string,

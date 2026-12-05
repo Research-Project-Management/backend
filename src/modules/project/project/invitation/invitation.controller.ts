@@ -27,7 +27,7 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Project Invitations')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/projects', 'api/projects'])
+@Controller('api/v1/projects')
 @UseGuards(JwtAuthGuard)
 export class InvitationController {
   constructor(private readonly invitationService: InvitationService) {}

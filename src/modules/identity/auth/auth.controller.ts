@@ -62,7 +62,7 @@ function buildClearRefreshTokenCookie(): string {
 }
 
 @ApiTags('Identity')
-@Controller(['auth', 'api/auth'])
+@Controller('api/v1/auth')
 @UseGuards(JwtAuthGuard)
 export class AuthController {
   constructor(private readonly authnService: AuthService) {}

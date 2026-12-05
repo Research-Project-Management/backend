@@ -23,15 +23,12 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Work Item Relations')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1', 'api'])
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class RelationController {
   constructor(private readonly relationService: RelationService) {}
 
-  @Get([
-    'projects/:projectId/work-items/cpm',
-    'work-items/project/:projectId/cpm',
-  ])
+  @Get('spaces/:spaceId/work-items/cpm')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
@@ -42,7 +39,7 @@ export class RelationController {
     status: 200,
     description: 'Project CPM analysis and dependency violations',
   })
-  async getProjectCpm(@Param('projectId') projectId: string) {
+  async getProjectCpm(@Param('spaceId') projectId: string) {
     return this.relationService.getProjectCpmAnalysis(projectId);
   }
 

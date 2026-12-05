@@ -26,7 +26,7 @@ import { UpdateProjectStatusUpdateDto } from './dto/update-status-update.dto';
 @ApiTags('Project Status Updates')
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
-@Controller(['api/v1/projects', 'api/projects'])
+@Controller('api/v1/projects')
 export class StatusUpdateController {
   constructor(private readonly service: StatusUpdateService) {}
 

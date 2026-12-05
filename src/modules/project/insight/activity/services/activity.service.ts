@@ -128,9 +128,34 @@ export class ActivityService {
     entityType: EntityType,
     entityId: string,
     limit = 20,
+    userId?: string,
   ): Promise<ActivityEventWithActor[]> {
     const safeLimit = Math.min(50, Math.max(1, limit));
-    return this.activityRepo.findEntityFeed(entityType, entityId, safeLimit);
+    const events = await this.activityRepo.findEntityFeed(
+      entityType,
+      entityId,
+      safeLimit,
+    );
+    if (!userId || events.length === 0) return events;
+    const projectIds = Array.from(
+      new Set(
+        events
+          .map((e) => e.projectId)
+          .filter((pid): pid is string => Boolean(pid)),
+      ),
+    );
+    if (projectIds.length === 0) {
+      return events.filter((e) => !e.actorId || e.actorId === userId);
+    }
+    const allowedProjectIds = await this.activityRepo.findUserProjectIds(
+      userId,
+    );
+    const allowedSet = new Set(allowedProjectIds);
+    return events.filter(
+      (e) =>
+        (e.projectId && allowedSet.has(e.projectId)) ||
+        (!e.projectId && e.actorId === userId),
+    );
   }
 
   async getUserFeed(

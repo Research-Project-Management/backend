@@ -7,7 +7,7 @@ import { TurnService } from '../services/turn.service';
 
 @ApiTags('Calls')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/calls', 'calls'])
+@Controller('api/v1/calls')
 @UseGuards(AuthGuard)
 export class CallController {
   constructor(

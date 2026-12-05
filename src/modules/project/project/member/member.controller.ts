@@ -29,7 +29,7 @@ import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/acce
 
 @ApiTags('Project Members')
 @ApiBearerAuth('JWT-auth')
-@Controller(['api/v1/projects', 'api/projects'])
+@Controller('api/v1/projects')
 @UseGuards(JwtAuthGuard)
 export class MemberController {
   constructor(private readonly memberService: MemberService) {}
