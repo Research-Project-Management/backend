@@ -73,7 +73,25 @@ export function sanitizeClientErrorMessage(
   if (/timeout|timed\s*out/i.test(trimmed)) {
     return 'AI request timed out. Please try again.';
   }
-  if (/rate\s*limit|too many requests|\b429\b/i.test(trimmed)) {
+  if (/token[_-\s]*budget|quota/i.test(trimmed)) {
+    if (
+      trimmed.length <= 160 &&
+      !UNSAFE_CLIENT_ERROR_PATTERNS.some((pattern) => pattern.test(trimmed)) &&
+      /\s/.test(trimmed)
+    ) {
+      return trimmed;
+    }
+    return 'Workspace AI token quota exhausted. Please try again later.';
+  }
+  if (/rate[_-\s]*limit|too many requests|\b429\b/i.test(trimmed)) {
+    if (
+      trimmed.length <= 160 &&
+      !UNSAFE_CLIENT_ERROR_PATTERNS.some((pattern) => pattern.test(trimmed)) &&
+      /\s/.test(trimmed) &&
+      !/^http\s+429$/i.test(trimmed)
+    ) {
+      return trimmed;
+    }
     return 'AI service is temporarily rate-limited. Please try again shortly.';
   }
   if (
@@ -97,19 +115,15 @@ export function sanitizeClientErrorMessage(
 export function parseSpillMeta(raw: unknown): ToolSpillMeta | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const rec = raw as Record<string, unknown>;
-  const spillId =
-    typeof rec.spill_id === 'string' ? rec.spill_id.trim() : '';
-  const totalChars =
-    typeof rec.total_chars === 'number' ? rec.total_chars : 0;
+  const spillId = typeof rec.spill_id === 'string' ? rec.spill_id.trim() : '';
+  const totalChars = typeof rec.total_chars === 'number' ? rec.total_chars : 0;
   const omittedChars =
     typeof rec.omitted_chars === 'number' ? rec.omitted_chars : 0;
   if (!spillId || totalChars <= 0 || omittedChars <= 0) return undefined;
   return { spillId, totalChars, omittedChars };
 }
 
-export function parseJsonObject(
-  raw: string,
-): Record<string, unknown> | null {
+export function parseJsonObject(raw: string): Record<string, unknown> | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -191,9 +205,7 @@ export function normalizeRawCitations(raw: unknown): EngineCitation[] {
           : undefined,
       source_id: sourceId,
       source_type:
-        typeof record.source_type === 'string'
-          ? record.source_type
-          : undefined,
+        typeof record.source_type === 'string' ? record.source_type : undefined,
       title: typeof record.title === 'string' ? record.title : undefined,
       url: typeof record.url === 'string' ? record.url : undefined,
       page: typeof record.page === 'number' ? record.page : undefined,
@@ -237,9 +249,7 @@ export function normalizeEditorPatch(
 
   return {
     id:
-      typeof rec.id === 'string' && rec.id.trim()
-        ? rec.id
-        : `patch-${idx + 1}`,
+      typeof rec.id === 'string' && rec.id.trim() ? rec.id : `patch-${idx + 1}`,
     fileId:
       typeof rec.file_id === 'string' && rec.file_id.trim()
         ? rec.file_id
@@ -439,7 +449,8 @@ function normalizeClarificationQuestions(
             }
             return {
               label: oRec.label.trim(),
-              ...(typeof oRec.description === 'string' && oRec.description.trim()
+              ...(typeof oRec.description === 'string' &&
+              oRec.description.trim()
                 ? { description: oRec.description.trim() }
                 : {}),
             };
