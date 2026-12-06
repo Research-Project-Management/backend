@@ -131,7 +131,6 @@ export class AuthGuard implements CanActivate {
         url.includes('/events') ||
         url.includes('/sse') ||
         url.includes('/artifacts') ||
-        url.includes('/experiments/files/') ||
         url.includes('/files/');
       if (isAllowedDownloadOrStreamPath) {
         token = String(request.query.token);
@@ -253,4 +252,3 @@ export class AuthGuard implements CanActivate {
 // ─── Standard & Backward Compatibility Aliases ───────────────────────────────
 export const JwtAuthGuard = AuthGuard;
 export type JwtAuthGuard = AuthGuard;
-
