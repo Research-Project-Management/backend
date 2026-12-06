@@ -63,6 +63,20 @@ export class MilestoneMapper {
     };
   }
 
+  toWithCounts<T extends MilestoneRecord>(
+    milestone: T,
+    totalItems: number,
+    completedItems: number,
+  ): T & { progress: MilestoneProgress } {
+    return {
+      ...milestone,
+      progress: MilestoneProgressVO.fromCounts(
+        totalItems,
+        completedItems,
+      ).toJSON(),
+    };
+  }
+
   toWithProgress<T extends MilestoneRecord>(
     row: T & { workItems: ReadonlyArray<{ completed: boolean }> },
   ): Omit<T, 'workItems'> & { progress: MilestoneProgress } {
@@ -75,14 +89,21 @@ export class MilestoneMapper {
 
   toDetail<T extends MilestoneRecord>(
     row: T & { workItems: MilestoneWorkItemSummary[] },
+    counts?: { totalItems: number; completedItems: number },
   ): Omit<T, 'workItems'> & {
     progress: MilestoneProgress;
     workItems: MilestoneWorkItemSummary[];
   } {
     const { workItems, ...milestone } = row;
+    const progress = counts
+      ? MilestoneProgressVO.fromCounts(
+          counts.totalItems,
+          counts.completedItems,
+        ).toJSON()
+      : MilestoneProgressVO.fromWorkItems(workItems).toJSON();
     return {
       ...milestone,
-      progress: MilestoneProgressVO.fromWorkItems(workItems).toJSON(),
+      progress,
       workItems,
     };
   }

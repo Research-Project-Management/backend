@@ -13,6 +13,31 @@ import type {
 export class MilestoneRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async countActiveItemsForMilestone(
+    milestoneId: string,
+    projectId?: string,
+  ): Promise<{ totalItems: number; completedItems: number }> {
+    const groups = await this.prisma.workItem.groupBy({
+      by: ['completed'],
+      where: {
+        milestoneId,
+        ...(projectId ? { projectId } : {}),
+        deletedAt: null,
+        archivedAt: null,
+      },
+      _count: { id: true },
+    });
+
+    let totalItems = 0;
+    let completedItems = 0;
+    for (const g of groups) {
+      const { _count: groupCount } = g;
+      totalItems += groupCount.id;
+      if (g.completed) completedItems += groupCount.id;
+    }
+    return { totalItems, completedItems };
+  }
+
   async findAllByProject(
     projectId: string,
     status?: MilestoneStatus,
@@ -22,50 +47,93 @@ export class MilestoneRepository {
         projectId,
         ...(status ? { status } : {}),
       },
-      include: {
-        workItems: {
-          where: { archivedAt: null },
-          select: { completed: true },
-        },
-      },
-      orderBy: [{ sequence: 'asc' }, { targetDate: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [
+        { sequence: 'asc' },
+        { targetDate: 'asc' },
+        { createdAt: 'asc' },
+      ],
     });
 
-    return rows.map((row) => milestoneMapper.toWithProgress(row));
+    if (rows.length === 0) {
+      return [];
+    }
+
+    const milestoneIds = rows.map((r) => r.id);
+    const countGroups = await this.prisma.workItem.groupBy({
+      by: ['milestoneId', 'completed'],
+      where: {
+        projectId,
+        milestoneId: { in: milestoneIds },
+        deletedAt: null,
+        archivedAt: null,
+      },
+      _count: { id: true },
+    });
+
+    const statsByMilestone = new Map<
+      string,
+      { totalItems: number; completedItems: number }
+    >();
+    for (const g of countGroups) {
+      if (!g.milestoneId) continue;
+      const { _count: groupCount } = g;
+      const entry = statsByMilestone.get(g.milestoneId) ?? {
+        totalItems: 0,
+        completedItems: 0,
+      };
+      entry.totalItems += groupCount.id;
+      if (g.completed) entry.completedItems += groupCount.id;
+      statsByMilestone.set(g.milestoneId, entry);
+    }
+
+    return rows.map((row) => {
+      const counts = statsByMilestone.get(row.id) ?? {
+        totalItems: 0,
+        completedItems: 0,
+      };
+      return milestoneMapper.toWithCounts(
+        row,
+        counts.totalItems,
+        counts.completedItems,
+      );
+    });
   }
 
   async findById(
     projectId: string,
     milestoneId: string,
   ): Promise<MilestoneDetail | null> {
-    const row = await this.prisma.projectMilestone.findFirst({
-      where: { id: milestoneId, projectId },
-      include: {
-        workItems: {
-          where: { archivedAt: null },
-          select: {
-            id: true,
-            identifier: true,
-            title: true,
-            completed: true,
-            priority: true,
-            dueDate: true,
-            state: {
-              select: {
-                id: true,
-                name: true,
-                color: true,
-                group: true,
+    const [row, counts] = await Promise.all([
+      this.prisma.projectMilestone.findFirst({
+        where: { id: milestoneId, projectId },
+        include: {
+          workItems: {
+            where: { deletedAt: null, archivedAt: null },
+            select: {
+              id: true,
+              identifier: true,
+              title: true,
+              completed: true,
+              priority: true,
+              dueDate: true,
+              state: {
+                select: {
+                  id: true,
+                  name: true,
+                  color: true,
+                  group: true,
+                },
               },
             },
+            orderBy: [{ rank: 'asc' }, { createdAt: 'asc' }],
+            take: 200,
           },
-          orderBy: [{ rank: 'asc' }, { createdAt: 'asc' }],
-          take: 200,
         },
-      },
-    });
+      }),
+      this.countActiveItemsForMilestone(milestoneId, projectId),
+    ]);
 
-    return row ? milestoneMapper.toDetail(row) : null;
+    return row ? milestoneMapper.toDetail(row, counts) : null;
   }
 
   async nextSequence(projectId: string): Promise<number> {
@@ -73,7 +141,8 @@ export class MilestoneRepository {
       where: { projectId },
       _max: { sequence: true },
     });
-    return (agg._max.sequence ?? -1) + 1;
+    const { _max: maxValues } = agg;
+    return (maxValues.sequence ?? -1) + 1;
   }
 
   async create(data: CreateMilestoneData): Promise<MilestoneWithProgress> {
@@ -96,18 +165,19 @@ export class MilestoneRepository {
     milestoneId: string,
     data: UpdateMilestoneData,
   ): Promise<MilestoneWithProgress> {
-    const updated = await this.prisma.projectMilestone.update({
-      where: { id: milestoneId },
-      data,
-      include: {
-        workItems: {
-          where: { archivedAt: null },
-          select: { completed: true },
-        },
-      },
-    });
+    const [updated, counts] = await Promise.all([
+      this.prisma.projectMilestone.update({
+        where: { id: milestoneId },
+        data,
+      }),
+      this.countActiveItemsForMilestone(milestoneId),
+    ]);
 
-    return milestoneMapper.toWithProgress(updated);
+    return milestoneMapper.toWithCounts(
+      updated,
+      counts.totalItems,
+      counts.completedItems,
+    );
   }
 
   async delete(milestoneId: string): Promise<void> {
@@ -125,6 +195,7 @@ export class MilestoneRepository {
       where: {
         projectId,
         id: { in: workItemIds },
+        deletedAt: null,
         archivedAt: null,
       },
       data: { milestoneId },

@@ -1,22 +1,11 @@
 export type StateGroup =
-  | 'backlog'
-  | 'unstarted'
-  | 'started'
-  | 'completed'
-  | 'cancelled';
+  'backlog' | 'unstarted' | 'started' | 'completed' | 'cancelled';
 
 export type WorkItemPriorityValue =
-  | 'urgent'
-  | 'high'
-  | 'medium'
-  | 'low'
-  | 'none';
+  'urgent' | 'high' | 'medium' | 'low' | 'none';
 
 export type MilestoneHealthStatus =
-  | 'on_track'
-  | 'at_risk'
-  | 'overdue'
-  | 'completed';
+  'on_track' | 'at_risk' | 'overdue' | 'completed';
 
 export type ThroughputRange = '14d' | '30d' | '90d';
 export type ThroughputGranularity = 'day' | 'week';
@@ -99,9 +88,33 @@ export interface MemberWorkloadItem {
   readonly total: number;
   readonly inProgress: number;
   readonly completed: number;
+  readonly fractionalCompleted: number;
+  readonly highPriorityCompleted: number;
   readonly overdue: number;
   readonly pagesCount: number;
   readonly libraryNotesCount: number;
+  readonly libraryItemsCount: number;
+  readonly experimentRunsCount: number;
+  readonly peerReviewCommentsCount: number;
+}
+
+export interface MilestoneMemberStats {
+  readonly userId: string;
+  readonly name: string;
+  readonly total: number;
+  readonly completed: number;
+  readonly fractionalCompleted: number;
+  readonly inProgress: number;
+  readonly overdue: number;
+}
+
+export interface MilestoneMemberCrossTabRow {
+  readonly milestoneId: string;
+  readonly milestoneName: string;
+  readonly total: number;
+  readonly completed: number;
+  readonly completionRate: number;
+  readonly members: readonly MilestoneMemberStats[];
 }
 
 export interface StateGroupCountItem {
@@ -130,6 +143,7 @@ export interface ProjectAnalyticsBreakdown {
   readonly byStateGroup: readonly StateGroupCountItem[];
   readonly byPriority: readonly PriorityCountItem[];
   readonly byLabel: readonly LabelBreakdownItem[];
+  readonly byMilestoneMember: readonly MilestoneMemberCrossTabRow[];
 }
 
 export interface WeeklyProgressReport {
@@ -181,6 +195,8 @@ export interface BreakdownWorkItemRow {
   readonly stateGroup: string;
   readonly priority: string;
   readonly dueDate: Date | null;
+  readonly milestoneId?: string | null;
+  readonly milestoneName?: string | null;
   readonly assignees: readonly {
     readonly userId: string;
     readonly name: string;
@@ -199,6 +215,9 @@ export interface MemberAssetContributionRow {
   readonly avatarUrl: string | null;
   readonly pagesCount: number;
   readonly libraryNotesCount: number;
+  readonly libraryItemsCount?: number;
+  readonly experimentRunsCount?: number;
+  readonly peerReviewCommentsCount?: number;
 }
 
 export interface WeeklyReportInput {

@@ -24,6 +24,15 @@ export class MilestoneProgressVO {
     return new MilestoneProgressVO(0, 0);
   }
 
+  static fromCounts(
+    totalItems: number,
+    completedItems: number,
+  ): MilestoneProgressVO {
+    const safeTotal = Math.max(0, totalItems);
+    const safeCompleted = Math.min(safeTotal, Math.max(0, completedItems));
+    return new MilestoneProgressVO(safeTotal, safeCompleted);
+  }
+
   static fromWorkItems(
     items: ReadonlyArray<{ completed: boolean }>,
   ): MilestoneProgressVO {

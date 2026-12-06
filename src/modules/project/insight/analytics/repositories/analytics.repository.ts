@@ -133,7 +133,9 @@ export class AnalyticsRepository {
     }));
   }
 
-  async findProjectMilestones(projectId: string): Promise<SummaryMilestoneRow[]> {
+  async findProjectMilestones(
+    projectId: string,
+  ): Promise<SummaryMilestoneRow[]> {
     return this.prisma.projectMilestone.findMany({
       where: { projectId },
       orderBy: [{ targetDate: 'asc' }, { sequence: 'asc' }],
@@ -146,7 +148,9 @@ export class AnalyticsRepository {
     });
   }
 
-  async findBlockingRelations(projectId: string): Promise<BlockingRelationRow[]> {
+  async findBlockingRelations(
+    projectId: string,
+  ): Promise<BlockingRelationRow[]> {
     return this.prisma.workItemRelation.findMany({
       where: {
         type: { in: ['blocks', 'blocked_by'] },
@@ -204,9 +208,14 @@ export class AnalyticsRepository {
         id: true,
         priority: true,
         dueDate: true,
+        milestoneId: true,
+        milestone: { select: { name: true } },
         state: { select: { group: true } },
         assignee: {
-          select: { id: true, profile: { select: { name: true, avatar: true } } },
+          select: {
+            id: true,
+            profile: { select: { name: true, avatar: true } },
+          },
         },
         assignees: {
           select: {
@@ -265,6 +274,8 @@ export class AnalyticsRepository {
         stateGroup: row.state.group,
         priority: row.priority,
         dueDate: row.dueDate,
+        milestoneId: row.milestoneId ?? null,
+        milestoneName: row.milestone?.name ?? null,
         assignees,
         labels,
       };
@@ -276,12 +287,22 @@ export class AnalyticsRepository {
     spaceIds: readonly string[],
   ): Promise<MemberAssetContributionRow[]> {
     const ids = [...spaceIds];
-    const [members, pageGroups, annotationGroups] = await Promise.all([
+    const [
+      members,
+      pageGroups,
+      annotationGroups,
+      libraryNoteGroups,
+      libraryItemGroups,
+      experimentRunGroups,
+      docCommentGroups,
+    ] = await Promise.all([
       this.prisma.projectMember.findMany({
         where: { projectId },
         select: {
           userId: true,
-          user: { select: { profile: { select: { name: true, avatar: true } } } },
+          user: {
+            select: { profile: { select: { name: true, avatar: true } } },
+          },
         },
       }),
       ids.length > 0
@@ -292,7 +313,7 @@ export class AnalyticsRepository {
               deletedAt: null,
               createdById: { not: null },
             },
-            _count: { _all: true },
+            _count: { id: true },
           })
         : Promise.resolve([]),
       ids.length > 0
@@ -302,19 +323,89 @@ export class AnalyticsRepository {
               deletedAt: null,
               attachment: { item: { spaceId: { in: ids }, deletedAt: null } },
             },
-            _count: { _all: true },
+            _count: { id: true },
+          })
+        : Promise.resolve([]),
+      ids.length > 0
+        ? this.prisma.libraryNote.groupBy({
+            by: ['createdById'],
+            where: {
+              spaceId: { in: ids },
+              deletedAt: null,
+            },
+            _count: { id: true },
+          })
+        : Promise.resolve([]),
+      ids.length > 0
+        ? this.prisma.libraryItem.groupBy({
+            by: ['createdById'],
+            where: {
+              spaceId: { in: ids },
+              deletedAt: null,
+            },
+            _count: { id: true },
+          })
+        : Promise.resolve([]),
+      ids.length > 0
+        ? this.prisma.experimentRun.groupBy({
+            by: ['createdById'],
+            where: {
+              spaceId: { in: ids },
+              deletedAt: null,
+            },
+            _count: { id: true },
+          })
+        : Promise.resolve([]),
+      ids.length > 0
+        ? this.prisma.docComment.groupBy({
+            by: ['createdById'],
+            where: {
+              deletedAt: null,
+              createdById: { not: null },
+              doc: { spaceId: { in: ids }, deletedAt: null },
+            },
+            _count: { id: true },
           })
         : Promise.resolve([]),
     ]);
 
     const pagesByUser = new Map<string, number>();
     for (const g of pageGroups) {
-      if (g.createdById) pagesByUser.set(g.createdById, g._count._all);
+      const { _count: groupCount } = g;
+      if (g.createdById) pagesByUser.set(g.createdById, groupCount.id);
     }
 
     const notesByUser = new Map<string, number>();
     for (const g of annotationGroups) {
-      notesByUser.set(g.createdById, g._count._all);
+      const { _count: groupCount } = g;
+      notesByUser.set(g.createdById, groupCount.id);
+    }
+    for (const g of libraryNoteGroups) {
+      const { _count: groupCount } = g;
+      notesByUser.set(
+        g.createdById,
+        (notesByUser.get(g.createdById) ?? 0) + groupCount.id,
+      );
+    }
+
+    const libraryItemsByUser = new Map<string, number>();
+    for (const g of libraryItemGroups) {
+      const { _count: groupCount } = g;
+      libraryItemsByUser.set(g.createdById, groupCount.id);
+    }
+
+    const experimentRunsByUser = new Map<string, number>();
+    for (const g of experimentRunGroups) {
+      const { _count: groupCount } = g;
+      experimentRunsByUser.set(g.createdById, groupCount.id);
+    }
+
+    const reviewCommentsByUser = new Map<string, number>();
+    for (const g of docCommentGroups) {
+      const { _count: groupCount } = g;
+      if (g.createdById) {
+        reviewCommentsByUser.set(g.createdById, groupCount.id);
+      }
     }
 
     return members.map((m) => ({
@@ -323,6 +414,9 @@ export class AnalyticsRepository {
       avatarUrl: m.user.profile?.avatar ?? null,
       pagesCount: pagesByUser.get(m.userId) ?? 0,
       libraryNotesCount: notesByUser.get(m.userId) ?? 0,
+      libraryItemsCount: libraryItemsByUser.get(m.userId) ?? 0,
+      experimentRunsCount: experimentRunsByUser.get(m.userId) ?? 0,
+      peerReviewCommentsCount: reviewCommentsByUser.get(m.userId) ?? 0,
     }));
   }
 

@@ -85,7 +85,8 @@ export class AnalyticsService {
     range: ThroughputRange = '30d',
     granularity?: ThroughputGranularity,
   ): Promise<ProjectThroughputSeries> {
-    const resolvedGranularity = granularity ?? (range === '90d' ? 'week' : 'day');
+    const resolvedGranularity =
+      granularity ?? (range === '90d' ? 'week' : 'day');
     const cacheKey = `flux:analytics:proj:${projectId}:throughput:${range}:${resolvedGranularity}`;
     return this.getOrCompute(cacheKey, async () => {
       const { from } = resolveThroughputWindow(range);
@@ -102,7 +103,7 @@ export class AnalyticsService {
     milestoneId?: string,
   ): Promise<ProjectAnalyticsBreakdown> {
     const scope = milestoneId ?? 'all';
-    const cacheKey = `flux:analytics:proj:${projectId}:breakdown:v2:${scope}`;
+    const cacheKey = `flux:analytics:proj:${projectId}:breakdown:v4:${scope}`;
     return this.getOrCompute(cacheKey, async () => {
       const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
       const [items, memberAssets] = await Promise.all([
