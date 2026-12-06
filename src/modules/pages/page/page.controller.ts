@@ -60,7 +60,10 @@ export class PageController {
       authorizedSpaceId && isUuid(authorizedSpaceId)
         ? authorizedSpaceId
         : spaceId;
-    return this.pageService.getProjectPages(effectiveSpaceId, { status, search });
+    return this.pageService.getProjectPages(effectiveSpaceId, {
+      status,
+      search,
+    });
   }
 
   @Post('spaces/:spaceId/docs')
@@ -79,6 +82,48 @@ export class PageController {
         : spaceId;
     const userId = req?.user?.id || req?.user?.sub || null;
     return this.pageService.createProjectPage(effectiveSpaceId, body, userId);
+  }
+
+  @Get('spaces/:spaceId/favorites')
+  @ApiOperation({ summary: 'List current user favorite page IDs in a space' })
+  async getFavoritePageIds(
+    @Param('spaceId') spaceId: string,
+    @Req() req: AuthenticatedRequest,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
+  ) {
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    const userId = req?.user?.id || req?.user?.sub || '';
+    const pageIds = await this.pageService.getFavoritePageIds(
+      effectiveSpaceId,
+      userId,
+    );
+    return { pageIds };
+  }
+
+  @Put('spaces/:spaceId/docs/:pageId/favorite')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Toggle personal favorite status for a page' })
+  async setPageFavorite(
+    @Param('spaceId') spaceId: string,
+    @Param('pageId') pageId: string,
+    @Body() body: { isFavorite?: boolean },
+    @Req() req: AuthenticatedRequest,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
+  ) {
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    const userId = req?.user?.id || req?.user?.sub || '';
+    return this.pageService.setPageFavorite(
+      effectiveSpaceId,
+      pageId,
+      userId,
+      Boolean(body?.isFavorite),
+    );
   }
 
   // ── Page Metadata & Thumbnail ───────────────────────────────────────────────

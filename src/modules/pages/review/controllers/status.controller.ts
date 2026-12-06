@@ -31,7 +31,7 @@ import { ReviewStatusService } from '../services/status.service';
 export class ReviewStatusController {
   constructor(private readonly statusService: ReviewStatusService) {}
 
-  @Get(['spaces/:spaceId/review-overview', 'pages/:pageId/review-overview'])
+  @Get('spaces/:spaceId/review-overview')
   async getOverview(
     @Param('spaceId') spaceId?: string,
     @Param('pageId') pageId?: string,

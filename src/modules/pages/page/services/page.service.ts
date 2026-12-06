@@ -42,6 +42,7 @@ import {
 import { PageTrashService } from './trash.service';
 import { PageDuplicateService } from './duplicate.service';
 import { PageLabelsService } from './labels.service';
+import { PageFavoritesService } from './page-favorites.service';
 
 export type {
   CreatePageFileParams,
@@ -61,6 +62,7 @@ export class PageService {
   private readonly trashService: PageTrashService;
   private readonly duplicateService: PageDuplicateService;
   private readonly labelsService: PageLabelsService;
+  private readonly favoritesService: PageFavoritesService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -82,6 +84,7 @@ export class PageService {
     @Optional() trashService?: PageTrashService,
     @Optional() duplicateService?: PageDuplicateService,
     @Optional() labelsService?: PageLabelsService,
+    @Optional() favoritesService?: PageFavoritesService,
   ) {
     const resolvedScopeRepo = pageScopeRepo ?? new ScopeRepository(prisma);
     const resolvedPageRepo = pageRepo ?? new PageRepository(prisma);
@@ -90,6 +93,8 @@ export class PageService {
       domainEventBus ?? new PageDomainEventBus(resolvedLiveCollab);
 
     this.liveCollab = resolvedLiveCollab;
+    this.favoritesService =
+      favoritesService ?? new PageFavoritesService(prisma);
     this.queryService =
       queryService ??
       new PageQueryService(prisma, docstoreService, resolvedLiveCollab);
@@ -311,5 +316,23 @@ export class PageService {
 
   public removePageLabel(projectId: string, pageId: string, labelId: string) {
     return this.labelsService.removePageLabel(projectId, pageId, labelId);
+  }
+
+  public getFavoritePageIds(spaceId: string, userId: string) {
+    return this.favoritesService.getFavoritePageIds(spaceId, userId);
+  }
+
+  public setPageFavorite(
+    spaceId: string,
+    pageId: string,
+    userId: string,
+    isFavorite: boolean,
+  ) {
+    return this.favoritesService.setPageFavorite(
+      spaceId,
+      pageId,
+      userId,
+      isFavorite,
+    );
   }
 }
