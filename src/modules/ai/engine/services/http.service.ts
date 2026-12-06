@@ -198,8 +198,15 @@ export class EngineHttpService {
     skipCircuitBreaker?: boolean;
     isStream?: boolean;
   }): Promise<Response> {
-    const { path, method, headers, body, signal, skipCircuitBreaker, isStream } =
-      params;
+    const {
+      path,
+      method,
+      headers,
+      body,
+      signal,
+      skipCircuitBreaker,
+      isStream,
+    } = params;
 
     if (!skipCircuitBreaker && this.circuitBreaker.isOpen()) {
       throw new ServiceUnavailableException(
@@ -232,11 +239,13 @@ export class EngineHttpService {
 
     const response = res.value;
     if (!response.ok) {
-      const detail = await this.extractErrorDetail(response);
+      const { detail, errorCode } = await this.extractErrorDetail(response);
       if (response.status >= 500) {
         const isTenantBulkhead =
           response.status === 503 &&
-          (detail.includes('space_concurrency_limit') ||
+          (errorCode === 'space_concurrency_limit' ||
+            errorCode === 'server_overloaded' ||
+            detail.includes('space_concurrency_limit') ||
             detail.includes('server_overloaded'));
         if (!skipCircuitBreaker && !isTenantBulkhead) {
           this.circuitBreaker.recordFailure(detail);
@@ -256,19 +265,40 @@ export class EngineHttpService {
     return response;
   }
 
-  private async extractErrorDetail(response: Response): Promise<string> {
+  private async extractErrorDetail(
+    response: Response,
+  ): Promise<{ detail: string; errorCode?: string }> {
     const raw = await response.text().catch(() => '');
-    if (!raw) return `HTTP ${response.status}`;
+    if (!raw) return { detail: `HTTP ${response.status}` };
     try {
       const parsed: unknown = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && 'detail' in parsed) {
         const detail = parsed.detail;
-        return typeof detail === 'string' ? detail : JSON.stringify(detail);
+        if (typeof detail === 'string') {
+          return { detail };
+        }
+        if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+          const rec = detail as Record<string, unknown>;
+          const errorCode =
+            typeof rec.error === 'string' && rec.error.trim()
+              ? rec.error.trim()
+              : undefined;
+          if (typeof rec.message === 'string' && rec.message.trim()) {
+            return { detail: rec.message.trim(), errorCode };
+          }
+          if (typeof rec.reason === 'string' && rec.reason.trim()) {
+            return { detail: rec.reason.trim(), errorCode };
+          }
+          if (errorCode) {
+            return { detail: errorCode, errorCode };
+          }
+        }
+        return { detail: JSON.stringify(detail) };
       }
     } catch {
       // Plain text error body
     }
-    return raw.slice(0, 400);
+    return { detail: raw.slice(0, 400) };
   }
 
   private mapClientError(status: number, detail: string): HttpException {

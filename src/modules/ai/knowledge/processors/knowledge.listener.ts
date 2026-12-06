@@ -2,10 +2,20 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OnEvent } from '@nestjs/event-emitter';
 import { getErrorMessage } from '@/core';
-import type {
-  FileTrashedEvent,
-  FileUploadedEvent,
-} from '@/modules/experiments';
+
+interface FileUploadedEvent {
+  fileId: string;
+  authorId: string;
+  filename: string;
+  mimeType: string;
+  projectId?: string | null;
+}
+
+interface FileTrashedEvent {
+  fileId: string;
+  authorId: string;
+  projectId?: string | null;
+}
 import {
   isAiKnowledgeEnabled,
   isIngestibleDocument,

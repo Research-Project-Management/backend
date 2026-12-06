@@ -1,8 +1,17 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import { getErrorMessage } from '@/core';
-import { EXPERIMENTS_PORT, type IExperimentsPort } from '@/modules/experiments';
 import { LIBRARY_FACADE, type ILibraryFacade } from '@/modules/library';
+
+interface StorageFileReaderPort {
+  readOwnedFile(params: {
+    fileId: string;
+    userId: string;
+    projectId?: string;
+  }): Promise<{ buffer: Buffer }>;
+}
+
+const STORAGE_FILE_READER_PORT = Symbol('STORAGE_FILE_READER_PORT');
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import { AccessService } from '../../access/services/access.service';
 import type { IAiEnginePort } from '../../engine/engine.port';
@@ -24,8 +33,8 @@ export class KnowledgeIngestService {
     private readonly engine: IAiEnginePort,
     private readonly accessService: AccessService,
     @Optional()
-    @Inject(EXPERIMENTS_PORT)
-    private readonly experimentsPort?: IExperimentsPort,
+    @Inject(STORAGE_FILE_READER_PORT)
+    private readonly experimentsPort?: StorageFileReaderPort,
     @Optional()
     @Inject(LIBRARY_FACADE)
     private readonly libraryFacade?: ILibraryFacade,
@@ -167,7 +176,11 @@ export class KnowledgeIngestService {
       userId,
       options?.spaceId,
     );
-    await this.accessService.verifyChatOwnership(userId, options?.chatId, scope);
+    await this.accessService.verifyChatOwnership(
+      userId,
+      options?.chatId,
+      scope,
+    );
 
     const sourceId = crypto.randomUUID();
     const res = await this.engine.ingestDocument({
