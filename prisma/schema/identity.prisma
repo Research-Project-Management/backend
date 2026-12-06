@@ -59,6 +59,7 @@ model User {
   gitAccessTokens    GitAccessToken[]    @relation("UserGitAccessTokens")
   gitPushEvents      GitPushEvent[]      @relation("UserGitPushEvents")
   pageTemplates      PageTemplate[]      @relation("UserPageTemplates")
+  pageFavorites      PageFavorite[]      @relation("UserPageFavorites")
   refreshTokens      RefreshToken[]
   verificationTokens VerificationToken[]
   auditLogs          AuditLog[]          @relation("AuditActor")

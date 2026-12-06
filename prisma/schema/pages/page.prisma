@@ -35,6 +35,7 @@ model Page {
   nodes          PageNode[]
   files          PageFile[]
   labels         PageLabel[]
+  favorites      PageFavorite[]
   snapshots      PageSnapshot[]
   referenceLinks PageReferenceLink[]
   githubLink     PageGithubLink?
@@ -62,4 +63,18 @@ model PageLabel {
   @@id([pageId, labelId], map: "pk_page_labels")
   @@index([labelId], map: "idx_page_labels_label_id")
   @@map("page_labels")
+}
+
+model PageFavorite {
+  pageId    String   @map("page_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  spaceId   String   @map("space_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_favorites_page_id")
+  user User @relation("UserPageFavorites", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_favorites_user_id")
+
+  @@id([pageId, userId], map: "pk_page_favorites")
+  @@index([userId, spaceId], map: "idx_page_favorites_user_space")
+  @@map("page_favorites")
 }

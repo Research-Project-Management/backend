@@ -20,6 +20,7 @@ model ActivityEvent {
 
   @@index([spaceId, createdAt])
   @@index([projectId, createdAt])
+  @@index([projectId, actorId, createdAt])
   @@index([entityType, entityId, createdAt])
   @@index([actorId, createdAt])
   @@map("activity_events")
