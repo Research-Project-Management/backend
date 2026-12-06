@@ -8,6 +8,10 @@ import {
 import { PrismaService } from '@/core/infrastructure/database/prisma.service';
 import { RedisCacheService } from '@/core';
 import { ConversationType, ConversationMemberRole } from '@prisma/client';
+import {
+  collectUnreadThresholds,
+  queryUnreadCountsByThreshold,
+} from './chat-unread.helper';
 
 const PROJECT_CHANNELS_CACHE_TTL_SECONDS = 20;
 const projectChannelsCacheKey = (projectId: string, userId: string) =>
@@ -76,9 +80,10 @@ export class ProjectChannelService {
       throw new NotFoundException('Project not found');
     }
 
+    const isOwner = project.createdById === userId;
     const isMember = project.members.length > 0;
 
-    if (!isMember) {
+    if (!isOwner && !isMember) {
       throw new ForbiddenException('You are not a member of this project');
     }
 
@@ -100,6 +105,10 @@ export class ProjectChannelService {
 
     if (!project) {
       throw new NotFoundException('Project not found');
+    }
+
+    if (project.createdById === userId) {
+      return true;
     }
 
     const member = project.members[0];
@@ -157,27 +166,20 @@ export class ProjectChannelService {
           },
         },
       });
-    } else {
-      // Sync any missing members into the channel
-      for (const uId of userIds) {
-        await this.prisma.conversationMember.upsert({
-          where: {
-            conversationId_userId: {
-              conversationId: generalChannel.id,
-              userId: uId,
-            },
-          },
-          update: {},
-          create: {
-            conversationId: generalChannel.id,
-            userId: uId,
-            role:
-              uId === userId
-                ? ConversationMemberRole.owner
-                : ConversationMemberRole.member,
-          },
-        });
-      }
+    } else if (userIds.size > 0) {
+      // Sync any missing members into the channel in a single bulk insert
+      const channelId = generalChannel.id;
+      await this.prisma.conversationMember.createMany({
+        data: Array.from(userIds).map((uId) => ({
+          conversationId: channelId,
+          userId: uId,
+          role:
+            uId === userId
+              ? ConversationMemberRole.owner
+              : ConversationMemberRole.member,
+        })),
+        skipDuplicates: true,
+      });
     }
 
     return generalChannel;
@@ -287,6 +289,7 @@ export class ProjectChannelService {
 
     await this.invalidateProjectChannelsCache(projectId, userId);
 
+    const { _count: updatedCounts } = updated;
     return {
       id: updated.id,
       type: updated.type,
@@ -294,7 +297,7 @@ export class ProjectChannelService {
       topic: updated.topic,
       projectId: updated.projectId,
       isDefault: updated.isDefault,
-      memberCount: updated._count?.members || 1,
+      memberCount: updatedCounts?.members || 1,
     };
   }
 
@@ -310,7 +313,9 @@ export class ProjectChannelService {
     }
 
     if (channel.isDefault) {
-      throw new BadRequestException('Default #general channel cannot be deleted');
+      throw new BadRequestException(
+        'Default #general channel cannot be deleted',
+      );
     }
 
     await this.prisma.conversation.delete({
@@ -414,13 +419,25 @@ export class ProjectChannelService {
         }
       }
 
-      const projectInfo = await this.prisma.project.findUnique({
-        where: { id: projectId },
-        select: { name: true, identifier: true },
-      });
+      const unreadThresholds = collectUnreadThresholds(
+        channels.map((ch) => ({
+          conversationId: ch.id,
+          lastMessageAt: ch.lastMessageAt,
+          lastReadAt: ch.members?.[0]?.lastReadAt ?? null,
+        })),
+      );
+
+      const [projectInfo, unreadCountMap] = await Promise.all([
+        this.prisma.project.findUnique({
+          where: { id: projectId },
+          select: { name: true, identifier: true },
+        }),
+        queryUnreadCountsByThreshold(this.prisma, userId, unreadThresholds),
+      ]);
 
       const mapped = channels.map((ch) => {
         const membership = ch.members?.[0];
+        const { _count: chCounts } = ch;
         return {
           id: ch.id,
           type: ch.type,
@@ -431,8 +448,8 @@ export class ProjectChannelService {
           projectName: projectInfo?.name || null,
           projectIdentifier: projectInfo?.identifier || null,
           isDefault: ch.isDefault,
-          memberCount: ch._count?.members || 1,
-          unreadCount: 0,
+          memberCount: chCounts?.members || 1,
+          unreadCount: unreadCountMap.get(ch.id) ?? 0,
           isMuted: membership?.isMuted || false,
           isPinned: membership?.isPinned || false,
           updatedAt: ch.updatedAt

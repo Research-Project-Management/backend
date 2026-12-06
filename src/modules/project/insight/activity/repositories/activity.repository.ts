@@ -76,6 +76,8 @@ export class ActivityRepository {
     options?: {
       entityType?: EntityType;
       actorId?: string;
+      from?: string;
+      to?: string;
       limit?: number;
       offset?: number;
     },
@@ -91,6 +93,27 @@ export class ActivityRepository {
     }
     if (options?.actorId && isUUID(options.actorId)) {
       where.actorId = options.actorId;
+    }
+    if (options?.from || options?.to) {
+      const createdAtFilter: Prisma.DateTimeFilter = {};
+      if (options.from) {
+        const parsedFrom = new Date(options.from);
+        if (!Number.isNaN(parsedFrom.getTime())) {
+          createdAtFilter.gte = parsedFrom;
+        }
+      }
+      if (options.to) {
+        const rawTo = options.to.trim();
+        const parsedTo = /^\d{4}-\d{2}-\d{2}$/.test(rawTo)
+          ? new Date(`${rawTo}T23:59:59.999Z`)
+          : new Date(rawTo);
+        if (!Number.isNaN(parsedTo.getTime())) {
+          createdAtFilter.lte = parsedTo;
+        }
+      }
+      if (createdAtFilter.gte || createdAtFilter.lte) {
+        where.createdAt = createdAtFilter;
+      }
     }
 
     const [items, total] = await Promise.all([

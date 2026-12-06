@@ -1,7 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { EntityType } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import {
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+} from 'class-validator';
 
 export class GetRecentActivityQueryDto {
   @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 30 })
@@ -38,6 +46,16 @@ export class GetProjectActivityQueryDto {
   @IsOptional()
   @IsUUID()
   actorId?: string;
+
+  @ApiPropertyOptional({ description: 'Inclusive start ISO date/timestamp' })
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'Inclusive end ISO date/timestamp' })
+  @IsOptional()
+  @IsDateString()
+  to?: string;
 }
 
 export class GetEntityActivityQueryDto {

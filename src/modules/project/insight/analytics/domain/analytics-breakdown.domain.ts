@@ -3,6 +3,7 @@ import type {
   LabelBreakdownItem,
   MemberAssetContributionRow,
   MemberWorkloadItem,
+  MilestoneMemberCrossTabRow,
   PriorityCountItem,
   ProjectAnalyticsBreakdown,
   StateGroup,
@@ -38,9 +39,49 @@ function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+function roundTwoDecimals(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+interface MutableMemberAcc {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  total: number;
+  inProgress: number;
+  completed: number;
+  fractionalCompleted: number;
+  highPriorityCompleted: number;
+  overdue: number;
+  pagesCount: number;
+  libraryNotesCount: number;
+  libraryItemsCount: number;
+  experimentRunsCount: number;
+  peerReviewCommentsCount: number;
+}
+
+interface MutableMilestoneMemberAcc {
+  userId: string;
+  name: string;
+  total: number;
+  completed: number;
+  fractionalCompleted: number;
+  inProgress: number;
+  overdue: number;
+}
+
+interface MutableMilestoneCrossTabAcc {
+  milestoneId: string;
+  milestoneName: string;
+  total: number;
+  completed: number;
+  members: Map<string, MutableMilestoneMemberAcc>;
+}
+
 /**
  * Pure O(W + A + L + M) single-pass breakdown calculator across members
- * (including Pages & Library annotations), states, priorities, and labels.
+ * (including Pages, Peer Review Comments, Experiment Runs, and Library assets),
+ * states, priorities, labels, and Milestone × Member cross-tabulation.
  */
 export function computeProjectBreakdown(
   projectId: string,
@@ -57,20 +98,7 @@ export function computeProjectBreakdown(
   const priorityCounts = new Map<WorkItemPriorityValue, number>();
   for (const p of PRIORITIES) priorityCounts.set(p, 0);
 
-  const memberMap = new Map<
-    string,
-    {
-      userId: string;
-      name: string;
-      avatarUrl: string | null;
-      total: number;
-      inProgress: number;
-      completed: number;
-      overdue: number;
-      pagesCount: number;
-      libraryNotesCount: number;
-    }
-  >();
+  const memberMap = new Map<string, MutableMemberAcc>();
 
   for (const assetRow of memberAssets) {
     memberMap.set(assetRow.userId, {
@@ -80,9 +108,14 @@ export function computeProjectBreakdown(
       total: 0,
       inProgress: 0,
       completed: 0,
+      fractionalCompleted: 0,
+      highPriorityCompleted: 0,
       overdue: 0,
       pagesCount: assetRow.pagesCount,
       libraryNotesCount: assetRow.libraryNotesCount,
+      libraryItemsCount: assetRow.libraryItemsCount ?? 0,
+      experimentRunsCount: assetRow.experimentRunsCount ?? 0,
+      peerReviewCommentsCount: assetRow.peerReviewCommentsCount ?? 0,
     });
   }
 
@@ -96,6 +129,8 @@ export function computeProjectBreakdown(
       completed: number;
     }
   >();
+
+  const milestoneCrossTabMap = new Map<string, MutableMilestoneCrossTabAcc>();
 
   for (const item of items) {
     const group: StateGroup = isStateGroup(item.stateGroup)
@@ -112,8 +147,28 @@ export function computeProjectBreakdown(
 
     const isCompleted = group === 'completed';
     const isInProgress = group === 'started';
+    const isHighPriority = prio === 'urgent' || prio === 'high';
     const isOverdue =
       !isCompleted && item.dueDate !== null && item.dueDate.getTime() < nowMs;
+    const coAssigneeShare =
+      item.assignees.length > 0 ? 1 / item.assignees.length : 0;
+
+    let msAcc: MutableMilestoneCrossTabAcc | undefined;
+    if (item.milestoneId) {
+      msAcc = milestoneCrossTabMap.get(item.milestoneId);
+      if (!msAcc) {
+        msAcc = {
+          milestoneId: item.milestoneId,
+          milestoneName: item.milestoneName ?? item.milestoneId,
+          total: 0,
+          completed: 0,
+          members: new Map<string, MutableMilestoneMemberAcc>(),
+        };
+        milestoneCrossTabMap.set(item.milestoneId, msAcc);
+      }
+      msAcc.total += 1;
+      if (isCompleted) msAcc.completed += 1;
+    }
 
     for (const assignee of item.assignees) {
       let acc = memberMap.get(assignee.userId);
@@ -125,16 +180,48 @@ export function computeProjectBreakdown(
           total: 0,
           inProgress: 0,
           completed: 0,
+          fractionalCompleted: 0,
+          highPriorityCompleted: 0,
           overdue: 0,
           pagesCount: 0,
           libraryNotesCount: 0,
+          libraryItemsCount: 0,
+          experimentRunsCount: 0,
+          peerReviewCommentsCount: 0,
         };
         memberMap.set(assignee.userId, acc);
       }
       acc.total += 1;
       if (isInProgress) acc.inProgress += 1;
-      if (isCompleted) acc.completed += 1;
+      if (isCompleted) {
+        acc.completed += 1;
+        acc.fractionalCompleted += coAssigneeShare;
+        if (isHighPriority) acc.highPriorityCompleted += 1;
+      }
       if (isOverdue) acc.overdue += 1;
+
+      if (msAcc) {
+        let cell = msAcc.members.get(assignee.userId);
+        if (!cell) {
+          cell = {
+            userId: assignee.userId,
+            name: assignee.name,
+            total: 0,
+            completed: 0,
+            fractionalCompleted: 0,
+            inProgress: 0,
+            overdue: 0,
+          };
+          msAcc.members.set(assignee.userId, cell);
+        }
+        cell.total += 1;
+        if (isInProgress) cell.inProgress += 1;
+        if (isCompleted) {
+          cell.completed += 1;
+          cell.fractionalCompleted += coAssigneeShare;
+        }
+        if (isOverdue) cell.overdue += 1;
+      }
     }
 
     for (const lbl of item.labels) {
@@ -169,15 +256,42 @@ export function computeProjectBreakdown(
     count: priorityCounts.get(priority) ?? 0,
   }));
 
-  const byMember: MemberWorkloadItem[] = Array.from(memberMap.values()).sort(
-    (a, b) =>
-      b.total - a.total ||
-      b.pagesCount + b.libraryNotesCount - (a.pagesCount + a.libraryNotesCount),
-  );
+  const assetSum = (m: MemberWorkloadItem): number =>
+    m.pagesCount +
+    m.libraryNotesCount +
+    m.libraryItemsCount +
+    m.experimentRunsCount +
+    m.peerReviewCommentsCount;
+
+  const byMember: MemberWorkloadItem[] = Array.from(memberMap.values())
+    .map((m) => ({
+      ...m,
+      fractionalCompleted: roundTwoDecimals(m.fractionalCompleted),
+    }))
+    .sort((a, b) => b.total - a.total || assetSum(b) - assetSum(a));
 
   const byLabel: LabelBreakdownItem[] = Array.from(labelMap.values()).sort(
     (a, b) => b.total - a.total,
   );
+
+  const byMilestoneMember: MilestoneMemberCrossTabRow[] = Array.from(
+    milestoneCrossTabMap.values(),
+  )
+    .map((ms) => ({
+      milestoneId: ms.milestoneId,
+      milestoneName: ms.milestoneName,
+      total: ms.total,
+      completed: ms.completed,
+      completionRate:
+        ms.total > 0 ? roundOneDecimal((ms.completed / ms.total) * 100) : 0,
+      members: Array.from(ms.members.values())
+        .map((cell) => ({
+          ...cell,
+          fractionalCompleted: roundTwoDecimals(cell.fractionalCompleted),
+        }))
+        .sort((a, b) => b.total - a.total || b.completed - a.completed),
+    }))
+    .sort((a, b) => b.total - a.total);
 
   return {
     projectId,
@@ -186,5 +300,6 @@ export function computeProjectBreakdown(
     byStateGroup,
     byPriority,
     byLabel,
+    byMilestoneMember,
   };
 }

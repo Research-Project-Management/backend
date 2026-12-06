@@ -8,11 +8,27 @@ import {
 import { PrismaService } from '@/core/infrastructure/database/prisma.service';
 import { ChatCacheService, CachedMessage } from './chat-cache.service';
 import {
+  buildMessageSnippet,
+  formatColdMessage,
+  formatStandardConversation,
+  inferAttachmentMessageType,
+} from './chat-message.mapper';
+import {
+  collectUnreadThresholds,
+  queryUnreadCountsByThreshold,
+} from './chat-unread.helper';
+import {
   ConversationType,
   ConversationMemberRole,
   MessageType,
   Prisma,
 } from '@prisma/client';
+
+const USER_PROFILE_SELECT = {
+  id: true,
+  email: true,
+  profile: { select: { name: true, avatar: true } },
+} as const;
 
 @Injectable()
 export class ChatService {
@@ -41,18 +57,7 @@ export class ChatService {
             include: {
               members: {
                 include: {
-                  user: {
-                    select: {
-                      id: true,
-                      email: true,
-                      profile: {
-                        select: {
-                          name: true,
-                          avatar: true,
-                        },
-                      },
-                    },
-                  },
+                  user: { select: USER_PROFILE_SELECT },
                 },
               },
             },
@@ -79,114 +84,43 @@ export class ChatService {
               type: ConversationType.project_channel,
             },
             include: {
-              members: {
-                where: { userId },
-              },
+              members: { where: { userId } },
             },
             orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
           })
         : [];
 
-    // 2. Fast-path unread count resolution:
-    // Only query conversations where lastMessageAt > lastReadAt (eliminates N+1 queries for read/empty chats)
-    const unreadThresholds = new Map<string, Date>();
+    // 2. Bounded SQL unread count resolution in O(C) memory:
+    const unreadThresholds = collectUnreadThresholds([
+      ...standardMemberships.map((m) => ({
+        conversationId: m.conversation.id,
+        lastMessageAt: m.conversation.lastMessageAt,
+        lastReadAt: m.lastReadAt,
+      })),
+      ...projectChannels.map((ch) => ({
+        conversationId: ch.id,
+        lastMessageAt: ch.lastMessageAt,
+        lastReadAt: ch.members[0]?.lastReadAt ?? null,
+      })),
+    ]);
 
-    for (const m of standardMemberships) {
-      const conv = m.conversation;
-      const lastReadAt = m.lastReadAt || new Date(0);
-      if (conv.lastMessageAt && conv.lastMessageAt > lastReadAt) {
-        unreadThresholds.set(conv.id, lastReadAt);
-      }
-    }
-
-    for (const ch of projectChannels) {
-      const membership = ch.members[0];
-      const lastReadAt = membership?.lastReadAt || new Date(0);
-      if (ch.lastMessageAt && ch.lastMessageAt > lastReadAt) {
-        unreadThresholds.set(ch.id, lastReadAt);
-      }
-    }
-
-    const unreadCountMap = new Map<string, number>();
-
-    if (unreadThresholds.size > 0) {
-      const candidateIds = Array.from(unreadThresholds.keys());
-      let minLastReadAt = new Date();
-      for (const dt of unreadThresholds.values()) {
-        if (dt < minLastReadAt) minLastReadAt = dt;
-      }
-
-      const candidateMessages = await this.prisma.message.findMany({
-        where: {
-          conversationId: { in: candidateIds },
-          senderId: { not: userId },
-          isDeleted: false,
-          createdAt: { gt: minLastReadAt },
-        },
-        select: {
-          conversationId: true,
-          createdAt: true,
-        },
-      });
-
-      for (const msg of candidateMessages) {
-        const threshold = unreadThresholds.get(msg.conversationId);
-        if (threshold && msg.createdAt > threshold) {
-          unreadCountMap.set(
-            msg.conversationId,
-            (unreadCountMap.get(msg.conversationId) || 0) + 1,
-          );
-        }
-      }
-    }
+    const unreadCountMap = await queryUnreadCountsByThreshold(
+      this.prisma,
+      userId,
+      unreadThresholds,
+    );
 
     // 3. Format results synchronously in memory (0 additional DB queries)
-    const formattedStandard = standardMemberships.map((m) => {
-      const conv = m.conversation;
-      const unreadCount = unreadCountMap.get(conv.id) || 0;
-
-      let title = conv.name;
-      let avatar = conv.avatar;
-      let otherUser = null;
-
-      if (conv.type === ConversationType.direct) {
-        const otherMember = conv.members.find((mem) => mem.userId !== userId);
-        if (otherMember) {
-          const profile = otherMember.user.profile;
-          title = profile?.name || otherMember.user.email.split('@')[0];
-          avatar = profile?.avatar || null;
-          otherUser = {
-            id: otherMember.user.id,
-            email: otherMember.user.email,
-            name: title,
-            avatar,
-          };
-        }
-      }
-
-      return {
-        id: conv.id,
-        type: conv.type,
-        name: title || 'Conversation',
-        topic: conv.topic,
-        avatar,
-        projectId: conv.projectId,
-        isDefault: conv.isDefault,
-        otherUser,
-        memberCount: conv.members.length,
-        lastMessageAt: conv.lastMessageAt,
-        lastMessageSnippet: conv.lastMessageSnippet,
-        lastSenderName: conv.lastSenderName,
-        unreadCount,
-        isMuted: m.isMuted,
-        isPinned: m.isPinned,
-        updatedAt: conv.updatedAt,
-      };
-    });
+    const formattedStandard = standardMemberships.map((m) =>
+      formatStandardConversation(
+        m,
+        userId,
+        unreadCountMap.get(m.conversation.id) ?? 0,
+      ),
+    );
 
     const formattedChannels = projectChannels.map((ch) => {
       const membership = ch.members[0];
-      const unreadCount = unreadCountMap.get(ch.id) || 0;
       const proj = ch.projectId ? projectMap.get(ch.projectId) : null;
 
       return {
@@ -204,7 +138,7 @@ export class ChatService {
         lastMessageAt: ch.lastMessageAt,
         lastMessageSnippet: ch.lastMessageSnippet,
         lastSenderName: ch.lastSenderName,
-        unreadCount,
+        unreadCount: unreadCountMap.get(ch.id) ?? 0,
         isMuted: membership?.isMuted || false,
         isPinned: membership?.isPinned || false,
         updatedAt: ch.updatedAt,
@@ -241,17 +175,7 @@ export class ChatService {
         ],
       },
       include: {
-        members: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                email: true,
-                profile: { select: { name: true, avatar: true } },
-              },
-            },
-          },
-        },
+        members: { include: { user: { select: USER_PROFILE_SELECT } } },
       },
     });
 
@@ -271,17 +195,7 @@ export class ChatService {
         },
       },
       include: {
-        members: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                email: true,
-                profile: { select: { name: true, avatar: true } },
-              },
-            },
-          },
-        },
+        members: { include: { user: { select: USER_PROFILE_SELECT } } },
       },
     });
   }
@@ -320,17 +234,7 @@ export class ChatService {
         },
       },
       include: {
-        members: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                email: true,
-                profile: { select: { name: true, avatar: true } },
-              },
-            },
-          },
-        },
+        members: { include: { user: { select: USER_PROFILE_SELECT } } },
       },
     });
   }
@@ -355,7 +259,6 @@ export class ChatService {
       throw new NotFoundException('Conversation not found');
     }
 
-    // Direct / Group check
     if (conv.type !== ConversationType.project_channel) {
       if (conv.members.length === 0) {
         throw new ForbiddenException(
@@ -365,7 +268,6 @@ export class ChatService {
       return conv;
     }
 
-    // Project Channel check
     const isProjectOwner = conv.project?.createdById === userId;
     const isProjectMember = (conv.project?.members.length || 0) > 0;
 
@@ -375,7 +277,6 @@ export class ChatService {
       );
     }
 
-    // Ensure member record exists for lastRead tracking
     if (conv.members.length === 0) {
       await this.prisma.conversationMember.create({
         data: {
@@ -397,8 +298,6 @@ export class ChatService {
 
   /**
    * Resolve all member userIds for targeted user:<id> notification fan-out.
-   * For project channels, includes project owner & all project members even if
-   * they have not lazily opened the channel yet.
    */
   async getConversationMemberIds(conversationId: string): Promise<string[]> {
     const conv = await this.prisma.conversation.findUnique({
@@ -434,7 +333,6 @@ export class ChatService {
 
   /**
    * Get messages with 2-tier architecture (Hot Cache Redis RAM -> Cold Storage PostgreSQL).
-   * Cursor-based pagination on cold storage.
    */
   async getMessages(
     conversationId: string,
@@ -446,7 +344,6 @@ export class ChatService {
 
     const boundedLimit = Math.min(Math.max(1, limit), 50);
 
-    // 1. Hot cache check: If no cursor is specified (initial load), try Redis first
     if (!cursor) {
       const cached = await this.chatCache.getRecentMessages(
         conversationId,
@@ -464,94 +361,37 @@ export class ChatService {
       }
     }
 
-    // 2. Cold storage read from PostgreSQL
     const where: Prisma.MessageWhereInput = {
       conversationId,
       isDeleted: false,
+      ...(cursor ? { createdAt: { lt: new Date(cursor) } } : {}),
     };
-
-    if (cursor) {
-      where.createdAt = {
-        lt: new Date(cursor),
-      };
-    }
 
     const messages = await this.prisma.message.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       take: boundedLimit,
       include: {
-        sender: {
-          select: {
-            id: true,
-            email: true,
-            profile: {
-              select: {
-                name: true,
-                avatar: true,
-              },
-            },
-          },
-        },
-        reactions: {
-          select: {
-            id: true,
-            userId: true,
-            emoji: true,
-          },
-        },
+        sender: { select: USER_PROFILE_SELECT },
+        reactions: { select: { id: true, userId: true, emoji: true } },
         replyTo: {
           select: {
             id: true,
             content: true,
-            sender: {
-              select: {
-                profile: {
-                  select: { name: true },
-                },
-              },
-            },
+            sender: { select: { profile: { select: { name: true } } } },
           },
         },
       },
     });
 
-    const formatted: CachedMessage[] = messages.map((m) => ({
-      id: m.id,
-      conversationId: m.conversationId,
-      senderId: m.senderId,
-      type: m.type,
-      content: m.content,
-      attachments: m.attachments,
-      replyToId: m.replyToId,
-      replyTo: m.replyTo
-        ? {
-            id: m.replyTo.id,
-            content: m.replyTo.content,
-            sender: {
-              name: m.replyTo.sender.profile?.name || null,
-            },
-          }
-        : null,
-      isEdited: m.isEdited,
-      isDeleted: m.isDeleted,
-      createdAt: m.createdAt.toISOString(),
-      updatedAt: m.updatedAt.toISOString(),
-      sender: {
-        id: m.sender.id,
-        email: m.sender.email,
-        name: m.sender.profile?.name || m.sender.email.split('@')[0],
-        avatar: m.sender.profile?.avatar || null,
-      },
-      reactions: m.reactions,
-    }));
+    const formatted: CachedMessage[] = messages.map(formatColdMessage);
 
-    // If initial load missed cache, backfill Redis RAM asynchronously
     if (!cursor && formatted.length > 0) {
       this.chatCache
         .cacheRecentMessages(conversationId, formatted)
-        .catch((err) => {
-          this.logger.warn(`Failed to backfill chat cache: ${err.message}`);
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          this.logger.warn(`Failed to backfill chat cache: ${message}`);
         });
     }
 
@@ -580,48 +420,35 @@ export class ChatService {
     },
   ): Promise<CachedMessage> {
     const cleanContent = (dto.content || '').trim();
-    const hasAttachments = Boolean(
-      dto.attachments && dto.attachments.length > 0,
-    );
+    const attachments = dto.attachments ?? [];
+    const hasAttachments = attachments.length > 0;
     if (!cleanContent && !hasAttachments) {
       throw new BadRequestException('Message cannot be empty');
     }
 
     await this.verifyConversationAccess(conversationId, senderId);
 
-    // Determine message type if not explicitly supplied
-    let messageType = dto.type || MessageType.text;
-    if (!dto.type && hasAttachments) {
-      const allImages = (dto.attachments as any[]).every(
-        (att) =>
-          att?.type === 'image' ||
-          att?.mimeType?.startsWith('image/') ||
-          /\.(png|jpe?g|gif|webp|svg)$/i.test(att?.url || att?.name || ''),
-      );
-      messageType = allImages ? MessageType.image : MessageType.file;
-    }
+    const messageType =
+      dto.type ??
+      (hasAttachments
+        ? inferAttachmentMessageType(attachments)
+        : MessageType.text);
 
-    // Fetch sender profile for metadata
     const sender = await this.prisma.user.findUnique({
       where: { id: senderId },
-      select: {
-        id: true,
-        email: true,
-        profile: { select: { name: true, avatar: true } },
-      },
+      select: USER_PROFILE_SELECT,
     });
 
     const senderName =
       sender?.profile?.name || sender?.email.split('@')[0] || 'User';
 
-    // 1. Cold storage insertion
     const msg = await this.prisma.message.create({
       data: {
         conversationId,
         senderId,
         type: messageType,
         content: cleanContent,
-        attachments: (dto.attachments as Prisma.InputJsonValue) || [],
+        attachments: attachments as Prisma.InputJsonValue,
         replyToId: dto.replyToId || null,
       },
       include: {
@@ -630,23 +457,13 @@ export class ChatService {
           select: {
             id: true,
             content: true,
-            sender: {
-              select: { profile: { select: { name: true } } },
-            },
+            sender: { select: { profile: { select: { name: true } } } },
           },
         },
       },
     });
 
-    // 2. Update conversation snippet for super fast conversation list loading
-    let snippet = cleanContent.slice(0, 150);
-    if (!snippet && hasAttachments) {
-      const firstAtt = (dto.attachments as any[])[0];
-      snippet =
-        messageType === MessageType.image
-          ? '[Image]'
-          : `[File: ${firstAtt?.name || 'Attachment'}]`;
-    }
+    const snippet = buildMessageSnippet(cleanContent, messageType, attachments);
 
     await this.prisma.conversation.update({
       where: { id: conversationId },
@@ -657,7 +474,6 @@ export class ChatService {
       },
     });
 
-    // Update sender's lastReadAt
     await this.prisma.conversationMember.updateMany({
       where: { conversationId, userId: senderId },
       data: { lastReadAt: msg.createdAt },
@@ -675,9 +491,7 @@ export class ChatService {
         ? {
             id: msg.replyTo.id,
             content: msg.replyTo.content,
-            sender: {
-              name: msg.replyTo.sender.profile?.name || null,
-            },
+            sender: { name: msg.replyTo.sender.profile?.name || null },
           }
         : null,
       isEdited: msg.isEdited,
@@ -693,9 +507,7 @@ export class ChatService {
       reactions: [],
     };
 
-    // 3. Hot cache push to Redis RAM
     await this.chatCache.pushMessage(conversationId, cached);
-
     return cached;
   }
 
@@ -743,9 +555,7 @@ export class ChatService {
       },
     });
 
-    // Invalidate conversation cache so reactions refresh
     await this.chatCache.invalidate(msg.conversationId);
-
     return { reaction, conversationId: msg.conversationId };
   }
 
@@ -772,7 +582,6 @@ export class ChatService {
     });
 
     await this.chatCache.invalidate(msg.conversationId);
-
     return { success: true, conversationId: msg.conversationId };
   }
 }

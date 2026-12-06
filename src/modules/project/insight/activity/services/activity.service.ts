@@ -82,6 +82,8 @@ export class ActivityService {
     options?: {
       entityType?: EntityType;
       actorId?: string;
+      from?: string;
+      to?: string;
       page?: number;
       limit?: number;
     },
@@ -91,7 +93,11 @@ export class ActivityService {
     const offset = (page - 1) * limit;
 
     const isDefaultQuery =
-      page === 1 && !options?.entityType && !options?.actorId;
+      page === 1 &&
+      !options?.entityType &&
+      !options?.actorId &&
+      !options?.from &&
+      !options?.to;
     const cacheKey = ACTIVITY_REDIS_KEYS.projectFeed(projectId);
 
     if (this.cache && isDefaultQuery) {
@@ -104,6 +110,8 @@ export class ActivityService {
       {
         entityType: options?.entityType,
         actorId: options?.actorId,
+        from: options?.from,
+        to: options?.to,
         limit,
         offset,
       },
@@ -147,9 +155,8 @@ export class ActivityService {
     if (projectIds.length === 0) {
       return events.filter((e) => !e.actorId || e.actorId === userId);
     }
-    const allowedProjectIds = await this.activityRepo.findUserProjectIds(
-      userId,
-    );
+    const allowedProjectIds =
+      await this.activityRepo.findUserProjectIds(userId);
     const allowedSet = new Set(allowedProjectIds);
     return events.filter(
       (e) =>
