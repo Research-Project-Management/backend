@@ -1,0 +1,86 @@
+// ============================================================================
+// Experiments Bounded Context: Protocols, Sweeps, Capsules & Ingestion Tokens
+// ============================================================================
+
+model ExperimentProtocol {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  spaceId     String    @map("space_id") @db.Uuid
+  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_protocols_space_id")
+  code        String    @db.VarChar(32)
+  title       String    @db.VarChar(255)
+  version     String    @default("1.0") @db.VarChar(32)
+  doi         String?   @db.VarChar(128)
+  abstract    String?   @db.Text
+  steps       Json      @default("[]") @db.JsonB
+  createdById String    @map("created_by_id") @db.Uuid
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  experiments Experiment[]
+  runs        ExperimentRun[]
+
+  @@unique([spaceId, code, version], map: "uq_experiment_protocols_space_code_ver")
+  @@index([spaceId, deletedAt], map: "idx_experiment_protocols_space_deleted")
+  @@map("experiment_protocols")
+}
+
+model ExperimentSweep {
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  spaceId            String          @map("space_id") @db.Uuid
+  space              Space           @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_sweeps_space_id")
+  experimentId       String          @map("experiment_id") @db.Uuid
+  experiment         Experiment      @relation(fields: [experimentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_sweeps_experiment_id")
+  name               String          @db.VarChar(255)
+  method             SweepMethod     @default(manual)
+  objectiveKey       String          @map("objective_key") @db.VarChar(128)
+  objectiveDirection MetricDirection @default(maximize) @map("objective_direction")
+  bestRunId          String?         @map("best_run_id") @db.Uuid
+  bestRun            ExperimentRun?  @relation("SweepBestRun", fields: [bestRunId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_experiment_sweeps_best_run_id")
+  createdById        String          @map("created_by_id") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  runs ExperimentRun[] @relation("SweepRuns")
+
+  @@index([spaceId, experimentId], map: "idx_experiment_sweeps_space_exp")
+  @@map("experiment_sweeps")
+}
+
+model ExperimentCapsule {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  spaceId       String        @map("space_id") @db.Uuid
+  space         Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_capsules_space_id")
+  runId         String        @map("run_id") @db.Uuid
+  run           ExperimentRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_capsules_run_id")
+  name          String        @db.VarChar(255)
+  gitCommit     String?       @map("git_commit") @db.VarChar(64)
+  dockerDigest  String?       @map("docker_digest") @db.VarChar(128)
+  baseImage     String?       @map("base_image") @db.VarChar(255)
+  pythonVersion String?       @map("python_version") @db.VarChar(32)
+  cudaVersion   String?       @map("cuda_version") @db.VarChar(32)
+  manifest      Json          @default("{}") @db.JsonB
+  createdById   String        @map("created_by_id") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([spaceId, runId], map: "idx_experiment_capsules_space_run")
+  @@map("experiment_capsules")
+}
+
+model ExperimentToken {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  spaceId     String    @map("space_id") @db.Uuid
+  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_tokens_space_id")
+  name        String    @db.VarChar(128)
+  prefix      String    @db.VarChar(24)
+  tokenHash   String    @unique(map: "uq_experiment_tokens_hash") @map("token_hash") @db.VarChar(128)
+  createdById String    @map("created_by_id") @db.Uuid
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(6)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([spaceId, revokedAt], map: "idx_experiment_tokens_space_revoked")
+  @@map("experiment_tokens")
+}

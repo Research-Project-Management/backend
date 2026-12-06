@@ -46,6 +46,15 @@ model Space {
   spaceQuota   SpaceQuota?
   fileBlobRefs FileBlobRef[]
 
+  // Experiments Domain Relations
+  experiments         Experiment[]
+  experimentRuns      ExperimentRun[]
+  experimentArtifacts ExperimentArtifact[]
+  experimentProtocols ExperimentProtocol[]
+  experimentSweeps    ExperimentSweep[]
+  experimentCapsules  ExperimentCapsule[]
+  experimentTokens    ExperimentToken[]
+
   // AI & Intelligence Domain Relations
   aiChats AiChat[]
 

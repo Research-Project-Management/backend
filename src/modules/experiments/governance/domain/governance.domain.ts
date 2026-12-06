@@ -1,0 +1,340 @@
+import type {
+  MetricMap,
+  ParamMap,
+  RunId,
+  RunSummary,
+} from '../../core/types/experiments.type';
+
+export interface CapsuleArtifactRef {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly version: string;
+  readonly role: string;
+  readonly sha256: string | null;
+}
+
+export interface CapsuleManifest {
+  readonly schemaVersion: '1.0';
+  readonly generatedAt: string;
+  readonly run: {
+    readonly id: RunId;
+    readonly name: string;
+    readonly status: string;
+    readonly hyperparameters: ParamMap;
+    readonly summaryMetrics: MetricMap;
+  };
+  readonly code: {
+    readonly gitBranch: string | null;
+    readonly gitCommit: string | null;
+  };
+  readonly environment: {
+    readonly baseImage: string | null;
+    readonly dockerDigest: string | null;
+    readonly pythonVersion: string | null;
+    readonly cudaVersion: string | null;
+  };
+  readonly artifacts: readonly CapsuleArtifactRef[];
+  readonly completeness: {
+    readonly score: number;
+    readonly missing: readonly string[];
+  };
+}
+
+export class CapsuleManifestBuilder {
+  private runData?: CapsuleManifest['run'];
+  private codeData: CapsuleManifest['code'] = {
+    gitBranch: null,
+    gitCommit: null,
+  };
+  private envData: CapsuleManifest['environment'] = {
+    baseImage: null,
+    dockerDigest: null,
+    pythonVersion: null,
+    cudaVersion: null,
+  };
+  private artifacts: CapsuleArtifactRef[] = [];
+
+  withRun(run: CapsuleManifest['run']): this {
+    this.runData = run;
+    return this;
+  }
+
+  withCode(code: Partial<CapsuleManifest['code']>): this {
+    this.codeData = {
+      gitBranch: code.gitBranch ?? null,
+      gitCommit: code.gitCommit ?? null,
+    };
+    return this;
+  }
+
+  withEnvironment(env: Partial<CapsuleManifest['environment']>): this {
+    this.envData = {
+      baseImage: env.baseImage ?? null,
+      dockerDigest: env.dockerDigest ?? null,
+      pythonVersion: env.pythonVersion ?? null,
+      cudaVersion: env.cudaVersion ?? null,
+    };
+    return this;
+  }
+
+  withArtifacts(artifacts: readonly CapsuleArtifactRef[]): this {
+    this.artifacts = [...artifacts];
+    return this;
+  }
+
+  build(): CapsuleManifest {
+    if (!this.runData)
+      throw new Error('CapsuleManifestBuilder requires run data');
+
+    const checks: Array<{ label: string; ok: boolean }> = [
+      { label: 'gitCommit', ok: Boolean(this.codeData.gitCommit) },
+      {
+        label: 'environment',
+        ok: Boolean(this.envData.baseImage || this.envData.pythonVersion),
+      },
+      {
+        label: 'hyperparameters',
+        ok: Object.keys(this.runData.hyperparameters).length > 0,
+      },
+      {
+        label: 'summaryMetrics',
+        ok: Object.keys(this.runData.summaryMetrics).length > 0,
+      },
+      { label: 'artifacts', ok: this.artifacts.length > 0 },
+    ];
+    const missing = checks.filter((c) => !c.ok).map((c) => c.label);
+    const score = Math.round(
+      ((checks.length - missing.length) / checks.length) * 100,
+    );
+
+    return {
+      schemaVersion: '1.0',
+      generatedAt: new Date().toISOString(),
+      run: this.runData,
+      code: this.codeData,
+      environment: this.envData,
+      artifacts: this.artifacts,
+      completeness: { score, missing },
+    };
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function slugifyCapsuleName(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'capsule';
+}
+
+export interface BuildCapsuleReadmeInput {
+  readonly name: string;
+  readonly gitCommit: string | null;
+  readonly baseImage: string | null;
+  readonly pythonVersion: string | null;
+  readonly cudaVersion: string | null;
+  readonly dockerDigest: string | null;
+  readonly manifest: unknown;
+}
+
+export function buildCapsuleReadme(input: BuildCapsuleReadmeInput): string {
+  const manifestObj = isRecord(input.manifest) ? input.manifest : {};
+  const runObj = isRecord(manifestObj.run) ? manifestObj.run : {};
+  const codeObj = isRecord(manifestObj.code) ? manifestObj.code : {};
+  const compObj = isRecord(manifestObj.completeness)
+    ? manifestObj.completeness
+    : {};
+  const artifactsArr = Array.isArray(manifestObj.artifacts)
+    ? manifestObj.artifacts
+    : [];
+
+  const runName =
+    typeof runObj.name === 'string' ? runObj.name : 'Experiment Run';
+  const runId = typeof runObj.id === 'string' ? runObj.id : '--';
+  const gitBranch =
+    typeof codeObj.gitBranch === 'string' ? codeObj.gitBranch : null;
+  const gitCommit =
+    input.gitCommit ??
+    (typeof codeObj.gitCommit === 'string' ? codeObj.gitCommit : null);
+  const score = typeof compObj.score === 'number' ? compObj.score : null;
+  const missing = Array.isArray(compObj.missing)
+    ? compObj.missing.filter((m): m is string => typeof m === 'string')
+    : [];
+
+  const lines: string[] = [
+    `# Reproducibility Capsule: ${input.name}`,
+    '',
+    `- **Source Run:** \`${runName}\` (\`${runId}\`)`,
+    ...(score !== null
+      ? [
+          `- **Completeness Score:** ${score}%${
+            missing.length > 0 ? ` (missing: ${missing.join(', ')})` : ''
+          }`,
+        ]
+      : []),
+    '',
+    '## 1. Environment & Runtime',
+    '',
+    `- **Base Container Image:** \`${input.baseImage ?? 'unspecified'}\``,
+    `- **Docker Digest:** \`${input.dockerDigest ?? 'unspecified'}\``,
+    `- **Python Version:** \`${input.pythonVersion ?? 'unspecified'}\``,
+    `- **CUDA / Accelerator:** \`${input.cudaVersion ?? 'CPU / unspecified'}\``,
+    '',
+    '## 2. Source Code Checkout',
+    '',
+    `- **Git Branch:** \`${gitBranch ?? 'unspecified'}\``,
+    `- **Git Commit:** \`${gitCommit ?? 'unspecified'}\``,
+  ];
+
+  if (gitCommit) {
+    lines.push('', '```bash', `git checkout ${gitCommit}`, '```');
+  }
+  if (input.baseImage) {
+    lines.push('', '```bash', `docker pull ${input.baseImage}`, '```');
+  }
+
+  const paramsObj = isRecord(runObj.hyperparameters)
+    ? runObj.hyperparameters
+    : {};
+  const paramKeys = Object.keys(paramsObj).sort();
+  if (paramKeys.length > 0) {
+    lines.push(
+      '',
+      '## 3. Hyperparameters',
+      '',
+      '| Parameter | Value |',
+      '| :--- | :--- |',
+    );
+    for (const key of paramKeys) {
+      lines.push(`| \`${key}\` | \`${String(paramsObj[key])}\` |`);
+    }
+  }
+
+  const metricsObj = isRecord(runObj.summaryMetrics)
+    ? runObj.summaryMetrics
+    : {};
+  const metricKeys = Object.keys(metricsObj).sort();
+  if (metricKeys.length > 0) {
+    lines.push(
+      '',
+      '## 4. Target Summary Metrics',
+      '',
+      '| Metric | Value |',
+      '| :--- | :--- |',
+    );
+    for (const key of metricKeys) {
+      lines.push(`| \`${key}\` | \`${String(metricsObj[key])}\` |`);
+    }
+  }
+
+  lines.push('', '## 5. Linked Artifacts & Checksums', '');
+  if (artifactsArr.length === 0) {
+    lines.push('_No versioned artifacts linked to this capsule._');
+  } else {
+    lines.push(
+      '| Name | Version | Kind | Role | SHA-256 |',
+      '| :--- | :--- | :--- | :--- | :--- |',
+    );
+    for (const item of artifactsArr) {
+      if (!isRecord(item)) continue;
+      const aName = typeof item.name === 'string' ? item.name : '--';
+      const aVer = typeof item.version === 'string' ? item.version : '--';
+      const aKind = typeof item.kind === 'string' ? item.kind : '--';
+      const aRole = typeof item.role === 'string' ? item.role : '--';
+      const aSha = typeof item.sha256 === 'string' ? item.sha256 : 'unverified';
+      lines.push(
+        `| \`${aName}\` | \`${aVer}\` | ${aKind} | ${aRole} | \`${aSha}\` |`,
+      );
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+export interface ParameterImportanceItem {
+  readonly key: string;
+  readonly correlation: number;
+}
+
+const IGNORED_IMPORTANCE_KEYS: ReadonlySet<string> = new Set([
+  'seed',
+  'random_seed',
+  'trial_id',
+]);
+
+/**
+ * Computes Pearson linear correlation r in [-1, 1] between each numeric
+ * hyperparameter and the target objective metric across sweep trials.
+ */
+export function computeParameterImportance(
+  runs: readonly RunSummary[],
+  objectiveKey: string,
+): ParameterImportanceItem[] {
+  const validRuns = runs.filter((r) => {
+    const y = r.summaryMetrics[objectiveKey];
+    return typeof y === 'number' && Number.isFinite(y);
+  });
+  if (validRuns.length < 2) return [];
+
+  const candidateKeys = new Set<string>();
+  for (const run of validRuns) {
+    for (const [k, v] of Object.entries(run.hyperparameters)) {
+      if (
+        !IGNORED_IMPORTANCE_KEYS.has(k) &&
+        typeof v === 'number' &&
+        Number.isFinite(v)
+      ) {
+        candidateKeys.add(k);
+      }
+    }
+  }
+
+  const results: ParameterImportanceItem[] = [];
+  for (const key of candidateKeys) {
+    const pairs: Array<{ x: number; y: number }> = [];
+    for (const run of validRuns) {
+      const x = run.hyperparameters[key];
+      const y = run.summaryMetrics[objectiveKey];
+      if (
+        typeof x === 'number' &&
+        Number.isFinite(x) &&
+        typeof y === 'number' &&
+        Number.isFinite(y)
+      ) {
+        pairs.push({ x, y });
+      }
+    }
+    if (pairs.length < 2) continue;
+
+    const n = pairs.length;
+    const meanX = pairs.reduce((acc, p) => acc + p.x, 0) / n;
+    const meanY = pairs.reduce((acc, p) => acc + p.y, 0) / n;
+
+    let cov = 0;
+    let varX = 0;
+    let varY = 0;
+    for (const p of pairs) {
+      const dx = p.x - meanX;
+      const dy = p.y - meanY;
+      cov += dx * dy;
+      varX += dx * dx;
+      varY += dy * dy;
+    }
+
+    if (varX <= 1e-15 || varY <= 1e-15) continue;
+    const r = Math.max(-1, Math.min(1, cov / Math.sqrt(varX * varY)));
+    results.push({ key, correlation: Number(r.toFixed(4)) });
+  }
+
+  return results.sort(
+    (a, b) =>
+      Math.abs(b.correlation) - Math.abs(a.correlation) ||
+      a.key.localeCompare(b.key),
+  );
+}

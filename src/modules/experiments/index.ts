@@ -1,31 +1,3 @@
 export { ExperimentsModule } from './experiments.module';
-export { ExperimentsFacade } from './experiments.facade';
-export { EXPERIMENTS_PORT } from './experiments.constant';
-export {
-  getFileContentPath,
-  type IExperimentsPort,
-  type LinkFileInput,
-  type ReadOwnedFileInput,
-  type ReadOwnedFileOutput,
-  type UploadFileInput,
-  type UploadFileOutput,
-  type UploadDirectInput,
-  type UploadDirectOutput,
-  type PresignUploadInput,
-  type PresignUploadOutput,
-  type CompletePresignInput,
-  type CompletePresignOutput,
-  type StreamBinaryOutput,
-  type MultipartActorContext,
-  type InitiateMultipartInput,
-  type CompleteMultipartInput,
-  type CompleteMultipartOutput,
-  type ExperimentsProcessingJobData,
-  type ListExperimentsFilter,
-  type SharedNodeItem,
-} from './experiments.type';
-export {
-  FileUploadedEvent,
-  FileTrashedEvent,
-  FileDownloadedEvent,
-} from './domain/experiments.event';
+export { EXPERIMENTS_FACADE, ExperimentsFacade } from './experiments.facade';
+export * from './core/types/experiments.type';

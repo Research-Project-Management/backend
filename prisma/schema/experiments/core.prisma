@@ -1,0 +1,134 @@
+// ============================================================================
+// Experiments Bounded Context: Core Tracking (Experiments, Runs, Metrics, Logs)
+// ============================================================================
+
+enum RunStatus {
+  running
+  completed
+  failed
+  cancelled
+}
+
+enum ArtifactKind {
+  dataset
+  checkpoint
+  notebook
+  output
+}
+
+enum ArtifactStage {
+  staging
+  production
+  archived
+}
+
+enum ArtifactRole {
+  input
+  output
+}
+
+enum SweepMethod {
+  grid
+  random
+  bayesian
+  manual
+}
+
+enum MetricDirection {
+  maximize
+  minimize
+}
+
+model Experiment {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  spaceId     String    @map("space_id") @db.Uuid
+  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiments_space_id")
+  code        String    @db.VarChar(32)
+  name        String    @db.VarChar(255)
+  domain      String    @default("ai-ml") @db.VarChar(32)
+  hypothesis  String?   @db.Text
+  paperRefId  String?   @map("paper_ref_id") @db.Uuid
+  protocolId  String?   @map("protocol_id") @db.Uuid
+  protocol    ExperimentProtocol? @relation(fields: [protocolId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_experiments_protocol_id")
+  createdById String    @map("created_by_id") @db.Uuid
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  runs   ExperimentRun[]
+  sweeps ExperimentSweep[]
+
+  @@unique([spaceId, code], map: "uq_experiments_space_code")
+  @@index([spaceId, deletedAt], map: "idx_experiments_space_deleted")
+  @@map("experiments")
+}
+
+model ExperimentRun {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  spaceId         String    @map("space_id") @db.Uuid
+  space           Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_runs_space_id")
+  experimentId    String    @map("experiment_id") @db.Uuid
+  experiment      Experiment @relation(fields: [experimentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_runs_experiment_id")
+  sweepId         String?   @map("sweep_id") @db.Uuid
+  sweep           ExperimentSweep? @relation("SweepRuns", fields: [sweepId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_experiment_runs_sweep_id")
+  protocolId      String?   @map("protocol_id") @db.Uuid
+  protocol        ExperimentProtocol? @relation(fields: [protocolId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_experiment_runs_protocol_id")
+
+  name            String    @db.VarChar(255)
+  status          RunStatus @default(running)
+  device          String?   @db.VarChar(128)
+  gitBranch       String?   @map("git_branch") @db.VarChar(128)
+  gitCommit       String?   @map("git_commit") @db.VarChar(64)
+  durationMs      Int?      @map("duration_ms")
+  hyperparameters Json      @default("{}") @db.JsonB
+  summaryMetrics  Json      @default("{}") @map("summary_metrics") @db.JsonB
+  notes           String?   @db.Text
+
+  isStarred       Boolean   @default(false) @map("is_starred")
+  isBaseline      Boolean   @default(false) @map("is_baseline")
+  isSota          Boolean   @default(false) @map("is_sota")
+
+  createdById     String    @map("created_by_id") @db.Uuid
+  startedAt       DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  metrics      ExperimentMetric[]
+  logs         ExperimentLog[]
+  artifacts    ExperimentRunArtifact[]
+  capsules     ExperimentCapsule[]
+  bestForSweep ExperimentSweep[] @relation("SweepBestRun")
+
+  @@index([spaceId, deletedAt, createdAt(sort: Desc)], map: "idx_experiment_runs_space_active")
+  @@index([experimentId, status], map: "idx_experiment_runs_exp_status")
+  @@index([sweepId], map: "idx_experiment_runs_sweep_id")
+  @@map("experiment_runs")
+}
+
+model ExperimentMetric {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  runId      String        @map("run_id") @db.Uuid
+  run        ExperimentRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_metrics_run_id")
+  key        String        @db.VarChar(128)
+  step       Int
+  value      Float
+  recordedAt DateTime      @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@index([runId, key, step], map: "idx_experiment_metrics_run_key_step")
+  @@map("experiment_metrics")
+}
+
+model ExperimentLog {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  runId     String        @map("run_id") @db.Uuid
+  run       ExperimentRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_logs_run_id")
+  seq       Int
+  level     String        @default("info") @db.VarChar(16)
+  message   String        @db.Text
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([runId, seq], map: "idx_experiment_logs_run_seq")
+  @@map("experiment_logs")
+}

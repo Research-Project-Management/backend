@@ -5,7 +5,6 @@ import { BullModule } from '@nestjs/bullmq';
 import { CoreModule } from './core/core.module';
 import { getQueueConfig } from './core/infrastructure/queue/queue.config';
 import { FilesModule } from './modules/files/files.module';
-import { ExperimentsModule } from './modules/experiments/experiments.module';
 import { LibraryModule } from './modules/library/library.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { ProjectModule } from './modules/project/project.module';
@@ -37,7 +36,6 @@ import { RealtimeModule } from './modules/realtime/realtime.module';
     IdentityModule,
     ProjectModule,
     FilesModule,
-    ExperimentsModule,
     LibraryModule,
     PagesModule,
     RealtimeModule,
