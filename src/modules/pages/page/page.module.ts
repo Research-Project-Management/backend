@@ -16,6 +16,7 @@ import { PageContentService } from './services/content.service';
 import { PageDuplicateService } from './services/duplicate.service';
 import { PageFileService } from './services/file.service';
 import { PageLabelsService } from './services/labels.service';
+import { PageFavoritesService } from './services/page-favorites.service';
 import { PageService } from './services/page.service';
 import { PageQueryService } from './services/query.service';
 import { PageScaffoldService } from './services/scaffold.service';
@@ -23,12 +24,7 @@ import { PageTrashService } from './services/trash.service';
 import { CleanupListener } from './listeners/cleanup.listener';
 
 @Module({
-  imports: [
-    PrismaModule,
-    FilesModule,
-    FilestoreModule,
-    DocstoreModule,
-  ],
+  imports: [PrismaModule, FilesModule, FilestoreModule, DocstoreModule],
   controllers: [PageController, DocController],
   providers: [
     PageRepository,
@@ -38,6 +34,7 @@ import { CleanupListener } from './listeners/cleanup.listener';
     PageTrashService,
     PageDuplicateService,
     PageLabelsService,
+    PageFavoritesService,
     PageScaffoldService,
     PageService,
     CleanupListener,
