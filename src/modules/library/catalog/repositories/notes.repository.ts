@@ -157,7 +157,7 @@ export function buildItemWhereClause(
     validProjectId && isUuid(validProjectId) ? validProjectId : null,
   );
   const where: Prisma.LibraryItemWhereInput = {
-    ...(scopeSpec.toPrismaWhere() as Prisma.LibraryItemWhereInput),
+    ...scopeSpec.toPrismaWhere(),
   };
 
   const andSpecs: ItemWhereSpecification[] = [];
@@ -260,17 +260,13 @@ export function buildItemWhereClause(
   const targetCollectionIds =
     options.targetCollectionIds || options.collectionIds;
   if (targetCollectionIds && targetCollectionIds.length > 0) {
-    andSpecs.push(
-      new ItemWhereSpecification(
-        new CollectionSpecification(targetCollectionIds).toPrismaWhere(),
-      ),
-    );
+    where.collectionItems = new CollectionSpecification(
+      targetCollectionIds,
+    ).toPrismaWhere().collectionItems;
   } else if (options.collectionId) {
-    andSpecs.push(
-      new ItemWhereSpecification(
-        new CollectionSpecification(options.collectionId).toPrismaWhere(),
-      ),
-    );
+    where.collectionItems = new CollectionSpecification(
+      options.collectionId,
+    ).toPrismaWhere().collectionItems;
   }
 
   if (options.tagId) {
@@ -290,28 +286,25 @@ export function buildItemWhereClause(
     }
   }
 
-  if (tagSpecs.length >= 1) {
+  if (tagSpecs.length === 1) {
+    where.itemTags = tagSpecs[0].toPrismaWhere().itemTags;
+  } else if (tagSpecs.length > 1) {
     andSpecs.push(...tagSpecs);
   }
 
   const itemType = options.itemType || options.type;
   if (itemType) {
-    andSpecs.push(
-      new ItemWhereSpecification(
-        new ItemTypeSpecification(itemType).toPrismaWhere(),
-      ),
-    );
+    const itemTypeWhere = new ItemTypeSpecification(itemType).toPrismaWhere();
+    if (itemTypeWhere.itemType !== undefined) {
+      where.itemType = itemTypeWhere.itemType;
+    }
   }
 
   if (options.fromYear !== undefined || options.toYear !== undefined) {
-    andSpecs.push(
-      new ItemWhereSpecification(
-        new YearRangeSpecification(
-          options.fromYear,
-          options.toYear,
-        ).toPrismaWhere(),
-      ),
-    );
+    where.year = new YearRangeSpecification(
+      options.fromYear,
+      options.toYear,
+    ).toPrismaWhere().year;
   }
 
   if (options.readStatus && options.readStatus !== 'all') {

@@ -320,7 +320,7 @@ export class ScopeSpecification extends CompositeSpecification {
     super();
   }
 
-  toPrismaWhere(): QueryCriteria {
+  toPrismaWhere(): QueryCriteria & Prisma.LibraryItemWhereInput {
     return {
       spaceId: resolveSpaceId({
         userId: this.userId,
@@ -445,7 +445,7 @@ export class ItemTypeSpecification extends CompositeSpecification {
     );
   }
 
-  toPrismaWhere(): QueryCriteria {
+  toPrismaWhere(): QueryCriteria & Prisma.LibraryItemWhereInput {
     if (this.itemTypes.length === 0) return {};
     if (this.itemTypes.length === 1) {
       return { itemType: this.itemTypes[0] };
@@ -473,8 +473,8 @@ export class YearRangeSpecification extends CompositeSpecification {
     super();
   }
 
-  toPrismaWhere(): QueryCriteria {
-    const yearFilter: Record<string, unknown> = {};
+  toPrismaWhere(): QueryCriteria & Prisma.LibraryItemWhereInput {
+    const yearFilter: Prisma.IntNullableFilter = {};
     if (this.yearFrom !== undefined && this.yearFrom !== null) {
       yearFilter.gte = this.yearFrom;
     }
@@ -516,7 +516,7 @@ export class CollectionSpecification extends CompositeSpecification {
       : [collectionId];
   }
 
-  toPrismaWhere(): QueryCriteria {
+  toPrismaWhere(): QueryCriteria & Prisma.LibraryItemWhereInput {
     if (this.collectionIds.length === 1) {
       return {
         collectionItems: {
@@ -560,7 +560,7 @@ export class TagSpecification extends CompositeSpecification {
     super();
   }
 
-  toPrismaWhere(): QueryCriteria {
+  toPrismaWhere(): QueryCriteria & Prisma.LibraryItemWhereInput {
     return {
       itemTags: {
         some: { tagId: this.tagId },
@@ -592,7 +592,7 @@ export class TagNamesSpecification extends CompositeSpecification {
       .filter(Boolean);
   }
 
-  toPrismaWhere(): QueryCriteria {
+  toPrismaWhere(): QueryCriteria & Prisma.LibraryItemWhereInput {
     if (this.tagNames.length === 0) return {};
     return {
       itemTags: {
