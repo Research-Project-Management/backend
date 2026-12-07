@@ -10,10 +10,16 @@ import type {
   ScalarValue,
 } from '../../core/types/experiments.type';
 import { resolveMetricDirection } from './metric-direction.domain';
+import {
+  buildGroupStatisticalTests,
+  type SeedGroupStatisticalComparison,
+} from './statistics.domain';
+import {
+  WelfordOnlineStats,
+  type WelfordMetricStats,
+} from './statistics-effect.domain';
 
-export * from './latex-export.domain';
-export * from './metric-direction.domain';
-export * from './metrics-matrix.domain';
+export type { WelfordMetricStats };
 
 const SEED_PARAM_KEYS: ReadonlySet<string> = new Set([
   'seed',
@@ -27,44 +33,6 @@ function round6(val: number): number {
 
 function round4(val: number): number {
   return Number(val.toFixed(4));
-}
-
-class WelfordOnlineStats {
-  private count = 0;
-  private meanVal = 0;
-  private m2 = 0;
-  private minVal = Number.POSITIVE_INFINITY;
-  private maxVal = Number.NEGATIVE_INFINITY;
-
-  push(x: number): void {
-    this.count += 1;
-    const delta = x - this.meanVal;
-    this.meanVal += delta / this.count;
-    const delta2 = x - this.meanVal;
-    this.m2 += delta * delta2;
-    if (x < this.minVal) this.minVal = x;
-    if (x > this.maxVal) this.maxVal = x;
-  }
-
-  finalize(): WelfordMetricStats | null {
-    if (this.count === 0) return null;
-    const sampleVariance = this.count > 1 ? this.m2 / (this.count - 1) : 0;
-    return {
-      mean: round6(this.meanVal),
-      std: round6(Math.sqrt(Math.max(0, sampleVariance))),
-      n: this.count,
-      min: round6(this.minVal),
-      max: round6(this.maxVal),
-    };
-  }
-}
-
-export interface WelfordMetricStats {
-  readonly mean: number;
-  readonly std: number;
-  readonly n: number;
-  readonly min: number;
-  readonly max: number;
 }
 
 export interface ComparisonMatrixCell {
@@ -92,6 +60,9 @@ export interface SeedGroupSummary {
   readonly runIds: readonly RunId[];
   readonly n: number;
   readonly metrics: Readonly<Record<string, WelfordMetricStats>>;
+  readonly significance?: Readonly<
+    Record<string, SeedGroupStatisticalComparison>
+  >;
 }
 
 export interface ParamDiffRow {
@@ -114,6 +85,7 @@ export interface MetricDeltaRow {
 }
 
 export interface CompareRunsOptions {
+  readonly baselineRunId?: string;
   readonly metricDirections?: Readonly<Record<string, MetricDirection>>;
   readonly objectiveKeys?: readonly string[];
 }
@@ -234,7 +206,13 @@ export function computeExperimentComparisonMatrix(
   runs: readonly RunSummary[],
   options: CompareRunsOptions = {},
 ): CompareRunsResult {
-  const baseline = runs.find((r) => r.isBaseline) ?? runs[0] ?? null;
+  const baseline =
+    (options.baselineRunId
+      ? runs.find((r) => r.id === options.baselineRunId)
+      : undefined) ??
+    runs.find((r) => r.isBaseline) ??
+    runs[0] ??
+    null;
   const metricKeySet = new Set<string>();
   const paramKeySet = new Set<string>();
 
@@ -461,6 +439,27 @@ export function computeExperimentComparisonMatrix(
       return { key, values, differs: distinct.size > 1 };
     });
 
+  const rawSeedGroupInputs = Array.from(seedBuckets.entries()).map(
+    ([groupKey, bucket]) => {
+      const valuesByMetric: Record<string, number[]> = {};
+      for (const key of metricKeys) {
+        valuesByMetric[key] = runs
+          .filter((r) => bucket.runIds.includes(r.id))
+          .map((r) => r.summaryMetrics[key])
+          .filter(
+            (v): v is number => typeof v === 'number' && Number.isFinite(v),
+          );
+      }
+      return { groupKey, runIds: bucket.runIds, valuesByMetric };
+    },
+  );
+  const sigByGroup = buildGroupStatisticalTests({
+    seedBuckets: rawSeedGroupInputs,
+    baselineRunId: baseline?.id ?? null,
+    metricKeys,
+    metricDirections,
+  });
+
   const seedGroups: SeedGroupSummary[] = [];
   for (const [groupKey, bucket] of seedBuckets.entries()) {
     if (bucket.runIds.length < 2) continue;
@@ -475,6 +474,7 @@ export function computeExperimentComparisonMatrix(
       runIds: bucket.runIds,
       n: bucket.runIds.length,
       metrics: groupMetrics,
+      ...(sigByGroup[groupKey] ? { significance: sigByGroup[groupKey] } : {}),
     });
   }
 

@@ -74,6 +74,7 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json --forceExit",
     "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts",
+    "seed:experiments": "ts-node -r tsconfig-paths/register scripts/ops/seed-experiments.ts",
     "seed:retractions": "ts-node -r tsconfig-paths/register scripts/ops/seed-retractions.ts",
     "audit:security": "pnpm audit",
     "prepare": "lefthook install"

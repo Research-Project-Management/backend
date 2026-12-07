@@ -4,6 +4,10 @@ import type {
   RunId,
   RunSummary,
 } from '../../core/types/experiments.type';
+import {
+  type AcmBadgeId,
+  evaluateAcmCapsuleRubric,
+} from './capsule-archive.domain';
 
 export interface CapsuleArtifactRef {
   readonly id: string;
@@ -37,7 +41,11 @@ export interface CapsuleManifest {
   readonly artifacts: readonly CapsuleArtifactRef[];
   readonly completeness: {
     readonly score: number;
+    readonly functionalScore?: number;
+    readonly reusableScore?: number;
+    readonly badges?: readonly AcmBadgeId[];
     readonly missing: readonly string[];
+    readonly reusableMissing?: readonly string[];
   };
 }
 
@@ -54,6 +62,11 @@ export class CapsuleManifestBuilder {
     cudaVersion: null,
   };
   private artifacts: CapsuleArtifactRef[] = [];
+  private rubricFlags = {
+    hasReproCommand: false,
+    hasEnvLock: false,
+    hasVerifiedProtocol: false,
+  };
 
   withRun(run: CapsuleManifest['run']): this {
     this.runData = run;
@@ -83,30 +96,37 @@ export class CapsuleManifestBuilder {
     return this;
   }
 
+  withRubricFlags(flags: {
+    hasReproCommand?: boolean;
+    hasEnvLock?: boolean;
+    hasVerifiedProtocol?: boolean;
+  }): this {
+    this.rubricFlags = {
+      hasReproCommand: Boolean(flags.hasReproCommand),
+      hasEnvLock: Boolean(flags.hasEnvLock),
+      hasVerifiedProtocol: Boolean(flags.hasVerifiedProtocol),
+    };
+    return this;
+  }
+
   build(): CapsuleManifest {
     if (!this.runData)
       throw new Error('CapsuleManifestBuilder requires run data');
 
-    const checks: Array<{ label: string; ok: boolean }> = [
-      { label: 'gitCommit', ok: Boolean(this.codeData.gitCommit) },
-      {
-        label: 'environment',
-        ok: Boolean(this.envData.baseImage || this.envData.pythonVersion),
-      },
-      {
-        label: 'hyperparameters',
-        ok: Object.keys(this.runData.hyperparameters).length > 0,
-      },
-      {
-        label: 'summaryMetrics',
-        ok: Object.keys(this.runData.summaryMetrics).length > 0,
-      },
-      { label: 'artifacts', ok: this.artifacts.length > 0 },
-    ];
-    const missing = checks.filter((c) => !c.ok).map((c) => c.label);
-    const score = Math.round(
-      ((checks.length - missing.length) / checks.length) * 100,
-    );
+    const evalRubric = evaluateAcmCapsuleRubric({
+      gitCommit: this.codeData.gitCommit,
+      baseImage: this.envData.baseImage,
+      pythonVersion: this.envData.pythonVersion,
+      hasHyperparameters: Object.keys(this.runData.hyperparameters).length > 0,
+      hasSummaryMetrics: Object.keys(this.runData.summaryMetrics).length > 0,
+      hasArtifacts: this.artifacts.length > 0,
+      allArtifactsVerifiedSha256:
+        this.artifacts.length > 0 &&
+        this.artifacts.every((a) => Boolean(a.sha256)),
+      hasReproCommand: this.rubricFlags.hasReproCommand,
+      hasEnvLock: this.rubricFlags.hasEnvLock,
+      hasVerifiedProtocol: this.rubricFlags.hasVerifiedProtocol,
+    });
 
     return {
       schemaVersion: '1.0',
@@ -115,7 +135,7 @@ export class CapsuleManifestBuilder {
       code: this.codeData,
       environment: this.envData,
       artifacts: this.artifacts,
-      completeness: { score, missing },
+      completeness: evalRubric,
     };
   }
 }

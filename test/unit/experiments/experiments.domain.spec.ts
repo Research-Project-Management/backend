@@ -1,5 +1,9 @@
 import { fromPartial } from '@total-typescript/shoehorn';
 import {
+  downsampleByMetricKey,
+  downsampleLttb,
+} from '@/modules/experiments/runs/domain/lttb.domain';
+import {
   ACM_DOMAIN_SPECS,
   normalizeExperimentCode,
 } from '@/modules/experiments/core/domain/experiment.domain';
@@ -10,14 +14,14 @@ import {
   slugifyCapsuleName,
 } from '@/modules/experiments/governance/domain/governance.domain';
 import {
-  buildRunMetricsMatrix,
   compareRuns,
   computeExperimentComparisonMatrix,
   computeParetoFrontier,
-  exportRunsToLatex,
   findBestSweepRun,
-  resolveMetricDirection,
 } from '@/modules/experiments/runs/domain/analytics.domain';
+import { exportRunsToLatex } from '@/modules/experiments/runs/domain/latex-export.domain';
+import { resolveMetricDirection } from '@/modules/experiments/runs/domain/metric-direction.domain';
+import { buildRunMetricsMatrix } from '@/modules/experiments/runs/domain/metrics-matrix.domain';
 import { canTransitionRunStatus } from '@/modules/experiments/runs/domain/run.domain';
 import { RunRepository } from '@/modules/experiments/runs/run.repository';
 import { RunService } from '@/modules/experiments/runs/run.service';
@@ -488,5 +492,32 @@ describe('Experiments Pure Domain', () => {
     expect(resolveMetricDirection('packet_loss_pct')).toBe('minimize');
     expect(resolveMetricDirection('false_positive_rate')).toBe('minimize');
     expect(resolveMetricDirection('recall_at_10')).toBe('maximize');
+  });
+
+  it('downsamples high-frequency curves via LTTB preserving endpoints and outlier spikes', () => {
+    const rawCurve = Array.from({ length: 1000 }, (_, idx) => ({
+      step: idx + 1,
+      value: idx + 1 === 437 ? 99.5 : 1 / Math.sqrt(idx + 1),
+    }));
+
+    const sampled = downsampleLttb(rawCurve, 40);
+    expect(sampled).toHaveLength(40);
+    expect(sampled[0]).toEqual(rawCurve[0]);
+    expect(sampled[sampled.length - 1]).toEqual(rawCurve[rawCurve.length - 1]);
+    expect(sampled.some((pt) => pt.step === 437 && pt.value === 99.5)).toBe(
+      true,
+    );
+
+    const multiKey = downsampleByMetricKey(
+      [
+        ...rawCurve.map((p) => ({ key: 'loss', step: p.step, value: p.value })),
+        ...rawCurve
+          .slice(0, 10)
+          .map((p) => ({ key: 'f1', step: p.step, value: p.value })),
+      ],
+      25,
+    );
+    expect(multiKey.filter((p) => p.key === 'loss')).toHaveLength(25);
+    expect(multiKey.filter((p) => p.key === 'f1')).toHaveLength(10);
   });
 });

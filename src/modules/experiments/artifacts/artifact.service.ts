@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import {
   BadRequestException,
   Inject,
@@ -16,6 +17,8 @@ import type { IFilesPort } from '@/modules/files/types/files.type';
 import { ArtifactRepository } from './artifact.repository';
 
 const ARTIFACT_BLOB_OWNER_TYPE = 'experiment_artifact';
+const MULTIPART_THRESHOLD_BYTES = 20 * 1024 * 1024;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 
 function inferExtension(filename: string): string | null {
   const idx = filename.lastIndexOf('.');
@@ -24,6 +27,17 @@ function inferExtension(filename: string): string | null {
     .slice(idx + 1)
     .toLowerCase()
     .slice(0, 32);
+}
+
+function inferStem(filename: string): string {
+  const idx = filename.lastIndexOf('.');
+  if (idx <= 0) return filename;
+  return filename.slice(0, idx);
+}
+
+function normalizeSha256(raw?: string | null): string | undefined {
+  const trimmed = raw?.trim().toLowerCase();
+  return trimmed && SHA256_HEX_RE.test(trimmed) ? trimmed : undefined;
 }
 
 function blobHashToHex(
@@ -40,6 +54,44 @@ function serializeArtifact<T extends { sizeBytes: bigint }>(
     ...row,
     sizeBytes: Number(row.sizeBytes),
   };
+}
+
+export interface PresignArtifactInput {
+  spaceId: string;
+  userId: string;
+  filename: string;
+  mimeType?: string;
+  sizeBytes: number;
+  sha256?: string;
+  kind: ArtifactKind;
+  name?: string;
+  version?: string;
+  format?: string;
+  stage?: ArtifactStage;
+  description?: string;
+  runId?: string;
+  role?: ArtifactRole;
+}
+
+export interface CompleteArtifactInput {
+  spaceId: string;
+  userId: string;
+  mode: 'single' | 'multipart';
+  storageKey?: string;
+  sessionId?: string;
+  parts?: ReadonlyArray<{ partNumber: number; etag: string }>;
+  filename: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  sha256?: string;
+  kind: ArtifactKind;
+  name?: string;
+  version?: string;
+  format?: string;
+  stage?: ArtifactStage;
+  description?: string;
+  runId?: string;
+  role?: ArtifactRole;
 }
 
 @Injectable()
@@ -123,6 +175,271 @@ export class ArtifactService {
     }
 
     return serializeArtifact(created);
+  }
+
+  private async finalizeBlobArtifact(params: {
+    spaceId: string;
+    userId: string;
+    blobId: string;
+    filename: string;
+    mimeType: string;
+    sizeBytes: bigint;
+    sha256: string | null;
+    kind: ArtifactKind;
+    name?: string;
+    version?: string;
+    format?: string;
+    stage?: ArtifactStage;
+    description?: string;
+    runId?: string;
+    role?: ArtifactRole;
+  }) {
+    const fileNodeId = crypto.randomUUID();
+    const artifact = await this.repo.persistCasArtifact({
+      spaceId: params.spaceId,
+      userId: params.userId,
+      fileNodeId,
+      blobId: params.blobId,
+      filename: params.filename,
+      mimeType: params.mimeType,
+      sizeBytes: params.sizeBytes,
+      sha256: params.sha256,
+      kind: params.kind,
+      name: params.name?.trim() || inferStem(params.filename) || 'artifact',
+      version: params.version?.trim() || 'v1',
+      format: params.format?.trim() || inferExtension(params.filename),
+      stage: params.stage ?? 'staging',
+      description: params.description ?? null,
+      runId: params.runId?.trim() || null,
+      role: params.role ?? 'output',
+    });
+
+    if (this.filesPort) {
+      await this.filesPort.attachBlobRef({
+        blobId: params.blobId,
+        spaceId: params.spaceId,
+        ownerType: ARTIFACT_BLOB_OWNER_TYPE,
+        ownerId: artifact.id,
+        sizeBytes: params.sizeBytes,
+      });
+    }
+
+    return serializeArtifact(artifact);
+  }
+
+  async presignUpload(input: PresignArtifactInput) {
+    if (!this.filesPort) {
+      throw new BadRequestException('CAS storage port is not configured');
+    }
+
+    const mimeType = input.mimeType?.trim() || 'application/octet-stream';
+    const sha256 = normalizeSha256(input.sha256);
+
+    // 0-byte Pre-flight CAS Deduplication
+    if (sha256) {
+      const existing = await this.filesPort.findBlobByHash(sha256);
+      if (existing) {
+        await this.filesPort.acquireBlob(existing.id);
+        const artifact = await this.finalizeBlobArtifact({
+          spaceId: input.spaceId,
+          userId: input.userId,
+          blobId: existing.id,
+          filename: input.filename,
+          mimeType: existing.mimeType || mimeType,
+          sizeBytes: existing.sizeBytes,
+          sha256: existing.contentHashHex || sha256,
+          kind: input.kind,
+          name: input.name,
+          version: input.version,
+          format: input.format,
+          stage: input.stage,
+          description: input.description,
+          runId: input.runId,
+          role: input.role,
+        });
+        return {
+          deduplicated: true,
+          mode: 'instant_cas' as const,
+          artifact,
+        };
+      }
+    }
+
+    if (input.sizeBytes > MULTIPART_THRESHOLD_BYTES) {
+      const init = await this.filesPort.initiateMultipart({
+        userId: input.userId,
+        spaceId: input.spaceId,
+        filename: input.filename,
+        mimeType,
+        totalSize: input.sizeBytes,
+        expectedHash: sha256,
+      });
+      if (init.deduplicated && init.blob) {
+        const artifact = await this.finalizeBlobArtifact({
+          spaceId: input.spaceId,
+          userId: input.userId,
+          blobId: init.blob.id,
+          filename: init.cleanFilename,
+          mimeType: init.blob.mimeType || mimeType,
+          sizeBytes: init.blob.sizeBytes,
+          sha256: init.blob.contentHashHex || sha256 || null,
+          kind: input.kind,
+          name: input.name,
+          version: input.version,
+          format: input.format,
+          stage: input.stage,
+          description: input.description,
+          runId: input.runId,
+          role: input.role,
+        });
+        return { deduplicated: true, mode: 'instant_cas' as const, artifact };
+      }
+
+      const partNumbers = Array.from(
+        { length: init.totalParts },
+        (_, idx) => idx + 1,
+      );
+      const parts = await this.filesPort.presignMultipartParts(
+        init.sessionId,
+        partNumbers,
+        { userId: input.userId, spaceId: input.spaceId },
+      );
+
+      return {
+        deduplicated: false,
+        mode: 'multipart' as const,
+        sessionId: init.sessionId,
+        uploadId: init.uploadId,
+        storageKey: init.storageKey,
+        partSize: init.partSize,
+        totalParts: init.totalParts,
+        parts,
+      };
+    }
+
+    const presigned = await this.filesPort.presignUpload({
+      userId: input.userId,
+      spaceId: input.spaceId,
+      filename: input.filename,
+      mimeType,
+      sizeBytes: input.sizeBytes,
+      contentHash: sha256,
+    });
+
+    if (presigned.deduplicated && presigned.blob) {
+      const artifact = await this.finalizeBlobArtifact({
+        spaceId: input.spaceId,
+        userId: input.userId,
+        blobId: presigned.blob.id,
+        filename: presigned.cleanFilename,
+        mimeType: presigned.blob.mimeType || mimeType,
+        sizeBytes: presigned.blob.sizeBytes,
+        sha256: presigned.blob.contentHashHex || sha256 || null,
+        kind: input.kind,
+        name: input.name,
+        version: input.version,
+        format: input.format,
+        stage: input.stage,
+        description: input.description,
+        runId: input.runId,
+        role: input.role,
+      });
+      return { deduplicated: true, mode: 'instant_cas' as const, artifact };
+    }
+
+    return {
+      deduplicated: false,
+      mode: 'single' as const,
+      storageKey: presigned.storageKey,
+      uploadUrl: presigned.uploadUrl ?? null,
+      expiresIn: presigned.expiresIn,
+    };
+  }
+
+  async completeUpload(input: CompleteArtifactInput) {
+    if (!this.filesPort) {
+      throw new BadRequestException('CAS storage port is not configured');
+    }
+
+    const sha256 = normalizeSha256(input.sha256);
+    const mimeType = input.mimeType?.trim() || 'application/octet-stream';
+
+    if (input.mode === 'multipart') {
+      if (!input.sessionId || !input.parts || input.parts.length === 0) {
+        throw new BadRequestException(
+          'Multipart completion requires sessionId and uploaded parts',
+        );
+      }
+      const completed = await this.filesPort.completeMultipart({
+        sessionId: input.sessionId,
+        parts: input.parts.map((p) => ({
+          partNumber: p.partNumber,
+          eTag: p.etag,
+        })),
+        actor: { userId: input.userId, spaceId: input.spaceId },
+      });
+
+      const artifact = await this.finalizeBlobArtifact({
+        spaceId: input.spaceId,
+        userId: input.userId,
+        blobId: completed.blobId,
+        filename: completed.filename,
+        mimeType: completed.mimeType || mimeType,
+        sizeBytes: completed.blob.sizeBytes,
+        sha256: completed.blob.contentHashHex || sha256 || null,
+        kind: input.kind,
+        name: input.name,
+        version: input.version,
+        format: input.format,
+        stage: input.stage,
+        description: input.description,
+        runId: input.runId,
+        role: input.role,
+      });
+      return {
+        artifact,
+        isDeduplicated: completed.isDeduplicated,
+      };
+    }
+
+    if (!input.storageKey) {
+      throw new BadRequestException(
+        'Single presigned completion requires storageKey',
+      );
+    }
+
+    const completed = await this.filesPort.completePresignedUpload({
+      userId: input.userId,
+      spaceId: input.spaceId,
+      storageKey: input.storageKey,
+      filename: input.filename,
+      sizeBytes: input.sizeBytes,
+      mimeType,
+      contentHash: sha256,
+    });
+
+    const artifact = await this.finalizeBlobArtifact({
+      spaceId: input.spaceId,
+      userId: input.userId,
+      blobId: completed.blobId,
+      filename: completed.cleanFilename,
+      mimeType: completed.mimeType || mimeType,
+      sizeBytes: completed.sizeBytes,
+      sha256: completed.blob.contentHashHex || sha256 || null,
+      kind: input.kind,
+      name: input.name,
+      version: input.version,
+      format: input.format,
+      stage: input.stage,
+      description: input.description,
+      runId: input.runId,
+      role: input.role,
+    });
+
+    return {
+      artifact,
+      isDeduplicated: completed.isDeduplicated,
+    };
   }
 
   async getDownloadInfo(spaceId: string, id: string) {

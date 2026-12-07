@@ -33,7 +33,12 @@ model ExperimentSweep {
   experiment         Experiment      @relation(fields: [experimentId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiment_sweeps_experiment_id")
   name               String          @db.VarChar(255)
   method             SweepMethod     @default(manual)
-  objectiveKey       String          @map("objective_key") @db.VarChar(128)
+  status             String          @default("active") @db.VarChar(24)
+  maxTrials          Int?            @map("max_trials")
+  searchSpace         Json            @default("{}") @map("search_space") @db.JsonB
+  prunerConfig        Json            @default("{}") @map("pruner_config") @db.JsonB
+  secondaryObjectives Json            @default("[]") @map("secondary_objectives") @db.JsonB
+  objectiveKey        String          @map("objective_key") @db.VarChar(128)
   objectiveDirection MetricDirection @default(maximize) @map("objective_direction")
   bestRunId          String?         @map("best_run_id") @db.Uuid
   bestRun            ExperimentRun?  @relation("SweepBestRun", fields: [bestRunId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_experiment_sweeps_best_run_id")
@@ -59,6 +64,9 @@ model ExperimentCapsule {
   baseImage     String?       @map("base_image") @db.VarChar(255)
   pythonVersion String?       @map("python_version") @db.VarChar(32)
   cudaVersion   String?       @map("cuda_version") @db.VarChar(32)
+  reproCommand  String?       @map("repro_command") @db.Text
+  gitDiffPatch  String?       @map("git_diff_patch") @db.Text
+  envLockText   String?       @map("env_lock_text") @db.Text
   manifest      Json          @default("{}") @db.JsonB
   createdById   String        @map("created_by_id") @db.Uuid
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -83,4 +91,29 @@ model ExperimentToken {
 
   @@index([spaceId, revokedAt], map: "idx_experiment_tokens_space_revoked")
   @@map("experiment_tokens")
+}
+
+model ExperimentManuscriptSync {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  spaceId      String      @map("space_id") @db.Uuid
+  space        Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_exp_manuscript_syncs_space_id")
+  experimentId String?     @map("experiment_id") @db.Uuid
+  experiment   Experiment? @relation(fields: [experimentId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_exp_manuscript_syncs_exp_id")
+  pageId       String      @map("page_id") @db.Uuid
+  docId        String?     @map("doc_id") @db.Uuid
+  artifactType String      @default("table") @map("artifact_type") @db.VarChar(16)
+  targetPath   String      @map("target_path") @db.VarChar(255)
+  tableLabel   String      @map("table_label") @db.VarChar(128)
+  runIds       String[]    @default([]) @map("run_ids")
+  metricKeys   String[]    @default([]) @map("metric_keys")
+  optionsJson  Json        @default("{}") @map("options_json") @db.JsonB
+  contentHash  String      @map("content_hash") @db.VarChar(64)
+  syncedById   String      @map("synced_by_id") @db.Uuid
+  syncedAt     DateTime    @default(now()) @map("synced_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([spaceId, pageId, targetPath], map: "uq_exp_manuscript_sync_target")
+  @@index([spaceId, pageId], map: "idx_exp_manuscript_sync_page")
+  @@index([spaceId, experimentId], map: "idx_exp_manuscript_sync_exp")
+  @@map("experiment_manuscript_syncs")
 }

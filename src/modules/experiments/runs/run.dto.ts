@@ -68,8 +68,41 @@ export class CreateRunDto {
   summaryMetrics?: Record<string, unknown>;
 
   @IsOptional()
+  @IsObject()
+  systemMetadata?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+
+  @IsOptional()
+  @IsString()
+  gitDiffPatch?: string;
+
+  @IsOptional()
+  @IsString()
+  envLockText?: string;
+
+  @IsOptional()
+  @IsString()
+  cliCommand?: string;
+
+  @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isStarred?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isBaseline?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isSota?: boolean;
 }
 
 export class UpdateRunDto {
@@ -114,6 +147,32 @@ export class UpdateRunDto {
   @IsOptional()
   @IsObject()
   summaryMetrics?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  systemMetadata?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
+
+  @IsOptional()
+  @IsString()
+  gitDiffPatch?: string | null;
+
+  @IsOptional()
+  @IsString()
+  envLockText?: string | null;
+
+  @IsOptional()
+  @IsString()
+  cliCommand?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  exitReason?: string | null;
 
   @IsOptional()
   @IsString()
@@ -168,10 +227,20 @@ export class AppendLogsDto {
   entries!: LogEntryDto[];
 }
 
+export class RunsImpactDto {
+  @IsArray()
+  @IsUUID('all', { each: true })
+  runIds!: string[];
+}
+
 export class CompareRunsDto {
   @IsArray()
   @IsUUID('all', { each: true })
   runIds!: string[];
+
+  @IsOptional()
+  @IsUUID()
+  baselineRunId?: string;
 
   @IsOptional()
   @IsObject()
@@ -225,6 +294,87 @@ export class ExportLatexDto {
   highlightBest?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  groupBySeed?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  useSiunitx?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  includeSignificance?: boolean;
+
+  @IsOptional()
   @IsObject()
   metricDirections?: Record<string, MetricDirection>;
+}
+
+export class SyncLatexToPageDto extends ExportLatexDto {
+  @IsUUID()
+  pageId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  targetPath?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  targetFilePath?: string;
+}
+
+export class ExportFigureDto {
+  @IsArray()
+  @IsUUID('all', { each: true })
+  runIds!: string[];
+
+  @IsString()
+  @MaxLength(128)
+  metricKey!: string;
+
+  @IsOptional()
+  @IsIn(['pgfplots', 'svg'])
+  format?: 'pgfplots' | 'svg';
+
+  @IsOptional()
+  @IsString()
+  caption?: string;
+
+  @IsOptional()
+  @IsString()
+  label?: string;
+
+  @IsOptional()
+  @IsString()
+  xLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  yLabel?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  groupBySeed?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(20)
+  maxPoints?: number;
+}
+
+export class SyncFigureToPageDto extends ExportFigureDto {
+  @IsUUID()
+  pageId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  targetPath?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  targetFilePath?: string;
 }

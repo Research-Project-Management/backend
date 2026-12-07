@@ -12,7 +12,11 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from './access.service';
-import { CreateExperimentDto, UpdateExperimentDto } from './experiment.dto';
+import {
+  CreateExperimentDto,
+  LinkExperimentWorkItemDto,
+  UpdateExperimentDto,
+} from './experiment.dto';
 import { ExperimentService } from './experiment.service';
 
 @ApiTags('Experiments')
@@ -37,6 +41,92 @@ export class ExperimentsController {
       'read',
     );
     return this.service.list(resolved, includeDeleted === 'true');
+  }
+
+  @Get('library-papers')
+  async searchLibraryPapers(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Query('search') search?: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.service.searchLibraryPapers(userId, resolved, search);
+  }
+
+  @Get('work-items')
+  async listWorkItems(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Query('search') search?: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.service.listProjectWorkItems(resolved, search);
+  }
+
+  @Get('work-item-links')
+  async listWorkItemLinks(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Query('workItemId') workItemId?: string,
+    @Query('entityId') entityId?: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.service.listWorkItemLinks(resolved, workItemId, entityId);
+  }
+
+  @Post('work-item-links')
+  async linkWorkItem(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Body() dto: LinkExperimentWorkItemDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.service.linkWorkItem(resolved, dto);
+  }
+
+  @Delete('work-item-links')
+  async unlinkWorkItem(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Query('workItemId') workItemId: string,
+    @Query('entityId') entityId: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.service.unlinkWorkItem(resolved, workItemId, entityId);
+  }
+
+  @Get(':id/impact')
+  async getImpact(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Param('id') id: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.service.getImpact(resolved, id);
   }
 
   @Get(':id')
@@ -108,5 +198,19 @@ export class ExperimentsController {
       'write',
     );
     return this.service.restore(resolved, id);
+  }
+
+  @Delete(':id/permanent')
+  async hardRemove(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Param('id') id: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.service.hardDelete(resolved, id);
   }
 }

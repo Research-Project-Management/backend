@@ -14,7 +14,12 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { ArtifactKind, ArtifactRole, ArtifactStage } from '@prisma/client';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from '../core/access.service';
-import { CreateArtifactDto, LinkArtifactDto } from './artifact.dto';
+import {
+  CompleteArtifactUploadDto,
+  CreateArtifactDto,
+  LinkArtifactDto,
+  PresignArtifactUploadDto,
+} from './artifact.dto';
 import { ArtifactService } from './artifact.service';
 
 @ApiTags('Experiment Artifacts')
@@ -81,6 +86,34 @@ export class ArtifactsController {
       'write',
     );
     return this.service.create({ ...dto, spaceId: resolved, userId });
+  }
+
+  @Post('presign')
+  async presignUpload(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Body() dto: PresignArtifactUploadDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.service.presignUpload({ ...dto, spaceId: resolved, userId });
+  }
+
+  @Post('complete')
+  async completeUpload(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Body() dto: CompleteArtifactUploadDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.service.completeUpload({ ...dto, spaceId: resolved, userId });
   }
 
   @Patch(':id/stage')

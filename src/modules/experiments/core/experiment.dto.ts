@@ -1,5 +1,10 @@
 import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
-import { ACM_DOMAINS, type AcmDomain } from './types/experiments.type';
+import {
+  ACM_DOMAINS,
+  CONCLUSION_STATUSES,
+  type AcmDomain,
+  type ConclusionStatus,
+} from './types/experiments.type';
 
 export class CreateExperimentDto {
   @IsString()
@@ -17,6 +22,14 @@ export class CreateExperimentDto {
   @IsOptional()
   @IsString()
   hypothesis?: string;
+
+  @IsOptional()
+  @IsIn(CONCLUSION_STATUSES)
+  conclusionStatus?: ConclusionStatus;
+
+  @IsOptional()
+  @IsString()
+  conclusionSummary?: string;
 
   @IsOptional()
   @IsUUID()
@@ -42,10 +55,38 @@ export class UpdateExperimentDto {
   hypothesis?: string | null;
 
   @IsOptional()
+  @IsIn(CONCLUSION_STATUSES)
+  conclusionStatus?: ConclusionStatus;
+
+  @IsOptional()
+  @IsString()
+  conclusionSummary?: string | null;
+
+  @IsOptional()
   @IsUUID()
   paperRefId?: string | null;
 
   @IsOptional()
   @IsUUID()
   protocolId?: string | null;
+}
+
+export class LinkExperimentWorkItemDto {
+  @IsUUID()
+  workItemId!: string;
+
+  @IsUUID()
+  entityId!: string;
+
+  @IsOptional()
+  @IsUUID()
+  experimentId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  runId?: string;
+
+  @IsString()
+  @MaxLength(255)
+  title!: string;
 }

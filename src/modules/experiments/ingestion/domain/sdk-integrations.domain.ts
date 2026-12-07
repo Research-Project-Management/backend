@@ -1,0 +1,191 @@
+// ============================================================================
+// Pure Domain: Ecosystem SDK Integrations (Optuna, HuggingFace, Matplotlib) & TS SDK
+// Offloads HPO & scientific plotting onto standard client libraries instead of self-hosting
+// ============================================================================
+
+export const PYTHON_ECOSYSTEM_INTEGRATIONS_SOURCE = `
+
+class FluxOptunaCallback:
+    """Drop-in Optuna callback: runs CMA-ES / QMC / Multivariate TPE locally in Optuna
+    while syncing every completed/pruned trial directly to Flux."""
+
+    def __init__(
+        self,
+        experiment_id: str,
+        *,
+        token: str | None = None,
+        base_url: str | None = None,
+        metric_name: str = "objective",
+        tags: list[str] | None = None,
+    ) -> None:
+        self.experiment_id = experiment_id
+        self.token = token
+        self.base_url = base_url
+        self.metric_name = metric_name
+        self.tags = tags or ["optuna"]
+
+    def __call__(self, study: Any, trial: Any) -> None:
+        state_name = getattr(trial.state, "name", str(trial.state)).upper()
+        status = "completed" if "COMPLETE" in state_name else ("cancelled" if "PRUNED" in state_name else "failed")
+        params = {k: v for k, v in (trial.params or {}).items() if isinstance(v, (str, int, float, bool)) or v is None}
+        summary: dict[str, float] = {}
+        if getattr(trial, "values", None) and len(trial.values) > 1:
+            for idx, val in enumerate(trial.values):
+                if isinstance(val, (int, float)):
+                    summary[f"{self.metric_name}_{idx}"] = float(val)
+        elif getattr(trial, "value", None) is not None:
+            summary[self.metric_name] = float(trial.value)
+
+        run = init(
+            experiment_id=self.experiment_id,
+            name=f"optuna-trial-{trial.number}",
+            hyperparameters=params,
+            tags=self.tags,
+            token=self.token,
+            base_url=self.base_url,
+            capture_git_diff=False,
+            capture_pip_freeze=False,
+        )
+        run.finish(status=status, summary_metrics=summary)
+
+
+class FluxHFTrainerCallback:
+    """Drop-in HuggingFace transformers.TrainerCallback adapter."""
+
+    def __init__(self, run: FluxRun) -> None:
+        self.run = run
+
+    def on_log(self, args: Any, state: Any, control: Any, logs: dict[str, Any] | None = None, **kwargs: Any) -> None:
+        if not logs:
+            return
+        numeric = {k: float(v) for k, v in logs.items() if isinstance(v, (int, float))}
+        if numeric:
+            step = int(getattr(state, "global_step", 0))
+            self.run.log(numeric, step=step)
+
+    def on_train_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> None:
+        self.run.flush()
+
+
+def log_matplotlib_figure(
+    run: FluxRun,
+    figure: Any,
+    name: str = "figure",
+    version: str = "v1",
+    fmt: str = "svg",
+) -> dict[str, Any]:
+    """Exports a Matplotlib figure as crisp vector SVG/PDF and deduplicates via Flux CAS."""
+    import tempfile
+
+    ext = "pdf" if fmt.lower() == "pdf" else "svg"
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = Path(tmp) / f"{name}.{ext}"
+        figure.savefig(out_path, format=ext, bbox_inches="tight")
+        return run.log_artifact(out_path, name=name, kind="output", version=version)
+`;
+
+export function buildTypeScriptFluxSdkSource(
+  defaultApiBaseUrl = 'http://localhost:3001',
+): string {
+  return `// Flux Experiments Zero-Dependency Resilient TypeScript SDK (flux_exp.ts)
+// Supports Node.js 20+, Bun, Deno & Edge runtimes with retry queue, pre-flight CAS SHA-256 & Ask-and-Tell HPO.
+
+export interface FluxClientOptions {
+  token: string;
+  baseUrl?: string;
+  maxRetries?: number;
+}
+
+export interface MetricPoint {
+  key: string;
+  step: number;
+  value: number;
+}
+
+export class FluxExperimentClient {
+  private readonly ingestUrl: string;
+  private readonly token: string;
+  private readonly maxRetries: number;
+
+  constructor(opts: FluxClientOptions) {
+    const base = (opts.baseUrl ?? '${defaultApiBaseUrl}').replace(/\\/$/, '');
+    this.ingestUrl = \`\${base}/api/v1/experiments/ingest\`;
+    this.token = opts.token;
+    this.maxRetries = opts.maxRetries ?? 4;
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let attempt = 0;
+    while (true) {
+      try {
+        const res = await fetch(\`\${this.ingestUrl}\${path}\`, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-experiment-token': this.token,
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        if (!res.ok) throw new Error(\`Flux HTTP \${res.status}\`);
+        const json = (await res.json()) as { data?: T } & T;
+        return (json.data !== undefined ? json.data : json) as T;
+      } catch (err) {
+        attempt += 1;
+        if (attempt > this.maxRetries) throw err;
+        await new Promise((r) => setTimeout(r, Math.min(8000, 200 * 2 ** (attempt - 1))));
+      }
+    }
+  }
+
+  startRun(payload: {
+    experimentId: string;
+    name: string;
+    device?: string;
+    gitBranch?: string;
+    gitCommit?: string;
+    hyperparameters?: Record<string, string | number | boolean | null>;
+    tags?: string[];
+  }) {
+    return this.request<{ id: string; name: string }>('POST', '/runs', payload);
+  }
+
+  askSweepTrial(sweepId: string, payload: { device?: string; tags?: string[] } = {}) {
+    return this.request<{
+      trialNumber: number;
+      runId: string;
+      hyperparameters: Record<string, string | number | boolean | null>;
+    }>('POST', \`/sweeps/\${sweepId}/ask\`, payload);
+  }
+
+  logBatch(
+    runId: string,
+    payload: {
+      metrics?: MetricPoint[];
+      logs?: Array<{ level?: string; message: string }>;
+      summaryMetrics?: Record<string, number>;
+    },
+  ) {
+    return this.request<{ metricsLogged: number; shouldPrune?: boolean }>(
+      'POST',
+      \`/runs/\${runId}/batch\`,
+      payload,
+    );
+  }
+
+  heartbeat(runId: string) {
+    return this.request<{ alive: boolean }>('POST', \`/runs/\${runId}/heartbeat\`, {});
+  }
+
+  finishRun(
+    runId: string,
+    payload: {
+      status: 'completed' | 'failed' | 'cancelled';
+      summaryMetrics?: Record<string, number>;
+      exitReason?: string;
+    },
+  ) {
+    return this.request('PATCH', \`/runs/\${runId}/finish\`, payload);
+  }
+}
+`;
+}

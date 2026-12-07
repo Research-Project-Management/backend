@@ -3,6 +3,8 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -14,8 +16,10 @@ import { Type } from 'class-transformer';
 import {
   METRIC_DIRECTIONS,
   SWEEP_METHODS,
+  SWEEP_STATUSES,
   type MetricDirection,
   type SweepMethod,
+  type SweepStatus,
 } from '../core/types/experiments.type';
 
 export class ProtocolStepDto {
@@ -78,6 +82,19 @@ export class UpdateProtocolStepsDto {
   steps!: ProtocolStepDto[];
 }
 
+export class SecondaryObjectiveDto {
+  @IsString()
+  @MaxLength(128)
+  key!: string;
+
+  @IsIn(METRIC_DIRECTIONS)
+  direction!: MetricDirection;
+
+  @IsOptional()
+  @IsNumber()
+  weight?: number;
+}
+
 export class CreateSweepDto {
   @IsUUID()
   experimentId!: string;
@@ -97,6 +114,58 @@ export class CreateSweepDto {
   @IsOptional()
   @IsIn(METRIC_DIRECTIONS)
   objectiveDirection?: MetricDirection;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxTrials?: number;
+
+  @IsOptional()
+  @IsObject()
+  searchSpace?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  prunerConfig?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SecondaryObjectiveDto)
+  secondaryObjectives?: SecondaryObjectiveDto[];
+}
+
+export class UpdateSweepDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(SWEEP_STATUSES)
+  status?: SweepStatus;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxTrials?: number | null;
+}
+
+export class AskSweepSuggestionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  runName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  device?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  tags?: string[];
 }
 
 export class CreateCapsuleDto {
@@ -126,6 +195,18 @@ export class CreateCapsuleDto {
   @IsString()
   @MaxLength(32)
   cudaVersion?: string;
+
+  @IsOptional()
+  @IsString()
+  reproCommand?: string;
+
+  @IsOptional()
+  @IsString()
+  gitDiffPatch?: string;
+
+  @IsOptional()
+  @IsString()
+  envLockText?: string;
 }
 
 export class IssueTokenDto {
