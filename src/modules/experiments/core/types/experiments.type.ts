@@ -48,6 +48,17 @@ export type ArtifactRole = (typeof ARTIFACT_ROLES)[number];
 export const SWEEP_METHODS = ['grid', 'random', 'bayesian', 'manual'] as const;
 export type SweepMethod = (typeof SWEEP_METHODS)[number];
 
+export const SWEEP_STATUSES = ['active', 'paused', 'completed'] as const;
+export type SweepStatus = (typeof SWEEP_STATUSES)[number];
+
+export const CONCLUSION_STATUSES = [
+  'open',
+  'validated',
+  'refuted',
+  'inconclusive',
+] as const;
+export type ConclusionStatus = (typeof CONCLUSION_STATUSES)[number];
+
 export const METRIC_DIRECTIONS = ['maximize', 'minimize'] as const;
 export type MetricDirection = (typeof METRIC_DIRECTIONS)[number];
 
@@ -64,6 +75,35 @@ export type AcmDomain = (typeof ACM_DOMAINS)[number];
 export type ScalarValue = string | number | boolean | null;
 export type ParamMap = Readonly<Record<string, ScalarValue>>;
 export type MetricMap = Readonly<Record<string, number>>;
+
+export type RunSortField = 'createdAt' | 'updatedAt' | 'durationMs' | 'name';
+export type SortDirection = 'asc' | 'desc';
+
+export interface ListRunsQuery {
+  spaceId: string;
+  experimentId?: string;
+  sweepId?: string;
+  status?: RunStatus;
+  device?: string;
+  tag?: string;
+  search?: string;
+  isStalled?: boolean;
+  onlyStarred?: boolean;
+  onlyBenchmarks?: boolean;
+  onlyTrashed?: boolean;
+  sortBy?: RunSortField;
+  sortDir?: SortDirection;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ListLogsQuery {
+  level?: string;
+  search?: string;
+  afterId?: string;
+  afterSeq?: number;
+  limit?: number;
+}
 
 export type RunLifecycle =
   | { readonly status: 'running'; readonly startedAt: Date }

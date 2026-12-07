@@ -47,6 +47,8 @@ model Experiment {
   name        String    @db.VarChar(255)
   domain      String    @default("ai-ml") @db.VarChar(32)
   hypothesis  String?   @db.Text
+  conclusionStatus  String    @default("open") @map("conclusion_status") @db.VarChar(24)
+  conclusionSummary String?   @map("conclusion_summary") @db.Text
   paperRefId  String?   @map("paper_ref_id") @db.Uuid
   protocolId  String?   @map("protocol_id") @db.Uuid
   protocol    ExperimentProtocol? @relation(fields: [protocolId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_experiments_protocol_id")
@@ -55,8 +57,9 @@ model Experiment {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  runs   ExperimentRun[]
-  sweeps ExperimentSweep[]
+  runs            ExperimentRun[]
+  sweeps          ExperimentSweep[]
+  manuscriptSyncs ExperimentManuscriptSync[]
 
   @@unique([spaceId, code], map: "uq_experiments_space_code")
   @@index([spaceId, deletedAt], map: "idx_experiments_space_deleted")
@@ -82,6 +85,13 @@ model ExperimentRun {
   durationMs      Int?      @map("duration_ms")
   hyperparameters Json      @default("{}") @db.JsonB
   summaryMetrics  Json      @default("{}") @map("summary_metrics") @db.JsonB
+  systemMetadata  Json      @default("{}") @map("system_metadata") @db.JsonB
+  tags            String[]  @default([])
+  gitDiffPatch    String?   @map("git_diff_patch") @db.Text
+  envLockText     String?   @map("env_lock_text") @db.Text
+  cliCommand      String?   @map("cli_command") @db.Text
+  exitReason      String?   @map("exit_reason") @db.VarChar(64)
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at") @db.Timestamptz(6)
   notes           String?   @db.Text
 
   isStarred       Boolean   @default(false) @map("is_starred")

@@ -11,9 +11,16 @@ import { downsampleByMetricKey } from './domain/lttb.domain';
 import { buildRunMetricsMatrix } from './domain/metrics-matrix.domain';
 import {
   canTransitionRunStatus,
+  isRunStalled,
+  normalizeRunTags,
   resolveRunLifecycle,
 } from './domain/run.domain';
-import { type ListRunsQuery, RunRepository } from './run.repository';
+import {
+  type ListLogsQuery,
+  type ListRunsQuery,
+  RunRepository,
+} from './run.repository';
+import { RunFacetsRepository } from './run-facets.repository';
 
 export interface CreateRunInput {
   spaceId: string;
@@ -29,7 +36,15 @@ export interface CreateRunInput {
   durationMs?: number;
   hyperparameters?: Record<string, unknown>;
   summaryMetrics?: Record<string, unknown>;
+  systemMetadata?: Record<string, unknown>;
+  tags?: readonly string[];
+  gitDiffPatch?: string;
+  envLockText?: string;
+  cliCommand?: string;
   notes?: string;
+  isStarred?: boolean;
+  isBaseline?: boolean;
+  isSota?: boolean;
 }
 
 export interface UpdateRunInput {
@@ -43,18 +58,45 @@ export interface UpdateRunInput {
   durationMs?: number | null;
   hyperparameters?: Record<string, unknown>;
   summaryMetrics?: Record<string, unknown>;
+  systemMetadata?: Record<string, unknown>;
+  tags?: readonly string[];
+  gitDiffPatch?: string | null;
+  envLockText?: string | null;
+  cliCommand?: string | null;
+  exitReason?: string | null;
   notes?: string | null;
   isStarred?: boolean;
   isBaseline?: boolean;
   isSota?: boolean;
 }
 
+function enrichRunHealth<
+  T extends {
+    status: RunStatus;
+    startedAt: Date;
+    lastHeartbeatAt?: Date | null;
+  },
+>(run: T): T & { isStalled: boolean } {
+  return {
+    ...run,
+    isStalled: isRunStalled({
+      status: run.status,
+      startedAt: run.startedAt,
+      lastHeartbeatAt: run.lastHeartbeatAt ?? null,
+    }),
+  };
+}
+
 @Injectable()
 export class RunService {
+  private readonly lastEmitByKey = new Map<string, number>();
+
   constructor(
     private readonly repo: RunRepository,
     @Optional()
     private readonly realtime?: RealtimeFacade,
+    @Optional()
+    private readonly facetsRepo?: RunFacetsRepository,
   ) {}
 
   private emitRealtime(
@@ -62,29 +104,73 @@ export class RunService {
     kind: 'run' | 'metrics' | 'logs',
     runId: string,
   ) {
+    const now = Date.now();
+    if (kind !== 'run') {
+      const key = `${runId}:${kind}`;
+      const prev = this.lastEmitByKey.get(key) ?? 0;
+      if (now - prev < 250) return;
+      this.lastEmitByKey.set(key, now);
+      if (this.lastEmitByKey.size > 2000) this.lastEmitByKey.clear();
+    }
     this.realtime?.broadcastEvent(spaceId, 'experiment:updated', {
       spaceId,
       runId,
       kind,
-      timestamp: Date.now(),
+      timestamp: now,
     });
   }
 
-  list(query: ListRunsQuery) {
-    return this.repo.list(query);
+  async list(query: ListRunsQuery) {
+    const res = await this.repo.list(query);
+    return {
+      items: res.items.map(enrichRunHealth),
+      total: res.total,
+    };
+  }
+
+  async getFacets(spaceId: string, experimentId?: string) {
+    if (!this.facetsRepo) {
+      return {
+        counts: { all: 0, starred: 0, benchmarks: 0, trash: 0, stalled: 0 },
+        devices: [],
+        tags: [],
+      };
+    }
+    return this.facetsRepo.getFacets(spaceId, experimentId);
+  }
+
+  async getImpact(spaceId: string, runIds: readonly string[]) {
+    if (!this.facetsRepo) {
+      return {
+        runCount: runIds.length,
+        capsuleCount: 0,
+        manuscriptSyncCount: 0,
+        affectedPaths: [],
+      };
+    }
+    return this.facetsRepo.getRunsImpact(spaceId, runIds);
+  }
+
+  async emptyTrash(spaceId: string) {
+    if (!this.facetsRepo) {
+      return { deletedRuns: 0, deletedGroups: 0 };
+    }
+    const res = await this.facetsRepo.emptyTrash(spaceId);
+    this.emitRealtime(spaceId, 'run', 'trash');
+    return res;
   }
 
   async getById(spaceId: string, id: string) {
     const run = await this.repo.findById(spaceId, id);
     if (!run) throw new NotFoundException(`Run ${id} not found`);
-    return run;
+    return enrichRunHealth(run);
   }
 
   async create(input: CreateRunInput) {
-    const startedAt = new Date();
+    const now = new Date();
     const lifecycle = resolveRunLifecycle({
       status: input.status ?? 'running',
-      startedAt,
+      startedAt: now,
       durationMs: input.durationMs,
     });
 
@@ -101,17 +187,54 @@ export class RunService {
       gitCommit: input.gitCommit ?? null,
       durationMs: lifecycle.status === 'running' ? null : lifecycle.durationMs,
       finishedAt: lifecycle.status === 'running' ? null : lifecycle.finishedAt,
-      startedAt,
+      startedAt: now,
+      lastHeartbeatAt: now,
       hyperparameters: parseParamMap(
         input.hyperparameters,
       ) as Prisma.InputJsonObject,
       summaryMetrics: parseMetricMap(
         input.summaryMetrics,
       ) as Prisma.InputJsonObject,
+      systemMetadata: (input.systemMetadata ?? {}) as Prisma.InputJsonObject,
+      tags: normalizeRunTags(input.tags),
+      gitDiffPatch: input.gitDiffPatch ?? null,
+      envLockText: input.envLockText ?? null,
+      cliCommand: input.cliCommand ?? null,
       notes: input.notes ?? null,
+      isStarred: Boolean(input.isStarred),
+      isBaseline: Boolean(input.isBaseline),
+      isSota: Boolean(input.isSota),
     });
     this.emitRealtime(input.spaceId, 'run', created.id);
-    return created;
+    return enrichRunHealth(created);
+  }
+
+  async cloneRun(spaceId: string, userId: string, sourceRunId: string) {
+    const source = await this.getById(spaceId, sourceRunId);
+    return this.create({
+      spaceId,
+      userId,
+      experimentId: source.experimentId,
+      sweepId: source.sweepId ?? undefined,
+      protocolId: source.protocolId ?? undefined,
+      name: `${source.name} (clone)`,
+      status: 'running',
+      device: source.device ?? undefined,
+      gitBranch: source.gitBranch ?? undefined,
+      gitCommit: source.gitCommit ?? undefined,
+      hyperparameters: parseParamMap(source.hyperparameters),
+      tags: Array.isArray(source.tags) ? source.tags : [],
+      cliCommand: source.cliCommand ?? undefined,
+      notes: source.notes ?? undefined,
+    });
+  }
+
+  async heartbeat(spaceId: string, id: string) {
+    await this.getById(spaceId, id);
+    if (typeof this.repo.touchHeartbeat === 'function') {
+      await this.repo.touchHeartbeat(id);
+    }
+    return { alive: true, timestamp: new Date().toISOString() };
   }
 
   async update(spaceId: string, id: string, input: UpdateRunInput) {
@@ -168,12 +291,31 @@ export class RunService {
             ) as Prisma.InputJsonObject,
           }
         : {}),
+      ...(input.systemMetadata !== undefined
+        ? { systemMetadata: input.systemMetadata as Prisma.InputJsonObject }
+        : {}),
+      ...(input.tags !== undefined
+        ? { tags: normalizeRunTags(input.tags) }
+        : {}),
+      ...(input.gitDiffPatch !== undefined
+        ? { gitDiffPatch: input.gitDiffPatch }
+        : {}),
+      ...(input.envLockText !== undefined
+        ? { envLockText: input.envLockText }
+        : {}),
+      ...(input.cliCommand !== undefined
+        ? { cliCommand: input.cliCommand }
+        : {}),
+      ...(input.exitReason !== undefined
+        ? { exitReason: input.exitReason }
+        : {}),
       ...(input.notes !== undefined ? { notes: input.notes } : {}),
       ...(input.isStarred !== undefined ? { isStarred: input.isStarred } : {}),
       ...(input.isBaseline !== undefined
         ? { isBaseline: input.isBaseline }
         : {}),
       ...(input.isSota !== undefined ? { isSota: input.isSota } : {}),
+      lastHeartbeatAt: new Date(),
     });
 
     const updated = await this.getById(spaceId, id);
@@ -213,6 +355,9 @@ export class RunService {
     const res = await this.repo.appendMetrics(
       valid.map((p) => ({ runId, key: p.key, step: p.step, value: p.value })),
     );
+    if (typeof this.repo.touchHeartbeat === 'function') {
+      await this.repo.touchHeartbeat(runId);
+    }
     if (valid.length > 0) this.emitRealtime(spaceId, 'metrics', runId);
     return res;
   }
@@ -224,7 +369,10 @@ export class RunService {
     maxPoints = 500,
   ) {
     await this.getById(spaceId, runId);
-    const rows = await this.repo.listMetrics(runId, key);
+    const rows =
+      typeof this.repo.listMetricsM4 === 'function'
+        ? await this.repo.listMetricsM4(runId, key, maxPoints)
+        : await this.repo.listMetrics(runId, key);
     return downsampleByMetricKey(rows, maxPoints);
   }
 
@@ -236,7 +384,10 @@ export class RunService {
   ) {
     const validRuns = await this.repo.findByIds(spaceId, runIds);
     const validIds = validRuns.map((r) => r.id);
-    const points = await this.repo.listMetricsForRuns(validIds, keys);
+    const points =
+      typeof this.repo.listMetricsForRunsM4 === 'function'
+        ? await this.repo.listMetricsForRunsM4(validIds, keys, maxPoints)
+        : await this.repo.listMetricsForRuns(validIds, keys);
     return buildRunMetricsMatrix(validIds, points, maxPoints);
   }
 
@@ -255,12 +406,19 @@ export class RunService {
         message: entry.message,
       })),
     );
+    if (typeof this.repo.touchHeartbeat === 'function') {
+      await this.repo.touchHeartbeat(runId);
+    }
     if (entries.length > 0) this.emitRealtime(spaceId, 'logs', runId);
     return res;
   }
 
-  async listLogs(spaceId: string, runId: string, limit?: number) {
+  async listLogs(
+    spaceId: string,
+    runId: string,
+    queryOrLimit?: number | ListLogsQuery,
+  ) {
     await this.getById(spaceId, runId);
-    return this.repo.listLogs(runId, limit);
+    return this.repo.listLogs(runId, queryOrLimit);
   }
 }

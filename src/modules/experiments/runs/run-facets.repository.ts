@@ -1,0 +1,140 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '@/core';
+
+const STALLED_HEARTBEAT_MS = 5 * 60_000;
+
+@Injectable()
+export class RunFacetsRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getFacets(spaceId: string, experimentId?: string) {
+    const stalledCutoff = new Date(Date.now() - STALLED_HEARTBEAT_MS);
+    const activeScope: Prisma.ExperimentRunWhereInput = {
+      spaceId,
+      deletedAt: null,
+      ...(experimentId ? { experimentId } : {}),
+    };
+
+    const expClause = experimentId
+      ? Prisma.sql`AND experiment_id = ${experimentId}::uuid`
+      : Prisma.empty;
+
+    const [
+      allCount,
+      starredCount,
+      benchmarksCount,
+      trashCount,
+      stalledCount,
+      deviceRows,
+      tagRows,
+    ] = await Promise.all([
+      this.prisma.experimentRun.count({ where: activeScope }),
+      this.prisma.experimentRun.count({
+        where: { ...activeScope, isStarred: true },
+      }),
+      this.prisma.experimentRun.count({
+        where: {
+          ...activeScope,
+          OR: [{ isBaseline: true }, { isSota: true }],
+        },
+      }),
+      this.prisma.experimentRun.count({
+        where: {
+          spaceId,
+          deletedAt: { not: null },
+          ...(experimentId ? { experimentId } : {}),
+        },
+      }),
+      this.prisma.experimentRun.count({
+        where: {
+          ...activeScope,
+          status: 'running',
+          OR: [
+            { lastHeartbeatAt: { lt: stalledCutoff } },
+            { lastHeartbeatAt: null, startedAt: { lt: stalledCutoff } },
+          ],
+        },
+      }),
+      this.prisma.experimentRun.findMany({
+        where: { ...activeScope, device: { not: null } },
+        distinct: ['device'],
+        select: { device: true },
+      }),
+      this.prisma.$queryRaw<Array<{ tag: string }>>(Prisma.sql`
+        SELECT DISTINCT unnest(tags) AS tag
+        FROM experiment_runs
+        WHERE space_id = ${spaceId}::uuid
+          AND deleted_at IS NULL
+          ${expClause}
+        ORDER BY tag ASC
+      `),
+    ]);
+
+    const devices = deviceRows
+      .map((r) => r.device?.trim())
+      .filter((d): d is string => Boolean(d))
+      .sort((a, b) => a.localeCompare(b));
+
+    const tags = tagRows
+      .map((r) => r.tag?.trim())
+      .filter((t): t is string => Boolean(t));
+
+    return {
+      counts: {
+        all: allCount,
+        starred: starredCount,
+        benchmarks: benchmarksCount,
+        trash: trashCount,
+        stalled: stalledCount,
+      },
+      devices,
+      tags,
+    };
+  }
+
+  async getRunsImpact(spaceId: string, runIds: readonly string[]) {
+    const cleanIds = Array.from(new Set(runIds.filter(Boolean)));
+    if (cleanIds.length === 0) {
+      return {
+        runCount: 0,
+        capsuleCount: 0,
+        manuscriptSyncCount: 0,
+        affectedPaths: [] as string[],
+      };
+    }
+
+    const [capsuleCount, syncs] = await Promise.all([
+      this.prisma.experimentCapsule.count({
+        where: { spaceId, runId: { in: cleanIds } },
+      }),
+      this.prisma.experimentManuscriptSync.findMany({
+        where: { spaceId, runIds: { hasSome: cleanIds } },
+        select: { targetPath: true },
+      }),
+    ]);
+
+    return {
+      runCount: cleanIds.length,
+      capsuleCount,
+      manuscriptSyncCount: syncs.length,
+      affectedPaths: Array.from(new Set(syncs.map((s) => s.targetPath))),
+    };
+  }
+
+  async emptyTrash(spaceId: string) {
+    const [deletedRuns, deletedGroups] = await this.prisma.$transaction([
+      this.prisma.experimentRun.deleteMany({
+        where: { spaceId, deletedAt: { not: null } },
+      }),
+      this.prisma.experiment.deleteMany({
+        where: { spaceId, deletedAt: { not: null } },
+      }),
+    ]);
+
+    return {
+      deletedRuns: deletedRuns.count,
+      deletedGroups: deletedGroups.count,
+    };
+  }
+}

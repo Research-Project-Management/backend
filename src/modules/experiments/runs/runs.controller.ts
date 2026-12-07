@@ -20,9 +20,18 @@ import {
   BatchMetricsMatrixDto,
   CompareRunsDto,
   CreateRunDto,
+  ExportFigureDto,
   ExportLatexDto,
+  RunsImpactDto,
+  SyncFigureToPageDto,
+  SyncLatexToPageDto,
   UpdateRunDto,
 } from './run.dto';
+import type {
+  ListRunsQuery,
+  RunSortField,
+  SortDirection,
+} from '../core/types/experiments.type';
 import { RunService } from './run.service';
 
 @ApiTags('Experiment Runs')
@@ -43,9 +52,15 @@ export class RunsController {
     @Query('experimentId') experimentId?: string,
     @Query('sweepId') sweepId?: string,
     @Query('status') status?: RunStatus,
+    @Query('device') device?: string,
+    @Query('tag') tag?: string,
     @Query('search') search?: string,
+    @Query('stalled') stalled?: string,
     @Query('starred') starred?: string,
+    @Query('benchmarks') benchmarks?: string,
     @Query('trashed') trashed?: string,
+    @Query('sortBy') sortBy?: RunSortField,
+    @Query('sortDir') sortDir?: SortDirection,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
@@ -54,17 +69,68 @@ export class RunsController {
       spaceId,
       'read',
     );
-    return this.runService.list({
+    const query: ListRunsQuery = {
       spaceId: resolved,
       experimentId,
       sweepId,
       status,
+      device: device?.trim() || undefined,
+      tag: tag?.trim() || undefined,
       search: search?.trim() || undefined,
+      isStalled: stalled === 'true',
       onlyStarred: starred === 'true',
+      onlyBenchmarks: benchmarks === 'true',
       onlyTrashed: trashed === 'true',
+      sortBy,
+      sortDir,
       limit: limit ? Number(limit) : undefined,
       offset: offset ? Number(offset) : undefined,
-    });
+    };
+    return this.runService.list(query);
+  }
+
+  @Get('facets')
+  async getFacets(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Query('experimentId') experimentId?: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.runService.getFacets(
+      resolved,
+      experimentId?.trim() || undefined,
+    );
+  }
+
+  @Post('impact')
+  async checkImpact(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Body() dto: RunsImpactDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.runService.getImpact(resolved, dto.runIds);
+  }
+
+  @Delete('trash')
+  async emptyTrash(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.runService.emptyTrash(resolved);
   }
 
   @Post('compare')
@@ -79,6 +145,7 @@ export class RunsController {
       'read',
     );
     return this.analyticsService.compare(resolved, dto.runIds, {
+      baselineRunId: dto.baselineRunId,
       metricDirections: dto.metricDirections,
       objectiveKeys: dto.objectiveKeys,
     });
@@ -120,7 +187,114 @@ export class RunsController {
       caption: dto.caption,
       label: dto.label,
       highlightBest: dto.highlightBest,
+      groupBySeed: dto.groupBySeed,
+      useSiunitx: dto.useSiunitx,
+      includeSignificance: dto.includeSignificance,
       metricDirections: dto.metricDirections,
+    });
+  }
+
+  @Post('sync-to-page')
+  async syncToPage(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Body() dto: SyncLatexToPageDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.analyticsService.syncLatexToPage(
+      resolved,
+      userId,
+      dto.pageId,
+      dto.runIds,
+      {
+        style: dto.style ?? 'booktabs',
+        metricKeys: dto.metricKeys,
+        caption: dto.caption,
+        label: dto.label,
+        highlightBest: dto.highlightBest,
+        groupBySeed: dto.groupBySeed,
+        useSiunitx: dto.useSiunitx,
+        includeSignificance: dto.includeSignificance,
+        metricDirections: dto.metricDirections,
+        targetPath: dto.targetFilePath ?? dto.targetPath,
+      },
+    );
+  }
+
+  @Post('export-figure')
+  async exportFigure(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Body() dto: ExportFigureDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.analyticsService.exportFigure(resolved, dto.runIds, {
+      metricKey: dto.metricKey,
+      format: dto.format,
+      caption: dto.caption,
+      label: dto.label,
+      xLabel: dto.xLabel,
+      yLabel: dto.yLabel,
+      groupBySeed: dto.groupBySeed,
+      maxPoints: dto.maxPoints,
+    });
+  }
+
+  @Post('sync-figure-to-page')
+  async syncFigureToPage(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Body() dto: SyncFigureToPageDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.analyticsService.syncFigureToPage(
+      resolved,
+      userId,
+      dto.pageId,
+      dto.runIds,
+      {
+        metricKey: dto.metricKey,
+        format: dto.format,
+        caption: dto.caption,
+        label: dto.label,
+        xLabel: dto.xLabel,
+        yLabel: dto.yLabel,
+        groupBySeed: dto.groupBySeed,
+        maxPoints: dto.maxPoints,
+        targetPath: dto.targetFilePath ?? dto.targetPath,
+      },
+    );
+  }
+
+  @Get('manuscript-syncs')
+  async listManuscriptSyncs(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Query('pageId') pageId?: string,
+    @Query('experimentId') experimentId?: string,
+    @Query('runId') runId?: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.analyticsService.listManuscriptSyncs(resolved, {
+      pageId: pageId?.trim() || undefined,
+      experimentId: experimentId?.trim() || undefined,
+      runId: runId?.trim() || undefined,
     });
   }
 
@@ -195,6 +369,20 @@ export class RunsController {
     return this.runService.restore(resolved, id);
   }
 
+  @Post(':id/clone')
+  async cloneRun(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Param('id') id: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.runService.cloneRun(resolved, userId, id);
+  }
+
   @Delete(':id/permanent')
   async hardRemove(
     @CurrentUser('id') userId: string,
@@ -251,6 +439,10 @@ export class RunsController {
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
+    @Query('level') level?: string,
+    @Query('search') search?: string,
+    @Query('afterId') afterId?: string,
+    @Query('afterSeq') afterSeq?: string,
     @Query('limit') limit?: string,
   ) {
     const resolved = await this.access.resolveSpaceAccess(
@@ -258,11 +450,13 @@ export class RunsController {
       spaceId,
       'read',
     );
-    return this.runService.listLogs(
-      resolved,
-      id,
-      limit ? Number(limit) : undefined,
-    );
+    return this.runService.listLogs(resolved, id, {
+      level: level?.trim() || undefined,
+      search: search?.trim() || undefined,
+      afterId: afterId?.trim() || undefined,
+      afterSeq: afterSeq ? Number(afterSeq) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
   }
 
   @Post(':id/logs')

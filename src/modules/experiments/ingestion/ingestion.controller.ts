@@ -1,20 +1,29 @@
 import {
   Body,
   Controller,
+  Get,
   Headers,
   Param,
   Patch,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { BypassEnvelope } from '@/core';
 import {
   extractMultipartSingleFile,
   MAX_DIRECT_UPLOAD_BYTES,
 } from '@/modules/files/controllers/http.helper';
 import { AppendLogsDto, AppendMetricsDto, CreateRunDto } from '../runs/run.dto';
-import { BatchIngestRunDto, FinishIngestRunDto } from './ingestion.dto';
+import {
+  AskSweepTrialDto,
+  BatchIngestRunDto,
+  FinishIngestRunDto,
+  IngestCompleteArtifactDto,
+  IngestPresignArtifactDto,
+} from './ingestion.dto';
 import { IngestionService } from './ingestion.service';
 
 @ApiTags('Experiment Ingestion (SDK)')
@@ -22,12 +31,39 @@ import { IngestionService } from './ingestion.service';
 export class IngestionController {
   constructor(private readonly ingestion: IngestionService) {}
 
+  @Get('sdk/:filename')
+  @BypassEnvelope()
+  downloadSdkBundle(
+    @Param('filename') filename: string,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const proto = (req.headers['x-forwarded-proto'] as string) || 'http';
+    const host = req.headers.host || 'localhost:3001';
+    const bundle = this.ingestion.getSdkBundle(filename, `${proto}://${host}`);
+    reply
+      .header('Content-Type', bundle.contentType)
+      .header(
+        'Content-Disposition',
+        `attachment; filename="${bundle.filename}"`,
+      );
+    return bundle.source;
+  }
+
   @Post('runs')
   startRun(
     @Headers('x-experiment-token') token: string | undefined,
     @Body() dto: CreateRunDto,
   ) {
     return this.ingestion.startRun(token, dto);
+  }
+
+  @Post('runs/:runId/heartbeat')
+  heartbeatRun(
+    @Headers('x-experiment-token') token: string | undefined,
+    @Param('runId') runId: string,
+  ) {
+    return this.ingestion.heartbeatRun(token, runId);
   }
 
   @Post('runs/:runId/metrics')
@@ -64,6 +100,31 @@ export class IngestionController {
     @Body() dto: FinishIngestRunDto,
   ) {
     return this.ingestion.finishRun(token, runId, dto);
+  }
+
+  @Post('sweeps/:sweepId/ask')
+  askSweepTrial(
+    @Headers('x-experiment-token') token: string | undefined,
+    @Param('sweepId') sweepId: string,
+    @Body() dto: AskSweepTrialDto,
+  ) {
+    return this.ingestion.askSweepTrial(token, sweepId, dto);
+  }
+
+  @Post('artifacts/presign')
+  presignArtifact(
+    @Headers('x-experiment-token') token: string | undefined,
+    @Body() dto: IngestPresignArtifactDto,
+  ) {
+    return this.ingestion.presignArtifact(token, dto);
+  }
+
+  @Post('artifacts/complete')
+  completeArtifact(
+    @Headers('x-experiment-token') token: string | undefined,
+    @Body() dto: IngestCompleteArtifactDto,
+  ) {
+    return this.ingestion.completeArtifact(token, dto);
   }
 
   @Post('artifacts/upload')

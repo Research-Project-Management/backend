@@ -7,17 +7,22 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { FastifyReply } from 'fastify';
+import { BypassEnvelope } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from '../core/access.service';
 import {
+  AskSweepSuggestionDto,
   CreateCapsuleDto,
   CreateProtocolDto,
   CreateSweepDto,
   IssueTokenDto,
   UpdateProtocolStepsDto,
+  UpdateSweepDto,
 } from './governance.dto';
 import { GovernanceService } from './governance.service';
 
@@ -119,6 +124,26 @@ export class GovernanceController {
     return this.governance.createSweep({ ...dto, spaceId: resolved, userId });
   }
 
+  @Post('sweeps/:id/ask')
+  async askSweepTrial(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Param('id') id: string,
+    @Body() dto: AskSweepSuggestionDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.governance.askSweepTrial({
+      ...dto,
+      spaceId: resolved,
+      userId,
+      sweepId: id,
+    });
+  }
+
   @Get('sweeps/:id/analysis')
   async analyzeSweep(
     @CurrentUser('id') userId: string,
@@ -131,6 +156,21 @@ export class GovernanceController {
       'read',
     );
     return this.governance.analyzeSweep(resolved, id);
+  }
+
+  @Patch('sweeps/:id')
+  async updateSweep(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateSweepDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.governance.updateSweep(resolved, id, dto);
   }
 
   @Delete('sweeps/:id')
@@ -173,6 +213,30 @@ export class GovernanceController {
       'read',
     );
     return this.governance.getCapsuleBundle(resolved, id);
+  }
+
+  @Get('capsules/:id/archive')
+  @BypassEnvelope()
+  async downloadCapsuleArchive(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    const archive = await this.governance.getCapsuleArchiveZip(resolved, id);
+    reply
+      .header('Content-Type', 'application/zip')
+      .header(
+        'Content-Disposition',
+        `attachment; filename="${archive.filename}"`,
+      )
+      .header('Content-Length', String(archive.buffer.byteLength));
+    return archive.buffer;
   }
 
   @Post('capsules')

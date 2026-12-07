@@ -9,39 +9,25 @@ import {
 import { FILES_PORT } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
 import {
-  ARTIFACT_KINDS,
   type ArtifactKind,
   type ArtifactRole,
+  type ArtifactStage,
   parseMetricMap,
   parseParamMap,
 } from '../core/types/experiments.type';
 import { GovernanceRepository } from '../governance/governance.repository';
+import { GovernanceService } from '../governance/governance.service';
 import { type CreateRunInput, RunService } from '../runs/run.service';
+import {
+  buildPythonFluxSdkSource,
+  buildTypeScriptFluxSdkSource,
+} from './domain/sdk-bundle.domain';
+import {
+  completeIngestedArtifact,
+  presignIngestedArtifact,
+  uploadIngestedArtifactBuffer,
+} from './ingestion-cas.service';
 import { IngestionRepository } from './ingestion.repository';
-
-function parseArtifactKind(raw: string | undefined): ArtifactKind {
-  if (raw && (ARTIFACT_KINDS as readonly string[]).includes(raw)) {
-    return raw as ArtifactKind;
-  }
-  return 'checkpoint';
-}
-
-function splitNameAndExt(filename: string): {
-  stem: string;
-  ext: string | null;
-} {
-  const dot = filename.lastIndexOf('.');
-  if (dot <= 0 || dot === filename.length - 1) {
-    return { stem: filename, ext: null };
-  }
-  return {
-    stem: filename.slice(0, dot),
-    ext: filename
-      .slice(dot + 1)
-      .toLowerCase()
-      .slice(0, 32),
-  };
-}
 
 @Injectable()
 export class IngestionService {
@@ -53,7 +39,25 @@ export class IngestionService {
     @Optional()
     @Inject(FILES_PORT)
     private readonly filesPort?: IFilesPort,
+    @Optional()
+    private readonly governanceService?: GovernanceService,
   ) {}
+
+  getSdkBundle(filename: string, baseUrl: string) {
+    const clean = filename.trim().toLowerCase();
+    if (clean === 'flux_exp.ts' || clean.endsWith('.ts')) {
+      return {
+        filename: 'flux_exp.ts',
+        contentType: 'text/typescript; charset=utf-8',
+        source: buildTypeScriptFluxSdkSource(baseUrl),
+      };
+    }
+    return {
+      filename: 'flux_exp.py',
+      contentType: 'text/x-python; charset=utf-8',
+      source: buildPythonFluxSdkSource(baseUrl),
+    };
+  }
 
   async authenticateToken(rawToken: string | undefined) {
     if (!rawToken || !rawToken.startsWith('flx_exp_')) {
@@ -83,6 +87,11 @@ export class IngestionService {
     return this.runService.create({ ...payload, ...ctx, status: 'running' });
   }
 
+  async heartbeatRun(rawToken: string | undefined, runId: string) {
+    const ctx = await this.authenticateToken(rawToken);
+    return this.runService.heartbeat(ctx.spaceId, runId);
+  }
+
   async pushMetrics(
     rawToken: string | undefined,
     runId: string,
@@ -109,6 +118,8 @@ export class IngestionService {
       logs?: ReadonlyArray<{ level?: string; message: string }>;
       hyperparameters?: Record<string, unknown>;
       summaryMetrics?: Record<string, unknown>;
+      systemMetadata?: Record<string, unknown>;
+      tags?: readonly string[];
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
@@ -116,8 +127,10 @@ export class IngestionService {
 
     const hasParams = payload.hyperparameters !== undefined;
     const hasSummary = payload.summaryMetrics !== undefined;
+    const hasSysMeta = payload.systemMetadata !== undefined;
+    const hasTags = payload.tags !== undefined;
 
-    if (hasParams || hasSummary) {
+    if (hasParams || hasSummary || hasSysMeta || hasTags) {
       await this.runService.update(ctx.spaceId, runId, {
         ...(hasParams
           ? {
@@ -135,6 +148,8 @@ export class IngestionService {
               },
             }
           : {}),
+        ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
+        ...(hasTags ? { tags: payload.tags } : {}),
       });
     }
 
@@ -146,10 +161,40 @@ export class IngestionService {
       await this.runService.appendLogs(ctx.spaceId, runId, payload.logs);
     }
 
+    let ashaDecision: {
+      shouldPrune: boolean;
+      rung: number | null;
+      threshold: number | null;
+    } | null = null;
+
+    if (
+      existing.sweepId &&
+      payload.metrics &&
+      payload.metrics.length > 0 &&
+      this.governanceService
+    ) {
+      const decision = await this.governanceService.evaluateAshaForRun({
+        spaceId: ctx.spaceId,
+        sweepId: existing.sweepId,
+        runId,
+        metrics: payload.metrics,
+      });
+      if (decision) {
+        ashaDecision = {
+          shouldPrune: decision.shouldPrune,
+          rung: decision.rung,
+          threshold: decision.threshold,
+        };
+      }
+    }
+
     return {
       metricsLogged: payload.metrics?.length ?? 0,
       logsLogged: payload.logs?.length ?? 0,
-      updatedRun: hasParams || hasSummary,
+      updatedRun: hasParams || hasSummary || hasSysMeta || hasTags,
+      ...(ashaDecision
+        ? { shouldPrune: ashaDecision.shouldPrune, pruner: ashaDecision }
+        : {}),
     };
   }
 
@@ -160,11 +205,97 @@ export class IngestionService {
       status: 'completed' | 'failed' | 'cancelled';
       summaryMetrics?: Record<string, unknown>;
       durationMs?: number;
+      exitReason?: string;
       notes?: string;
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
     return this.runService.update(ctx.spaceId, runId, payload);
+  }
+
+  async askSweepTrial(
+    rawToken: string | undefined,
+    sweepId: string,
+    payload: {
+      runName?: string;
+      device?: string;
+      gitBranch?: string;
+      gitCommit?: string;
+      tags?: readonly string[];
+    },
+  ) {
+    const ctx = await this.authenticateToken(rawToken);
+    if (!this.governanceService) {
+      throw new BadRequestException('Governance HPO service is unavailable');
+    }
+    return this.governanceService.askSweepTrial({
+      ...payload,
+      spaceId: ctx.spaceId,
+      userId: ctx.userId,
+      sweepId,
+    });
+  }
+
+  async presignArtifact(
+    rawToken: string | undefined,
+    payload: {
+      filename: string;
+      mimeType?: string;
+      sizeBytes: number;
+      sha256?: string;
+      kind: ArtifactKind;
+      name?: string;
+      version?: string;
+      format?: string;
+      stage?: ArtifactStage;
+      description?: string;
+      runId?: string;
+      role?: ArtifactRole;
+    },
+  ) {
+    const ctx = await this.authenticateToken(rawToken);
+    return presignIngestedArtifact(
+      {
+        ...ctx,
+        runService: this.runService,
+        ingestionRepo: this.ingestionRepo,
+        filesPort: this.filesPort,
+      },
+      payload,
+    );
+  }
+
+  async completeArtifact(
+    rawToken: string | undefined,
+    payload: {
+      mode: 'single' | 'multipart';
+      storageKey?: string;
+      sessionId?: string;
+      parts?: ReadonlyArray<{ partNumber: number; etag: string }>;
+      filename: string;
+      mimeType?: string;
+      sizeBytes?: number;
+      sha256?: string;
+      kind: ArtifactKind;
+      name?: string;
+      version?: string;
+      format?: string;
+      stage?: ArtifactStage;
+      description?: string;
+      runId?: string;
+      role?: ArtifactRole;
+    },
+  ) {
+    const ctx = await this.authenticateToken(rawToken);
+    return completeIngestedArtifact(
+      {
+        ...ctx,
+        runService: this.runService,
+        ingestionRepo: this.ingestionRepo,
+        filesPort: this.filesPort,
+      },
+      payload,
+    );
   }
 
   async uploadArtifact(
@@ -177,71 +308,14 @@ export class IngestionService {
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
-    if (!this.filesPort || !this.ingestionRepo) {
-      throw new BadRequestException(
-        'Binary CAS artifact storage is not configured',
-      );
-    }
-
-    const cleanRunId = input.fields.runId?.trim() || null;
-    if (cleanRunId) {
-      await this.runService.getById(ctx.spaceId, cleanRunId);
-    }
-
-    const { stem, ext } = splitNameAndExt(input.filename);
-    const kind = parseArtifactKind(input.fields.kind?.trim());
-    const name = input.fields.name?.trim() || stem || 'artifact';
-    const version = input.fields.version?.trim() || 'v1';
-    const role: ArtifactRole =
-      input.fields.role?.trim() === 'input' ? 'input' : 'output';
-    const description = input.fields.description?.trim() || null;
-    const sha256 = crypto
-      .createHash('sha256')
-      .update(input.buffer)
-      .digest('hex');
-    const fileNodeId = crypto.randomUUID();
-
-    const uploaded = await this.filesPort.uploadFile({
-      userId: ctx.userId,
-      filename: input.filename,
-      buffer: input.buffer,
-      mimeType: input.mimeType,
-      spaceId: ctx.spaceId,
-      ownerType: 'storage_file',
-      ownerId: fileNodeId,
-    });
-
-    const artifact = await this.ingestionRepo.persistUploadedArtifact({
-      spaceId: ctx.spaceId,
-      userId: ctx.userId,
-      fileNodeId,
-      blobId: uploaded.blobId,
-      filename: uploaded.filename,
-      mimeType: uploaded.mimeType,
-      sizeBytes: BigInt(uploaded.size),
-      sha256,
-      kind,
-      name,
-      version,
-      format: input.fields.format?.trim() || ext,
-      description,
-      runId: cleanRunId,
-      role,
-    });
-
-    return {
-      id: artifact.id,
-      spaceId: artifact.spaceId,
-      fileNodeId,
-      kind: artifact.kind,
-      name: artifact.name,
-      version: artifact.version,
-      format: artifact.format,
-      sizeBytes: uploaded.size,
-      sha256,
-      isDeduplicated: uploaded.isDeduplicated,
-      linkedRunId: cleanRunId,
-      role: cleanRunId ? role : null,
-    };
+    return uploadIngestedArtifactBuffer(
+      {
+        ...ctx,
+        runService: this.runService,
+        ingestionRepo: this.ingestionRepo,
+        filesPort: this.filesPort,
+      },
+      input,
+    );
   }
 }

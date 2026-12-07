@@ -1,14 +1,25 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { type ILibraryFacade, LIBRARY_FACADE } from '@/modules/library';
 import {
   ACM_DOMAIN_SPECS,
   normalizeExperimentCode,
 } from './domain/experiment.domain';
 import { ExperimentRepository } from './experiment.repository';
-import type { AcmDomain } from './types/experiments.type';
+import type { AcmDomain, ConclusionStatus } from './types/experiments.type';
 
 @Injectable()
 export class ExperimentService {
-  constructor(private readonly repo: ExperimentRepository) {}
+  constructor(
+    private readonly repo: ExperimentRepository,
+    @Optional()
+    @Inject(LIBRARY_FACADE)
+    private readonly libraryFacade?: ILibraryFacade,
+  ) {}
 
   listDomainSpecs() {
     return Object.values(ACM_DOMAIN_SPECS);
@@ -31,6 +42,8 @@ export class ExperimentService {
     name: string;
     domain?: AcmDomain;
     hypothesis?: string;
+    conclusionStatus?: ConclusionStatus;
+    conclusionSummary?: string;
     paperRefId?: string;
     protocolId?: string;
   }) {
@@ -41,6 +54,8 @@ export class ExperimentService {
       name: input.name.trim(),
       domain: input.domain ?? 'ai-ml',
       hypothesis: input.hypothesis ?? null,
+      conclusionStatus: input.conclusionStatus ?? 'open',
+      conclusionSummary: input.conclusionSummary ?? null,
       paperRefId: input.paperRefId ?? null,
       protocolId: input.protocolId ?? null,
     });
@@ -53,6 +68,8 @@ export class ExperimentService {
       name?: string;
       domain?: AcmDomain;
       hypothesis?: string | null;
+      conclusionStatus?: ConclusionStatus;
+      conclusionSummary?: string | null;
       paperRefId?: string | null;
       protocolId?: string | null;
     },
@@ -62,6 +79,12 @@ export class ExperimentService {
       ...(input.domain !== undefined ? { domain: input.domain } : {}),
       ...(input.hypothesis !== undefined
         ? { hypothesis: input.hypothesis }
+        : {}),
+      ...(input.conclusionStatus !== undefined
+        ? { conclusionStatus: input.conclusionStatus }
+        : {}),
+      ...(input.conclusionSummary !== undefined
+        ? { conclusionSummary: input.conclusionSummary }
         : {}),
       ...(input.paperRefId !== undefined
         ? { paperRefId: input.paperRefId }
@@ -73,6 +96,19 @@ export class ExperimentService {
     if (res.count === 0)
       throw new NotFoundException(`Experiment ${id} not found`);
     return this.getById(spaceId, id);
+  }
+
+  async getImpact(spaceId: string, id: string) {
+    await this.getById(spaceId, id);
+    if (typeof this.repo.getDeletionImpact !== 'function') {
+      return {
+        runCount: 0,
+        capsuleCount: 0,
+        manuscriptSyncCount: 0,
+        affectedPaths: [],
+      };
+    }
+    return this.repo.getDeletionImpact(spaceId, id);
   }
 
   async softDelete(spaceId: string, id: string) {
@@ -87,5 +123,79 @@ export class ExperimentService {
     if (res.count === 0)
       throw new NotFoundException(`Experiment ${id} not found`);
     return this.getById(spaceId, id);
+  }
+
+  async hardDelete(spaceId: string, id: string) {
+    const res = await this.repo.hardDeleteTrashed(spaceId, id);
+    if (res.count === 0) {
+      throw new NotFoundException(`Trashed experiment ${id} not found`);
+    }
+    return { deleted: true, permanent: true };
+  }
+
+  async searchLibraryPapers(userId: string, spaceId: string, query?: string) {
+    if (!this.libraryFacade) return [];
+    const projectId = spaceId !== userId ? spaceId : undefined;
+    return this.libraryFacade.searchItems(
+      userId,
+      query?.trim() ?? '',
+      projectId,
+    );
+  }
+
+  listProjectWorkItems(spaceId: string, search?: string) {
+    return this.repo.listProjectWorkItems(spaceId, search?.trim() || undefined);
+  }
+
+  listWorkItemLinks(spaceId: string, workItemId?: string, entityId?: string) {
+    return this.repo.listWorkItemLinks({
+      projectId: spaceId,
+      workItemId: workItemId?.trim() || undefined,
+      entityId: entityId?.trim() || undefined,
+    });
+  }
+
+  async linkWorkItem(
+    spaceId: string,
+    input: {
+      workItemId: string;
+      entityId: string;
+      experimentId?: string;
+      runId?: string;
+      title: string;
+    },
+  ) {
+    const workItem = await this.repo.findWorkItemInProject(
+      spaceId,
+      input.workItemId,
+    );
+    if (!workItem) {
+      throw new NotFoundException(
+        `Work item ${input.workItemId} not found in project`,
+      );
+    }
+
+    return this.repo.upsertWorkItemLink({
+      workItemId: workItem.id,
+      entityId: input.entityId,
+      title: input.title.trim(),
+      metadata: {
+        kind: input.runId ? 'run' : 'experiment',
+        experimentId: input.experimentId ?? null,
+        runId: input.runId ?? null,
+        title: input.title.trim(),
+      },
+    });
+  }
+
+  async unlinkWorkItem(spaceId: string, workItemId: string, entityId: string) {
+    const workItem = await this.repo.findWorkItemInProject(spaceId, workItemId);
+    if (!workItem) {
+      throw new NotFoundException(
+        `Work item ${workItemId} not found in project`,
+      );
+    }
+    await this.repo.deleteWorkItemLink(workItem.id, entityId);
+    return { unlinked: true };
   }
 }
