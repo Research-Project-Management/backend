@@ -15,6 +15,8 @@ import { IngestionService } from '@/modules/experiments/ingestion/ingestion.serv
 import type { RunRepository } from '@/modules/experiments/runs/run.repository';
 import { RunService } from '@/modules/experiments/runs/run.service';
 import { ExperimentsAccessService } from '@/modules/experiments/core/access.service';
+import type { ExperimentRepository } from '@/modules/experiments/core/experiment.repository';
+import { ExperimentService } from '@/modules/experiments/core/experiment.service';
 
 describe('Experiments Application Services', () => {
   describe('ExperimentsAccessService', () => {
@@ -314,6 +316,25 @@ describe('Experiments Application Services', () => {
         'experiment_artifact',
         'art-1',
       );
+    });
+  });
+
+  describe('ExperimentService (Library Paper Backlink Filter)', () => {
+    it('forwards paperRefId filter to ExperimentRepository.listBySpace', async () => {
+      const listBySpace = jest.fn().mockResolvedValue([
+        {
+          id: 'exp-1',
+          code: 'EXP-VIT',
+          name: 'ViT Scaling',
+          paperRefId: 'paper-42',
+        },
+      ]);
+      const repoMock = fromPartial<ExperimentRepository>({ listBySpace });
+      const service = new ExperimentService(repoMock);
+
+      const res = await service.list('space-1', false, 'paper-42');
+      expect(res).toHaveLength(1);
+      expect(listBySpace).toHaveBeenCalledWith('space-1', false, 'paper-42');
     });
   });
 });

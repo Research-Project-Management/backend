@@ -19,6 +19,7 @@ import {
   type ArtifactRole,
   type ArtifactStage,
 } from '../core/types/experiments.type';
+import { EvaluationEntryDto } from '../runs/evaluations.dto';
 import { LogEntryDto, MetricPointDto } from '../runs/run.dto';
 
 export class BatchIngestRunDto {
@@ -33,6 +34,12 @@ export class BatchIngestRunDto {
   @ValidateNested({ each: true })
   @Type(() => LogEntryDto)
   logs?: LogEntryDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EvaluationEntryDto)
+  evaluations?: EvaluationEntryDto[];
 
   @IsOptional()
   @IsObject()

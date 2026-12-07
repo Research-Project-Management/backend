@@ -34,13 +34,18 @@ export class ExperimentsController {
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Query('includeDeleted') includeDeleted?: string,
+    @Query('paperRefId') paperRefId?: string,
   ) {
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
       'read',
     );
-    return this.service.list(resolved, includeDeleted === 'true');
+    return this.service.list(
+      resolved,
+      includeDeleted === 'true',
+      paperRefId?.trim() || undefined,
+    );
   }
 
   @Get('library-papers')

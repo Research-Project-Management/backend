@@ -6,9 +6,13 @@ import { PrismaService } from '@/core';
 export class ExperimentRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listBySpace(spaceId: string, includeDeleted = false) {
+  listBySpace(spaceId: string, includeDeleted = false, paperRefId?: string) {
     return this.prisma.experiment.findMany({
-      where: { spaceId, ...(includeDeleted ? {} : { deletedAt: null }) },
+      where: {
+        spaceId,
+        ...(includeDeleted ? {} : { deletedAt: null }),
+        ...(paperRefId ? { paperRefId } : {}),
+      },
       include: { _count: { select: { runs: { where: { deletedAt: null } } } } },
       orderBy: { createdAt: 'desc' },
     });
@@ -121,12 +125,12 @@ export class ExperimentRepository {
     });
   }
 
-  listWorkItemLinks(params: {
+  async listWorkItemLinks(params: {
     projectId: string;
     workItemId?: string;
     entityId?: string;
   }) {
-    return this.prisma.workItemEntityLink.findMany({
+    const links = await this.prisma.workItemEntityLink.findMany({
       where: {
         entityType: 'experiment',
         workItem: { projectId: params.projectId, deletedAt: null },
@@ -146,6 +150,30 @@ export class ExperimentRepository {
       },
       orderBy: { createdAt: 'desc' },
     });
+
+    if (links.length === 0) return [];
+    const entityIds = Array.from(new Set(links.map((l) => l.entityId)));
+    const runs = await this.prisma.experimentRun.findMany({
+      where: {
+        spaceId: params.projectId,
+        id: { in: entityIds },
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        summaryMetrics: true,
+        experimentId: true,
+        experiment: { select: { code: true, name: true } },
+      },
+    });
+    const runById = new Map(runs.map((r) => [r.id, r]));
+
+    return links.map((link) => ({
+      ...link,
+      linkedRun: runById.get(link.entityId) ?? null,
+    }));
   }
 
   upsertWorkItemLink(input: {

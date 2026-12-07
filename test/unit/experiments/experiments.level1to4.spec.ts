@@ -316,6 +316,8 @@ describe('Experiments Level 1–4 Mathematical & Scientific Domain', () => {
       'neurips-repro/references.bib',
       'neurips-repro/reproduce.sh',
       'neurips-repro/requirements.lock.txt',
+      'neurips-repro/ro-crate-metadata.json',
+      'neurips-repro/verify_repro.py',
     ]);
     expect(files['neurips-repro/references.bib']).toContain('@misc{');
     expect(files['neurips-repro/references.bib']).toContain('NeurIPS');

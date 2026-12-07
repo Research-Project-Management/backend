@@ -1496,4 +1496,431 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     });
     expect(checkPurgedRes.statusCode).toBe(404);
   });
+
+  it('verifies True Level 4 concurrency HPO lock, chunked TSDB M4, JSONB query DSL, multimodal diagnostics, TOST/rliable, RO-Crate attestation, hash-chain audit log, run freeze, prose macros, and installable SDK zip', async () => {
+    // 1. Concurrent HPO /ask race test (12 parallel workers racing against maxTrials = 6)
+    const raceSweepRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-governance/sweeps`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        experimentId,
+        name: 'Parallel Multi-GPU Race Sweep',
+        method: 'bayesian',
+        objectiveKey: 'f1',
+        objectiveDirection: 'maximize',
+        maxTrials: 6,
+        searchSpace: {
+          lr: { type: 'log_uniform', min: 0.00001, max: 0.01 },
+          dropout: { type: 'uniform', min: 0.05, max: 0.4 },
+        },
+      },
+    });
+    expect(raceSweepRes.statusCode).toBe(201);
+    const raceSweepId = JSON.parse(raceSweepRes.body).data.id as string;
+
+    const parallelResponses = await Promise.all(
+      Array.from({ length: 12 }, (_, idx) =>
+        app.inject({
+          method: 'POST',
+          url: `/api/v1/experiments/ingest/sweeps/${raceSweepId}/ask`,
+          headers: { 'x-experiment-token': sdkToken },
+          payload: { runName: `race-worker-${idx + 1}` },
+        }),
+      ),
+    );
+    const granted = parallelResponses.filter((r) => r.statusCode === 201);
+    const rejected = parallelResponses.filter((r) => r.statusCode === 400);
+    expect(granted).toHaveLength(6);
+    expect(rejected).toHaveLength(6);
+    const trialNumbers = granted
+      .map((r) => JSON.parse(r.body).data.trialNumber as number)
+      .sort((a, b) => a - b);
+    expect(trialNumbers).toEqual([1, 2, 3, 4, 5, 6]);
+
+    // 2. Chunked TSDB (1,000 metric points -> 4 compressed chunks of <=256 points) + exact M4 spike preservation
+    const tsdbRunRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/experiments/ingest/runs',
+      headers: { 'x-experiment-token': sdkToken },
+      payload: {
+        experimentId,
+        name: 'ddp-chunked-tsdb-rank0',
+        distributedGroup: 'ddp-cluster-job-99',
+        worldSize: 4,
+        nodeRank: 0,
+        benchmarkName: 'imagenet1k',
+        hyperparameters: { lr: 0.0003, seed: 11 },
+      },
+    });
+    expect(tsdbRunRes.statusCode).toBe(201);
+    const tsdbRunId = JSON.parse(tsdbRunRes.body).data.id as string;
+
+    const ddpWorkerRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/experiments/ingest/runs',
+      headers: { 'x-experiment-token': sdkToken },
+      payload: {
+        experimentId,
+        name: 'ddp-chunked-tsdb-rank1',
+        distributedGroup: 'ddp-cluster-job-99',
+        worldSize: 4,
+        nodeRank: 1,
+        hyperparameters: { lr: 0.0003, seed: 11 },
+      },
+    });
+    expect(ddpWorkerRes.statusCode).toBe(201);
+
+    const thousandPoints = Array.from({ length: 1000 }, (_, step) => ({
+      key: 'train_loss',
+      step,
+      value:
+        step === 555 ? 9.875 : Number((1.5 / (1 + step * 0.01)).toFixed(5)),
+    }));
+    const pushChunkRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/experiments/ingest/runs/${tsdbRunId}/metrics`,
+      headers: { 'x-experiment-token': sdkToken },
+      payload: { points: thousandPoints },
+    });
+    expect(pushChunkRes.statusCode).toBe(201);
+
+    const storedChunks = await prisma.experimentMetricChunk.count({
+      where: { runId: tsdbRunId, key: 'train_loss' },
+    });
+    expect(storedChunks).toBe(4);
+
+    const m4DownsampledRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/${tsdbRunId}/metrics?key=train_loss&maxPoints=80`,
+      headers: { authorization: ownerAuthHeader },
+    });
+    expect(m4DownsampledRes.statusCode).toBe(200);
+    const m4Points = JSON.parse(m4DownsampledRes.body).data as Array<{
+      step: number;
+      value: number;
+    }>;
+    expect(m4Points.length).toBeLessThanOrEqual(84);
+    expect(m4Points.some((p) => p.step === 555 && p.value === 9.875)).toBe(
+      true,
+    );
+
+    const finishTsdbRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/experiments/ingest/runs/${tsdbRunId}/finish`,
+      headers: { 'x-experiment-token': sdkToken },
+      payload: {
+        status: 'completed',
+        summaryMetrics: { f1: 0.962, train_loss: 0.136 },
+      },
+    });
+    expect(finishTsdbRes.statusCode).toBe(200);
+
+    // 3. Server-side JSONB metric sort, filterExpr DSL, and collapseDdp
+    const dslQueryRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs?experimentId=${experimentId}&sortBy=${encodeURIComponent('metric:f1')}&sortDir=desc&filterExpr=${encodeURIComponent('metrics.f1 > 0.95')}&collapseDdp=true`,
+      headers: { authorization: ownerAuthHeader },
+    });
+    expect(dslQueryRes.statusCode).toBe(200);
+    const dslItems = JSON.parse(dslQueryRes.body).data.items as Array<{
+      id: string;
+      nodeRank: number | null;
+    }>;
+    expect(dslItems.some((item) => item.id === tsdbRunId)).toBe(true);
+    expect(dslItems.every((item) => (item.nodeRank ?? 0) === 0)).toBe(true);
+
+    // 4. Multimodal Diagnostics (confusion matrix, gradient histogram, eval samples + sample diff)
+    const evalPushCand = await app.inject({
+      method: 'POST',
+      url: `/api/v1/experiments/ingest/runs/${tsdbRunId}/evaluations`,
+      headers: { 'x-experiment-token': sdkToken },
+      payload: {
+        entries: [
+          {
+            kind: 'confusion_matrix',
+            key: 'val_cm',
+            step: 1000,
+            payload: {
+              labels: ['neg', 'pos'],
+              matrix: [
+                [48, 2],
+                [3, 47],
+              ],
+            },
+          },
+          {
+            kind: 'histogram',
+            key: 'grad/encoder.layer.0',
+            step: 1000,
+            payload: {
+              binEdges: [-0.02, -0.01, 0, 0.01, 0.02],
+              counts: [10, 45, 50, 12],
+              gradNorm: 0.42,
+            },
+          },
+          {
+            kind: 'eval_samples',
+            key: 'val_predictions',
+            step: 1000,
+            payload: {
+              samples: [
+                {
+                  sampleId: 's-1',
+                  input: ' कठिन वाक्य ',
+                  target: 'positive',
+                  prediction: 'positive',
+                  correct: true,
+                  slice: 'low_resource',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(evalPushCand.statusCode).toBe(201);
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/experiments/ingest/runs/${sdkRunId}/evaluations`,
+      headers: { 'x-experiment-token': sdkToken },
+      payload: {
+        entries: [
+          {
+            kind: 'eval_samples',
+            key: 'val_predictions',
+            step: 100,
+            payload: {
+              samples: [
+                {
+                  sampleId: 's-1',
+                  input: ' कठिन वाक्य ',
+                  target: 'positive',
+                  prediction: 'negative',
+                  correct: false,
+                  slice: 'low_resource',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+
+    const listEvalsRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/${tsdbRunId}/evaluations`,
+      headers: { authorization: ownerAuthHeader },
+    });
+    expect(listEvalsRes.statusCode).toBe(200);
+    expect(JSON.parse(listEvalsRes.body).data.items).toHaveLength(3);
+
+    const diffSamplesRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/compare-samples`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        baselineRunId: sdkRunId,
+        candidateRunId: tsdbRunId,
+        slice: 'low_resource',
+      },
+    });
+    expect(diffSamplesRes.statusCode).toBe(201);
+    const diffSamplesData = JSON.parse(diffSamplesRes.body).data;
+    expect(diffSamplesData.improvements).toBe(1);
+    expect(diffSamplesData.entries).toHaveLength(1);
+
+    // 5. Advanced Statistics: TOST Equivalence + Statistical Power + NeurIPS rliable IQM
+    const rliableRunIds: string[] = [];
+    for (const bench of ['cifar100', 'imagenet1k']) {
+      for (const [algo, baseAcc, isBase] of [
+        ['vit-baseline', 0.82, true],
+        ['vit-proposed', 0.89, false],
+      ] as const) {
+        for (const seed of [1, 2, 3]) {
+          const r = await app.inject({
+            method: 'POST',
+            url: `/api/v1/spaces/${projectSpaceId}/experiment-runs`,
+            headers: { authorization: ownerAuthHeader },
+            payload: {
+              experimentId,
+              name: `${algo}-seed-${seed}`,
+              status: 'completed',
+              isBaseline: isBase && seed === 1 && bench === 'cifar100',
+              benchmarkName: bench,
+              hyperparameters: { algo, seed },
+              summaryMetrics: { f1: baseAcc + seed * 0.004 },
+            },
+          });
+          expect(r.statusCode).toBe(201);
+          rliableRunIds.push(JSON.parse(r.body).data.id as string);
+        }
+      }
+    }
+
+    const powerTostRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/power-tost`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        runIds: rliableRunIds,
+        metricKey: 'f1',
+        relativeMarginPct: 2,
+        targetPower: 0.8,
+      },
+    });
+    expect(powerTostRes.statusCode).toBe(201);
+    const powerTostData = JSON.parse(powerTostRes.body).data;
+    expect(Array.isArray(powerTostData.comparisons)).toBe(true);
+    expect(powerTostData.comparisons.length).toBeGreaterThanOrEqual(1);
+
+    const rliableRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/rliable`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        runIds: rliableRunIds,
+        metricKey: 'f1',
+        direction: 'maximize',
+      },
+    });
+    expect(rliableRes.statusCode).toBe(201);
+    const rliableData = JSON.parse(rliableRes.body).data;
+    expect(rliableData.benchmarks).toEqual(['cifar100', 'imagenet1k']);
+    expect(rliableData.methods.length).toBeGreaterThanOrEqual(2);
+
+    // 6. RO-Crate 1.1 Capsule + Cryptographic Attestation + Camera-Ready Run Freeze + Merkle Hash-Chain Audit Log
+    const l4CapsuleRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-governance/capsules`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        runId: tsdbRunId,
+        name: 'NeurIPS RO-Crate Camera-Ready Capsule',
+        freezeSourceRun: true,
+      },
+    });
+    expect(l4CapsuleRes.statusCode).toBe(201);
+    const l4CapsuleId = JSON.parse(l4CapsuleRes.body).data.id as string;
+
+    const roBundleRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-governance/capsules/${l4CapsuleId}/bundle`,
+      headers: { authorization: ownerAuthHeader },
+    });
+    expect(roBundleRes.statusCode).toBe(200);
+    const roFiles = JSON.parse(roBundleRes.body).data.files as Record<
+      string,
+      string
+    >;
+    expect(roFiles['ro-crate-metadata.json']).toContain(
+      'https://w3id.org/ro/crate/1.1/context',
+    );
+    expect(roFiles['verify_repro.py']).toContain('/attest');
+
+    const attestRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-governance/capsules/${l4CapsuleId}/attest`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        observedMetrics: { f1: 0.961, train_loss: 0.137 },
+        checksumsPassed: true,
+        tolerance: 0.01,
+        verifierHost: 'dgx-h100-verifier-01',
+      },
+    });
+    expect(attestRes.statusCode).toBe(201);
+    const attestedData = JSON.parse(attestRes.body).data;
+    expect(attestedData.status).toBe('verified');
+    expect(attestedData.attestationHash).toHaveLength(64);
+
+    const mutateFrozenRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/${tsdbRunId}/metrics`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        points: [{ key: 'train_loss', step: 1001, value: 0.1 }],
+      },
+    });
+    expect(mutateFrozenRes.statusCode).toBe(400);
+
+    const auditLogsRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-governance/audit-logs`,
+      headers: { authorization: ownerAuthHeader },
+    });
+    expect(auditLogsRes.statusCode).toBe(200);
+    const auditBody = JSON.parse(auditLogsRes.body).data;
+    expect(auditBody.chainValid).toBe(true);
+    expect(auditBody.items.length).toBeGreaterThanOrEqual(2);
+
+    // 7. Living Manuscript Inline LaTeX Prose Macros + 1-click Sync All Page Artifacts
+    const syncMacrosRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/sync-macros-to-page`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        pageId,
+        runIds: rliableRunIds,
+        metricKeys: ['f1'],
+        targetFilePath: 'tables/experiments_macros.tex',
+      },
+    });
+    expect(syncMacrosRes.statusCode).toBe(201);
+    expect(JSON.parse(syncMacrosRes.body).data.latex).toContain(
+      '\\providecommand{\\exp',
+    );
+
+    const syncAllRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/sync-all-page-artifacts`,
+      headers: { authorization: ownerAuthHeader },
+      payload: { pageId },
+    });
+    expect(syncAllRes.statusCode).toBe(201);
+
+    // 8. Downloadable PEP 621 Python Package Zip + Two-way WorkItem -> LinkedRun hydration
+    const sdkPkgRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/experiments/ingest/sdk/flux-exp-pkg.zip',
+    });
+    expect(sdkPkgRes.statusCode).toBe(200);
+    expect(sdkPkgRes.headers['content-type']).toContain('application/zip');
+    const unzippedPkg = unzipSync(new Uint8Array(sdkPkgRes.rawPayload));
+    expect(strFromU8(unzippedPkg['flux-exp/pyproject.toml'])).toContain(
+      'name = "flux-exp"',
+    );
+    expect(strFromU8(unzippedPkg['flux-exp/flux_exp/__init__.pyi'])).toContain(
+      'class FluxRun',
+    );
+    expect(strFromU8(unzippedPkg['flux-exp/flux_exp/cli.py'])).toContain(
+      'spool',
+    );
+
+    const twoWayLinkCreate = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiments/work-item-links`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        workItemId,
+        entityId: tsdbRunId,
+        title: 'ddp-chunked-tsdb-rank0',
+      },
+    });
+    expect(twoWayLinkCreate.statusCode).toBe(201);
+
+    const workItemLinksRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/spaces/${projectSpaceId}/experiments/work-item-links?workItemId=${workItemId}`,
+      headers: { authorization: ownerAuthHeader },
+    });
+    expect(workItemLinksRes.statusCode).toBe(200);
+    const hydratedLinks = JSON.parse(workItemLinksRes.body).data as Array<{
+      workItemId: string;
+      linkedRun?: { id: string; name: string } | null;
+    }>;
+    expect(hydratedLinks).toHaveLength(1);
+    expect(hydratedLinks[0].linkedRun?.id).toBe(tsdbRunId);
+  });
 });

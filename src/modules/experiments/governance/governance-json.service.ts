@@ -20,6 +20,32 @@ export function isJsonRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export function serializeAttestationReport(report: {
+  status: 'verified' | 'failed';
+  attestationHash: string;
+  checksumsPassed: boolean;
+  metricsPassed: boolean;
+  maxRelativeDrift: number;
+  comparedKeys: readonly string[];
+  missingKeys: readonly string[];
+  relativeDrifts: Readonly<Record<string, number>>;
+  verifierHost: string | null;
+  verifiedAt: string;
+}): Prisma.InputJsonObject {
+  return {
+    status: report.status,
+    attestationHash: report.attestationHash,
+    checksumsPassed: report.checksumsPassed,
+    metricsPassed: report.metricsPassed,
+    maxRelativeDrift: report.maxRelativeDrift,
+    comparedKeys: [...report.comparedKeys],
+    missingKeys: [...report.missingKeys],
+    relativeDrifts: { ...report.relativeDrifts },
+    verifierHost: report.verifierHost,
+    verifiedAt: report.verifiedAt,
+  };
+}
+
 export function serializeProtocolSteps(
   steps: readonly ProtocolStep[],
 ): Prisma.InputJsonValue {

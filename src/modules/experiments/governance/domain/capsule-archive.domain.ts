@@ -5,6 +5,10 @@
 
 import { Cite } from '@citation-js/core';
 import '@citation-js/plugin-bibtex';
+import {
+  buildCapsuleVerifierScript,
+  buildRoCrateMetadataJson,
+} from './rocrate-attestation.domain';
 
 export type AcmBadgeId = 'artifacts_functional' | 'artifacts_reusable';
 
@@ -181,10 +185,16 @@ export function buildCapsuleArchiveFileMap(
   };
   const bibtexText = `${String(new Cite([cslRecord]).format('bibtex')).trim()}\n`;
 
+  const verifierPy = buildCapsuleVerifierScript({
+    capsuleName,
+    filenameSlug,
+  });
+
   const files: Record<string, string> = {
     [`${filenameSlug}/capsule.json`]: `${JSON.stringify(manifest, null, 2)}\n`,
     [`${filenameSlug}/README.md`]: input.readmeMarkdown,
     [`${filenameSlug}/reproduce.sh`]: reproduceScript,
+    [`${filenameSlug}/verify_repro.py`]: verifierPy,
     [`${filenameSlug}/CITATION.cff`]: citationCff,
     [`${filenameSlug}/references.bib`]: bibtexText,
   };
@@ -199,6 +209,18 @@ export function buildCapsuleArchiveFileMap(
     files[`${filenameSlug}/requirements.lock.txt`] =
       `${input.envLockText.trimEnd()}\n`;
   }
+
+  files[`${filenameSlug}/ro-crate-metadata.json`] = buildRoCrateMetadataJson({
+    capsuleName,
+    filenameSlug,
+    generatedAt: manifest.generatedAt,
+    runName: manifest.run.name,
+    gitCommit,
+    baseImage,
+    reproCommand: command,
+    filePaths: Object.keys(files),
+    artifacts: manifest.artifacts,
+  });
 
   return files;
 }

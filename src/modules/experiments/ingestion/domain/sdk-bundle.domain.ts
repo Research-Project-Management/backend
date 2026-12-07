@@ -1,5 +1,5 @@
 // ============================================================================
-// Pure Domain: Zero-Dependency Offline-Resilient Client SDK Bundles
+// Pure Domain: Zero-Dependency Offline-Resilient Client SDK Bundles (DDP Safe)
 // Served at GET /api/v1/experiments/ingest/sdk/flux_exp.py & flux_exp.ts
 // ============================================================================
 
@@ -7,6 +7,7 @@ import {
   buildTypeScriptFluxSdkSource,
   PYTHON_ECOSYSTEM_INTEGRATIONS_SOURCE,
 } from './sdk-integrations.domain';
+import { PYTHON_SPOOL_AND_TRANSPORT_SOURCE } from './sdk-python-core.domain';
 
 export { buildTypeScriptFluxSdkSource };
 
@@ -16,16 +17,18 @@ export function buildPythonFluxSdkSource(
   return `"""Flux Experiments Zero-Dependency Resilient Python SDK (flux_exp.py).
 
 Features:
-- Offline-first JSONL write-ahead spool (.flux_spool/<run_id>.jsonl) with exponential backoff
+- Multi-GPU DDP Rank-0 guard & cross-process atomic file-locked JSONL offline spool
 - Automatic git commit, branch, uncommitted git diff, pip freeze & GPU hardware provenance
 - Background heartbeat & exception hook so crashed runs never hang in 'running'
-- Streaming 8MB-chunked SHA-256 pre-flight CAS deduplication & S3 multipart upload
-- Language-agnostic Ask-and-Tell HPO (TPE sampler + ASHA early-stopping pruner)
+- 3-worker parallel S3 multipart upload with per-part exponential backoff & SHA-256 CAS dedup
+- Multimodal diagnostics logging (confusion matrices, PR/ROC curves, histograms, eval samples)
+- Language-agnostic Ask-and-Tell HPO (Constant-Liar TPE/MOTPE sampler + ASHA pruner)
 """
 
 from __future__ import annotations
 
 import atexit
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -38,146 +41,17 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 DEFAULT_FLUX_URL = os.environ.get("FLUX_API_URL", "${defaultApiBaseUrl}")
 CHUNK_SIZE = 8 * 1024 * 1024
-
-
-def _run_cmd(cmd: list[str], timeout: float = 3.0) -> str | None:
-    try:
-        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=timeout)
-        return out.decode("utf-8", errors="replace").strip()
-    except Exception:
-        return None
-
-
-def capture_provenance(capture_diff: bool = True, capture_env: bool = True) -> dict[str, Any]:
-    git_commit = _run_cmd(["git", "rev-parse", "HEAD"])
-    git_branch = _run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"])
-    git_diff = _run_cmd(["git", "diff", "HEAD"], timeout=4.0) if capture_diff else None
-    if git_diff and len(git_diff) > 262_144:
-        git_diff = git_diff[:262_144] + "\\n... [truncated]"
-    env_lock = (
-        _run_cmd([sys.executable, "-m", "pip", "freeze"], timeout=6.0) if capture_env else None
-    )
-    if env_lock and len(env_lock) > 262_144:
-        env_lock = env_lock[:262_144]
-
-    gpu_info = _run_cmd(
-        ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"], timeout=2.5
-    )
-    device = gpu_info.splitlines()[0].strip() if gpu_info else platform.processor() or platform.machine()
-    return {
-        "device": device[:128] if device else None,
-        "gitBranch": git_branch[:128] if git_branch else None,
-        "gitCommit": git_commit[:64] if git_commit else None,
-        "gitDiffPatch": git_diff or None,
-        "envLockText": env_lock or None,
-        "cliCommand": " ".join(sys.argv),
-        "systemMetadata": {
-            "python": platform.python_version(),
-            "platform": platform.platform(),
-            "cpuCount": os.cpu_count() or 1,
-            "gpuRaw": gpu_info,
-        },
-    }
-
-
-def compute_file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        while True:
-            block = fh.read(CHUNK_SIZE)
-            if not block:
-                break
-            digest.update(block)
-    return digest.hexdigest()
-
-
-class JsonlOfflineSpool:
-    """Crash-safe local JSONL write-ahead log for metrics and console logs."""
-
-    def __init__(self, spool_path: Path) -> None:
-        self.path = spool_path
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-
-    def append(self, record: dict[str, Any]) -> None:
-        line = json.dumps(record, separators=(",", ":")) + "\\n"
-        with self._lock:
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(line)
-
-    def read_pending(self, max_records: int = 250) -> tuple[list[dict[str, Any]], int]:
-        with self._lock:
-            if not self.path.exists():
-                return [], 0
-            lines = self.path.read_text(encoding="utf-8").splitlines()
-        batch_lines = lines[:max_records]
-        parsed: list[dict[str, Any]] = []
-        for raw in batch_lines:
-            if not raw.strip():
-                continue
-            try:
-                parsed.append(json.loads(raw))
-            except json.JSONDecodeError:
-                continue
-        return parsed, len(batch_lines)
-
-    def ack(self, consumed_lines: int) -> None:
-        if consumed_lines <= 0:
-            return
-        with self._lock:
-            if not self.path.exists():
-                return
-            lines = self.path.read_text(encoding="utf-8").splitlines()
-            remaining = lines[consumed_lines:]
-            if not remaining:
-                self.path.unlink(missing_ok=True)
-            else:
-                self.path.write_text("\\n".join(remaining) + "\\n", encoding="utf-8")
-
-
-class FluxHttpTransport:
-    def __init__(self, base_url: str, token: str, timeout: float = 15.0) -> None:
-        self.ingest_url = base_url.rstrip("/") + "/api/v1/experiments/ingest"
-        self.token = token
-        self.timeout = timeout
-
-    def request_json(
-        self, method: str, path: str, payload: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        url = f"{self.ingest_url}{path}"
-        body = json.dumps(payload).encode("utf-8") if payload is not None else b"{}"
-        req = urllib.request.Request(
-            url,
-            data=body if method != "GET" else None,
-            method=method,
-            headers={
-                "Content-Type": "application/json",
-                "x-experiment-token": self.token,
-            },
-        )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-        if isinstance(raw, dict) and isinstance(raw.get("data"), dict):
-            return raw["data"]
-        return raw if isinstance(raw, dict) else {}
-
-    def put_raw_bytes(self, url: str, data: bytes, mime_type: str) -> str:
-        req = urllib.request.Request(
-            url,
-            data=data,
-            method="PUT",
-            headers={"Content-Type": mime_type, "Content-Length": str(len(data))},
-        )
-        with urllib.request.urlopen(req, timeout=max(60.0, self.timeout)) as resp:
-            return (resp.headers.get("ETag") or "").strip('"')
-
+${PYTHON_SPOOL_AND_TRANSPORT_SOURCE}
 
 class FluxRun:
+    is_noop: bool = False
+
     def __init__(
         self,
         transport: FluxHttpTransport,
@@ -208,11 +82,82 @@ class FluxRun:
             pts.append({"key": str(k), "step": int(step), "value": fv})
             self.summary_metrics[str(k)] = fv
         if pts:
-            self._spool.append({"kind": "metrics", "items": pts})
+            self._spool.append({"runId": self.id, "kind": "metrics", "items": pts})
         return self.should_prune
 
     def log_text(self, message: str, level: str = "info") -> None:
-        self._spool.append({"kind": "logs", "items": [{"level": level, "message": str(message)}]})
+        self._spool.append(
+            {"runId": self.id, "kind": "logs", "items": [{"level": level, "message": str(message)}]}
+        )
+
+    def log_confusion_matrix(
+        self, key: str, labels: list[str], matrix: list[list[float]], step: int = 0
+    ) -> None:
+        self._spool.append(
+            {
+                "runId": self.id,
+                "kind": "evaluations",
+                "items": [
+                    {
+                        "kind": "confusion_matrix",
+                        "key": key,
+                        "step": int(step),
+                        "payload": {"labels": labels, "matrix": matrix},
+                    }
+                ],
+            }
+        )
+
+    def log_curve(
+        self, key: str, points: list[dict[str, float]], kind: str = "pr_curve", step: int = 0
+    ) -> None:
+        self._spool.append(
+            {
+                "runId": self.id,
+                "kind": "evaluations",
+                "items": [{"kind": kind, "key": key, "step": int(step), "payload": {"points": points}}],
+            }
+        )
+
+    def log_histogram(
+        self,
+        key: str,
+        bin_edges: list[float],
+        counts: list[int],
+        step: int = 0,
+        mean: float | None = None,
+        std: float | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {"binEdges": bin_edges, "counts": counts}
+        if mean is not None:
+            payload["mean"] = float(mean)
+        if std is not None:
+            payload["std"] = float(std)
+        self._spool.append(
+            {
+                "runId": self.id,
+                "kind": "evaluations",
+                "items": [{"kind": "histogram", "key": key, "step": int(step), "payload": payload}],
+            }
+        )
+
+    def log_eval_samples(
+        self, key: str, rows: list[dict[str, Any]], step: int = 0, slice_name: str | None = None
+    ) -> None:
+        self._spool.append(
+            {
+                "runId": self.id,
+                "kind": "evaluations",
+                "items": [
+                    {
+                        "kind": "eval_samples",
+                        "key": key,
+                        "step": int(step),
+                        "payload": {"slice": slice_name, "rows": rows},
+                    }
+                ],
+            }
+        )
 
     def flush(self, max_retries: int = 4) -> dict[str, Any] | None:
         last_resp: dict[str, Any] | None = None
@@ -222,11 +167,14 @@ class FluxRun:
                 break
             metrics: list[dict[str, Any]] = []
             logs: list[dict[str, Any]] = []
+            evaluations: list[dict[str, Any]] = []
             for rec in records:
                 if rec.get("kind") == "metrics":
                     metrics.extend(rec.get("items") or [])
                 elif rec.get("kind") == "logs":
                     logs.extend(rec.get("items") or [])
+                elif rec.get("kind") == "evaluations":
+                    evaluations.extend(rec.get("items") or [])
 
             attempt = 0
             sent = False
@@ -235,7 +183,7 @@ class FluxRun:
                     last_resp = self.transport.request_json(
                         "POST",
                         f"/runs/{self.id}/batch",
-                        {"metrics": metrics, "logs": logs},
+                        {"metrics": metrics, "logs": logs, "evaluations": evaluations},
                     )
                     if last_resp.get("shouldPrune") is True:
                         self.should_prune = True
@@ -261,59 +209,53 @@ class FluxRun:
         version: str = "v1",
         role: str = "output",
         mime_type: str = "application/octet-stream",
+        concurrency: int = 3,
     ) -> dict[str, Any]:
         p = Path(file_path)
         size_bytes = p.stat().st_size
         sha256 = compute_file_sha256(p)
-        presign = self.transport.request_json(
-            "POST",
-            "/artifacts/presign",
-            {
-                "filename": p.name,
-                "mimeType": mime_type,
-                "sizeBytes": size_bytes,
-                "sha256": sha256,
-                "kind": kind,
-                "name": name or p.stem,
-                "version": version,
-                "runId": self.id,
-                "role": role,
-            },
-        )
+        base_meta = {
+            "filename": p.name,
+            "mimeType": mime_type,
+            "sizeBytes": size_bytes,
+            "sha256": sha256,
+            "kind": kind,
+            "name": name or p.stem,
+            "version": version,
+            "runId": self.id,
+            "role": role,
+        }
+        presign = self.transport.request_json("POST", "/artifacts/presign", base_meta)
         if presign.get("deduplicated") and presign.get("mode") == "instant_cas":
             return presign
 
         mode = presign.get("mode")
         if mode == "single" and presign.get("uploadUrl"):
-            self.transport.put_raw_bytes(presign["uploadUrl"], p.read_bytes(), mime_type)
+            self.transport.put_raw_bytes_with_retry(presign["uploadUrl"], p.read_bytes(), mime_type)
             return self.transport.request_json(
                 "POST",
                 "/artifacts/complete",
-                {
-                    "mode": "single",
-                    "storageKey": presign["storageKey"],
-                    "filename": p.name,
-                    "mimeType": mime_type,
-                    "sizeBytes": size_bytes,
-                    "sha256": sha256,
-                    "kind": kind,
-                    "name": name or p.stem,
-                    "version": version,
-                    "runId": self.id,
-                    "role": role,
-                },
+                {"mode": "single", "storageKey": presign["storageKey"], **base_meta},
             )
 
         if mode == "multipart":
             part_size = int(presign["partSize"])
-            completed_parts: list[dict[str, Any]] = []
-            with p.open("rb") as fh:
-                for part_info in presign.get("parts") or []:
-                    p_num = int(part_info["partNumber"])
+            parts_spec = list(presign.get("parts") or [])
+
+            def _upload_one(part_info: dict[str, Any]) -> dict[str, Any]:
+                p_num = int(part_info["partNumber"])
+                with p.open("rb") as fh:
                     fh.seek((p_num - 1) * part_size)
                     chunk = fh.read(part_size)
-                    etag = self.transport.put_raw_bytes(part_info["uploadUrl"], chunk, mime_type)
-                    completed_parts.append({"partNumber": p_num, "etag": etag})
+                etag = self.transport.put_raw_bytes_with_retry(
+                    part_info["uploadUrl"], chunk, mime_type
+                )
+                return {"partNumber": p_num, "etag": etag}
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+                completed_parts = sorted(
+                    pool.map(_upload_one, parts_spec), key=lambda item: item["partNumber"]
+                )
             return self.transport.request_json(
                 "POST",
                 "/artifacts/complete",
@@ -321,15 +263,7 @@ class FluxRun:
                     "mode": "multipart",
                     "sessionId": presign["sessionId"],
                     "parts": completed_parts,
-                    "filename": p.name,
-                    "mimeType": mime_type,
-                    "sizeBytes": size_bytes,
-                    "sha256": sha256,
-                    "kind": kind,
-                    "name": name or p.stem,
-                    "version": version,
-                    "runId": self.id,
-                    "role": role,
+                    **base_meta,
                 },
             )
         return presign
@@ -379,10 +313,56 @@ class FluxRun:
             self.log_text(tb_text, level="error")
             self.finish(status="failed", exit_reason=exc_type.__name__[:64])
             return False
-        if self.should_prune:
-            self.finish(status="cancelled", exit_reason="pruned_asha")
-        else:
-            self.finish(status="completed")
+        self.finish(
+            status="cancelled" if self.should_prune else "completed",
+            exit_reason="pruned_asha" if self.should_prune else None,
+        )
+        return False
+
+
+class NoOpWorkerFluxRun:
+    """Safe no-op proxy returned on non-zero DDP ranks when rank_zero_only=True."""
+
+    is_noop: bool = True
+
+    def __init__(self, name: str = "ddp-worker") -> None:
+        self.id = "ddp-worker-noop"
+        self.name = name
+        self.hyperparameters: dict[str, Any] = {}
+        self.should_prune = False
+        self.summary_metrics: dict[str, float] = {}
+
+    def log(self, metrics: dict[str, float], step: int) -> bool:
+        return False
+
+    def log_text(self, message: str, level: str = "info") -> None:
+        return None
+
+    def log_confusion_matrix(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    def log_curve(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    def log_histogram(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    def log_eval_samples(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    def flush(self, max_retries: int = 4) -> None:
+        return None
+
+    def log_artifact(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"skipped": True, "reason": "non_zero_ddp_rank"}
+
+    def finish(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def __enter__(self) -> NoOpWorkerFluxRun:
+        return self
+
+    def __exit__(self, *args: Any) -> bool:
         return False
 
 
@@ -394,18 +374,30 @@ def init(
     base_url: str | None = None,
     hyperparameters: dict[str, Any] | None = None,
     tags: list[str] | None = None,
+    benchmark_name: str | None = None,
+    distributed_group: str | None = None,
+    rank_zero_only: bool = True,
     spool_dir: str | os.PathLike[str] = ".flux_spool",
     auto_provenance: bool = True,
     flush_interval: float = 1.5,
-) -> FluxRun:
+) -> FluxRun | NoOpWorkerFluxRun:
+    rank, world, auto_group = _detect_ddp_env()
+    if rank > 0 and rank_zero_only:
+        return NoOpWorkerFluxRun(name=f"{name}-rank-{rank}")
+
     resolved_token = token or os.environ["FLUX_EXPERIMENT_TOKEN"]
     transport = FluxHttpTransport(base_url or DEFAULT_FLUX_URL, resolved_token)
     prov = capture_provenance() if auto_provenance else {}
+    ddp_group = distributed_group or auto_group
     payload: dict[str, Any] = {
         "experimentId": experiment_id,
-        "name": name,
+        "name": name if rank == 0 else f"{name} [rank {rank}]",
         "hyperparameters": hyperparameters or {},
         "tags": tags or [],
+        **({"distributedGroup": ddp_group} if ddp_group else {}),
+        **({"worldSize": world} if world > 1 else {}),
+        **({"nodeRank": rank} if world > 1 else {}),
+        **({"benchmarkName": benchmark_name} if benchmark_name else {}),
         **{k: v for k, v in prov.items() if v is not None},
     }
     created = transport.request_json("POST", "/runs", payload)

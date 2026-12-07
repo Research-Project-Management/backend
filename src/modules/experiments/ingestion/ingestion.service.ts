@@ -17,11 +17,14 @@ import {
 } from '../core/types/experiments.type';
 import { GovernanceRepository } from '../governance/governance.repository';
 import { GovernanceService } from '../governance/governance.service';
+import type { EvaluationKind } from '../runs/domain/evaluations.domain';
+import { EvaluationsService } from '../runs/evaluations.service';
 import { type CreateRunInput, RunService } from '../runs/run.service';
 import {
   buildPythonFluxSdkSource,
   buildTypeScriptFluxSdkSource,
 } from './domain/sdk-bundle.domain';
+import { buildInstallablePythonSdkZipBuffer } from './domain/sdk-package.domain';
 import {
   completeIngestedArtifact,
   presignIngestedArtifact,
@@ -41,10 +44,19 @@ export class IngestionService {
     private readonly filesPort?: IFilesPort,
     @Optional()
     private readonly governanceService?: GovernanceService,
+    @Optional()
+    private readonly evaluationsService?: EvaluationsService,
   ) {}
 
   getSdkBundle(filename: string, baseUrl: string) {
     const clean = filename.trim().toLowerCase();
+    if (clean.endsWith('.zip')) {
+      return {
+        filename: 'flux-exp-pkg.zip',
+        contentType: 'application/zip',
+        source: buildInstallablePythonSdkZipBuffer(baseUrl),
+      };
+    }
     if (clean === 'flux_exp.ts' || clean.endsWith('.ts')) {
       return {
         filename: 'flux_exp.ts',
@@ -110,12 +122,39 @@ export class IngestionService {
     return this.runService.appendLogs(ctx.spaceId, runId, entries);
   }
 
+  async pushEvaluations(
+    rawToken: string | undefined,
+    runId: string,
+    entries: ReadonlyArray<{
+      kind: EvaluationKind;
+      key: string;
+      step?: number;
+      payload: Record<string, unknown>;
+    }>,
+  ) {
+    const ctx = await this.authenticateToken(rawToken);
+    if (!this.evaluationsService) {
+      return { count: 0 };
+    }
+    return this.evaluationsService.appendEvaluations(
+      ctx.spaceId,
+      runId,
+      entries,
+    );
+  }
+
   async pushBatch(
     rawToken: string | undefined,
     runId: string,
     payload: {
       metrics?: ReadonlyArray<{ key: string; step: number; value: number }>;
       logs?: ReadonlyArray<{ level?: string; message: string }>;
+      evaluations?: ReadonlyArray<{
+        kind: EvaluationKind;
+        key: string;
+        step?: number;
+        payload: Record<string, unknown>;
+      }>;
       hyperparameters?: Record<string, unknown>;
       summaryMetrics?: Record<string, unknown>;
       systemMetadata?: Record<string, unknown>;
@@ -159,6 +198,18 @@ export class IngestionService {
 
     if (payload.logs && payload.logs.length > 0) {
       await this.runService.appendLogs(ctx.spaceId, runId, payload.logs);
+    }
+
+    if (
+      payload.evaluations &&
+      payload.evaluations.length > 0 &&
+      this.evaluationsService
+    ) {
+      await this.evaluationsService.appendEvaluations(
+        ctx.spaceId,
+        runId,
+        payload.evaluations,
+      );
     }
 
     let ashaDecision: {
@@ -233,6 +284,28 @@ export class IngestionService {
       spaceId: ctx.spaceId,
       userId: ctx.userId,
       sweepId,
+    });
+  }
+
+  async attestCapsule(
+    rawToken: string | undefined,
+    capsuleId: string,
+    payload: {
+      observedMetrics: Record<string, unknown>;
+      checksumsPassed?: boolean;
+      tolerance?: number;
+      verifierHost?: string;
+    },
+  ) {
+    const ctx = await this.authenticateToken(rawToken);
+    if (!this.governanceService) {
+      throw new BadRequestException('Governance service is unavailable');
+    }
+    return this.governanceService.attestCapsule({
+      ...payload,
+      spaceId: ctx.spaceId,
+      userId: ctx.userId,
+      capsuleId,
     });
   }
 

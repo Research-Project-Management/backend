@@ -1,0 +1,362 @@
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { RealtimeFacade } from '@/modules/realtime/realtime.facade';
+import { parseMetricMap, parseParamMap } from '../core/types/experiments.type';
+import {
+  computeCalibrationEce,
+  computeTrapezoidalAuc,
+  type ConfusionMatrixPayload,
+  type DiagnosticCurvePayload,
+  diagnoseHistogramHealth,
+  diffEvaluationSamples,
+  type EvalSampleRow,
+  type EvaluationKind,
+  type HistogramPayload,
+  summarizeConfusionMatrix,
+} from './domain/evaluations.domain';
+import {
+  computeTostEquivalence,
+  estimateRequiredSeedsPower,
+} from './domain/statistics-power-tost.domain';
+import { computeRliableMultiBenchmarkReport } from './domain/statistics-rliable.domain';
+import { EvaluationsRepository } from './evaluations.repository';
+import { RunRepository } from './run.repository';
+import { RunService } from './run.service';
+
+function enrichEvaluationPayload(
+  kind: string,
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  if (kind === 'confusion_matrix') {
+    const labels = Array.isArray(payload.labels)
+      ? payload.labels.map(String)
+      : [];
+    const matrix = Array.isArray(payload.matrix)
+      ? payload.matrix.map((row) =>
+          Array.isArray(row) ? row.map((v) => Number(v) || 0) : [],
+        )
+      : [];
+    const cmPayload: ConfusionMatrixPayload = {
+      labels,
+      matrix,
+      normalized: Boolean(payload.normalized),
+    };
+    return {
+      ...payload,
+      summary: summarizeConfusionMatrix(cmPayload),
+    };
+  }
+
+  if (kind === 'pr_curve' || kind === 'roc_curve' || kind === 'calibration') {
+    const pts = Array.isArray(payload.points)
+      ? payload.points
+          .filter((p): p is Record<string, unknown> =>
+            Boolean(p && typeof p === 'object'),
+          )
+          .map((p) => ({
+            x: Number(p.x) || 0,
+            y: Number(p.y) || 0,
+            ...(typeof p.threshold === 'number'
+              ? { threshold: p.threshold }
+              : {}),
+            ...(typeof p.count === 'number' ? { count: p.count } : {}),
+          }))
+      : [];
+    const curve: DiagnosticCurvePayload = { points: pts };
+    return {
+      ...payload,
+      points: pts,
+      auc:
+        typeof payload.auc === 'number'
+          ? payload.auc
+          : kind !== 'calibration'
+            ? computeTrapezoidalAuc(curve.points)
+            : undefined,
+      ece:
+        typeof payload.ece === 'number'
+          ? payload.ece
+          : kind === 'calibration'
+            ? computeCalibrationEce(curve.points)
+            : undefined,
+    };
+  }
+
+  if (kind === 'histogram') {
+    const hist: HistogramPayload = {
+      binEdges: Array.isArray(payload.binEdges)
+        ? payload.binEdges.map(Number)
+        : [],
+      counts: Array.isArray(payload.counts) ? payload.counts.map(Number) : [],
+      mean: typeof payload.mean === 'number' ? payload.mean : undefined,
+      std: typeof payload.std === 'number' ? payload.std : undefined,
+      min: typeof payload.min === 'number' ? payload.min : undefined,
+      max: typeof payload.max === 'number' ? payload.max : undefined,
+    };
+    return {
+      ...payload,
+      gradientHealth: diagnoseHistogramHealth(hist),
+    };
+  }
+
+  return payload;
+}
+
+function extractSampleRows(raw: unknown): EvalSampleRow[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const obj = raw as Record<string, unknown>;
+  const list = Array.isArray(obj.rows)
+    ? obj.rows
+    : Array.isArray(obj.samples)
+      ? obj.samples
+      : [];
+  return list
+    .filter((item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === 'object'),
+    )
+    .map((r, idx) => ({
+      sampleId: String(r.sampleId ?? `sample_${idx + 1}`),
+      input: String(r.input ?? ''),
+      target: String(r.target ?? ''),
+      prediction: String(r.prediction ?? ''),
+      ...(typeof r.score === 'number' ? { score: r.score } : {}),
+      ...(typeof r.loss === 'number' ? { loss: r.loss } : {}),
+      ...(typeof r.correct === 'boolean' ? { correct: r.correct } : {}),
+      ...(typeof r.slice === 'string' ? { slice: r.slice } : {}),
+    }));
+}
+
+@Injectable()
+export class EvaluationsService {
+  constructor(
+    private readonly repo: EvaluationsRepository,
+    private readonly runService: RunService,
+    @Optional()
+    private readonly runRepo?: RunRepository,
+    @Optional()
+    private readonly realtime?: RealtimeFacade,
+  ) {}
+
+  async appendEvaluations(
+    spaceId: string,
+    runId: string,
+    entries: ReadonlyArray<{
+      kind: EvaluationKind;
+      key: string;
+      step?: number;
+      payload: Record<string, unknown>;
+    }>,
+  ) {
+    const run = await this.runService.getById(spaceId, runId);
+    if ((run as { isFrozen?: boolean }).isFrozen) {
+      throw new BadRequestException(
+        `Run "${run.name}" is frozen and prohibits appending evaluation artifacts`,
+      );
+    }
+
+    const formatted = entries.map((e) => ({
+      spaceId,
+      runId,
+      kind: e.kind,
+      key: e.key.trim(),
+      step: Math.max(0, Math.trunc(e.step ?? 0)),
+      payload: enrichEvaluationPayload(
+        e.kind,
+        e.payload,
+      ) as Prisma.InputJsonObject,
+    }));
+
+    const res = await this.repo.appendMany(formatted);
+    if (formatted.length > 0) {
+      this.realtime?.broadcastEvent(spaceId, 'experiment:updated', {
+        spaceId,
+        runId,
+        kind: 'evaluations',
+        timestamp: Date.now(),
+      });
+    }
+    return { count: res.count };
+  }
+
+  async listForRun(params: {
+    spaceId: string;
+    runId: string;
+    kind?: string;
+    key?: string;
+    step?: number;
+  }) {
+    await this.runService.getById(params.spaceId, params.runId);
+    const items = await this.repo.listForRun(params);
+    const stepsSet = new Set<number>();
+    for (const item of items) {
+      stepsSet.add(item.step);
+    }
+    const availableSteps = Array.from(stepsSet).sort((a, b) => a - b);
+    return {
+      items: items.map((item) => ({
+        ...item,
+        payload: enrichEvaluationPayload(
+          item.kind,
+          (item.payload ?? {}) as Record<string, unknown>,
+        ),
+      })),
+      availableSteps,
+    };
+  }
+
+  async compareRunSamples(params: {
+    spaceId: string;
+    baselineRunId: string;
+    candidateRunId: string;
+    key?: string;
+    slice?: string;
+  }) {
+    const [baseRecord, candRecord] = await Promise.all([
+      this.repo.findLatestSampleSet(
+        params.spaceId,
+        params.baselineRunId,
+        params.key,
+      ),
+      this.repo.findLatestSampleSet(
+        params.spaceId,
+        params.candidateRunId,
+        params.key,
+      ),
+    ]);
+
+    const baselineRows = extractSampleRows(baseRecord?.payload);
+    const candidateRows = extractSampleRows(candRecord?.payload);
+
+    return diffEvaluationSamples({
+      baselineRows,
+      candidateRows,
+      sliceFilter: params.slice,
+    });
+  }
+
+  async analyzePowerAndTost(params: {
+    spaceId: string;
+    runIds: readonly string[];
+    metricKey: string;
+    relativeMarginPct?: number;
+    targetPower?: number;
+  }) {
+    const rows = this.runRepo
+      ? await this.runRepo.findByIds(params.spaceId, params.runIds)
+      : [];
+    const seedKeys = new Set(['seed', 'random_seed', 'trial_id']);
+    const groups = new Map<
+      string,
+      { label: string; isBaseline: boolean; values: number[] }
+    >();
+
+    for (const r of rows) {
+      const metrics = parseMetricMap(r.summaryMetrics);
+      const val = metrics[params.metricKey];
+      if (typeof val !== 'number' || !Number.isFinite(val)) continue;
+      const cleanParams: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(parseParamMap(r.hyperparameters))) {
+        if (!seedKeys.has(k)) cleanParams[k] = v;
+      }
+      const sig = JSON.stringify(cleanParams);
+      const cur = groups.get(sig) ?? {
+        label:
+          r.name.replace(/[-_\s]*(seed|trial)[-_\s]*\d+/i, '').trim() || r.name,
+        isBaseline: false,
+        values: [],
+      };
+      if (r.isBaseline) cur.isBaseline = true;
+      cur.values.push(val);
+      groups.set(sig, cur);
+    }
+
+    const entries = Array.from(groups.values());
+    const baseline = entries.find((g) => g.isBaseline) ?? entries[0];
+    if (!baseline) {
+      return {
+        baselineLabel: null,
+        power: estimateRequiredSeedsPower({ targetPower: params.targetPower }),
+        comparisons: [],
+      };
+    }
+
+    const comparisons = entries
+      .filter((g) => g !== baseline)
+      .map((cand) => {
+        const tost = computeTostEquivalence({
+          candidateValues: cand.values,
+          baselineValues: baseline.values,
+          relativeMarginPct: params.relativeMarginPct,
+        });
+        const power = estimateRequiredSeedsPower({
+          currentSeeds: Math.min(cand.values.length, baseline.values.length),
+          targetPower: params.targetPower,
+        });
+        return {
+          candidateLabel: cand.label,
+          candidateSeeds: cand.values.length,
+          baselineSeeds: baseline.values.length,
+          tost,
+          power,
+        };
+      });
+
+    return {
+      baselineLabel: baseline.label,
+      power: estimateRequiredSeedsPower({
+        currentSeeds: baseline.values.length,
+        targetPower: params.targetPower,
+      }),
+      comparisons,
+    };
+  }
+
+  async computeRliableReport(params: {
+    spaceId: string;
+    runIds: readonly string[];
+    metricKey: string;
+    direction?: 'maximize' | 'minimize';
+    baselineMethod?: string;
+  }) {
+    const rows = this.runRepo
+      ? typeof this.runRepo.findOrderedWithRelations === 'function'
+        ? await this.runRepo.findOrderedWithRelations(
+            params.spaceId,
+            params.runIds,
+          )
+        : await this.runRepo.findByIds(params.spaceId, params.runIds)
+      : [];
+
+    const records = rows
+      .map((r) => {
+        const metrics = parseMetricMap(r.summaryMetrics);
+        const score = metrics[params.metricKey];
+        if (typeof score !== 'number' || !Number.isFinite(score)) return null;
+        const hp = parseParamMap(r.hyperparameters);
+        const methodName =
+          (typeof hp.method === 'string' && hp.method.trim()) ||
+          (typeof hp.model === 'string' && hp.model.trim()) ||
+          r.name.replace(/[-_\s]*(seed|trial)[-_\s]*\d+/i, '').trim() ||
+          r.name;
+        const bench =
+          (r as { benchmarkName?: string | null }).benchmarkName?.trim() ||
+          (typeof hp.benchmark === 'string' && hp.benchmark.trim()) ||
+          (typeof hp.dataset === 'string' && hp.dataset.trim()) ||
+          (r as { experiment?: { code?: string } }).experiment?.code ||
+          'default';
+        return {
+          runId: r.id,
+          methodName,
+          benchmarkName: bench,
+          score,
+          isBaseline: r.isBaseline,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    return computeRliableMultiBenchmarkReport({
+      records,
+      direction: params.direction,
+      baselineMethod: params.baselineMethod,
+    });
+  }
+}
