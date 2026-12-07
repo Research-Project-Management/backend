@@ -16,20 +16,11 @@ import * as crypto from 'crypto';
 import * as path from 'path';
 import { DistributedLockService, QUEUES, RedisCacheService } from '@/core';
 import {
-  DEFAULT_MULTIPART_TTL_HOURS,
   DEFAULT_PRESIGN_SIZE_BYTES,
   DEFAULT_STAGING_TTL_SECONDS,
   FILE_JOBS,
-  MAX_MULTIPART_PARTS,
-  MAX_PART_PRESIGN_BATCH,
-  MIN_MULTIPART_PART_SIZE_BYTES,
-  MULTIPART_LARGE_PART_SIZE_BYTES,
-  MULTIPART_LARGE_THRESHOLD_BYTES,
-  MULTIPART_MEDIUM_PART_SIZE_BYTES,
-  MULTIPART_MEDIUM_THRESHOLD_BYTES,
+  FILES_CACHE_KEYS,
   PRESIGN_COMPLETE_IDEM_TTL_SECONDS,
-  STALE_FINALIZING_LEASE_MINUTES,
-  STAGING_SWEEP_MIN_AGE_MINUTES,
   STORAGE_ADAPTER,
 } from '../files.constant';
 import { StorageKey } from '../domain/storage.vo';
@@ -68,7 +59,6 @@ import {
   UploadSessionStatus,
 } from '../types/files.type';
 import { BlobService } from './blob.service';
-import { FILES_CACHE_KEYS } from '../files.constant';
 import { MultipartUploadFlow } from './multipart.helper';
 
 interface PresignCompleteCache {
@@ -633,7 +623,7 @@ export class FilesUploadService {
           );
         }
         this.logger.debug(
-          `Physical object stat check deferred for ${input.storageKey}: ${(err as Error)?.message}`,
+          `Physical object stat check deferred for ${input.storageKey}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
 

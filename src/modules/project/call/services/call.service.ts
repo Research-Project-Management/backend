@@ -536,13 +536,7 @@ export class CallService {
     const memberIds = await this.chatService.getConversationMemberIds(
       state.conversationId,
     );
-
-    return {
-      state: endedState,
-      ended: true,
-      memberIds,
-      callLogMessage,
-    };
+    return { state: endedState, ended: true, memberIds, callLogMessage };
   }
 
   private async postCallLogMessage(
