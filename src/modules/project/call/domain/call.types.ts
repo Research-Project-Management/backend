@@ -46,3 +46,17 @@ export interface CallLogAttachment {
   durationSeconds: number;
   endReason?: string;
 }
+
+export interface InitiateCallOutcome<TMessage = unknown> {
+  outcome: 'ringing' | 'joined_huddle' | 'busy';
+  state: ActiveCallState;
+  memberIds: string[];
+  callLogMessage?: TMessage;
+}
+
+export interface CallTransitionOutcome<TMessage = unknown> {
+  state: ActiveCallState;
+  ended: boolean;
+  memberIds: string[];
+  callLogMessage?: TMessage;
+}

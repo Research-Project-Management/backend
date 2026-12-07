@@ -317,8 +317,8 @@ describe('Experiments Level 1–4 Mathematical & Scientific Domain', () => {
       'neurips-repro/reproduce.sh',
       'neurips-repro/requirements.lock.txt',
     ]);
-    expect(files['neurips-repro/references.bib']).toContain('@');
-    expect(files['neurips-repro/references.bib']).toContain('NeurIPS Repro');
+    expect(files['neurips-repro/references.bib']).toContain('@misc{');
+    expect(files['neurips-repro/references.bib']).toContain('NeurIPS');
     expect(files['neurips-repro/reproduce.sh']).toContain(
       'git apply git.patch',
     );

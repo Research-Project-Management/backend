@@ -95,40 +95,49 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         statusCode = HttpStatus.CONFLICT;
         errorCode = 'UNIQUE_CONSTRAINT_VIOLATION';
         message = 'A record with this identifier already exists';
-        details = errorWithCode.meta || errorWithCode.detail;
+        details = isProduction
+          ? undefined
+          : errorWithCode.meta || errorWithCode.detail;
       } else if (codeStr === 'P2025') {
         statusCode = HttpStatus.NOT_FOUND;
         errorCode = 'RECORD_NOT_FOUND';
         message = 'The requested resource was not found';
-        details = errorWithCode.meta;
+        details = isProduction ? undefined : errorWithCode.meta;
       } else if (codeStr === 'P2003' || codeStr === '23503') {
         statusCode = HttpStatus.BAD_REQUEST;
         errorCode = 'FOREIGN_KEY_CONSTRAINT_VIOLATION';
         message = 'Referenced related entity does not exist';
-        details = errorWithCode.meta || errorWithCode.detail;
+        details = isProduction
+          ? undefined
+          : errorWithCode.meta || errorWithCode.detail;
       } else if (codeStr === '22P02' || codeStr === 'P2023') {
         statusCode = HttpStatus.BAD_REQUEST;
         errorCode = 'INVALID_IDENTIFIER';
         message = 'Invalid input format or identifier type';
-        details = errorWithCode.meta || errorWithCode.detail;
+        details = isProduction
+          ? undefined
+          : errorWithCode.meta || errorWithCode.detail;
       } else if (codeStr === '23502' || codeStr === 'P2011') {
         statusCode = HttpStatus.BAD_REQUEST;
         errorCode = 'MISSING_REQUIRED_FIELD';
         message = 'A required field is missing';
-        details = errorWithCode.meta || errorWithCode.detail;
+        details = isProduction
+          ? undefined
+          : errorWithCode.meta || errorWithCode.detail;
       } else if (codeStr === 'P2000') {
         statusCode = HttpStatus.BAD_REQUEST;
         errorCode = 'VALUE_TOO_LONG';
         message = 'Provided value exceeds maximum allowed length';
-        details = errorWithCode.meta;
+        details = isProduction ? undefined : errorWithCode.meta;
       } else if (codeStr === 'VERSION_MISMATCH') {
         statusCode = HttpStatus.PRECONDITION_FAILED;
         errorCode = 'VERSION_MISMATCH';
         message =
           errorWithCode.message ||
           'The item has been modified by another process. Please reload and try again.';
-        details =
-          errorWithCode.meta || (exception as { details?: unknown }).details;
+        details = isProduction
+          ? (exception as { details?: unknown }).details
+          : errorWithCode.meta || (exception as { details?: unknown }).details;
       } else {
         this.logger.error(
           `[Unhandled Error with Code]: ${codeStr} - ${errorWithCode.message}`,
