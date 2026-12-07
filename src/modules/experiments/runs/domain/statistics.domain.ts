@@ -7,6 +7,12 @@
 //     of the Statistical Precipice" (IQM & Bootstrap CIs)
 // ============================================================================
 
+import {
+  mean as ssMean,
+  quantileSorted as ssQuantileSorted,
+  sampleVariance as ssSampleVariance,
+} from 'simple-statistics';
+import { createSeededPrng } from '../../core/domain/prng.domain';
 import type { MetricDirection } from '../../core/types/experiments.type';
 import {
   applyHolmBonferroni,
@@ -141,13 +147,13 @@ function sampleMeanAndVar(xs: readonly number[]): {
   mean: number;
   variance: number;
 } {
-  const n = xs.length;
-  if (n === 0) return { mean: 0, variance: 0 };
-  const mean = xs.reduce((acc, v) => acc + v, 0) / n;
-  if (n < 2) return { mean, variance: 0 };
-  const variance =
-    xs.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / (n - 1);
-  return { mean, variance };
+  if (xs.length === 0) return { mean: 0, variance: 0 };
+  const arr = [...xs];
+  const m = ssMean(arr);
+  return {
+    mean: m,
+    variance: arr.length >= 2 ? ssSampleVariance(arr) : 0,
+  };
 }
 
 /**
@@ -224,17 +230,6 @@ export function computeWelchTTest(
   };
 }
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /**
  * Deterministic non-parametric Bootstrap 95% CI on mean difference (candidate - baseline).
  */
@@ -252,7 +247,7 @@ export function computeBootstrapDeltaCi(
   const s2 = sampleMeanAndVar(baseline);
   const observedDelta = s1.mean - s2.mean;
 
-  const rng = mulberry32(seed);
+  const rng = createSeededPrng(seed);
   const deltas: number[] = new Array(resamples);
   let nonPositive = 0;
   let nonNegative = 0;
@@ -273,8 +268,6 @@ export function computeBootstrapDeltaCi(
   }
 
   deltas.sort((a, b) => a - b);
-  const lowIdx = Math.max(0, Math.floor(resamples * 0.025));
-  const highIdx = Math.min(resamples - 1, Math.ceil(resamples * 0.975) - 1);
   const pTwoSided = Math.min(
     1,
     (2 * Math.min(nonPositive, nonNegative)) / resamples,
@@ -282,8 +275,8 @@ export function computeBootstrapDeltaCi(
 
   return {
     meanDelta: Number(observedDelta.toFixed(6)),
-    ci95Low: Number(deltas[lowIdx].toFixed(6)),
-    ci95High: Number(deltas[highIdx].toFixed(6)),
+    ci95Low: Number(ssQuantileSorted(deltas, 0.025).toFixed(6)),
+    ci95High: Number(ssQuantileSorted(deltas, 0.975).toFixed(6)),
     pBootstrap: Number(pTwoSided.toFixed(6)),
   };
 }
