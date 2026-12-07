@@ -138,7 +138,11 @@ export const libraryConfig = registerAs('library', (): LibraryConfig => {
     },
     extraction: {
       pdfMaxPages: parseEnvInt(process.env.PDF_MAX_PAGES, 100, 1),
-      webFetchTimeoutMs: parseEnvInt(process.env.WEB_FETCH_TIMEOUT_MS, 10000, 1),
+      webFetchTimeoutMs: parseEnvInt(
+        process.env.WEB_FETCH_TIMEOUT_MS,
+        10000,
+        1,
+      ),
       pdfMaxIndexPages: parseEnvInt(
         process.env.LIBRARY_PDF_MAX_INDEX_PAGES ||
           process.env.PDF_MAX_INDEX_PAGES,
@@ -158,7 +162,11 @@ export const libraryConfig = registerAs('library', (): LibraryConfig => {
       enableGitlabDump: process.env.ENABLE_RETRACTION_GITLAB_DUMP === 'true',
     },
     http: {
-      defaultTimeoutMs: parseEnvInt(process.env.LIBRARY_HTTP_TIMEOUT_MS, 10000, 1),
+      defaultTimeoutMs: parseEnvInt(
+        process.env.LIBRARY_HTTP_TIMEOUT_MS,
+        10000,
+        1,
+      ),
       maxRedirects: parseEnvInt(process.env.LIBRARY_HTTP_MAX_REDIRECTS, 5, 0),
     },
   };
@@ -227,7 +235,7 @@ export class LibraryConfigService {
 }
 
 function escapeRedisGlob(segment: string): string {
-  return String(segment ?? '').replace(/([*?[\]\\])/g, '\\$1');
+  return (segment ?? '').replace(/([*?[\]\\])/g, '\\$1');
 }
 
 /**
@@ -258,8 +266,8 @@ export const LIBRARY_REDIS_KEYS = {
     `library:${escapeRedisGlob(spaceId)}:saved-searches*`,
 
   // Feed Subscriptions
-  feedSubscriptions: (userId: string) =>
-    `library:user:${userId}:feed-subscriptions`,
+  feedSubscriptions: (spaceId: string) =>
+    `library:space:${spaceId}:feed-subscriptions`,
 
   // Item Types (Static system registry)
   itemTypes: (includeSpecial: boolean) =>

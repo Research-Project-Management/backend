@@ -11,7 +11,10 @@
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import {
   MergeDuplicatesDto,
   BatchMergeDuplicatesDto,
@@ -94,7 +97,7 @@ export class CurationController {
     );
   }
 
-  @Get(['quality', 'integrity'])
+  @Get('quality')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   async getQualityAudit(
     @CurrentUser('id') userId: string,

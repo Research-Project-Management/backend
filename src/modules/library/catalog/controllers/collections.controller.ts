@@ -12,11 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   ParseEnumPipe,
-  Headers,
-  NotFoundException,
   BadRequestException,
-  Optional,
-  Inject,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CollectionsService } from '@/modules/library/catalog/services/collections.service';
@@ -31,28 +27,11 @@ import {
 } from '@/modules/library/catalog/dto/collections.dto';
 import { CollectionDeleteStrategy } from '@/modules/library/catalog/types/catalog.types';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
 import {
-  normalizeProjectSpaceId,
-  INGESTION_FACADE,
-  IIngestionFacade,
-} from '@/modules/library/core';
-import {
-  ParseCitationsDto,
-  ReResolveMetadataDto,
-  TypeConversionPreviewDto,
-  TypeConversionDto,
-  LinkItemsDto,
-  MarkMyPublicationDto,
-} from '@/modules/library/catalog/dto/items.dto';
-import { ItemService } from '@/modules/library/catalog/services/items.service';
-import { ItemCurationService } from '@/modules/library/catalog/services/curation.service';
-import {
-  ItemFulltextService,
-  ItemRelationsService,
-} from '@/modules/library/catalog/services/relations.service';
-import { ItemTypeConversionService } from '@/modules/library/catalog/services/type-conversion.service';
-
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
+import { normalizeProjectSpaceId } from '@/modules/library/core';
 
 @ApiTags('Library Collections')
 @ApiBearerAuth('JWT-auth')
@@ -98,9 +77,20 @@ export class CollectionsController {
     @Param('spaceId') paramProjectId?: string,
   ) {
     const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const rawEntries = dto?.collections ?? dto?.items;
+    if (!Array.isArray(rawEntries)) {
+      throw new BadRequestException(
+        'Either collections or items array is required for reordering',
+      );
+    }
+    const normalizedEntries = rawEntries.map((entry, idx) => ({
+      id: entry.id,
+      parentId: entry.parentId,
+      orderIndex: entry.orderIndex ?? entry.sortOrder ?? idx,
+    }));
     return this.collectionsService.reorderCollections(
       userId,
-      dto.collections,
+      normalizedEntries,
       projectId,
     );
   }
@@ -283,4 +273,3 @@ export class CollectionsController {
     );
   }
 }
-

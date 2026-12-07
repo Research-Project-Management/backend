@@ -23,7 +23,11 @@ import { ResilienceRegistryService } from './resilience/resilience-registry.serv
  * - 12-Factor Typed Configuration
  */
 @Module({
-  imports: [ConfigModule.forFeature(libraryConfig), AppCoreModule, AccessModule],
+  imports: [
+    ConfigModule.forFeature(libraryConfig),
+    AppCoreModule,
+    AccessModule,
+  ],
   providers: [
     LibraryConfigService,
     SsrfGuardService,
@@ -38,4 +42,6 @@ import { ResilienceRegistryService } from './resilience/resilience-registry.serv
     ResilienceRegistryService,
   ],
 })
-export class LibraryCoreModule {}
+export class LibraryCoreModule {
+  readonly moduleName = 'LibraryCoreModule';
+}

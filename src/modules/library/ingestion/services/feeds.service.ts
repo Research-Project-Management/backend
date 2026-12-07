@@ -19,14 +19,48 @@ import {
   FeedRetrievalService,
   redactFeedUrl,
 } from '@/modules/library/ingestion/services/feed-retrieval.service';
-import { UrlCaptureService } from '@/modules/library/ingestion/services/url-capture.service';
 import {
   FeedsRepository,
   type FeedSubscriptionRecord,
 } from '@/modules/library/ingestion/repositories/feeds.repository';
 import { libraryConfig } from '@/modules/library/core/config/library.config';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 type FeedSubscriptionDto = FeedSubscriptionRecord;
+
+export function canonicalizeFeedUrl(rawUrl: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    throw new BadRequestException('A valid HTTP/HTTPS URL is required');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_err) {
+    throw new BadRequestException('A valid HTTP/HTTPS URL is required');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new BadRequestException('A valid HTTP/HTTPS URL is required');
+  }
+  if (parsed.username || parsed.password) {
+    throw new BadRequestException(
+      'Feed URLs containing user credentials are not allowed',
+    );
+  }
+  parsed.protocol = parsed.protocol.toLowerCase();
+  parsed.hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (
+    (parsed.protocol === 'http:' && parsed.port === '80') ||
+    (parsed.protocol === 'https:' && parsed.port === '443')
+  ) {
+    parsed.port = '';
+  }
+  parsed.hash = '';
+  return parsed.toString();
+}
 
 @Injectable()
 export class FeedsService {
@@ -66,29 +100,57 @@ export class FeedsService {
     }
   }
 
-  private async invalidateSubscriptionsCache(userId: string): Promise<void> {
+  private async invalidateSubscriptionsCache(spaceId: string): Promise<void> {
     if (!this.cache) return;
     await this.cache
-      .del(LIBRARY_REDIS_KEYS.feedSubscriptions(userId))
+      .del(LIBRARY_REDIS_KEYS.feedSubscriptions(spaceId))
       .catch(() => undefined);
   }
 
-  async getSubscriptions(userId: string): Promise<FeedSubscriptionDto[]> {
-    return this.feedsRepo.findSubscriptionsByUser(userId);
+  async getSubscriptions(spaceId: string): Promise<FeedSubscriptionDto[]> {
+    if (typeof this.feedsRepo.findSubscriptionsBySpace === 'function') {
+      return this.feedsRepo.findSubscriptionsBySpace(spaceId);
+    }
+    return this.feedsRepo.findSubscriptionsByUser(spaceId);
   }
 
   async subscribe(
-    userId: string,
-    url: string,
-    customTitle?: string,
-    cleanupDays?: number,
-    cleanupReadAfter?: number,
-    cleanupUnreadAfter?: number,
+    spaceId: string,
+    urlOrUserId: string,
+    urlOrCustomTitle?: string,
+    customTitleOrCleanupDays?: string | number,
+    cleanupDaysOrReadAfter?: number,
+    cleanupReadAfterOrUnreadAfter?: number,
+    cleanupUnreadAfterArg?: number,
   ): Promise<FeedSubscriptionDto> {
-    const cleanUrl = url.trim();
-    if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
-      throw new BadRequestException('A valid HTTP/HTTPS URL is required');
-    }
+    // Support both explicit `(spaceId, userId, url, customTitle?, cleanupDays?, cleanupReadAfter?, cleanupUnreadAfter?)`
+    // and legacy 1-tenant `(userId, url, customTitle?, cleanupDays?, cleanupReadAfter?, cleanupUnreadAfter?)`.
+    const isTwoIdCall =
+      typeof urlOrCustomTitle === 'string' &&
+      /^https?:\/\//i.test(urlOrCustomTitle.trim()) &&
+      !/^https?:\/\//i.test(urlOrUserId.trim());
+
+    const effectiveSpaceId = spaceId;
+    const effectiveUserId = isTwoIdCall ? urlOrUserId : spaceId;
+    const rawUrl = isTwoIdCall ? (urlOrCustomTitle ?? '') : urlOrUserId;
+    const customTitle = isTwoIdCall
+      ? typeof customTitleOrCleanupDays === 'string'
+        ? customTitleOrCleanupDays
+        : undefined
+      : urlOrCustomTitle;
+    const cleanupDays = isTwoIdCall
+      ? cleanupDaysOrReadAfter
+      : typeof customTitleOrCleanupDays === 'number'
+        ? customTitleOrCleanupDays
+        : undefined;
+    const cleanupReadAfter = isTwoIdCall
+      ? cleanupReadAfterOrUnreadAfter
+      : cleanupDaysOrReadAfter;
+    const cleanupUnreadAfter = isTwoIdCall
+      ? cleanupUnreadAfterArg
+      : cleanupReadAfterOrUnreadAfter;
+
+    const cleanUrl = canonicalizeFeedUrl(rawUrl);
 
     if (this.ssrfGuard) {
       await this.ssrfGuard.assertSafeUrl(cleanUrl);
@@ -103,7 +165,7 @@ export class FeedsService {
         feed = await this.createFeedOrFindExisting({
           url: cleanUrl,
           title: resolvedCustomTitle,
-          siteUrl: cleanUrl,
+          siteUrl: null,
           description: null,
         });
       } else {
@@ -114,8 +176,8 @@ export class FeedsService {
             feed = await this.createFeedOrFindExisting({
               url: cleanUrl,
               title: fetched.feedTitle || cleanUrl,
-              siteUrl: fetched.feedUrl || null,
-              description: null,
+              siteUrl: fetched.siteUrl || fetched.feedUrl || null,
+              description: fetched.description || null,
             });
           }
         } catch (err: unknown) {
@@ -126,35 +188,37 @@ export class FeedsService {
             throw err;
           }
           this.logger.warn(
-            `Could not parse feed at ${cleanUrl} during subscribe: ${err}`,
+            `Could not parse feed at ${redactFeedUrl(cleanUrl)} during subscribe: ${err instanceof Error ? err.message : String(err)}`,
           );
           feed = await this.createFeedOrFindExisting({
             url: cleanUrl,
-            title: customTitle || cleanUrl,
+            title: cleanUrl,
+            siteUrl: null,
           });
         }
       }
     }
 
     const subscription = await this.feedsRepo.upsertSubscription({
-      userId,
+      spaceId: effectiveSpaceId,
+      userId: effectiveUserId,
       feedId: feed.id,
       customTitle,
       cleanupDays,
       cleanupReadAfter,
       cleanupUnreadAfter,
     });
-    await this.invalidateSubscriptionsCache(userId);
+    await this.invalidateSubscriptionsCache(effectiveSpaceId);
     return subscription;
   }
 
-  async unsubscribe(userId: string, feedId: string): Promise<void> {
-    await this.feedsRepo.deleteSubscription(userId, feedId);
-    await this.invalidateSubscriptionsCache(userId);
+  async unsubscribe(spaceId: string, feedId: string): Promise<void> {
+    await this.feedsRepo.deleteSubscription(spaceId, feedId);
+    await this.invalidateSubscriptionsCache(spaceId);
   }
 
   async updateSubscription(
-    userId: string,
+    spaceId: string,
     feedId: string,
     data: {
       customTitle?: string;
@@ -164,33 +228,20 @@ export class FeedsService {
       url?: string;
     },
   ): Promise<FeedSubscriptionDto> {
-    const existing = await this.feedsRepo.findSubscription(userId, feedId);
+    const existing = await this.feedsRepo.findSubscription(spaceId, feedId);
     if (!existing) {
       throw new NotFoundException('Subscription not found');
     }
 
     let targetFeedId: string | undefined = undefined;
-    if (data.url && data.url.trim() && data.url.trim() !== existing.feed.url) {
-      const cleanUrl = data.url.trim();
-      if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
-        throw new BadRequestException('A valid HTTP/HTTPS URL is required');
-      }
-      try {
-        new URL(cleanUrl);
-      } catch (_err) {
-        throw new BadRequestException('A valid HTTP/HTTPS URL is required');
-      }
-      let feed = await this.feedsRepo.findFeedByUrl(cleanUrl);
-      if (!feed) {
-        const resolvedCustomTitle = data.customTitle?.trim();
-        if (resolvedCustomTitle && resolvedCustomTitle !== cleanUrl) {
-          feed = await this.feedsRepo.createFeed({
-            url: cleanUrl,
-            title: resolvedCustomTitle,
-            siteUrl: cleanUrl,
-            description: null,
-          });
-        } else {
+    if (data.url && data.url.trim()) {
+      const cleanUrl = canonicalizeFeedUrl(data.url);
+      if (cleanUrl !== existing.feed.url) {
+        if (this.ssrfGuard) {
+          await this.ssrfGuard.assertSafeUrl(cleanUrl);
+        }
+        let feed = await this.feedsRepo.findFeedByUrl(cleanUrl);
+        if (!feed) {
           try {
             const fetched = await this.feedFetcher.fetchAcademicFeed(
               cleanUrl,
@@ -198,22 +249,29 @@ export class FeedsService {
             );
             feed = await this.feedsRepo.findFeedByUrl(cleanUrl);
             if (!feed) {
-              feed = await this.feedsRepo.createFeed({
+              feed = await this.createFeedOrFindExisting({
                 url: cleanUrl,
-                title: data.customTitle || fetched.feedTitle || cleanUrl,
+                title: fetched.feedTitle || cleanUrl,
                 siteUrl: fetched.siteUrl || fetched.feedUrl || null,
                 description: fetched.description || null,
               });
             }
-          } catch {
-            feed = await this.feedsRepo.createFeed({
+          } catch (err: unknown) {
+            if (
+              err instanceof ForbiddenException ||
+              err instanceof BadRequestException
+            ) {
+              throw err;
+            }
+            feed = await this.createFeedOrFindExisting({
               url: cleanUrl,
-              title: data.customTitle || cleanUrl,
+              title: cleanUrl,
+              siteUrl: null,
             });
           }
         }
+        targetFeedId = feed.id;
       }
-      targetFeedId = feed.id;
     }
 
     const updated = await this.feedsRepo.updateSubscriptionById(existing.id, {
@@ -223,14 +281,24 @@ export class FeedsService {
       cleanupUnreadAfter: data.cleanupUnreadAfter,
       feedId: targetFeedId,
     });
-    await this.invalidateSubscriptionsCache(userId);
+    await this.invalidateSubscriptionsCache(spaceId);
     return updated;
   }
 
   async getFeedItems(
-    userId: string,
-    feedId: string,
-    options?: {
+    spaceId: string,
+    userIdOrFeedId: string,
+    feedIdOrOptions?:
+      | string
+      | {
+          readStatus?: 'read' | 'unread' | 'all';
+          limit?: number;
+          cursor?: string;
+          page?: number;
+          search?: string;
+          forceRefresh?: boolean;
+        },
+    maybeOptions?: {
       readStatus?: 'read' | 'unread' | 'all';
       limit?: number;
       cursor?: string;
@@ -239,9 +307,18 @@ export class FeedsService {
       forceRefresh?: boolean;
     },
   ) {
+    const isExplicitSpaceCall = typeof feedIdOrOptions === 'string';
+    const effectiveSpaceId = spaceId;
+    const effectiveUserId = isExplicitSpaceCall ? userIdOrFeedId : spaceId;
+    const feedId = isExplicitSpaceCall ? feedIdOrOptions : userIdOrFeedId;
+    const options = isExplicitSpaceCall ? maybeOptions : feedIdOrOptions;
+
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     const readStatus = options?.readStatus ?? 'all';
-    const subscription = await this.feedsRepo.findSubscription(userId, feedId);
+    const subscription = await this.feedsRepo.findSubscription(
+      effectiveSpaceId,
+      feedId,
+    );
     if (!subscription) {
       throw new NotFoundException('Feed subscription not found');
     }
@@ -252,13 +329,13 @@ export class FeedsService {
         await this.feedFetcher.fetchAcademicFeed(subscription.feed.url, true);
       } catch (err: unknown) {
         this.logger.warn(
-          `[FeedsService] Force refresh failed for feed "${subscription.feed.url}": ${err instanceof Error ? err.message : String(err)}`,
+          `[FeedsService] Force refresh failed for feed "${redactFeedUrl(subscription.feed.url)}": ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
 
     const items = await this.feedsRepo.findFeedItemsForUser({
-      userId,
+      userId: effectiveUserId,
       feedId: resolvedFeedId,
       readStatus,
       limit: limit + 1,
@@ -287,23 +364,22 @@ export class FeedsService {
             .toLowerCase()
             .includes(queryLower);
           const authorsMatch = Array.isArray(it.authors)
-            ? (
-                it.authors as Array<
-                  | string
-                  | {
-                      name?: string;
-                      fullName?: string;
-                      firstName?: string;
-                      lastName?: string;
-                    }
-                >
-              ).some((a) =>
-                typeof a === 'string'
-                  ? a.toLowerCase().includes(queryLower)
-                  : [a.name, a.fullName, a.firstName, a.lastName].some((part) =>
-                      (part || '').toLowerCase().includes(queryLower),
-                    ),
-              )
+            ? it.authors.some((a: unknown) => {
+                if (typeof a === 'string') {
+                  return a.toLowerCase().includes(queryLower);
+                }
+                if (isRecord(a)) {
+                  return [
+                    getStringField(a, 'name'),
+                    getStringField(a, 'fullName'),
+                    getStringField(a, 'firstName'),
+                    getStringField(a, 'lastName'),
+                  ].some((part) =>
+                    (part || '').toLowerCase().includes(queryLower),
+                  );
+                }
+                return false;
+              })
             : false;
           return (
             titleMatch ||
@@ -324,14 +400,41 @@ export class FeedsService {
       ? (pagedItems[pagedItems.length - 1]?.id ?? null)
       : null;
 
-    const mapped = pagedItems.map((it) => {
-      const state = it.readStates?.[0] as
-        | {
-            readAt?: Date | null;
-            isRead?: boolean;
-            savedItemId?: string | null;
-          }
-        | undefined;
+    type MappedFeedItem = {
+      id: string;
+      feedId: string;
+      guid: string;
+      title: string;
+      url: string | null;
+      pdfUrl: string | null;
+      doi: string | null;
+      arxivId: string | null;
+      primaryCategory: string | null;
+      authors: unknown;
+      abstract: string | null;
+      license: string | null;
+      comments: string | null;
+      metadata: unknown;
+      publishedAt: Date;
+      isRead: boolean;
+      readAt: Date | null;
+      savedItemId: string | null;
+      isSaved: boolean;
+    };
+
+    const mapped: MappedFeedItem[] & {
+      paginationMeta?: {
+        hasNextPage: boolean;
+        nextCursor: string | null;
+        limit: number;
+      };
+    } = pagedItems.map((it) => {
+      const state = it.readStates?.[0];
+      const rawMeta = Reflect.get(it, 'metadata');
+      const rawIsRead = Reflect.get(it, 'isRead');
+      const rawReadAt = Reflect.get(it, 'readAt');
+      const rawSavedItemId = Reflect.get(it, 'savedItemId');
+      const rawIsSaved = Reflect.get(it, 'isSaved');
       return {
         id: it.id,
         feedId: it.feedId,
@@ -346,44 +449,47 @@ export class FeedsService {
         abstract: it.abstract,
         license: it.license,
         comments: it.comments,
-        metadata: (it as { metadata?: unknown }).metadata,
+        metadata: rawMeta,
         publishedAt: it.publishedAt,
         isRead:
-          typeof (it as { isRead?: boolean }).isRead === 'boolean'
-            ? (it as { isRead: boolean }).isRead
-            : Boolean(state?.isRead ?? state?.readAt),
-        readAt:
-          (it as { readAt?: Date | null }).readAt ?? state?.readAt ?? null,
+          typeof rawIsRead === 'boolean'
+            ? rawIsRead
+            : state?.isRead !== undefined
+              ? state.isRead
+              : Boolean(state?.readAt),
+        readAt: rawReadAt instanceof Date ? rawReadAt : (state?.readAt ?? null),
         savedItemId:
-          (it as { savedItemId?: string | null }).savedItemId ??
-          state?.savedItemId ??
-          null,
+          typeof rawSavedItemId === 'string'
+            ? rawSavedItemId
+            : (state?.savedItemId ?? null),
         isSaved:
-          typeof (it as { isSaved?: boolean }).isSaved === 'boolean'
-            ? (it as { isSaved: boolean }).isSaved
+          typeof rawIsSaved === 'boolean'
+            ? rawIsSaved
             : Boolean(state?.savedItemId),
       };
     });
 
-    Object.defineProperty(mapped, '_paginationMeta', {
+    Object.defineProperty(mapped, 'paginationMeta', {
       value: { hasNextPage, nextCursor, limit },
       enumerable: false,
     });
 
-    return mapped as typeof mapped & {
-      _paginationMeta?: {
-        hasNextPage: boolean;
-        nextCursor: string | null;
-        limit: number;
-      };
-    };
+    return mapped;
   }
 
   async markFeedAllRead(
-    userId: string,
-    feedId: string,
+    spaceId: string,
+    userIdOrFeedId: string,
+    maybeFeedId?: string,
   ): Promise<{ markedCount: number }> {
-    const subscription = await this.feedsRepo.findSubscription(userId, feedId);
+    const effectiveSpaceId = spaceId;
+    const effectiveUserId = maybeFeedId ? userIdOrFeedId : spaceId;
+    const feedId = maybeFeedId ?? userIdOrFeedId;
+
+    const subscription = await this.feedsRepo.findSubscription(
+      effectiveSpaceId,
+      feedId,
+    );
     if (!subscription) {
       throw new NotFoundException('Feed subscription not found');
     }
@@ -394,14 +500,14 @@ export class FeedsService {
 
     for (let batch = 0; batch < maxBatches; batch++) {
       const unreadItems = await this.feedsRepo.findFeedItemsForUser({
-        userId,
+        userId: effectiveUserId,
         feedId: resolvedFeedId,
         readStatus: 'unread',
         limit: batchSize,
       });
       const ids = unreadItems.map((it) => it.id).filter(Boolean);
       if (ids.length === 0) break;
-      await this.feedsRepo.markManyItemsRead(userId, ids);
+      await this.feedsRepo.markManyItemsRead(effectiveUserId, ids);
       totalMarked += ids.length;
       if (ids.length < batchSize) break;
     }
@@ -409,10 +515,10 @@ export class FeedsService {
     return { markedCount: totalMarked };
   }
 
-  async exportOpml(userId: string): Promise<string> {
-    const subs = await this.getSubscriptions(userId);
+  async exportOpml(spaceId: string): Promise<string> {
+    const subs = await this.getSubscriptions(spaceId);
     const escapeXml = (str: string) =>
-      String(str || '')
+      (str || '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
@@ -451,9 +557,19 @@ export class FeedsService {
   }
 
   async importOpml(
-    userId: string,
-    opmlXml: string,
-  ): Promise<{ importedCount: number; subscriptions: FeedSubscriptionDto[] }> {
+    spaceId: string,
+    userIdOrOpmlXml: string,
+    maybeOpmlXml?: string,
+  ): Promise<{
+    importedCount: number;
+    totalParsed: number;
+    subscriptions: FeedSubscriptionDto[];
+  }> {
+    const effectiveSpaceId = spaceId;
+    const effectiveUserId =
+      maybeOpmlXml !== undefined ? userIdOrOpmlXml : spaceId;
+    const opmlXml = maybeOpmlXml !== undefined ? maybeOpmlXml : userIdOrOpmlXml;
+
     if (!opmlXml || typeof opmlXml !== 'string') {
       throw new BadRequestException('OPML XML content is required');
     }
@@ -480,10 +596,7 @@ export class FeedsService {
     let match: RegExpExecArray | null;
     while ((match = outlineRegex.exec(opmlXml)) !== null) {
       const attrsRaw = match[1] || '';
-      const attrs: Record<string, string> = Object.create(null) as Record<
-        string,
-        string
-      >;
+      const attrs: Record<string, string> = {};
       let attrMatch: RegExpExecArray | null;
       while ((attrMatch = attrRegex.exec(attrsRaw)) !== null) {
         const k = attrMatch[1].toLowerCase();
@@ -493,12 +606,20 @@ export class FeedsService {
         attrs[k] = v;
       }
       const xmlUrl = attrs.xmlurl || attrs.url;
-      if (xmlUrl && /^https?:\/\//i.test(xmlUrl) && !seenUrls.has(xmlUrl)) {
-        seenUrls.add(xmlUrl);
-        candidates.push({
-          url: xmlUrl,
-          title: attrs.title || attrs.text || undefined,
-        });
+      if (xmlUrl && /^https?:\/\//i.test(xmlUrl)) {
+        let canonical: string | null = null;
+        try {
+          canonical = canonicalizeFeedUrl(xmlUrl);
+        } catch (_err) {
+          // Ignore malformed or credential-bearing URLs in OPML entries
+        }
+        if (canonical && !seenUrls.has(canonical)) {
+          seenUrls.add(canonical);
+          candidates.push({
+            url: canonical,
+            title: attrs.title || attrs.text || undefined,
+          });
+        }
       }
     }
 
@@ -506,50 +627,76 @@ export class FeedsService {
     for (const candidate of candidates.slice(0, 50)) {
       try {
         const subscription = await this.subscribe(
-          userId,
+          effectiveSpaceId,
+          effectiveUserId,
           candidate.url,
           candidate.title,
         );
         subscriptions.push(subscription);
       } catch (err: unknown) {
         this.logger.warn(
-          `[FeedsService] Skipping OPML feed "${candidate.url}": ${err instanceof Error ? err.message : String(err)}`,
+          `[FeedsService] Skipping OPML feed "${redactFeedUrl(candidate.url)}": ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
-    return { importedCount: subscriptions.length, subscriptions };
+    return {
+      importedCount: subscriptions.length,
+      totalParsed: candidates.length,
+      subscriptions,
+    };
   }
 
   async markItemRead(
-    userId: string,
-    itemId: string,
-    isRead = true,
+    spaceId: string,
+    userIdOrItemId: string,
+    itemIdOrIsRead?: string | boolean,
+    maybeIsRead?: boolean,
   ): Promise<void> {
+    const isExplicitSpaceCall = typeof itemIdOrIsRead === 'string';
+    const effectiveSpaceId = spaceId;
+    const effectiveUserId = isExplicitSpaceCall ? userIdOrItemId : spaceId;
+    const itemId = isExplicitSpaceCall ? itemIdOrIsRead : userIdOrItemId;
+    const isRead = isExplicitSpaceCall
+      ? (maybeIsRead ?? true)
+      : typeof itemIdOrIsRead === 'boolean'
+        ? itemIdOrIsRead
+        : true;
+
     const canonicalId = await this.feedsRepo.resolveFeedItemUuid(
       itemId,
-      userId,
+      effectiveSpaceId,
     );
     if (!canonicalId) {
-      this.logger.debug(
-        `[FeedsService] Cannot record read state: FeedItem not found for identifier "${itemId}"`,
+      throw new NotFoundException(
+        `Feed item "${itemId}" not found in space subscriptions`,
       );
-      return;
     }
 
-    await this.feedsRepo.setItemReadState(userId, canonicalId, isRead);
+    await this.feedsRepo.setItemReadState(effectiveUserId, canonicalId, isRead);
   }
 
-  async markAllRead(userId: string, itemIds: string[]): Promise<void> {
+  async markAllRead(
+    spaceId: string,
+    userIdOrItemIds: string | string[],
+    maybeItemIds?: string[],
+  ): Promise<void> {
+    const isExplicitSpaceCall = typeof userIdOrItemIds === 'string';
+    const effectiveSpaceId = spaceId;
+    const effectiveUserId = isExplicitSpaceCall ? userIdOrItemIds : spaceId;
+    const itemIds = isExplicitSpaceCall
+      ? (maybeItemIds ?? [])
+      : userIdOrItemIds;
+
     if (!itemIds || itemIds.length === 0) return;
 
     const resolvedIds = await this.feedsRepo.resolveFeedItemUuids(
       itemIds.slice(0, 200),
-      userId,
+      effectiveSpaceId,
     );
 
     if (resolvedIds.length === 0) return;
 
-    await this.feedsRepo.markManyItemsRead(userId, resolvedIds);
+    await this.feedsRepo.markManyItemsRead(effectiveUserId, resolvedIds);
   }
 }
 

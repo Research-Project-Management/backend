@@ -6,7 +6,10 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { Prisma, TagType } from '@prisma/client';
-import { TagsRepository } from '@/modules/library/catalog/repositories/tags.repository';
+import {
+  TagsRepository,
+  extractMergedFromTagId,
+} from '@/modules/library/catalog/repositories/tags.repository';
 import {
   normalizeProjectSpaceId,
   libraryConfig,
@@ -116,7 +119,7 @@ export class TagsService {
     let ranPostCommitHook = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         const tag = await this.repo.create(
           userId,
           cleanName,
@@ -193,7 +196,7 @@ export class TagsService {
     let ranPostCommitHook = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         if (this.repo?.findItemIdsByTagIds) {
           affectedItemIds = await this.repo.findItemIdsByTagIds(
             [String(tagId)],
@@ -212,7 +215,7 @@ export class TagsService {
         }
 
         const mergedFromTagId =
-          (updated as { _mergedFromTagId?: string })._mergedFromTagId ||
+          extractMergedFromTagId(updated) ||
           (updated.id !== tagId ? tagId : undefined);
         if (mergedFromTagId) {
           await helpers.recordTombstone(eventScope, {
@@ -273,7 +276,7 @@ export class TagsService {
     let ranPostCommitHook = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         if (this.repo?.findItemIdsByTagIds) {
           affectedItemIds = await this.repo.findItemIdsByTagIds(
             [String(tagId)],
@@ -333,7 +336,7 @@ export class TagsService {
     let affectedItemIds: string[] = [];
     const result = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         if (this.repo.findAutomaticTagItemIds) {
           affectedItemIds = await this.repo.findAutomaticTagItemIds(
             userId,
@@ -414,7 +417,7 @@ export class TagsService {
 
     let ranPostCommitHook = false;
     await this.libraryTx.executeInTransaction(async (tx, helpers) => {
-      ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+      ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
       if (this.repo?.assignTagToItem) {
         await this.repo.assignTagToItem(
           userId,
@@ -492,7 +495,7 @@ export class TagsService {
 
     let ranPostCommitHook = false;
     await this.libraryTx.executeInTransaction(async (tx, helpers) => {
-      ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+      ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
       if (this.repo?.removeTagFromItem) {
         await this.repo.removeTagFromItem(
           userId,
@@ -608,7 +611,7 @@ export class TagsService {
       new Set(
         (rawParts || [])
           .map((p) =>
-            cleanSingleTag(String(p || ''), { allowManualAcademicTerms: true }),
+            cleanSingleTag(p || '', { allowManualAcademicTerms: true }),
           )
           .filter((p): p is string => Boolean(p)),
       ),
@@ -626,7 +629,7 @@ export class TagsService {
 
     const tags = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         const splitRes = await this.repo.splitTag(
           String(userId),
           String(tagId),

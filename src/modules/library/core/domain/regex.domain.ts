@@ -33,72 +33,87 @@ interface ExtractedRegexFields {
  *
  * All regular expressions are bounded to prevent ReDoS (Catastrophic Backtracking).
  */
-export class RegexExtractor {
+function findBibliographyPosition(text: string, introPos: number = -1): number {
+  const headerPattern =
+    /\n[ \t]*(?:(?:\d+\.?|[IVX]+\.)[ \t]+)?(?:references|bibliography|literature[ \t]+cited)[ \t]*:?[ \t]*([^\n\r]*)/gi;
+  for (const m of text.matchAll(headerPattern)) {
+    const idx = m.index ?? -1;
+    if (idx === -1) continue;
+    const trailingOnLine = (m[1] || '').trim();
+    // Ignore TOC entries with leader dots, dashes, or page numbers on the same line
+    if (trailingOnLine.length > 0) {
+      continue;
+    }
+    // Ignore TOC entries appearing before the Introduction heading
+    if (introPos !== -1 && idx < introPos) {
+      continue;
+    }
+    return idx;
+  }
+  return -1;
+}
+
+export const RegexExtractor = {
   // 1. Persistent Identifiers
 
   /** Canonical DOI pattern according to ISO 26324 & Crossref recommendations */
-  public static readonly DOI_PATTERN =
-    /\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/g;
+  DOI_PATTERN: /\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/g,
 
   /** Comprehensive arXiv pattern supporting New-Style (2007+) and Old-Style (Pre-2007) */
-  public static readonly ARXIV_PATTERN =
-    /\b(?:arXiv:\s*)?(?:(\d{4}\.\d{4,5}(?:v\d+)?)|([a-z-]+(?:\.[a-zA-Z]{2})?\/\d{7}(?:v\d+)?))(?:\s*\[([a-zA-Z-]+(?:\.[a-zA-Z-]+)?)\])?(?=[\s,;.)\]]|$)/gi;
+  ARXIV_PATTERN:
+    /\b(?:arXiv:\s*)?(?:(\d{4}\.\d{4,5}(?:v\d+)?)|([a-z-]+(?:\.[a-zA-Z]{2})?\/\d{7}(?:v\d+)?))(?:\s*\[([a-zA-Z-]+(?:\.[a-zA-Z-]+)?)\])?(?=[\s,;.)\]]|$)/gi,
 
   /** PubMed Identifier (PMID) */
-  public static readonly PMID_PATTERN =
-    /\b(?:PMID:?\s*|PubMed\s*(?:ID)?:?\s*)(\d{7,9})\b/i;
+  PMID_PATTERN: /\b(?:PMID:?\s*|PubMed\s*(?:ID)?:?\s*)(\d{7,9})\b/i,
 
   /** International Standard Book Number (ISBN-10 and ISBN-13) */
-  public static readonly ISBN_PATTERN =
-    /(?:ISBN(?:-1[03])?:?[ \t]*)([0-9Xx -]{10,20})\b/i;
+  ISBN_PATTERN: /(?:ISBN(?:-1[03])?:?[ \t]*)([0-9Xx -]{10,20})\b/i,
 
   /** International Standard Serial Number (ISSN) */
-  public static readonly ISSN_PATTERN = /\b\d{4}-\d{3}[\dX]\b/i;
+  ISSN_PATTERN: /\b\d{4}-\d{3}[\dX]\b/i,
 
   // 2. Publisher Citation Banners & Signatures
 
   /** IEEE Transactions / Conference stamp */
-  public static readonly IEEE_VENUE_PATTERN =
-    /(?:IEEE\s+Transactions\s+on\s+([^\n\r,]+)|(?:Proceedings\s+of\s+)?IEEE\s+([^\n\r,]+)),?\s*(?:vol\.?\s*(\d+))?,?\s*(?:no\.?\s*(\d+))?,?\s*pp\.?\s*(\d+[-–]\d+)?,?\s*(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*)?(\d{4})/i;
+  IEEE_VENUE_PATTERN:
+    /(?:IEEE\s+Transactions\s+on\s+([^\n\r,]+)|(?:Proceedings\s+of\s+)?IEEE\s+([^\n\r,]+)),?\s*(?:vol\.?\s*(\d+))?,?\s*(?:no\.?\s*(\d+))?,?\s*pp\.?\s*(\d+[-–]\d+)?,?\s*(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*)?(\d{4})/i,
 
   /** ACM Reference Format block */
-  public static readonly ACM_REFERENCE_PATTERN =
-    /ACM\s+Reference\s+Format:\s*([\s\S]*?)\.\s*(\d{4})\.\s*([\s\S]*?)\.\s*(?:In\s+([^\n\r]+?)(?:,\s*Article\s+(\d+))?,\s*(\d+)\s*pages|\b)/i;
+  ACM_REFERENCE_PATTERN:
+    /ACM\s+Reference\s+Format:\s*([\s\S]*?)\.\s*(\d{4})\.\s*([\s\S]*?)\.\s*(?:In\s+([^\n\r]+?)(?:,\s*Article\s+(\d+))?,\s*(\d+)\s*pages|\b)/i,
 
   /** Elsevier Article History stamp */
-  public static readonly ELSEVIER_HISTORY_PATTERN =
-    /(?:Received|Accepted|Available online)\s+[^\n\r\d]*\d{1,2}\s+[A-Za-z]+\s+(20\d{2}|19\d{2})/i;
+  ELSEVIER_HISTORY_PATTERN:
+    /(?:Received|Accepted|Available online)\s+[^\n\r\d]*\d{1,2}\s+[A-Za-z]+\s+(20\d{2}|19\d{2})/i,
 
   /** Springer / Nature citation header strip */
   /** JMLR (Journal of Machine Learning Research) banner strip */
-  public static readonly JMLR_HEADER_PATTERN =
-    /(?:Journal\s+of\s+Machine\s+Learning\s+Research|JMLR)\s+(\d+)\s*\((20\d{2}|19\d{2})\)\s*(\d+[-–]\d+)/i;
+  JMLR_HEADER_PATTERN:
+    /(?:Journal\s+of\s+Machine\s+Learning\s+Research|JMLR)\s+(\d+)\s*\((20\d{2}|19\d{2})\)\s*(\d+[-–]\d+)/i,
 
-  public static readonly NATURE_HEADER_PATTERN =
-    /\bNature\s+(?:Communications\s+)?\((\d{4})\)\s*(\d+):(\d+[-–]\d+)/i;
+  NATURE_HEADER_PATTERN:
+    /\bNature\s+(?:Communications\s+)?\((\d{4})\)\s*(\d+):(\d+[-–]\d+)/i,
 
   /** Major academic book & journal publisher imprints */
-  public static readonly PUBLISHER_IMPRINT_PATTERN =
-    /\b((?:MIT|Oxford\s+University|Cambridge\s+University|Princeton\s+University|Harvard\s+University|Stanford\s+University|Yale\s+University|University\s+of\s+Chicago|University\s+of\s+California|Columbia\s+University|Johns\s+Hopkins\s+University|Cornell\s+University)\s+Press|Springer(?:\s+Nature)?|Elsevier|Wiley(?:-Blackwell)?|Taylor\s*&\s*Francis|Routledge|SAGE\s+Publications|Macmillan|Academic\s+Press|Addison-Wesley|O'Reilly\s+Media|Morgan\s+Kaufmann|CRC\s+Press|World\s+Scientific|now\s+Publishers)\b/i;
+  PUBLISHER_IMPRINT_PATTERN:
+    /\b((?:MIT|Oxford\s+University|Cambridge\s+University|Princeton\s+University|Harvard\s+University|Stanford\s+University|Yale\s+University|University\s+of\s+Chicago|University\s+of\s+California|Columbia\s+University|Johns\s+Hopkins\s+University|Cornell\s+University)\s+Press|Springer(?:\s+Nature)?|Elsevier|Wiley(?:-Blackwell)?|Taylor\s*&\s*Francis|Routledge|SAGE\s+Publications|Macmillan|Academic\s+Press|Addison-Wesley|O'Reilly\s+Media|Morgan\s+Kaufmann|CRC\s+Press|World\s+Scientific|now\s+Publishers)\b/i,
 
   // 3. Structural Sections
 
   /** Abstract block bounded lookahead to prevent ReDoS */
-  public static readonly ABSTRACT_BOUNDARY_PATTERN =
-    /(?:^|\n)\s*(?:Abstract|ABSTRACT|Summary)[—:\-\s.]*\s*([\s\S]{30,3500}?)(?=(?:\n\s*(?:Index\s+Terms|Key\s*words|Keywords|1\.?\s+Introduction|I\.?\s+INTRODUCTION|Background))|$)/i;
+  ABSTRACT_BOUNDARY_PATTERN:
+    /(?:^|\n)\s*(?:Abstract|ABSTRACT|Summary)[—:\-\s.]*\s*([\s\S]{30,3500}?)(?=(?:\n\s*(?:Index\s+Terms|Key\s*words|Keywords|1\.?\s+Introduction|I\.?\s+INTRODUCTION|Background))|$)/i,
 
   /** Keywords / Index Terms (supports both same-line with delimiters and next-line block headers) */
-  public static readonly KEYWORDS_PATTERN =
-    /(?:^|\n)\s*(?:Index\s+Terms|Keywords|Key\s*words)\s*(?:[—:\-–]|\r?\n)\s*([\s\S]*?)(?=(?:\r?\n\s*\r?\n)|(?:\r?\n\s*(?:(?:1\b|I\b|1\.?\s+|I\.?\s+)?(?:Introduction|INTRODUCTION|Background|Correspondence|Received|Accepted|Funding|Conflict|PACS|JEL|\d\s+[A-Z])))|(?:\.\s*(?:\r?\n|$))|$)/i;
+  KEYWORDS_PATTERN:
+    /(?:^|\n)\s*(?:Index\s+Terms|Keywords|Key\s*words)\s*(?:[—:\-–]|\r?\n)\s*([\s\S]*?)(?=(?:\r?\n\s*\r?\n)|(?:\r?\n\s*(?:(?:1\b|I\b|1\.?\s+|I\.?\s+)?(?:Introduction|INTRODUCTION|Background|Correspondence|Received|Accepted|Funding|Conflict|PACS|JEL|\d\s+[A-Z])))|(?:\.\s*(?:\r?\n|$))|$)/i,
 
   /**
    * Parses a raw PDF `Keywords:` / `Index Terms:` text capture into clean, deduplicated
    * academic tags. Heals single-line column wraps before splitting when explicit delimiters
    * (`,`, `;`, `•`, `·`, `|`, `—`) are present, and filters out accidental prose sentences.
    */
-  public static extractCleanKeywordsFromBlock(
-    rawBlock?: string | null,
-  ): string[] {
+  extractCleanKeywordsFromBlock(rawBlock?: string | null): string[] {
     if (!rawBlock || typeof rawBlock !== 'string') return [];
     const bounded = rawBlock.slice(0, 800).trim();
     if (!bounded) return [];
@@ -136,12 +151,12 @@ export class RegexExtractor {
       });
 
     return normalizeTags(rawTokens).slice(0, 12);
-  }
+  },
 
   /**
    * Sanitizes candidate DOI by removing trailing punctuation and decoding URL encodings.
    */
-  public static cleanDoi(rawDoi?: string | null): string | undefined {
+  cleanDoi(rawDoi?: string | null): string | undefined {
     if (!rawDoi || typeof rawDoi !== 'string') return undefined;
     let clean = rawDoi.trim();
     let prev = '';
@@ -173,49 +188,19 @@ export class RegexExtractor {
       return clean;
     }
     return undefined;
-  }
+  },
 
-  /**
-   * Finds the true start offset of the References / Bibliography section while
-   * ignoring Table of Contents entries (e.g. `\n  References ........ 42\n`).
-   */
-  private static findBibliographyPosition(
-    text: string,
-    introPos: number = -1,
-  ): number {
-    const headerPattern =
-      /\n[ \t]*(?:(?:\d+\.?|[IVX]+\.)[ \t]+)?(?:references|bibliography|literature[ \t]+cited)[ \t]*:?[ \t]*([^\n\r]*)/gi;
-    for (const m of text.matchAll(headerPattern)) {
-      const idx = m.index ?? -1;
-      if (idx === -1) continue;
-      const trailingOnLine = (m[1] || '').trim();
-      // Ignore TOC entries with leader dots, dashes, or page numbers on the same line
-      if (trailingOnLine.length > 0) {
-        continue;
-      }
-      // Ignore TOC entries appearing before the Introduction heading
-      if (introPos !== -1 && idx < introPos) {
-        continue;
-      }
-      return idx;
-    }
-    return -1;
-  }
-
-  /**
-   * Scores a candidate DOI based on surrounding structural signals to disambiguate
-   * between the paper's own publication DOI and cited reference DOIs appearing on page 1.
-   */
   /**
    * Scores a candidate arXiv ID to determine whether it is the document's own
    * persistent preprint identifier or merely an inline citation to an external paper.
    */
-  public static scoreArxivCandidate(
+  scoreArxivCandidate(
     arxivId: string,
     matchIndex: number,
     text: string,
   ): number {
     let score = 50;
+    if (!arxivId) return 0;
 
     const prefix = text
       .slice(Math.max(0, matchIndex - 150), matchIndex)
@@ -266,13 +251,9 @@ export class RegexExtractor {
     }
 
     return score;
-  }
+  },
 
-  public static scoreDoiCandidate(
-    doi: string,
-    matchIndex: number,
-    text: string,
-  ): number {
+  scoreDoiCandidate(doi: string, matchIndex: number, text: string): number {
     let score = 50; // base score
 
     const prefix = text
@@ -324,7 +305,7 @@ export class RegexExtractor {
 
     // Negative: Citation phrasing "et al.", "see also", "cited in", "cites:"
     if (
-      /(?:et\s+al\.?|see\s+also|cited\s+(?:in|by)|according\s+to|proposed\s+by|in\s+\[)/i.test(
+      /(?:et\s+al\.?|see\s+al\.?|see\s+also|cited\s+(?:in|by)|according\s+to|proposed\s+by|in\s+\[)/i.test(
         prefix,
       )
     ) {
@@ -349,20 +330,20 @@ export class RegexExtractor {
     }
 
     // Negative: Near "References" or "Bibliography"
-    const refPos = this.findBibliographyPosition(text, introPos);
+    const refPos = findBibliographyPosition(text, introPos);
     if (refPos !== -1 && matchIndex > refPos) {
       score -= 60;
     }
 
     return score;
-  }
+  },
 
   /**
    * Executes multi-layer deterministic regex matching on the input document text.
    *
    * @param text The linearized text (typically first 30,000 chars of pages 1-2)
    */
-  public static scan(text: string): ExtractedRegexFields {
+  scan(text: string): ExtractedRegexFields {
     const result: ExtractedRegexFields = {
       matchedSignatures: [],
     };
@@ -376,7 +357,7 @@ export class RegexExtractor {
       .replace(/(10\.\d{4,9})\s*\/\s*/g, '$1/')
       .replace(/(10\.\d{4,9}\/)\s+/g, '$1');
 
-    const doiMatches = [...joinedDoiText.matchAll(this.DOI_PATTERN)];
+    const doiMatches = [...joinedDoiText.matchAll(RegexExtractor.DOI_PATTERN)];
     if (doiMatches.length > 0) {
       const scoredCandidates: Array<{
         doi: string;
@@ -386,11 +367,11 @@ export class RegexExtractor {
       const seenDois = new Set<string>();
 
       for (const match of doiMatches) {
-        const candidateDoi = this.cleanDoi(match[1]);
+        const candidateDoi = RegexExtractor.cleanDoi(match[1]);
         if (candidateDoi && !seenDois.has(candidateDoi.toLowerCase())) {
           seenDois.add(candidateDoi.toLowerCase());
           const matchIndex = match.index ?? 0;
-          const score = this.scoreDoiCandidate(
+          const score = RegexExtractor.scoreDoiCandidate(
             candidateDoi,
             matchIndex,
             joinedDoiText,
@@ -419,7 +400,9 @@ export class RegexExtractor {
     }
 
     // Match arXiv ID with structural disambiguation (filter out cited reference arXiv IDs)
-    const arxivMatches = [...boundedText.matchAll(this.ARXIV_PATTERN)];
+    const arxivMatches = [
+      ...boundedText.matchAll(RegexExtractor.ARXIV_PATTERN),
+    ];
     if (arxivMatches.length > 0) {
       const scoredArxiv: Array<{
         arxivId: string;
@@ -434,7 +417,11 @@ export class RegexExtractor {
         if (id && !seenArxiv.has(id.toLowerCase())) {
           seenArxiv.add(id.toLowerCase());
           const matchIndex = m.index ?? 0;
-          let score = this.scoreArxivCandidate(id, matchIndex, boundedText);
+          let score = RegexExtractor.scoreArxivCandidate(
+            id,
+            matchIndex,
+            boundedText,
+          );
           // The arXiv watermark ("arXiv:1706.03762v7 [cs.CL] 2 Aug 2023") is a rotated margin
           // stamp that PDF text layers emit AFTER the page body, so position-based signals
           // wrongly penalise it. Its bracketed subject class is unique to the paper's own
@@ -475,7 +462,7 @@ export class RegexExtractor {
     }
 
     // Match PMID
-    const pmidMatch = boundedText.match(this.PMID_PATTERN);
+    const pmidMatch = boundedText.match(RegexExtractor.PMID_PATTERN);
     if (pmidMatch && pmidMatch[1]) {
       result.pmid = pmidMatch[1];
       result.matchedSignatures.push('PUBMED_PMID');
@@ -483,7 +470,9 @@ export class RegexExtractor {
 
     // Match ISBN (require valid ISBN-10 or ISBN-13 checksum)
     const isbnMatches = [
-      ...boundedText.matchAll(new RegExp(this.ISBN_PATTERN.source, 'gi')),
+      ...boundedText.matchAll(
+        new RegExp(RegexExtractor.ISBN_PATTERN.source, 'gi'),
+      ),
     ];
     for (const isbnMatch of isbnMatches) {
       if (!isbnMatch[1]) continue;
@@ -500,7 +489,9 @@ export class RegexExtractor {
 
     // Match ISSN (require valid ISO 3297 mod-11 checksum and reject bare 4-digit year ranges like 2020-2024)
     const issnMatches = [
-      ...boundedText.matchAll(new RegExp(this.ISSN_PATTERN.source, 'gi')),
+      ...boundedText.matchAll(
+        new RegExp(RegexExtractor.ISSN_PATTERN.source, 'gi'),
+      ),
     ];
     for (const issnMatch of issnMatches) {
       const candidateIssn = issnMatch[0].toUpperCase();
@@ -523,7 +514,7 @@ export class RegexExtractor {
 
     // 2. Match Publisher Signatures
     // IEEE
-    const ieeeMatch = boundedText.match(this.IEEE_VENUE_PATTERN);
+    const ieeeMatch = boundedText.match(RegexExtractor.IEEE_VENUE_PATTERN);
     if (ieeeMatch) {
       result.journal = (ieeeMatch[1] || ieeeMatch[2] || '').trim();
       if (ieeeMatch[3]) result.volume = ieeeMatch[3];
@@ -535,7 +526,7 @@ export class RegexExtractor {
     }
 
     // ACM Reference Format
-    const acmMatch = boundedText.match(this.ACM_REFERENCE_PATTERN);
+    const acmMatch = boundedText.match(RegexExtractor.ACM_REFERENCE_PATTERN);
     if (acmMatch) {
       const rawAuthors = acmMatch[1]?.trim();
       const rawYear = acmMatch[2]?.trim();
@@ -561,7 +552,9 @@ export class RegexExtractor {
     }
 
     // Elsevier
-    const elsevierMatch = boundedText.match(this.ELSEVIER_HISTORY_PATTERN);
+    const elsevierMatch = boundedText.match(
+      RegexExtractor.ELSEVIER_HISTORY_PATTERN,
+    );
     if (elsevierMatch && elsevierMatch[1] && !result.year) {
       result.year = parseInt(elsevierMatch[1], 10);
       result.publisher = result.publisher || 'Elsevier';
@@ -569,7 +562,7 @@ export class RegexExtractor {
     }
 
     // Nature
-    const natureMatch = boundedText.match(this.NATURE_HEADER_PATTERN);
+    const natureMatch = boundedText.match(RegexExtractor.NATURE_HEADER_PATTERN);
     if (natureMatch) {
       if (natureMatch[1] && !result.year) {
         result.year = parseInt(natureMatch[1], 10);
@@ -581,7 +574,7 @@ export class RegexExtractor {
     }
 
     // JMLR (Journal of Machine Learning Research)
-    const jmlrMatch = boundedText.match(this.JMLR_HEADER_PATTERN);
+    const jmlrMatch = boundedText.match(RegexExtractor.JMLR_HEADER_PATTERN);
     if (jmlrMatch) {
       if (jmlrMatch[1]) result.volume = jmlrMatch[1];
       if (jmlrMatch[2] && !result.year) {
@@ -602,14 +595,18 @@ export class RegexExtractor {
     }
 
     if (!result.publisher) {
-      const imprintMatch = boundedText.match(this.PUBLISHER_IMPRINT_PATTERN);
+      const imprintMatch = boundedText.match(
+        RegexExtractor.PUBLISHER_IMPRINT_PATTERN,
+      );
       if (imprintMatch && imprintMatch[1]) {
         result.publisher = imprintMatch[1].replace(/\s+/g, ' ').trim();
       }
     }
 
     // 3. Match Abstract & Keywords
-    const abstractMatch = boundedText.match(this.ABSTRACT_BOUNDARY_PATTERN);
+    const abstractMatch = boundedText.match(
+      RegexExtractor.ABSTRACT_BOUNDARY_PATTERN,
+    );
     if (abstractMatch && abstractMatch[1]) {
       const cleanAbs = cleanAbstractText(abstractMatch[1].trim());
       if (cleanAbs && cleanAbs.length > 20) {
@@ -617,17 +614,19 @@ export class RegexExtractor {
       }
     }
 
-    const keywordsMatch = boundedText.match(this.KEYWORDS_PATTERN);
+    const keywordsMatch = boundedText.match(RegexExtractor.KEYWORDS_PATTERN);
     if (keywordsMatch && keywordsMatch[1]) {
-      const normalized = this.extractCleanKeywordsFromBlock(keywordsMatch[1]);
+      const normalized = RegexExtractor.extractCleanKeywordsFromBlock(
+        keywordsMatch[1],
+      );
       if (normalized.length > 0) {
         result.keywords = normalized;
       }
     }
 
     return result;
-  }
-}
+  },
+};
 
 const IPV4_PATTERN =
   /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;

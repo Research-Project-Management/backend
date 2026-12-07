@@ -15,10 +15,7 @@ import { CitationService } from '@/modules/library/citation/services/citation.se
 import {
   FormatCitationDto,
   FormatBatchCitationDto,
-  ExportLibraryDto,
-  ExportByKeysDto,
 } from '@/modules/library/citation/dto/citation.dto';
-import { ExportFormatType } from '@/modules/library/citation/types/citation.types';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
@@ -26,8 +23,6 @@ import {
   ProjectRoles,
   ProjectRole,
 } from '@/modules/project/project/access';
-import { ExportsService } from '@/modules/library/citation/services/exports.service';
-
 
 @ApiTags('Library Citation')
 @ApiBearerAuth()
@@ -118,9 +113,7 @@ export class CitationController {
     ProjectRole.CONTRIBUTOR,
     ProjectRole.REVIEWER,
   )
-  format(
-    @Body() dto: FormatCitationDto,
-  ) {
+  format(@Body() dto: FormatCitationDto) {
     const hasContext = Boolean(
       dto.locator ||
       dto.label ||
@@ -151,9 +144,7 @@ export class CitationController {
     ProjectRole.CONTRIBUTOR,
     ProjectRole.REVIEWER,
   )
-  formatBatch(
-    @Body() dto: FormatBatchCitationDto,
-  ) {
+  formatBatch(@Body() dto: FormatBatchCitationDto) {
     return this.citationService.formatBatchAsync(
       dto.items || [],
       dto.styleId || 'apa-7th',
@@ -324,13 +315,21 @@ export class CitationController {
     @Param('spaceId') routeProjectId?: string,
   ) {
     const rawIds = Array.isArray(itemIds) ? itemIds : [];
-    // Safety guard: Deduplicate and cap batch at 100 items to protect Node.js event loop
-    const ids = Array.from(new Set(rawIds)).slice(0, 100);
+    const uniqueIds = Array.from(new Set(rawIds));
+    if (uniqueIds.length > 100) {
+      throw new BadRequestException(
+        'itemIds must contain at most 100 unique IDs per batch citation request',
+      );
+    }
     const projectId =
       normalizeProjectSpaceId(bodyProjectId) ||
       normalizeProjectSpaceId(queryProjectId) ||
       normalizeProjectSpaceId(routeProjectId);
-    return this.citationService.formatItemBatch(userId, ids, style, projectId);
+    return this.citationService.formatItemBatch(
+      userId,
+      uniqueIds,
+      style,
+      projectId,
+    );
   }
 }
-

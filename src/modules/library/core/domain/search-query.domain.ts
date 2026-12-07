@@ -6,6 +6,7 @@ import {
   normalizePmcid,
   normalizeIssn,
 } from './identifier.domain';
+import { getStringField, isRecord } from './type-guards.domain';
 
 export interface NormalizedSearchIdentifiers {
   cleanDoi?: string;
@@ -24,11 +25,11 @@ export interface NormalizedSearchIdentifiers {
  * 3. Unified Prisma JSONB / column identifier search clause construction across Search & Catalog.
  * 4. In-memory identifier matching for Smart Folder (`SavedSearch`) condition evaluation.
  */
-export class SearchQueryEngine {
+export const SearchQueryEngine = {
   /**
    * Extracts normalized academic identifiers from a raw search query string if present.
    */
-  static extractIdentifiers(rawQuery?: string): NormalizedSearchIdentifiers {
+  extractIdentifiers(rawQuery?: string): NormalizedSearchIdentifiers {
     const q = (rawQuery ?? '').trim();
     if (!q) return {};
     let cleanDoi = normalizeDoi(q);
@@ -92,13 +93,13 @@ export class SearchQueryEngine {
       cleanPmcid,
       cleanIssn,
     };
-  }
+  },
 
   /**
    * Normalizes a targeted identifier field value (e.g. in SavedSearch / Smart Folder rules)
    * so that URL-wrapped or hyphenated inputs match canonical stored values.
    */
-  static normalizeFieldTargetValue(field: string, rawValue: string): string {
+  normalizeFieldTargetValue(field: string, rawValue: string): string {
     const trimmed = (rawValue ?? '').trim();
     if (!trimmed) return '';
     switch (field) {
@@ -117,14 +118,14 @@ export class SearchQueryEngine {
       default:
         return trimmed;
     }
-  }
+  },
 
   /**
    * Guards against catastrophic backtracking (ReDoS) in user-supplied regex patterns.
    * Uses a parenthesis-depth stack to reject any quantified group that contains an
    * inner repeating quantifier or overlapping alternation, regardless of group nesting depth.
    */
-  static isSafeRegex(pattern: string): boolean {
+  isSafeRegex(pattern: string): boolean {
     if (!pattern || pattern.length > 100) return false;
     // Reject backreferences which are non-regular and can cause exponential evaluation
     if (/\\[1-9]/.test(pattern) || /\\k<[^>]+>/.test(pattern)) return false;
@@ -211,17 +212,17 @@ export class SearchQueryEngine {
     }
 
     return true;
-  }
+  },
 
   /**
    * Parses `/pattern/flags` syntax into a RegExp if safe, otherwise returns null.
    */
-  static parseSafeRegex(rawTerm: string): RegExp | null {
+  parseSafeRegex(rawTerm: string): RegExp | null {
     const trimmed = (rawTerm ?? '').trim();
     const slashMatch = trimmed.match(/^\/(.+)\/([gimsuy]*)$/);
     if (!slashMatch) return null;
     const [, body, rawFlags] = slashMatch;
-    if (!this.isSafeRegex(body)) return null;
+    if (!SearchQueryEngine.isSafeRegex(body)) return null;
     try {
       const cleanFlags = Array.from(
         new Set((rawFlags.replace(/[^gimsu]/g, '') + 'gi').split('')),
@@ -230,12 +231,12 @@ export class SearchQueryEngine {
     } catch {
       return null;
     }
-  }
+  },
 
   /**
    * Strips Vietnamese & Latin diacritics (including đ/Đ -> d/D) for accent-insensitive search.
    */
-  static stripDiacritics(input?: string): string {
+  stripDiacritics(input?: string): string {
     if (!input) return '';
     return input
       .normalize('NFD')
@@ -243,23 +244,23 @@ export class SearchQueryEngine {
       .replace(/đ/g, 'd')
       .replace(/Đ/g, 'D')
       .normalize('NFC');
-  }
+  },
 
   /**
    * Sanitizes search input to prevent SQL injection or tsquery syntax breaking.
    */
-  static sanitizeTsQuery(query?: string): string {
+  sanitizeTsQuery(query?: string): string {
     if (!query) return '';
     return query
       .replace(/['":*&|!()\\]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-  }
+  },
 
   /**
    * Builds Prisma `OR` metadata JSONB + relational `ItemIdentifier` clauses for normalized identifiers.
    */
-  static buildMetadataIdentifierOrClauses(
+  buildMetadataIdentifierOrClauses(
     ids: NormalizedSearchIdentifiers,
   ): Array<Record<string, unknown>> {
     const clauses: Array<Record<string, unknown>> = [];
@@ -349,14 +350,14 @@ export class SearchQueryEngine {
       );
     }
     return clauses;
-  }
+  },
 
   /**
    * Builds canonical Prisma `OR` clauses for searching across bibliographic fields,
    * identifiers, contributors, tags, and optionally notes/attachments/fulltext.
    * Centralizes search condition generation across Catalog, SavedSearch, and Search modules.
    */
-  static buildComprehensiveItemSearchClauses(
+  buildComprehensiveItemSearchClauses(
     rawQuery: string,
     mode: 'title_creator_year' | 'fields_tags' | 'everything' = 'everything',
     options?: { includeAnnotations?: boolean; includeExtraMetadata?: boolean },
@@ -390,7 +391,7 @@ export class SearchQueryEngine {
       return clauses;
     }
 
-    const ids = this.extractIdentifiers(trimmed);
+    const ids = SearchQueryEngine.extractIdentifiers(trimmed);
     const arxivVal = ids.cleanArxivBase || ids.cleanArxiv;
     const relationalIdentTerms = Array.from(
       new Set(
@@ -421,7 +422,7 @@ export class SearchQueryEngine {
       ...relationalIdentTerms.map((term) => ({
         identifiers: { some: { value: ci(term) } },
       })),
-      ...this.buildMetadataIdentifierOrClauses(ids),
+      ...SearchQueryEngine.buildMetadataIdentifierOrClauses(ids),
       {
         metadata: { path: ['isbn'], string_contains: ids.cleanIsbn || trimmed },
       },
@@ -514,12 +515,12 @@ export class SearchQueryEngine {
         },
       },
     ];
-  }
+  },
 
   /**
    * Checks whether an in-memory Item object matches any of the extracted canonical identifiers.
    */
-  static matchesItemIdentifiersInMemory(
+  matchesItemIdentifiersInMemory(
     item: Record<string, unknown>,
     ids: NormalizedSearchIdentifiers,
   ): boolean {
@@ -565,10 +566,9 @@ export class SearchQueryEngine {
     }
     if (Array.isArray(item.identifiers)) {
       for (const rawIdent of item.identifiers) {
-        if (!rawIdent || typeof rawIdent !== 'object') continue;
-        const ident = rawIdent as { type?: string; value?: string };
-        const t = (ident.type || '').trim().toLowerCase();
-        const v = (ident.value || '').trim();
+        if (!isRecord(rawIdent)) continue;
+        const t = (getStringField(rawIdent, 'type') || '').trim().toLowerCase();
+        const v = (getStringField(rawIdent, 'value') || '').trim();
         if (!v) continue;
         if (
           ids.cleanDoi &&
@@ -611,12 +611,7 @@ export class SearchQueryEngine {
         }
       }
     }
-    const meta =
-      item.metadata &&
-      typeof item.metadata === 'object' &&
-      !Array.isArray(item.metadata)
-        ? (item.metadata as Record<string, unknown>)
-        : {};
+    const meta = isRecord(item.metadata) ? item.metadata : {};
     if (ids.cleanIsbn && typeof meta.isbn === 'string') {
       const normalizedStoredIsbn =
         normalizeIsbn(meta.isbn) ||
@@ -655,8 +650,8 @@ export class SearchQueryEngine {
       return true;
     }
     return false;
-  }
-}
+  },
+};
 
 export function extractSearchQueryIdentifiers(
   rawQuery?: string,

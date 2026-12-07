@@ -119,7 +119,7 @@ export class MoveItemsDto {
   sourceCollectionId?: string | null;
 }
 
-class ReorderCollectionItemDto {
+export class ReorderCollectionItemDto {
   @IsUUID()
   id!: string;
 
@@ -139,14 +139,28 @@ class ReorderCollectionItemDto {
   @IsInt()
   @Min(0)
   orderIndex?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
 }
 
 export class ReorderCollectionsDto {
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(500)
   @ValidateNested({ each: true })
   @Type(() => ReorderCollectionItemDto)
-  collections!: ReorderCollectionItemDto[];
+  collections?: ReorderCollectionItemDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => ReorderCollectionItemDto)
+  items?: ReorderCollectionItemDto[];
 }
 
 export class BulkDetachItemsDto {

@@ -99,31 +99,54 @@ export class UnpaywallProvider implements MetadataProvider {
       );
     }
 
-    const payload = json as {
-      is_oa?: boolean;
-      title?: string;
-      journal_name?: string;
-      best_oa_location?: {
-        url_for_pdf?: string;
-        url?: string;
-      };
-    } | null;
+    const payload =
+      json && typeof json === 'object' && !Array.isArray(json) ? json : null;
 
-    const isOa = Boolean(payload?.is_oa);
-    const bestOaLocation = payload?.best_oa_location;
+    const isOa = Boolean(
+      payload && 'is_oa' in payload && payload.is_oa === true,
+    );
+    const bestOaLocation =
+      payload &&
+      'best_oa_location' in payload &&
+      payload.best_oa_location &&
+      typeof payload.best_oa_location === 'object' &&
+      !Array.isArray(payload.best_oa_location)
+        ? payload.best_oa_location
+        : undefined;
+    const urlForPdf =
+      bestOaLocation &&
+      'url_for_pdf' in bestOaLocation &&
+      typeof bestOaLocation.url_for_pdf === 'string'
+        ? bestOaLocation.url_for_pdf
+        : undefined;
+    const bestOaUrl =
+      bestOaLocation &&
+      'url' in bestOaLocation &&
+      typeof bestOaLocation.url === 'string'
+        ? bestOaLocation.url
+        : undefined;
     // Strict Full-text resolver: Only treat as openAccessPdfUrl if it is explicitly a direct PDF URL
     // or a non-DOI URL (to avoid polluting openAccessPdfUrl with DOI landing page redirect loops)
-    const rawOaCandidate =
-      bestOaLocation?.url_for_pdf || bestOaLocation?.url || undefined;
+    const rawOaCandidate = urlForPdf || bestOaUrl || undefined;
     const isDirectPdfUrl = Boolean(
-      bestOaLocation?.url_for_pdf ||
+      urlForPdf ||
       (rawOaCandidate && /\.pdf(?:$|\?|#)/i.test(rawOaCandidate)) ||
       (rawOaCandidate &&
         !/^https?:\/\/(?:dx\.)?doi\.org\//i.test(rawOaCandidate)),
     );
     const pdfUrl = isDirectPdfUrl ? rawOaCandidate : undefined;
+    const payloadTitle =
+      payload && 'title' in payload && typeof payload.title === 'string'
+        ? payload.title
+        : undefined;
+    const payloadJournalName =
+      payload &&
+      'journal_name' in payload &&
+      typeof payload.journal_name === 'string'
+        ? payload.journal_name
+        : undefined;
 
-    const hasMetadata = Boolean(payload?.title || pdfUrl);
+    const hasMetadata = Boolean(payloadTitle || pdfUrl);
     if (!hasMetadata) return null;
 
     const rawVersion = createHash('md5')
@@ -134,11 +157,8 @@ export class UnpaywallProvider implements MetadataProvider {
       provider: this.id,
       metadata: {
         doi: cleanDoi,
-        title: typeof payload?.title === 'string' ? payload.title : undefined,
-        journal:
-          typeof payload?.journal_name === 'string'
-            ? payload.journal_name
-            : undefined,
+        title: payloadTitle,
+        journal: payloadJournalName,
         openAccessPdfUrl: pdfUrl,
         provenance: {
           originProvider: this.id,

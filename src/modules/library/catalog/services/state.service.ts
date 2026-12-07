@@ -23,14 +23,18 @@ import {
 import { ItemQueryService } from './item-query.service';
 import {
   toStateResponse,
+  toReadingStatus,
   isValidRating,
   isValidCurrentPage,
   shouldAutoAdvanceToReading,
   isValidStateTransition,
   isValidScrollPosition,
   mergeScrollPosition,
-  pickPreferredMergedState,
 } from '@/modules/library/catalog/domain/state.domain';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { RedisCacheService } from '@/core';
 import { AccessService, Permission } from '@/modules/project/project/access';
 import { ItemCacheCoordinator } from './item-cache.service';
@@ -163,8 +167,10 @@ export class StateService {
 
     if (isPureProgressPayload && this.writeBehind) {
       const existing = await this.stateRepository.findState(userId, itemId);
-      const currentStatus =
-        (existing?.readStatus as ReadingStatus) ?? ReadingStatus.UNREAD;
+      const currentStatus = toReadingStatus(
+        existing?.readStatus,
+        ReadingStatus.UNREAD,
+      );
       const shouldAdvance = shouldAutoAdvanceToReading(
         currentStatus,
         dto.currentPage,
@@ -174,18 +180,11 @@ export class StateService {
       // If status transition from UNREAD to READING is not triggered (or already reading), fast-path buffer
       if (!shouldAdvance || currentStatus === ReadingStatus.READING) {
         const now = new Date();
+        const scrollAttachmentId = isRecord(dto.scrollPosition)
+          ? getStringField(dto.scrollPosition, 'attachmentId')?.trim()
+          : undefined;
         const resolvedAttachmentId =
-          dto.attachmentId?.trim() ||
-          (dto.scrollPosition &&
-          typeof dto.scrollPosition === 'object' &&
-          !Array.isArray(dto.scrollPosition) &&
-          typeof (dto.scrollPosition as Record<string, unknown>)
-            .attachmentId === 'string'
-            ? (
-                (dto.scrollPosition as Record<string, unknown>)
-                  .attachmentId as string
-              ).trim()
-            : undefined);
+          dto.attachmentId?.trim() || scrollAttachmentId || undefined;
 
         const buffered = await this.writeBehind.getBufferedProgress(
           userId,
@@ -256,8 +255,10 @@ export class StateService {
     ) => {
       const existing = await this.stateRepository.findState(userId, itemId, tx);
 
-      const currentStatus =
-        (existing?.readStatus as ReadingStatus) ?? ReadingStatus.UNREAD;
+      const currentStatus = toReadingStatus(
+        existing?.readStatus,
+        ReadingStatus.UNREAD,
+      );
       let targetStatus = dto.readStatus ?? currentStatus;
 
       // Domain rule: auto-advance to reading if unread and moved forward in document
@@ -286,18 +287,11 @@ export class StateService {
         targetStatus === ReadingStatus.READING ||
         targetStatus === ReadingStatus.COMPLETED;
 
+      const scrollAttachmentId = isRecord(dto.scrollPosition)
+        ? getStringField(dto.scrollPosition, 'attachmentId')?.trim()
+        : undefined;
       const resolvedAttachmentId =
-        dto.attachmentId?.trim() ||
-        (dto.scrollPosition &&
-        typeof dto.scrollPosition === 'object' &&
-        !Array.isArray(dto.scrollPosition) &&
-        typeof (dto.scrollPosition as Record<string, unknown>).attachmentId ===
-          'string'
-          ? (
-              (dto.scrollPosition as Record<string, unknown>)
-                .attachmentId as string
-            ).trim()
-          : undefined);
+        dto.attachmentId?.trim() || scrollAttachmentId || undefined;
 
       const mergedScrollPosition =
         dto.scrollPosition !== undefined
@@ -392,7 +386,7 @@ export class StateService {
     let ranPostCommitHook = false;
     const { response, isEphemeralProgressOnly } =
       await this.libraryTx.executeInTransaction(async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         return execute(tx, helpers);
       });
     if (!ranPostCommitHook) {
@@ -467,7 +461,7 @@ export class StateService {
     let ranPostCommitHook = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         return execute(tx, helpers);
       },
     );

@@ -27,7 +27,11 @@ import {
   CatalogItemSummary,
   SEARCH_FACADE,
   ISearchFacade,
-  type SearchPageTextInput,
+  getArrayField,
+  getErrorMessage,
+  getNumberField,
+  getStringField,
+  isRecord,
 } from '@/modules/library/core';
 import { OnEvent } from '@nestjs/event-emitter';
 
@@ -39,6 +43,49 @@ export {
   SearchPageAnchorsQueryDto,
 };
 export type { ISearchFacade, SearchOptions, FacetResult, PageAnchorMatch };
+
+function parsePageExtractions(raw: unknown): PageTextExtraction[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PageTextExtraction[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const pageIndex = getNumberField(entry, 'pageIndex');
+    const textContent = getStringField(entry, 'textContent');
+    if (pageIndex === undefined || textContent === undefined) continue;
+    const charOffset = getNumberField(entry, 'charOffset');
+    const itemId = getStringField(entry, 'itemId');
+    out.push({
+      pageIndex,
+      textContent,
+      ...(charOffset !== undefined ? { charOffset } : {}),
+      ...(itemId !== undefined ? { itemId } : {}),
+    });
+  }
+  return out;
+}
+
+function toCatalogItemSummary(
+  mapped: Record<string, unknown>,
+  fallback: {
+    id: string;
+    title: string;
+    version: number;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+): CatalogItemSummary {
+  return {
+    ...mapped,
+    id: typeof mapped.id === 'string' ? mapped.id : fallback.id,
+    title: typeof mapped.title === 'string' ? mapped.title : fallback.title,
+    version:
+      typeof mapped.version === 'number' ? mapped.version : fallback.version,
+    createdAt:
+      mapped.createdAt instanceof Date ? mapped.createdAt : fallback.createdAt,
+    updatedAt:
+      mapped.updatedAt instanceof Date ? mapped.updatedAt : fallback.updatedAt,
+  };
+}
 
 function buildContextualSnippet(
   textContent: string,
@@ -299,13 +346,19 @@ export class SearchService {
         ? Math.max(directCount, pageCount)
         : Math.max(facetSum, pageCount);
 
-    const mappedItems = searchResult.items.map(
-      (item) =>
-        ItemsMapper.mapFlattenedState(
-          item as unknown as Record<string, unknown>,
-          userId,
-        ) ?? ItemsMapper.toDomain(item),
-    );
+    const mappedItems: CatalogItemSummary[] = searchResult.items.map((item) => {
+      const itemRecord: Record<string, unknown> = { ...item };
+      const flattened =
+        ItemsMapper.mapFlattenedState(itemRecord, userId) ??
+        ItemsMapper.toDomain(itemRecord);
+      return toCatalogItemSummary(flattened, {
+        id: item.id,
+        title: item.title,
+        version: item.version,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      });
+    });
 
     return {
       items: mappedItems,
@@ -338,21 +391,16 @@ export class SearchService {
 
     const attachment =
       await this.searchRepo.findAttachmentWithItem(attachmentId);
-    const ownerItem = attachment?.item as
-      | {
-          spaceId?: string;
-          createdById?: string;
-          userId?: string;
-          projectId?: string | null;
-        }
-      | undefined;
+    const ownerItem = attachment?.item;
+    const ownerProjectId = getStringField(ownerItem, 'projectId');
+    const ownerUserId = getStringField(ownerItem, 'userId');
     const isAuthorized = Boolean(
       ownerItem &&
       (isProjectSpaceId(projectId)
-        ? (ownerItem.projectId ?? ownerItem.spaceId) === projectId.trim()
+        ? (ownerProjectId ?? ownerItem.spaceId) === projectId.trim()
         : ownerItem.spaceId
           ? ownerItem.spaceId === userId
-          : ownerItem.userId === userId && !ownerItem.projectId),
+          : ownerUserId === userId && !ownerProjectId),
     );
     if (!isAuthorized) {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
@@ -444,29 +492,27 @@ export class SearchEventsSubscriber {
   @OnEvent(LIBRARY_EVENT_TYPES.COLLECTION_ITEMS_DETACHED, { async: true })
   @OnEvent(LIBRARY_EVENT_TYPES.READING_STATE_UPDATED, { async: true })
   async handleItemChanged(event: DomainEventEnvelope): Promise<void> {
-    const payload = event?.payload as
-      | {
-          id?: string;
-          attachmentId?: string;
-          itemId?: string;
-          pages?: PageTextExtraction[];
-        }
-      | undefined;
+    const payload = event?.payload;
+    const payloadAttachmentId = getStringField(payload, 'attachmentId');
+    const payloadPages = getArrayField(payload, 'pages');
 
-    if (payload?.attachmentId && Array.isArray(payload.pages)) {
+    if (payloadAttachmentId && payloadPages) {
       try {
         await this.searchService.indexAttachmentPages(
-          payload.attachmentId,
-          payload.pages,
+          payloadAttachmentId,
+          parsePageExtractions(payloadPages),
         );
       } catch (err: unknown) {
         this.logger.error(
-          `[SearchEvents] Failed to index attachment pages on ${event.eventType} for ${payload.attachmentId}: ${err instanceof Error ? err.message : String(err)}`,
+          `[SearchEvents] Failed to index attachment pages on ${event.eventType} for ${payloadAttachmentId}: ${getErrorMessage(err, 'Unknown error')}`,
         );
       }
     }
 
-    const resolvedItemId = payload?.itemId || payload?.id || event?.aggregateId;
+    const resolvedItemId =
+      getStringField(payload, 'itemId') ||
+      getStringField(payload, 'id') ||
+      event?.aggregateId;
     const spaceId = this.resolveEventSpaceId(event);
     let cacheAlreadyInvalidated = false;
 
@@ -479,7 +525,7 @@ export class SearchEventsSubscriber {
         cacheAlreadyInvalidated = true;
       } catch (err: unknown) {
         this.logger.warn(
-          `[SearchEvents] Failed to refresh search_vector on ${event.eventType} for ${resolvedItemId}: ${err instanceof Error ? err.message : String(err)}`,
+          `[SearchEvents] Failed to refresh search_vector on ${event.eventType} for ${resolvedItemId}: ${getErrorMessage(err, 'Unknown error')}`,
         );
       }
     }
@@ -490,7 +536,7 @@ export class SearchEventsSubscriber {
       await this.searchService?.invalidateFacetsCache?.(spaceId);
     } catch (err: unknown) {
       this.logger.warn(
-        `[SearchEvents] Failed to invalidate facet cache on ${event.eventType}: ${err instanceof Error ? err.message : String(err)}`,
+        `[SearchEvents] Failed to invalidate facet cache on ${event.eventType}: ${getErrorMessage(err, 'Unknown error')}`,
       );
     }
   }
@@ -509,35 +555,29 @@ export class SearchEventsSubscriber {
           pages?: PageTextExtraction[];
         },
   ): Promise<void> {
-    const rawPayload =
-      event &&
-      'payload' in event &&
-      event.payload &&
-      typeof event.payload === 'object'
+    const rawPayload: unknown =
+      event && 'payload' in event && isRecord(event.payload)
         ? event.payload
-        : (event as {
-            attachmentId?: string;
-            itemId?: string;
-            pages?: PageTextExtraction[];
-          });
+        : event;
     const attachmentId =
-      rawPayload?.attachmentId ||
+      getStringField(rawPayload, 'attachmentId') ||
       (event && 'aggregateId' in event ? event.aggregateId : undefined);
-    const pages = Array.isArray(rawPayload?.pages) ? rawPayload.pages : [];
+    const pages = parsePageExtractions(getArrayField(rawPayload, 'pages'));
     if (pages.length === 0) return;
 
     if (!attachmentId) return;
 
+    const payloadItemId = getStringField(rawPayload, 'itemId');
     try {
       await this.searchService.indexAttachmentPages(
         attachmentId,
-        rawPayload?.itemId
-          ? pages.map((p) => ({ ...p, itemId: p.itemId ?? rawPayload.itemId }))
+        payloadItemId
+          ? pages.map((p) => ({ ...p, itemId: p.itemId ?? payloadItemId }))
           : pages,
       );
     } catch (err: unknown) {
       this.logger.error(
-        `[SearchEvents] Failed to index extracted pages for attachment ${attachmentId}: ${err instanceof Error ? err.message : String(err)}`,
+        `[SearchEvents] Failed to index extracted pages for attachment ${attachmentId}: ${getErrorMessage(err, 'Unknown error')}`,
       );
     }
   }
@@ -551,29 +591,24 @@ export class SearchEventsSubscriber {
       await this.searchService.invalidateFacetsCache(spaceId);
     } catch (err: unknown) {
       this.logger.warn(
-        `[SearchEvents] Facet cache invalidation error on ITEM_DELETED: ${err instanceof Error ? err.message : String(err)}`,
+        `[SearchEvents] Facet cache invalidation error on ITEM_DELETED: ${getErrorMessage(err, 'Unknown error')}`,
       );
     }
   }
 
   @OnEvent(LIBRARY_EVENT_TYPES.ITEM_PURGED, { async: true })
   async handleItemPurged(event: DomainEventEnvelope): Promise<void> {
-    const payload = event?.payload as
-      | {
-          id?: string;
-          itemId?: string;
-          reason?: string;
-          mergedIntoId?: string;
-          primaryId?: string;
-        }
-      | undefined;
-    const itemId = event?.aggregateId || payload?.id || payload?.itemId;
+    const payload = event?.payload;
+    const itemId =
+      event?.aggregateId ||
+      getStringField(payload, 'id') ||
+      getStringField(payload, 'itemId');
     if (!itemId) return;
 
     const isMergedDuplicate = Boolean(
-      payload?.reason === 'merged_into' ||
-      payload?.mergedIntoId ||
-      payload?.primaryId,
+      getStringField(payload, 'reason') === 'merged_into' ||
+      getStringField(payload, 'mergedIntoId') ||
+      getStringField(payload, 'primaryId'),
     );
 
     const cleanupTasks: Promise<unknown>[] = [];
@@ -584,7 +619,7 @@ export class SearchEventsSubscriber {
             .deleteItemSearchIndex(itemId)
             .catch((err: unknown) =>
               this.logger.error(
-                `[SearchEvents] FTS cleanup error for item ${itemId}: ${err instanceof Error ? err.message : String(err)}`,
+                `[SearchEvents] FTS cleanup error for item ${itemId}: ${getErrorMessage(err, 'Unknown error')}`,
               ),
             ),
         );
@@ -594,7 +629,7 @@ export class SearchEventsSubscriber {
             .deleteFullTextIndexByItemId(itemId)
             .catch((err: unknown) =>
               this.logger.error(
-                `[SearchEvents] FTS cleanup error for item ${itemId}: ${err instanceof Error ? err.message : String(err)}`,
+                `[SearchEvents] FTS cleanup error for item ${itemId}: ${getErrorMessage(err, 'Unknown error')}`,
               ),
             ),
         );
@@ -608,7 +643,7 @@ export class SearchEventsSubscriber {
           .invalidateFacetsCache(spaceId)
           .catch((err: unknown) =>
             this.logger.warn(
-              `[SearchEvents] Facet cache invalidation error: ${err instanceof Error ? err.message : String(err)}`,
+              `[SearchEvents] Facet cache invalidation error: ${getErrorMessage(err, 'Unknown error')}`,
             ),
           ),
       );
@@ -637,20 +672,19 @@ export class SearchEventsSubscriber {
       }
     } catch (err: unknown) {
       this.logger.error(
-        `[SearchEvents] Attachment FTS cleanup failed for ${attachmentId}: ${err instanceof Error ? err.message : String(err)}`,
+        `[SearchEvents] Attachment FTS cleanup failed for ${attachmentId}: ${getErrorMessage(err, 'Unknown error')}`,
       );
     }
   }
 
   private resolveEventSpaceId(event: DomainEventEnvelope): string | undefined {
-    const payload = event?.payload as
-      { projectId?: string | null; userId?: string } | undefined;
+    const payload = event?.payload;
     return (
       event?.spaceId ||
       event?.projectId ||
-      payload?.projectId ||
+      getStringField(payload, 'projectId') ||
       event?.userId ||
-      payload?.userId
+      getStringField(payload, 'userId')
     );
   }
 }

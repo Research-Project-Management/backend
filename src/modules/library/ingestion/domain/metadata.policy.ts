@@ -38,14 +38,12 @@ interface RoutingTiers {
   fallback: ProviderName[];
 }
 
-export class MetadataRoutingPolicy {
-  static readonly PARALLEL_LIMIT = 2;
-  private static readonly ssrfGuard = new SsrfGuardService();
+const ssrfGuardInstance = new SsrfGuardService();
 
-  static getTiers(
-    queryType: QueryType,
-    options?: RoutingOptions,
-  ): RoutingTiers {
+export const MetadataRoutingPolicy = {
+  PARALLEL_LIMIT: 2,
+
+  getTiers(queryType: QueryType, options?: RoutingOptions): RoutingTiers {
     const wantsGraph = Boolean(
       options?.includeCitations ||
       options?.includeReferences ||
@@ -96,13 +94,13 @@ export class MetadataRoutingPolicy {
           fallback: ['OpenAlex', 'DBLP'],
         };
     }
-  }
+  },
 
-  static async assertSafeUrl(
+  async assertSafeUrl(
     rawUrl: string,
     ssrfGuard?: SsrfGuardService,
   ): Promise<void> {
-    const guard = ssrfGuard ?? this.ssrfGuard;
+    const guard = ssrfGuard ?? ssrfGuardInstance;
     try {
       await guard.assertSafeUrl(rawUrl);
     } catch (err: unknown) {
@@ -112,9 +110,9 @@ export class MetadataRoutingPolicy {
           : 'SSRF Protection: Destination blocked by security policy',
       );
     }
-  }
+  },
 
-  static validateUrl(rawUrl: string, ssrfGuard?: SsrfGuardService): void {
+  validateUrl(rawUrl: string, ssrfGuard?: SsrfGuardService): void {
     let parsed: URL;
     try {
       parsed = new URL(rawUrl);
@@ -160,14 +158,14 @@ export class MetadataRoutingPolicy {
       );
     }
 
-    const guard = ssrfGuard ?? this.ssrfGuard;
+    const guard = ssrfGuard ?? ssrfGuardInstance;
     if (isIpLiteral(hostname) && guard.isPrivateOrReservedIp(hostname)) {
       throw new SsrfBlockedDomainException(
         `SSRF Protection: Blocked request to restricted IP "${hostname}"`,
       );
     }
-  }
-}
+  },
+};
 
 // ============================================================================
 // Creator Normalization Policy
@@ -187,12 +185,38 @@ function cleanCreatorString(val: unknown): string | undefined {
 }
 
 export function normalizeCreators(
-  creatorsInput?: CreatorInput[],
-  authorsInput?: string[],
-  editorsInput?: string[],
+  creatorsInput?: readonly unknown[],
+  authorsInput?: readonly unknown[],
+  editorsInput?: readonly unknown[],
   itemType?: string,
 ): CreatorInput[] {
   const list: CreatorInput[] = [];
+  const toCreatorInput = (raw: unknown): CreatorInput | null => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out: CreatorInput = {};
+    if ('creatorType' in raw && typeof raw.creatorType === 'string') {
+      out.creatorType = raw.creatorType;
+    }
+    if ('firstName' in raw && typeof raw.firstName === 'string') {
+      out.firstName = raw.firstName;
+    }
+    if ('lastName' in raw && typeof raw.lastName === 'string') {
+      out.lastName = raw.lastName;
+    }
+    if ('fullName' in raw && typeof raw.fullName === 'string') {
+      out.fullName = raw.fullName;
+    }
+    if ('name' in raw && typeof raw.name === 'string') {
+      out.name = raw.name;
+    }
+    if ('shortName' in raw && typeof raw.shortName === 'string') {
+      out.shortName = raw.shortName;
+    }
+    if ('fieldMode' in raw && typeof raw.fieldMode === 'number') {
+      out.fieldMode = raw.fieldMode;
+    }
+    return out;
+  };
 
   const append = (creator: CreatorInput) => {
     const creatorType = resolveCanonicalCreatorRole(creator.creatorType, {
@@ -278,17 +302,18 @@ export function normalizeCreators(
 
   if (hasStructuredCreators) {
     for (const c of creatorsInput) {
-      if (!c || typeof c !== 'object') continue;
-      append(c);
+      const parsedObj = toCreatorInput(c);
+      if (!parsedObj) continue;
+      append(parsedObj);
     }
   }
 
   if (Array.isArray(authorsInput) && authorsInput.length > 0) {
     const existingList = [...list];
     list.length = 0;
-    for (const a of authorsInput as unknown[]) {
-      if (a && typeof a === 'object') {
-        const obj = a as CreatorInput;
+    for (const a of authorsInput) {
+      const obj = toCreatorInput(a);
+      if (obj) {
         append({ ...obj, creatorType: obj.creatorType || primaryRole });
         continue;
       }
@@ -358,12 +383,18 @@ export function normalizeCreators(
 
   const hasStructuredEditors =
     hasStructuredCreators &&
-    creatorsInput.some((c) => c && c.creatorType === 'editor');
+    creatorsInput.some(
+      (c) =>
+        Boolean(c) &&
+        typeof c === 'object' &&
+        'creatorType' in c &&
+        c.creatorType === 'editor',
+    );
 
   if (!hasStructuredEditors && Array.isArray(editorsInput)) {
-    for (const editor of editorsInput as unknown[]) {
-      if (editor && typeof editor === 'object') {
-        const obj = editor as CreatorInput;
+    for (const editor of editorsInput) {
+      const obj = toCreatorInput(editor);
+      if (obj) {
         append({ ...obj, creatorType: 'editor' });
         continue;
       }

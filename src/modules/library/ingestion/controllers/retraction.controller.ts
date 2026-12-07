@@ -107,8 +107,8 @@ export class RetractionController {
   ) {
     const effectiveProjectId = paramProjectId || queryProjectId;
     return this.service.syncLibrary(userId, effectiveProjectId, {
-      maxDays: dto?.maxDays ? Number(dto.maxDays) : undefined,
-      limit: dto?.limit ? Number(dto.limit) : undefined,
+      maxDays: dto?.maxDays ? dto.maxDays : undefined,
+      limit: dto?.limit ? dto.limit : undefined,
     });
   }
 

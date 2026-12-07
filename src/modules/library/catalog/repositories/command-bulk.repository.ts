@@ -9,6 +9,20 @@ import {
   ItemsMapper,
   isUuid,
 } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from '../mappers/prisma-json.mapper';
+
+function extractGroupIdCount(row: unknown): number {
+  if (!isRecord(row)) return 0;
+  const countKey = '_count';
+  const countObj = row[countKey];
+  return isRecord(countObj) && typeof countObj.id === 'number'
+    ? countObj.id
+    : 0;
+}
 
 function partitionUniqueFoundIds(
   itemIds: string[],
@@ -108,8 +122,8 @@ interface QueryBulkTarget {
   ): Promise<Array<{ id: string; [key: string]: unknown }>>;
 }
 
-export class CommandBulkOperations {
-  public static async collectStorageDeletesForItems(
+export const CommandBulkOperations = {
+  async collectStorageDeletesForItems(
     client: Prisma.TransactionClient | PrismaService,
     itemIds: string[],
     fallbackSpaceByItemId?: ReadonlyMap<string, string>,
@@ -181,36 +195,32 @@ export class CommandBulkOperations {
     }
 
     for (const rec of metadataRecords) {
-      const metaRec = rec as {
-        itemId?: string;
-        rawPayload: unknown;
-        item?: { spaceId?: string } | null;
-      };
-      const raw = metaRec.rawPayload as
-        | (Record<string, unknown> & { isOffloaded?: boolean; fileId?: string })
-        | null;
-      if (raw?.isOffloaded && typeof raw.fileId === 'string' && raw.fileId) {
-        const resolvedSpaceId =
-          metaRec.item?.spaceId ??
-          (metaRec.itemId
-            ? fallbackSpaceByItemId?.get(metaRec.itemId)
-            : undefined);
-        addEntry(raw.fileId, resolvedSpaceId);
+      if (isRecord(rec.rawPayload) && rec.rawPayload.isOffloaded === true) {
+        const offloadedFileId = getStringField(rec.rawPayload, 'fileId');
+        if (offloadedFileId) {
+          const resolvedSpaceId =
+            rec.item?.spaceId ??
+            (rec.itemId ? fallbackSpaceByItemId?.get(rec.itemId) : undefined);
+          addEntry(offloadedFileId, resolvedSpaceId);
+        }
       }
     }
 
     return Array.from(seen.values());
-  }
+  },
 
-  public static async collectStoragePathsForItems(
+  async collectStoragePathsForItems(
     client: Prisma.TransactionClient | PrismaService,
     itemIds: string[],
   ): Promise<string[]> {
-    const entries = await this.collectStorageDeletesForItems(client, itemIds);
+    const entries = await CommandBulkOperations.collectStorageDeletesForItems(
+      client,
+      itemIds,
+    );
     return Array.from(new Set(entries.map((entry) => entry.fileId)));
-  }
+  },
 
-  public static async softDeleteMany(
+  async softDeleteMany(
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
     itemIds: string[],
@@ -275,9 +285,9 @@ export class CommandBulkOperations {
     }
 
     return { succeededIds, failedIds };
-  }
+  },
 
-  public static async restoreMany(
+  async restoreMany(
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
     itemIds: string[],
@@ -337,7 +347,7 @@ export class CommandBulkOperations {
       ) {
         delete metadataObj.mergedIntoId;
         delete metadataObj.mergedAt;
-        cleanedMetadata = metadataObj as Prisma.InputJsonValue;
+        cleanedMetadata = toInputJsonValue(metadataObj);
       }
       const itemRec = item as Record<string, unknown>;
       const resolvedProjectId =
@@ -453,11 +463,12 @@ export class CommandBulkOperations {
       ]);
       const noteCountMap = new Map<string, number>();
       for (const ng of noteGroups)
-        if (ng.itemId) noteCountMap.set(ng.itemId, ng._count.id);
+        if (ng.itemId) noteCountMap.set(ng.itemId, extractGroupIdCount(ng));
 
       const attachmentCountMap = new Map<string, number>();
       for (const ag of attachmentGroups)
-        if (ag.itemId) attachmentCountMap.set(ag.itemId, ag._count.id);
+        if (ag.itemId)
+          attachmentCountMap.set(ag.itemId, extractGroupIdCount(ag));
 
       const countBuckets = new Map<
         string,
@@ -486,9 +497,9 @@ export class CommandBulkOperations {
       .map((id) => restorableMap.get(id)!)
       .filter(Boolean);
     return { restoredItems, succeededIds, failedIds };
-  }
+  },
 
-  public static async purgeMany(
+  async purgeMany(
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
     itemIds: string[],
@@ -532,7 +543,7 @@ export class CommandBulkOperations {
 
     let storagePaths: string[] = [];
     if (succeededIds.length > 0) {
-      storagePaths = await this.collectStoragePathsForItems(
+      storagePaths = await CommandBulkOperations.collectStoragePathsForItems(
         client,
         succeededIds,
       );
@@ -540,6 +551,7 @@ export class CommandBulkOperations {
       await client.libraryItem.deleteMany({
         where: {
           id: { in: succeededIds },
+          deletedAt: { not: null },
           ...scopeFilter,
         },
       });
@@ -551,9 +563,9 @@ export class CommandBulkOperations {
       fileIdsToDelete: storagePaths,
       storagePaths,
     };
-  }
+  },
 
-  public static async purgeExpiredTrash(
+  async purgeExpiredTrash(
     client: Prisma.TransactionClient | PrismaService,
     retentionDays: number = 30,
     limit: number = 200,
@@ -632,13 +644,17 @@ export class CommandBulkOperations {
     const [itemPurgeRes, delNotes, delCollections] = await Promise.all([
       expiredItemIds.length > 0
         ? (async () => {
-            const deletes = await this.collectStorageDeletesForItems(
-              client,
-              expiredItemIds,
-              expiredItemSpaceMap,
-            );
+            const deletes =
+              await CommandBulkOperations.collectStorageDeletesForItems(
+                client,
+                expiredItemIds,
+                expiredItemSpaceMap,
+              );
             const delItems = await client.libraryItem.deleteMany({
-              where: { id: { in: expiredItemIds } },
+              where: {
+                id: { in: expiredItemIds },
+                deletedAt: { not: null, lt: cutoff },
+              },
             });
             return { deletes, count: delItems.count };
           })()
@@ -648,12 +664,18 @@ export class CommandBulkOperations {
           }),
       expiredNotes.length > 0
         ? client.libraryNote.deleteMany({
-            where: { id: { in: expiredNotes.map((n) => n.id) } },
+            where: {
+              id: { in: expiredNotes.map((n) => n.id) },
+              deletedAt: { not: null, lt: cutoff },
+            },
           })
         : Promise.resolve({ count: 0 }),
       expiredCollections.length > 0
         ? client.libraryCollection.deleteMany({
-            where: { id: { in: expiredCollections.map((c) => c.id) } },
+            where: {
+              id: { in: expiredCollections.map((c) => c.id) },
+              deletedAt: { not: null, lt: cutoff },
+            },
           })
         : Promise.resolve({ count: 0 }),
     ]);
@@ -675,9 +697,9 @@ export class CommandBulkOperations {
       expiredNotes,
       expiredCollections,
     };
-  }
+  },
 
-  public static async emptyTrash(
+  async emptyTrash(
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
     projectId?: string,
@@ -737,7 +759,12 @@ export class CommandBulkOperations {
 
     for (let i = 0; i < trashedIds.length; i += CHUNK_SIZE) {
       const chunk = trashedIds.slice(i, i + CHUNK_SIZE);
-      const res = await this.purgeMany(client, userId, chunk, projectId);
+      const res = await CommandBulkOperations.purgeMany(
+        client,
+        userId,
+        chunk,
+        projectId,
+      );
       allSucceeded.push(...res.succeededIds);
       allFailed.push(...res.failedIds);
       allFileIds.push(...res.fileIdsToDelete);
@@ -750,8 +777,8 @@ export class CommandBulkOperations {
       fileIdsToDelete: allFileIds,
       storagePaths: allStoragePaths,
     };
-  }
-}
+  },
+};
 
 export async function executeBulkSoftDeleteInTx(params: {
   command: CommandBulkTarget;
@@ -947,8 +974,6 @@ async function emitPurgeChangeAndOutbox(
     })),
   );
 }
-
-const executeBulkHardDeleteInTx = executeBulkPurgeInTx;
 
 export async function executePurgeExpiredTrashInTx(params: {
   command: CommandBulkTarget;

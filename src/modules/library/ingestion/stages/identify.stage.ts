@@ -44,8 +44,11 @@ import {
   createCandidate,
   buildEvidenceFields,
   mapBibtexToRawRecord,
-  applyUserOverridesToCandidate,
 } from '../domain/metadata-validation.policy';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { IdentifyFileResolver, cleanPdfTitle } from './identify-file.resolver';
 
 export {
@@ -167,10 +170,7 @@ export class IdentifyUrlResolver {
     const sourceKind = hasIdentifier ? 'IDENTIFIER' : 'URL';
     const sourceName = hasIdentifier ? 'DirectIdentifier' : 'UrlCapture';
     const sourceRecordId = hasIdentifier
-      ? (normalized.doi as string) ||
-        (normalized.arxivId as string) ||
-        (normalized.pmid as string) ||
-        payload.url
+      ? normalized.doi || normalized.arxivId || normalized.pmid || payload.url
       : payload.url;
 
     return createCandidate({
@@ -321,10 +321,20 @@ export class IdentifyStage implements IWorkflowStage<
           : undefined),
     };
 
-    const strategy = IDENTIFY_PAYLOAD_STRATEGIES[payload.kind] as
-      IdentifyPayloadStrategy | undefined;
-    if (!strategy) return [];
-    return strategy(this, payload, context);
+    switch (payload.kind) {
+      case 'IDENTIFIER':
+        return IDENTIFY_PAYLOAD_STRATEGIES.IDENTIFIER(this, payload, context);
+      case 'RECORD':
+        return IDENTIFY_PAYLOAD_STRATEGIES.RECORD(this, payload, context);
+      case 'URL':
+        return IDENTIFY_PAYLOAD_STRATEGIES.URL(this, payload, context);
+      case 'FILE':
+        return IDENTIFY_PAYLOAD_STRATEGIES.FILE(this, payload, context);
+      case 'CONNECTOR':
+        return IDENTIFY_PAYLOAD_STRATEGIES.CONNECTOR(this, payload, context);
+      default:
+        return [];
+    }
   }
 
   async identifyRecordPayload(
@@ -351,17 +361,15 @@ export class IdentifyStage implements IWorkflowStage<
     payload: SubmissionPayload & { kind: 'CONNECTOR' },
   ): MetadataCandidate[] {
     const candidates: MetadataCandidate[] = [];
-    const connectorRaw = payload as unknown as Record<string, unknown>;
-    const inlineContent =
-      typeof connectorRaw.content === 'string' ? connectorRaw.content : '';
+    const inlineContent = getStringField(payload, 'content') ?? '';
     if (inlineContent.trim()) {
       const parsedList = this.bibtexParser.parse(inlineContent);
       for (const item of parsedList) {
         candidates.push(
           this.createCandidate({
             sourceKind: 'RECORD',
-            sourceName: connectorRaw.connectionId
-              ? `Connector:${String(connectorRaw.connectionId)}`
+            sourceName: payload.connectionId
+              ? `Connector:${payload.connectionId}`
               : 'ZoteroConnector',
             sourceRecordId:
               item.citationKey ||
@@ -395,7 +403,12 @@ export class IdentifyStage implements IWorkflowStage<
     type: string,
     rawValue: string,
   ): MetadataCandidate | null {
-    const applier = IDENTIFIER_CANDIDATE_APPLIERS[type as IdentifierType];
+    const isIdType = (v: string): v is IdentifierType =>
+      isRecord(IDENTIFIER_CANDIDATE_APPLIERS) &&
+      Object.prototype.hasOwnProperty.call(IDENTIFIER_CANDIDATE_APPLIERS, v);
+    const applier = isIdType(type)
+      ? IDENTIFIER_CANDIDATE_APPLIERS[type]
+      : undefined;
     if (!applier) return null;
 
     const { fieldKey, cleanValue } = applier(rawValue, this.doiParser);

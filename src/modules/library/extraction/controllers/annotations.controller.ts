@@ -42,7 +42,9 @@ import { AnnotationsService } from '@/modules/library/extraction/services/annota
 
 @ApiTags('Annotations')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/spaces/:spaceId/library/attachments/:attachmentId/annotations')
+@Controller(
+  'api/v1/spaces/:spaceId/library/attachments/:attachmentId/annotations',
+)
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class AnnotationsController {
   constructor(
@@ -311,13 +313,22 @@ export class AnnotationsController {
     const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
 
     const normalizedUpserts = (body.upserts ?? []).map((u) => ({
-      ...u,
+      id: u.id,
+      type: u.type,
       pageIndex: u.pageIndex ?? u.pageNumber ?? 0,
+      pageLabel: u.pageLabel,
+      annotationSortIndex: u.annotationSortIndex,
+      y: u.y,
+      x: u.x,
+      color: u.color,
       quoteText: u.quoteText ?? u.text,
+      comment: u.comment,
+      tags: u.tags,
       rectCoords:
         u.rectCoords ??
         u.rects ??
         (u.boundingRect ? [u.boundingRect] : undefined),
+      expectedVersion: u.expectedVersion,
     }));
 
     if (projectId !== undefined) {

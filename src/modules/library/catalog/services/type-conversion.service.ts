@@ -24,6 +24,7 @@ import {
   IUnitOfWork,
 } from '@/modules/library/core';
 import { buildTypeConversionUpdatePayload } from '../domain/type-conversion.policy';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
 /**
  * ItemTypeConversionService — Dedicated Domain Service for Item Type conversions.
@@ -78,18 +79,16 @@ export class ItemTypeConversionService {
       rawExisting.itemType === 'preprint' &&
       rawExisting.publicationTitle == null
     ) {
-      const rawMeta =
-        rawExisting.metadata &&
-        typeof rawExisting.metadata === 'object' &&
-        !Array.isArray(rawExisting.metadata)
-          ? (rawExisting.metadata as Record<string, unknown>)
-          : {};
-      if (rawMeta.publicationTitle == null) {
-        delete (existing as unknown as Record<string, unknown>)
-          .publicationTitle;
-      }
-      if (rawMeta.publisher == null) {
-        delete (existing as unknown as Record<string, unknown>).publisher;
+      const rawMeta = isRecord(rawExisting.metadata)
+        ? rawExisting.metadata
+        : {};
+      if (isRecord(existing)) {
+        if (rawMeta.publicationTitle == null) {
+          delete existing.publicationTitle;
+        }
+        if (rawMeta.publisher == null) {
+          delete existing.publisher;
+        }
       }
     }
 
@@ -139,7 +138,7 @@ export class ItemTypeConversionService {
       );
     };
 
-    let ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+    let ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
     const updated =
       !tx && this.libraryTx
         ? await this.libraryTx.executeInTransaction(
@@ -147,7 +146,8 @@ export class ItemTypeConversionService {
               innerTx: Prisma.TransactionClient,
               innerHelpers: TransactionHelpers,
             ) => {
-              ranPostCommitHook = Boolean(innerHelpers?.onAfterCommit);
+              ranPostCommitHook =
+                typeof innerHelpers?.onAfterCommit === 'function';
               const expectedVersion =
                 options.expectedVersion ?? rawExisting.version;
               const res = await this.command.update(

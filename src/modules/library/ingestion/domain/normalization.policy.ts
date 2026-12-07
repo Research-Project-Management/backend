@@ -30,9 +30,41 @@ import {
   getEffectiveBaseFieldMap,
   extractExtraKeyValues,
 } from '@/modules/library/core/domain/field-harmonizer.domain';
+import {
+  isRecord,
+  toStringArray,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { normalizeCreators } from './metadata.policy';
 
 export { normalizeCreators };
+
+type MetadataRelations = ItemMetadata['relations'];
+
+function toRelations(val: unknown): MetadataRelations {
+  if (Array.isArray(val)) {
+    const arr: Array<{
+      targetItemId?: string;
+      relationType?: string;
+      description?: string;
+    }> = [];
+    for (const item of val) {
+      if (!isRecord(item)) continue;
+      arr.push({
+        ...(typeof item.targetItemId === 'string'
+          ? { targetItemId: item.targetItemId }
+          : {}),
+        ...(typeof item.relationType === 'string'
+          ? { relationType: item.relationType }
+          : {}),
+        ...(typeof item.description === 'string'
+          ? { description: item.description }
+          : {}),
+      });
+    }
+    return arr;
+  }
+  return undefined;
+}
 
 const SPECIALLY_NORMALIZED_KEYS = new Set<string>([
   ...INTERNAL_SYSTEM_AND_TELEMETRY_KEYS,
@@ -117,10 +149,7 @@ export class NormalizationPolicy {
   normalize(raw: RawMetadataInput): ItemMetadata {
     const result: ItemMetadata = {};
     const rawRecord = raw;
-    const rawExtra =
-      raw.extraFields && typeof raw.extraFields === 'object'
-        ? (raw.extraFields as Record<string, unknown>)
-        : {};
+    const rawExtra = isRecord(raw.extraFields) ? raw.extraFields : {};
     const getRawVal = (key: string): unknown => {
       if (rawRecord[key] !== undefined && rawRecord[key] !== null) {
         return rawRecord[key];
@@ -281,11 +310,9 @@ export class NormalizationPolicy {
 
     // 6. Authors & Creators
     const creators = this.normalizeCreators(
-      Array.isArray(raw.creators)
-        ? (raw.creators as CreatorInput[])
-        : undefined,
-      Array.isArray(raw.authors) ? (raw.authors as string[]) : undefined,
-      Array.isArray(raw.editors) ? (raw.editors as string[]) : undefined,
+      Array.isArray(raw.creators) ? raw.creators : undefined,
+      Array.isArray(raw.authors) ? raw.authors : undefined,
+      Array.isArray(raw.editors) ? raw.editors : undefined,
       result.itemType,
     );
     if (creators.length > 0) {
@@ -408,10 +435,11 @@ export class NormalizationPolicy {
 
     // 10. Tags & Keywords (Zotero tags)
     const rawTagList: string[] = [];
-    if (Array.isArray(raw.tags)) rawTagList.push(...(raw.tags as string[]));
+    if (Array.isArray(raw.tags)) rawTagList.push(...toStringArray(raw.tags));
     if (Array.isArray(raw.keywords))
-      rawTagList.push(...(raw.keywords as string[]));
-    if (Array.isArray(raw.labels)) rawTagList.push(...(raw.labels as string[]));
+      rawTagList.push(...toStringArray(raw.keywords));
+    if (Array.isArray(raw.labels))
+      rawTagList.push(...toStringArray(raw.labels));
 
     if (rawTagList.length > 0) {
       const normalizedTags = normalizeTags(rawTagList);
@@ -432,10 +460,7 @@ export class NormalizationPolicy {
       }> = [];
       const seenNotes = new Set<string>();
       for (const n of raw.notes) {
-        const noteObj =
-          typeof n === 'object' && n !== null
-            ? (n as Record<string, unknown>)
-            : null;
+        const noteObj = isRecord(n) ? n : null;
         const rawContent =
           typeof n === 'string'
             ? n
@@ -488,7 +513,7 @@ export class NormalizationPolicy {
           noteItem.source = noteObj.source.trim();
         }
         if (Array.isArray(noteObj?.tags) && noteObj.tags.length > 0) {
-          noteItem.tags = normalizeTags(noteObj.tags as string[]);
+          noteItem.tags = normalizeTags(toStringArray(noteObj.tags));
         }
         cleanNotes.push(noteItem);
       }
@@ -526,10 +551,8 @@ export class NormalizationPolicy {
           : this.cleanString(raw.extra);
       if (cleanExtra) result.extra = cleanExtra;
     }
-    if (raw.extraFields && typeof raw.extraFields === 'object') {
-      result.extraFields = this.cleanExtraFields(
-        raw.extraFields as Record<string, unknown>,
-      );
+    if (isRecord(raw.extraFields)) {
+      result.extraFields = this.cleanExtraFields(raw.extraFields);
     }
     if (Array.isArray(raw.seeAlso) && raw.seeAlso.length > 0) {
       result.seeAlso = raw.seeAlso
@@ -537,7 +560,7 @@ export class NormalizationPolicy {
         .filter(Boolean);
     }
     if (Array.isArray(raw.relations)) {
-      result.relations = raw.relations as ItemMetadata['relations'];
+      result.relations = toRelations(raw.relations);
     }
     if (raw.libraryCatalog) {
       const cleanCat = this.cleanString(raw.libraryCatalog);
@@ -555,19 +578,13 @@ export class NormalizationPolicy {
     if (Array.isArray(raw.editors)) {
       const editors = raw.editors
         .map((editor: unknown) => {
-          if (editor && typeof editor === 'object') {
-            const edObj = editor as {
-              firstName?: unknown;
-              lastName?: unknown;
-              fullName?: unknown;
-              name?: unknown;
-            };
+          if (isRecord(editor)) {
             return (
-              this.cleanString(edObj.fullName) ||
-              this.cleanString(edObj.name) ||
+              this.cleanString(editor.fullName) ||
+              this.cleanString(editor.name) ||
               [
-                this.cleanString(edObj.firstName),
-                this.cleanString(edObj.lastName),
+                this.cleanString(editor.firstName),
+                this.cleanString(editor.lastName),
               ]
                 .filter(Boolean)
                 .join(' ') ||
@@ -717,9 +734,9 @@ export class NormalizationPolicy {
   }
 
   private normalizeCreators(
-    creatorsInput?: CreatorInput[],
-    authorsInput?: string[],
-    editorsInput?: string[],
+    creatorsInput?: readonly unknown[],
+    authorsInput?: readonly unknown[],
+    editorsInput?: readonly unknown[],
     itemType?: string,
   ): CreatorInput[] {
     return normalizeCreators(

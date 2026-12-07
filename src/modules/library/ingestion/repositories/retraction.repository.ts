@@ -14,8 +14,15 @@ import {
 import {
   RetractionDetails,
   RetractionNature,
+  RetractionSource,
   RetractionStats,
 } from '@/modules/library/ingestion/types/ingestion.types';
+import {
+  getBooleanField,
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 interface ItemRetractionMetadata {
   pmid?: string | null;
@@ -27,11 +34,97 @@ interface ItemRetractionMetadata {
   [key: string]: unknown;
 }
 
-function parseItemMetadata(metadata: unknown): ItemRetractionMetadata {
-  if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
-    return metadata as ItemRetractionMetadata;
+export function isRetractionNature(val: unknown): val is RetractionNature {
+  return (
+    val === 'retraction' ||
+    val === 'Retraction' ||
+    val === 'expression_of_concern' ||
+    val === 'Expression of concern' ||
+    val === 'correction' ||
+    val === 'Correction' ||
+    val === 'manual'
+  );
+}
+
+export function isRetractionSource(val: unknown): val is RetractionSource {
+  return (
+    val === 'crossref' ||
+    val === 'openalex' ||
+    val === 'retraction_watch' ||
+    val === 'manual'
+  );
+}
+
+export function parseRetractionDetails(val: unknown): RetractionDetails | null {
+  if (!isRecord(val)) return null;
+  if (!isRetractionNature(val.nature) || !isRetractionSource(val.source)) {
+    return null;
   }
-  return {};
+  return {
+    nature: val.nature,
+    source: val.source,
+    ...(typeof val.reason === 'string' ? { reason: val.reason } : {}),
+    ...(typeof val.noticeUrl === 'string' ? { noticeUrl: val.noticeUrl } : {}),
+    ...(typeof val.date === 'string' ? { date: val.date } : {}),
+  };
+}
+
+function parseItemMetadata(metadata: unknown): ItemRetractionMetadata {
+  if (!isRecord(metadata)) return {};
+  return {
+    ...metadata,
+    pmid:
+      typeof metadata.pmid === 'string' || metadata.pmid === null
+        ? metadata.pmid
+        : undefined,
+    isbn:
+      typeof metadata.isbn === 'string' || metadata.isbn === null
+        ? metadata.isbn
+        : undefined,
+    isRetracted:
+      typeof metadata.isRetracted === 'boolean'
+        ? metadata.isRetracted
+        : undefined,
+    retractionNature: isRetractionNature(metadata.retractionNature)
+      ? metadata.retractionNature
+      : metadata.retractionNature === null
+        ? null
+        : undefined,
+    retractionDetails:
+      metadata.retractionDetails === null
+        ? null
+        : parseRetractionDetails(metadata.retractionDetails),
+    retractionCheckedAt:
+      typeof metadata.retractionCheckedAt === 'string' ||
+      metadata.retractionCheckedAt === null
+        ? metadata.retractionCheckedAt
+        : undefined,
+  };
+}
+
+export function toInputJsonValue(value: unknown): Prisma.InputJsonValue {
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value;
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => (item === null ? null : toInputJsonValue(item)));
+  }
+  if (isRecord(value)) {
+    const out: Record<string, Prisma.InputJsonValue | null> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined) continue;
+      out[k] = v === null ? null : toInputJsonValue(v);
+    }
+    return out;
+  }
+  return toSafeString(value);
 }
 
 /**
@@ -104,23 +197,21 @@ export class RetractionRepository {
     });
   }
 
-  private mapRetractionRow<
-    T extends {
-      id: string;
-      title: string;
-      doi: string | null;
-      metadata: unknown;
-      retractionCheckedAt?: Date | null;
-      spaceId?: string;
-      createdById?: string;
-      userId?: string;
-      projectId?: string | null;
-      pmid?: string | null;
-      isbn?: string | null;
-      isRetracted?: boolean;
-      identifiers?: Array<{ type?: string; value?: string }>;
-    },
-  >(item: T) {
+  private mapRetractionRow(item: {
+    id: string;
+    title: string;
+    doi: string | null;
+    metadata: unknown;
+    retractionCheckedAt?: Date | null;
+    spaceId?: string;
+    createdById?: string;
+    userId?: string;
+    projectId?: string | null;
+    pmid?: string | null;
+    isbn?: string | null;
+    isRetracted?: boolean;
+    identifiers?: Array<{ type?: string; value?: string }>;
+  }) {
     const meta = parseItemMetadata(item.metadata);
     const checkedAt =
       item.retractionCheckedAt ??
@@ -230,13 +321,13 @@ export class RetractionRepository {
     nature?: RetractionNature | null,
     details?: RetractionDetails | null,
     checkedAt: Date = new Date(),
-  ): Promise<Item | null> {
+  ): Promise<Item | Record<string, unknown> | null> {
     if (!isValidId(itemId)) return null;
 
     const runUpdate = async (
       client: Prisma.TransactionClient | PrismaService,
       helpers?: TransactionHelpers,
-    ) => {
+    ): Promise<Item | Record<string, unknown> | null> => {
       const findUniqueFn =
         typeof client.libraryItem?.findUnique === 'function'
           ? client.libraryItem.findUnique.bind(client.libraryItem)
@@ -247,7 +338,7 @@ export class RetractionRepository {
       });
       const prevMeta = parseItemMetadata(existing?.metadata);
       const statusChanged =
-        Boolean(prevMeta.isRetracted) !== Boolean(isRetracted) ||
+        Boolean(prevMeta.isRetracted) !== isRetracted ||
         (prevMeta.retractionNature ?? null) !== (nature || null);
       const metadataObj: ItemRetractionMetadata = {
         ...prevMeta,
@@ -260,8 +351,8 @@ export class RetractionRepository {
       const updated = await client.libraryItem.update({
         where: { id: itemId },
         data: {
-          isRetracted: Boolean(isRetracted),
-          metadata: metadataObj as unknown as Prisma.InputJsonValue,
+          isRetracted,
+          metadata: toInputJsonValue(metadataObj),
           retractionCheckedAt: checkedAt,
           ...(statusChanged ? { version: { increment: 1 } } : {}),
         },
@@ -278,50 +369,33 @@ export class RetractionRepository {
             }
           : {}),
       });
-      const existingRec = existing as
-        | {
-            userId?: string;
-            createdById?: string;
-            projectId?: string | null;
-            spaceId?: string;
-          }
-        | null
-        | undefined;
-      const updatedRec = updated as
-        | {
-            userId?: string;
-            createdById?: string;
-            projectId?: string | null;
-            spaceId?: string;
-          }
-        | null
-        | undefined;
+      const existingUserId = getStringField(existing, 'userId');
+      const updatedUserId = getStringField(updated, 'userId');
+      const existingProjectId = getStringField(existing, 'projectId');
+      const updatedProjectId = getStringField(updated, 'projectId');
       const effectiveUserId =
-        existingRec?.userId ??
-        existingRec?.createdById ??
-        updatedRec?.userId ??
-        updatedRec?.createdById;
+        existingUserId ??
+        existing?.createdById ??
+        updatedUserId ??
+        updated?.createdById;
       const rawProjectId =
-        existingRec?.projectId ??
-        updatedRec?.projectId ??
-        (existingRec?.spaceId && existingRec.spaceId !== existingRec.createdById
-          ? existingRec.spaceId
-          : updatedRec?.spaceId && updatedRec.spaceId !== updatedRec.createdById
-            ? updatedRec.spaceId
+        existingProjectId ??
+        updatedProjectId ??
+        (existing?.spaceId && existing.spaceId !== existing.createdById
+          ? existing.spaceId
+          : updated?.spaceId && updated.spaceId !== updated.createdById
+            ? updated.spaceId
             : undefined);
       const effectiveProjectId = normalizeProjectSpaceId(rawProjectId);
-      const rawDomainUpdated =
+      const updatedRecord: Record<string, unknown> = { ...updated };
+      const rawDomainUpdated: Record<string, unknown> | null =
         statusChanged && updated
-          ? ItemsMapper.mapFlattenedState(updated, effectiveUserId)
-          : updated;
-      const domainUpdated =
-        effectiveProjectId &&
-        rawDomainUpdated &&
-        typeof rawDomainUpdated === 'object'
+          ? ItemsMapper.mapFlattenedState(updatedRecord, effectiveUserId)
+          : updatedRecord;
+      const domainUpdated: Record<string, unknown> | null =
+        effectiveProjectId && rawDomainUpdated
           ? (() => {
-              const clone = {
-                ...(rawDomainUpdated as unknown as Record<string, unknown>),
-              };
+              const clone: Record<string, unknown> = { ...rawDomainUpdated };
               delete clone.isStarred;
               delete clone.starred;
               delete clone.isRead;
@@ -335,7 +409,7 @@ export class RetractionRepository {
               delete clone.isMyPublication;
               delete clone.states;
               delete clone.publications;
-              return clone as unknown as typeof rawDomainUpdated;
+              return clone;
             })()
           : rawDomainUpdated;
 
@@ -356,12 +430,12 @@ export class RetractionRepository {
           itemId,
           LIBRARY_EVENT_TYPES.ITEM_UPDATED,
           {
-            ...(domainUpdated as unknown as Record<string, unknown>),
+            ...(domainUpdated || {}),
             updatedFields: ['isRetracted', 'retractionCheckedAt'],
             source: 'retraction_watch',
           },
         );
-        return domainUpdated as unknown as Item;
+        return domainUpdated ?? updated;
       }
 
       return domainUpdated ?? updated;
@@ -396,23 +470,19 @@ export class RetractionRepository {
     return items
       .filter((item) => {
         const meta = parseItemMetadata(item.metadata);
-        const rec = item as unknown as {
-          isRetracted?: boolean;
-          retraction?: { isRetracted?: boolean };
-        };
+        const nestedRetraction = isRecord(Reflect.get(item, 'retraction'))
+          ? Reflect.get(item, 'retraction')
+          : undefined;
         return (
-          rec.isRetracted === true ||
+          item.isRetracted ||
           meta.isRetracted === true ||
-          rec.retraction?.isRetracted === true
+          getBooleanField(nestedRetraction, 'isRetracted') === true
         );
       })
-      .map(
-        (item) =>
-          ItemsMapper.mapFlattenedState(
-            item as unknown as Record<string, unknown>,
-            userId,
-          ) ?? item,
-      );
+      .map((item) => {
+        const itemRec: Record<string, unknown> = { ...item };
+        return ItemsMapper.mapFlattenedState(itemRec, userId) ?? item;
+      });
   }
 
   async getStats(userId: string, projectId?: string): Promise<RetractionStats> {
@@ -699,9 +769,10 @@ export class RetractionRepository {
         }),
       ]);
 
+    const countProp = '_count';
     const sourceBreakdown: Record<string, number> = {};
     for (const s of sources) {
-      sourceBreakdown[s.source] = s._count;
+      sourceBreakdown[s.source] = s[countProp];
     }
 
     return {

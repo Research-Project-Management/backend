@@ -1,6 +1,15 @@
 import { resolveProviderFieldWeight } from './reconciler.domain';
-
+import {
+  asRecord,
+  getBooleanField,
+  getNumberField,
+  getStringField,
+  isRecord,
+} from './type-guards.domain';
 import { TypeConversionPreview } from '@/modules/library/core/types/bibliographic.types';
+
+const SYSTEM_UPDATE_KEY = '__isSystemUpdate';
+const UPDATE_SOURCE_KEY = '__updateSource';
 
 export interface FieldProvenanceRecord {
   source?: string;
@@ -119,9 +128,7 @@ const COUPLED_METADATA_ALIASES: Readonly<Record<string, readonly string[]>> = {
 };
 
 function asPlainRecord(val: unknown): Record<string, unknown> | null {
-  return val && typeof val === 'object' && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : null;
+  return asRecord(val);
 }
 
 function isMeaningfullyNonEmpty(val: unknown): boolean {
@@ -130,12 +137,34 @@ function isMeaningfullyNonEmpty(val: unknown): boolean {
   if (Array.isArray(val)) {
     return val.some((entry) => isMeaningfullyNonEmpty(entry));
   }
-  if (typeof val === 'object') {
-    return Object.values(val as Record<string, unknown>).some((v) =>
-      isMeaningfullyNonEmpty(v),
-    );
+  if (isRecord(val)) {
+    return Object.values(val).some((v) => isMeaningfullyNonEmpty(v));
   }
   return true;
+}
+
+function toFieldProvenanceRecord(
+  raw: Record<string, unknown>,
+): FieldProvenanceRecord {
+  const out: FieldProvenanceRecord = {};
+  for (const [key, val] of Object.entries(raw)) {
+    out[key] = val;
+  }
+  const source = getStringField(raw, 'source');
+  if (source !== undefined) out.source = source;
+  const sourceProvider = getStringField(raw, 'sourceProvider');
+  if (sourceProvider !== undefined) out.sourceProvider = sourceProvider;
+  const confidence = getNumberField(raw, 'confidence');
+  if (confidence !== undefined) out.confidence = confidence;
+  const verified = getBooleanField(raw, 'verified');
+  if (verified !== undefined) out.verified = verified;
+  const isUserOverride = getBooleanField(raw, 'isUserOverride');
+  if (isUserOverride !== undefined) out.isUserOverride = isUserOverride;
+  const isFilenameTitle = getBooleanField(raw, 'isFilenameTitle');
+  if (isFilenameTitle !== undefined) out.isFilenameTitle = isFilenameTitle;
+  const updatedAt = getStringField(raw, 'updatedAt');
+  if (updatedAt !== undefined) out.updatedAt = updatedAt;
+  return out;
 }
 
 function extractMetaContainer(itemOrMeta: unknown): Record<string, unknown> {
@@ -191,40 +220,31 @@ function extractMetaContainer(itemOrMeta: unknown): Record<string, unknown> {
  * user-override locks, provider authority calculations, type-conversion lock
  * transfers, duplicate-merge lock promotions, and AI metadata patch filtering.
  */
-export class ItemProvenancePolicy {
+export const ItemProvenancePolicy = {
   /**
    * Returns coupled alias keys for a given metadata field key (e.g. `journal` <-> `publicationTitle`).
    */
-  static getCoupledFieldAliases(fieldKey: string): readonly string[] {
+  getCoupledFieldAliases(fieldKey: string): readonly string[] {
     return COUPLED_METADATA_ALIASES[fieldKey] ?? [];
-  }
+  },
   /**
    * Extracts a normalized, cloned `{ lockedSet, provenanceMap, isFilenameTitle }`
    * from any Item entity, metadata JSON object, or extraFields container.
    */
-  static extractProvenanceState(
-    itemOrMeta: unknown,
-  ): NormalizedProvenanceState {
+  extractProvenanceState(itemOrMeta: unknown): NormalizedProvenanceState {
     const meta = extractMetaContainer(itemOrMeta);
     const lockedSet = new Set<string>(
       Array.isArray(meta.lockedFields)
-        ? (meta.lockedFields as unknown[]).filter(
-            (k): k is string => typeof k === 'string',
-          )
+        ? meta.lockedFields.filter((k): k is string => typeof k === 'string')
         : [],
     );
 
-    const rawProv =
-      meta.fieldProvenance &&
-      typeof meta.fieldProvenance === 'object' &&
-      !Array.isArray(meta.fieldProvenance)
-        ? (meta.fieldProvenance as Record<string, unknown>)
-        : {};
+    const rawProv = isRecord(meta.fieldProvenance) ? meta.fieldProvenance : {};
 
     const provenanceMap: Record<string, FieldProvenanceRecord> = {};
     for (const [k, v] of Object.entries(rawProv)) {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        const entry = { ...(v as FieldProvenanceRecord) };
+      if (isRecord(v)) {
+        const entry = toFieldProvenanceRecord(v);
         provenanceMap[k] = entry;
         if (
           entry.isUserOverride === true ||
@@ -238,26 +258,26 @@ export class ItemProvenancePolicy {
       }
     }
 
-    const isFilenameTitle = Boolean(
+    const isFilenameTitle =
       meta.isFilenameTitle === true ||
-      provenanceMap.title?.isFilenameTitle === true,
-    );
+      provenanceMap.title?.isFilenameTitle === true;
 
     return {
       lockedSet,
       provenanceMap,
       isFilenameTitle,
     };
-  }
+  },
 
   /**
    * Returns an expanded Set of all user-locked field keys including coupled field aliases
    * and date/publicationDate/year equivalence.
    */
-  static expandLockedFieldSet(itemOrMeta: unknown): Set<string> {
-    const { lockedSet } = this.extractProvenanceState(itemOrMeta);
+  expandLockedFieldSet(itemOrMeta: unknown): Set<string> {
+    const { lockedSet } =
+      ItemProvenancePolicy.extractProvenanceState(itemOrMeta);
     for (const lock of Array.from(lockedSet)) {
-      for (const alias of this.getCoupledFieldAliases(lock)) {
+      for (const alias of ItemProvenancePolicy.getCoupledFieldAliases(lock)) {
         lockedSet.add(alias);
       }
       if (lock === 'date' || lock === 'publicationDate' || lock === 'year') {
@@ -267,12 +287,12 @@ export class ItemProvenancePolicy {
       }
     }
     return lockedSet;
-  }
+  },
 
   /**
    * Builds a canonical UserOverride provenance record.
    */
-  static createUserOverrideRecord(
+  createUserOverrideRecord(
     updatedAt: string = new Date().toISOString(),
   ): FieldProvenanceRecord {
     return {
@@ -283,34 +303,34 @@ export class ItemProvenancePolicy {
       isUserOverride: true,
       updatedAt,
     };
-  }
+  },
 
   /**
    * Checks whether a specific field (or any of its canonical aliases) is user-locked.
    */
-  static isFieldLocked(
+  isFieldLocked(
     itemOrMeta: unknown,
     fieldKey: string,
     aliases: string[] = [],
   ): boolean {
-    const expandedLocks = this.expandLockedFieldSet(itemOrMeta);
+    const expandedLocks = ItemProvenancePolicy.expandLockedFieldSet(itemOrMeta);
     return (
       expandedLocks.has(fieldKey) ||
       aliases.some((alias) => expandedLocks.has(alias))
     );
-  }
+  },
 
   /**
    * Inspects whether a field on a secondary/duplicate item has a user override lock
    * and returns the lock status alongside its provenance entry.
    */
-  static inspectFieldUserLock(
+  inspectFieldUserLock(
     itemOrMeta: unknown,
     fieldKey: string,
   ): { locked: boolean; provenance?: FieldProvenanceRecord } {
     const { lockedSet, provenanceMap } =
-      this.extractProvenanceState(itemOrMeta);
-    const coupled = this.getCoupledFieldAliases(fieldKey);
+      ItemProvenancePolicy.extractProvenanceState(itemOrMeta);
+    const coupled = ItemProvenancePolicy.getCoupledFieldAliases(fieldKey);
     const locked =
       lockedSet.has(fieldKey) || coupled.some((alias) => lockedSet.has(alias));
     let existingProv = provenanceMap[fieldKey];
@@ -325,22 +345,26 @@ export class ItemProvenancePolicy {
     return {
       locked,
       provenance:
-        existingProv ?? (locked ? this.createUserOverrideRecord() : undefined),
+        existingProv ??
+        (locked ? ItemProvenancePolicy.createUserOverrideRecord() : undefined),
     };
-  }
+  },
 
   /**
    * Computes the effective authority weight [0..1] of an existing field on an item.
    */
-  static getFieldAuthority(
+  getFieldAuthority(
     itemOrMeta: unknown,
     fieldKey: string,
     hasNonEmptyValue: boolean = true,
     aliases: string[] = [],
   ): number {
     const { lockedSet, provenanceMap, isFilenameTitle } =
-      this.extractProvenanceState(itemOrMeta);
-    const allAliases = [...aliases, ...this.getCoupledFieldAliases(fieldKey)];
+      ItemProvenancePolicy.extractProvenanceState(itemOrMeta);
+    const allAliases = [
+      ...aliases,
+      ...ItemProvenancePolicy.getCoupledFieldAliases(fieldKey),
+    ];
     if (
       lockedSet.has(fieldKey) ||
       allAliases.some((alias) => lockedSet.has(alias))
@@ -369,9 +393,8 @@ export class ItemProvenancePolicy {
       ) {
         return 1.0;
       }
-      const provider = String(
-        fieldProv.sourceProvider || fieldProv.source || 'Unknown',
-      );
+      const provider =
+        fieldProv.sourceProvider || fieldProv.source || 'Unknown';
       const weight = resolveProviderFieldWeight(provider, fieldKey);
       const confidence =
         typeof fieldProv.confidence === 'number' ? fieldProv.confidence : 0.85;
@@ -379,20 +402,22 @@ export class ItemProvenancePolicy {
     }
 
     const meta = extractMetaContainer(itemOrMeta);
-    const itemSource = String(
-      meta.engineUsed || meta.sourceProvider || meta.source || 'Unknown',
-    );
+    const itemSource =
+      getStringField(meta, 'engineUsed') ||
+      getStringField(meta, 'sourceProvider') ||
+      getStringField(meta, 'source') ||
+      'Unknown';
     return Math.min(
       0.99,
       resolveProviderFieldWeight(itemSource, fieldKey) * 0.85,
     );
-  }
+  },
 
   /**
    * Determines whether an incoming field update with `incomingAuthority` (or provider)
    * is permitted to overwrite `fieldKey` on `itemOrMeta`.
    */
-  static canOverwriteField(
+  canOverwriteField(
     itemOrMeta: unknown,
     fieldKey: string,
     incomingAuthorityOrProvider: number | string,
@@ -404,7 +429,10 @@ export class ItemProvenancePolicy {
     } = {},
   ): boolean {
     const aliases = options.aliases ?? [];
-    const allAliases = [...aliases, ...this.getCoupledFieldAliases(fieldKey)];
+    const allAliases = [
+      ...aliases,
+      ...ItemProvenancePolicy.getCoupledFieldAliases(fieldKey),
+    ];
     const meta = extractMetaContainer(itemOrMeta);
     const rawVal =
       meta[fieldKey] !== undefined
@@ -419,11 +447,11 @@ export class ItemProvenancePolicy {
           : true;
     if (!hasNonEmpty) return true;
 
-    if (this.isFieldLocked(itemOrMeta, fieldKey, aliases)) {
+    if (ItemProvenancePolicy.isFieldLocked(itemOrMeta, fieldKey, aliases)) {
       return false;
     }
 
-    const existingAuth = this.getFieldAuthority(
+    const existingAuth = ItemProvenancePolicy.getFieldAuthority(
       itemOrMeta,
       fieldKey,
       true,
@@ -439,22 +467,21 @@ export class ItemProvenancePolicy {
 
     const minAdvantage = options.minAdvantage ?? 0;
     return incomingAuth >= existingAuth + minAdvantage;
-  }
+  },
 
   /**
    * Records manual user-edit locks and coupled field alias locks onto `updatedMetadata`
    * unless the update payload is flagged as an internal system update (`__isSystemUpdate`).
    */
-  static applyManualEditLocks(input: ManualLockMutationInput): void {
+  applyManualEditLocks(input: ManualLockMutationInput): void {
     const { existingMeta, dataRecord, dataExtra = {}, updatedMetadata } = input;
-    const isSystemUpdate = Boolean(
-      dataRecord.__isSystemUpdate === true ||
-      (typeof dataRecord.__updateSource === 'string' &&
-        dataRecord.__updateSource !== 'manual') ||
-      dataExtra.__isSystemUpdate === true,
-    );
-    delete updatedMetadata.__isSystemUpdate;
-    delete updatedMetadata.__updateSource;
+    const updateSource = getStringField(dataRecord, UPDATE_SOURCE_KEY);
+    const isSystemUpdate =
+      dataRecord[SYSTEM_UPDATE_KEY] === true ||
+      (updateSource !== undefined && updateSource !== 'manual') ||
+      dataExtra[SYSTEM_UPDATE_KEY] === true;
+    Reflect.deleteProperty(updatedMetadata, SYSTEM_UPDATE_KEY);
+    Reflect.deleteProperty(updatedMetadata, UPDATE_SOURCE_KEY);
     if (isSystemUpdate) {
       const explicitMetaPatch = asPlainRecord(dataRecord.metadata);
       if (explicitMetaPatch) {
@@ -474,7 +501,7 @@ export class ItemProvenancePolicy {
     }
 
     const { lockedSet, provenanceMap } =
-      this.extractProvenanceState(existingMeta);
+      ItemProvenancePolicy.extractProvenanceState(existingMeta);
     const nowIso = new Date().toISOString();
 
     const recordManualLock = (fieldKey: string) => {
@@ -491,7 +518,9 @@ export class ItemProvenancePolicy {
     const unlockFieldAndAliases = (fieldKey: string) => {
       lockedSet.delete(fieldKey);
       delete provenanceMap[fieldKey];
-      for (const coupledAlias of this.getCoupledFieldAliases(fieldKey)) {
+      for (const coupledAlias of ItemProvenancePolicy.getCoupledFieldAliases(
+        fieldKey,
+      )) {
         lockedSet.delete(coupledAlias);
         delete provenanceMap[coupledAlias];
       }
@@ -527,7 +556,9 @@ export class ItemProvenancePolicy {
     const getExistingFieldValue = (fieldKey: string): unknown => {
       if (isSameReference) return undefined;
       if (existingMeta[fieldKey] !== undefined) return existingMeta[fieldKey];
-      for (const alias of this.getCoupledFieldAliases(fieldKey)) {
+      for (const alias of ItemProvenancePolicy.getCoupledFieldAliases(
+        fieldKey,
+      )) {
         if (existingMeta[alias] !== undefined) return existingMeta[alias];
       }
       return undefined;
@@ -547,7 +578,9 @@ export class ItemProvenancePolicy {
         return;
       }
       recordManualLock(fieldKey);
-      for (const coupledAlias of this.getCoupledFieldAliases(fieldKey)) {
+      for (const coupledAlias of ItemProvenancePolicy.getCoupledFieldAliases(
+        fieldKey,
+      )) {
         recordManualLock(coupledAlias);
       }
     };
@@ -586,13 +619,13 @@ export class ItemProvenancePolicy {
       }
       delete updatedMetadata.lockedFields;
     }
-  }
+  },
 
   /**
    * Transfers `fieldProvenance` and `lockedFields` across mapped and dropped fields
    * during an item-type conversion, locking only `itemType` as `UserOverride`.
    */
-  static transferConversionProvenance(
+  transferConversionProvenance(
     existingItemOrMeta: unknown,
     preview: Pick<TypeConversionPreview, 'droppedFields' | 'mappedFields'>,
   ): {
@@ -600,12 +633,14 @@ export class ItemProvenancePolicy {
     lockedFields: string[];
   } {
     const { lockedSet, provenanceMap } =
-      this.extractProvenanceState(existingItemOrMeta);
+      ItemProvenancePolicy.extractProvenanceState(existingItemOrMeta);
 
     for (const dropped of preview.droppedFields) {
       lockedSet.delete(dropped.field);
       delete provenanceMap[dropped.field];
-      for (const alias of this.getCoupledFieldAliases(dropped.field)) {
+      for (const alias of ItemProvenancePolicy.getCoupledFieldAliases(
+        dropped.field,
+      )) {
         lockedSet.delete(alias);
         delete provenanceMap[alias];
       }
@@ -615,7 +650,7 @@ export class ItemProvenancePolicy {
       if (mapped.fromField !== mapped.toField) {
         const fromProv =
           provenanceMap[mapped.fromField] ??
-          this.getCoupledFieldAliases(mapped.fromField)
+          ItemProvenancePolicy.getCoupledFieldAliases(mapped.fromField)
             .map((a) => provenanceMap[a])
             .find((p) => p !== undefined);
         if (
@@ -623,7 +658,9 @@ export class ItemProvenancePolicy {
           provenanceMap[mapped.toField] === undefined
         ) {
           provenanceMap[mapped.toField] = fromProv;
-          for (const toAlias of this.getCoupledFieldAliases(mapped.toField)) {
+          for (const toAlias of ItemProvenancePolicy.getCoupledFieldAliases(
+            mapped.toField,
+          )) {
             if (provenanceMap[toAlias] === undefined) {
               provenanceMap[toAlias] = fromProv;
             }
@@ -631,25 +668,29 @@ export class ItemProvenancePolicy {
         }
         delete provenanceMap[mapped.fromField];
         const toCoupledSet = new Set(
-          this.getCoupledFieldAliases(mapped.toField),
+          ItemProvenancePolicy.getCoupledFieldAliases(mapped.toField),
         );
-        for (const fromAlias of this.getCoupledFieldAliases(mapped.fromField)) {
+        for (const fromAlias of ItemProvenancePolicy.getCoupledFieldAliases(
+          mapped.fromField,
+        )) {
           if (fromAlias !== mapped.toField && !toCoupledSet.has(fromAlias)) {
             delete provenanceMap[fromAlias];
           }
         }
         const wasLocked =
           lockedSet.has(mapped.fromField) ||
-          this.getCoupledFieldAliases(mapped.fromField).some((a) =>
-            lockedSet.has(a),
+          ItemProvenancePolicy.getCoupledFieldAliases(mapped.fromField).some(
+            (a) => lockedSet.has(a),
           );
         if (wasLocked) {
           lockedSet.add(mapped.toField);
-          for (const toAlias of this.getCoupledFieldAliases(mapped.toField)) {
+          for (const toAlias of ItemProvenancePolicy.getCoupledFieldAliases(
+            mapped.toField,
+          )) {
             lockedSet.add(toAlias);
           }
           lockedSet.delete(mapped.fromField);
-          for (const fromAlias of this.getCoupledFieldAliases(
+          for (const fromAlias of ItemProvenancePolicy.getCoupledFieldAliases(
             mapped.fromField,
           )) {
             if (fromAlias !== mapped.toField && !toCoupledSet.has(fromAlias)) {
@@ -661,11 +702,11 @@ export class ItemProvenancePolicy {
     }
 
     lockedSet.add('itemType');
-    provenanceMap.itemType = this.createUserOverrideRecord();
+    provenanceMap.itemType = ItemProvenancePolicy.createUserOverrideRecord();
 
     return {
       fieldProvenance: provenanceMap,
       lockedFields: Array.from(lockedSet),
     };
-  }
-}
+  },
+};

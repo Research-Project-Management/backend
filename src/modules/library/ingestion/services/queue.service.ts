@@ -46,6 +46,7 @@ interface IngestionQueueStats {
 export class QueueService implements OnModuleInit, OnModuleDestroy {
   public static readonly MAX_FALLBACK_QUEUE_SIZE = 5000;
   private static readonly FALLBACK_JOB_TTL_MS = 30 * 60 * 1000;
+  private static readonly ORPHAN_SWEEP_INTERVAL_MS = 2 * 60 * 1000;
 
   private readonly logger = new Logger(QueueService.name);
   private readonly queue: QueuedIngestionJob[] = [];
@@ -54,6 +55,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   private readonly runningRunIds = new Set<string>();
   private readonly queuedRunIds = new Set<string>();
   private readonly maxConcurrency: number;
+  private orphanSweepTimer: NodeJS.Timeout | null = null;
 
   private readonly bullQueue?: Queue;
 
@@ -93,6 +95,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleDestroy(): void {
+    if (this.orphanSweepTimer) {
+      clearInterval(this.orphanSweepTimer);
+      this.orphanSweepTimer = null;
+    }
     this.bullQueue?.removeAllListeners();
   }
 
@@ -104,6 +110,12 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     await this.recoverOrphanedRuns();
+    if (!libraryConfig().app.isTest && !this.orphanSweepTimer) {
+      this.orphanSweepTimer = setInterval(() => {
+        void this.recoverOrphanedRuns();
+      }, QueueService.ORPHAN_SWEEP_INTERVAL_MS);
+      this.orphanSweepTimer.unref?.();
+    }
   }
 
   async recoverOrphanedRuns(): Promise<void> {

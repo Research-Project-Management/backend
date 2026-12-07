@@ -175,6 +175,8 @@ export interface ProviderExecutionResult {
 
 export interface FieldProvenance {
   provider: ProviderName | 'UserOverride';
+  sourceProvider?: ProviderName | (string & {});
+  source?: ProviderName | (string & {});
   fetchedAt: string;
   identifier: string;
   confidence: number;
@@ -333,11 +335,15 @@ const RETRYABLE_ERROR_PATTERN =
  * (e.g., 4xx validation error, empty/malformed bibliographic metadata).
  */
 export function isNonRetryableIngestionError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
+  if (!err || typeof err !== 'object' || Array.isArray(err)) return false;
   if (err instanceof BadRequestException) return true;
-  const errObj = err as Record<string, unknown>;
-  if (errObj.retryable === false) return true;
-  const status = (errObj.status ?? errObj.statusCode) as number | undefined;
+  if ('retryable' in err && err.retryable === false) return true;
+  const status =
+    'status' in err && typeof err.status === 'number'
+      ? err.status
+      : 'statusCode' in err && typeof err.statusCode === 'number'
+        ? err.statusCode
+        : undefined;
   if (
     status === 400 ||
     status === 401 ||
@@ -347,7 +353,10 @@ export function isNonRetryableIngestionError(err: unknown): boolean {
   ) {
     return true;
   }
-  const combined = `${String(errObj.code || '')} ${String(errObj.message || '')}`;
+  const code = 'code' in err && typeof err.code === 'string' ? err.code : '';
+  const msg =
+    'message' in err && typeof err.message === 'string' ? err.message : '';
+  const combined = `${code} ${msg}`;
   return NON_RETRYABLE_MESSAGE_PATTERN.test(combined);
 }
 
@@ -373,11 +382,17 @@ export function isRetryableIngestionError(
     return delegate.isRetryableError(err);
   }
 
-  if (!err || typeof err !== 'object') return false;
-  const errObj = err as Record<string, unknown>;
-  if (typeof errObj.retryable === 'boolean') return errObj.retryable;
+  if (!err || typeof err !== 'object' || Array.isArray(err)) return false;
+  if ('retryable' in err && typeof err.retryable === 'boolean') {
+    return err.retryable;
+  }
 
-  const status = (errObj.status ?? errObj.statusCode) as number | undefined;
+  const status =
+    'status' in err && typeof err.status === 'number'
+      ? err.status
+      : 'statusCode' in err && typeof err.statusCode === 'number'
+        ? err.statusCode
+        : undefined;
   if (
     status === 408 ||
     status === 429 ||
@@ -386,7 +401,10 @@ export function isRetryableIngestionError(
     return true;
   }
 
-  const combined = `${String(errObj.code || '')} ${String(errObj.message || '')}`;
+  const code = 'code' in err && typeof err.code === 'string' ? err.code : '';
+  const msg =
+    'message' in err && typeof err.message === 'string' ? err.message : '';
+  const combined = `${code} ${msg}`;
   return RETRYABLE_ERROR_PATTERN.test(combined);
 }
 
@@ -490,6 +508,8 @@ export interface ScrapedCreator {
   fullName?: string;
   creatorType?: string;
   fieldMode?: number;
+  orcid?: string;
+  affiliation?: string;
 }
 
 export interface ScrapedUrlResult {

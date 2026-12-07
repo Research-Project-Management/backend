@@ -92,12 +92,13 @@ export class WebFetchLadderService implements IWebFetchPort {
     return msg.includes('SSRF Protection') || msg.includes('SSRF');
   }
 
-  private async assertSafeUrl(url: string): Promise<void> {
+  private async assertSafeUrl(
+    url: string,
+  ): Promise<(URL & { resolvedIps?: string[] }) | void> {
     if (this.ssrfGuard) {
-      await this.ssrfGuard.assertSafeUrl(url);
-    } else {
-      await MetadataRoutingPolicy.assertSafeUrl(url);
+      return this.ssrfGuard.assertSafeUrl(url);
     }
+    await MetadataRoutingPolicy.assertSafeUrl(url);
   }
 
   /**

@@ -46,6 +46,29 @@ import {
   executeCopyCollectionSubtree,
   transferCollectionItemMembershipsInTx,
 } from '@/modules/library/catalog/repositories/collection-members.repository';
+import {
+  asRecord,
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+function extractCollectionItemCount(
+  raw: unknown,
+  preferRelationCount = false,
+): number {
+  if (!isRecord(raw)) return 0;
+  const direct = typeof raw.itemCount === 'number' ? raw.itemCount : undefined;
+  const countKey = '_count';
+  const countObj = raw[countKey];
+  const relCount =
+    isRecord(countObj) && typeof countObj.collectionItems === 'number'
+      ? countObj.collectionItems
+      : undefined;
+  return preferRelationCount
+    ? (relCount ?? direct ?? 0)
+    : (direct ?? relCount ?? 0);
+}
 @Injectable()
 export class CollectionsService {
   private readonly singleFlight = new SingleFlightCoalescer();
@@ -117,17 +140,14 @@ export class CollectionsService {
         }
       }
       const collections = rawCollections.map((c) => {
-        const cRecord = c as Record<string, unknown>;
-        const count =
-          (cRecord.itemCount as number | undefined) ??
-          c._count?.collectionItems ??
-          0;
+        const cRecord = asRecord(c);
+        const count = extractCollectionItemCount(cRecord, false);
         const { collectionItems: _collectionItems, _count, ...rest } = c;
         return {
           ...rest,
           itemCount: count,
           recursiveItemCount:
-            (cRecord.recursiveItemCount as number | undefined) ??
+            getNumberField(cRecord, 'recursiveItemCount') ??
             recursiveCountById.get(c.id) ??
             count,
         };
@@ -182,11 +202,7 @@ export class CollectionsService {
     if (!raw) {
       throw new NotFoundException(`Collection not found: ${collectionId}`);
     }
-    const count =
-      (raw as { _count?: { collectionItems?: number } })._count
-        ?.collectionItems ??
-      (raw as { itemCount?: number }).itemCount ??
-      0;
+    const count = extractCollectionItemCount(raw, true);
     const collection = {
       ...raw,
       itemCount: count,
@@ -235,7 +251,7 @@ export class CollectionsService {
     const collection = this.libraryTx
       ? await this.libraryTx.executeInTransaction(
           async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-            ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+            ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
             const created = await this.repo.create(userId, createPayload, tx);
             const eventScope = {
               userId,
@@ -340,7 +356,7 @@ export class CollectionsService {
     const collection = this.libraryTx
       ? await this.libraryTx.executeInTransaction(
           async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-            ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+            ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
             const existing = await this.repo.findById(
               userId,
               collectionId,
@@ -353,7 +369,7 @@ export class CollectionsService {
               );
             }
             const existingProjId =
-              (existing as { projectId?: string | null }).projectId ??
+              getStringField(asRecord(existing), 'projectId') ??
               (existing.spaceId !== existing.createdById
                 ? existing.spaceId
                 : null);
@@ -419,7 +435,7 @@ export class CollectionsService {
             );
           }
           const existingProjId =
-            (existing as { projectId?: string | null }).projectId ??
+            getStringField(asRecord(existing), 'projectId') ??
             (existing.spaceId !== existing.createdById
               ? existing.spaceId
               : null);
@@ -496,7 +512,7 @@ export class CollectionsService {
     if (this.libraryTx?.executeInTransaction) {
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const [collection, resolvedOwnedIds] = await Promise.all([
             collectionId !== 'unfiled'
               ? this.repo.findById(userId, collectionId, tx, projectId)
@@ -670,7 +686,7 @@ export class CollectionsService {
     if (this.libraryTx?.executeInTransaction) {
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           await this.validateReorderNoCycle(userId, collections, projectId, tx);
           await this.repo.reorder(userId, collections, projectId, tx);
           const refreshed =
@@ -779,7 +795,7 @@ export class CollectionsService {
     if (this.libraryTx?.executeInTransaction) {
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const [collection, itemExists] = await Promise.all([
             this.repo.findById(userId, collectionId, tx, projectId),
             this.repo.verifyItemInScope(itemId, scopeWhere, tx),
@@ -853,7 +869,7 @@ export class CollectionsService {
     if (this.libraryTx?.executeInTransaction) {
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const collection = await this.repo.findById(
             userId,
             collectionId,

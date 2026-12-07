@@ -1,6 +1,5 @@
 import {
   ItemMetadata,
-  Provenance,
   MetadataCandidate,
   FieldEvidence,
   ParsedBibtexEntry,
@@ -17,15 +16,19 @@ import {
   evaluateCitationTrap,
 } from '@/modules/library/core';
 import { randomUUID } from 'crypto';
+import {
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { NormalizationPolicy } from '@/modules/library/ingestion/domain/normalization.policy';
 
 export function validateMetadata(metadata: unknown): ItemMetadata | null {
-  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+  if (!isRecord(metadata)) {
     return null;
   }
 
-  const raw = metadata as ItemMetadata;
-  const title = raw.title?.trim();
+  const rawTitle = typeof metadata.title === 'string' ? metadata.title : '';
+  const title = rawTitle.trim();
   if (
     !title ||
     /^untitled(\s+paper|\s+document|\s+record|\s+arxiv\s+paper)?$/i.test(title)
@@ -33,34 +36,71 @@ export function validateMetadata(metadata: unknown): ItemMetadata | null {
     return null;
   }
 
+  const rawYear = metadata.year;
+  const year =
+    typeof rawYear === 'number'
+      ? rawYear
+      : typeof rawYear === 'string'
+        ? parseInt(rawYear, 10)
+        : undefined;
+  const rawTagsInput = Array.isArray(metadata.tags)
+    ? metadata.tags.filter(
+        (t): t is string | { tag?: string; name?: string } =>
+          typeof t === 'string' || isRecord(t),
+      )
+    : undefined;
+  const rawKeywordsInput = Array.isArray(metadata.keywords)
+    ? metadata.keywords.filter(
+        (t): t is string | { tag?: string; name?: string } =>
+          typeof t === 'string' || isRecord(t),
+      )
+    : undefined;
+
   const normalized: ItemMetadata = {
-    ...raw,
+    ...metadata,
     title,
-    authors: Array.isArray(raw.authors)
-      ? raw.authors
+    authors: Array.isArray(metadata.authors)
+      ? metadata.authors
           .map((author: unknown) =>
             typeof author === 'string' ? author.trim() : '',
           )
           .filter(Boolean)
       : undefined,
-    year: typeof raw.year === 'string' ? parseInt(raw.year, 10) : raw.year,
-    doi: normalizeDoi(raw.doi),
-    arxivId: normalizeArxivId(raw.arxivId),
-    pmid: normalizePmid(raw.pmid),
-    pmcid: normalizePmcid(raw.pmcid),
-    isbn: normalizeIsbn(raw.isbn),
-    issn: normalizeIssn(raw.issn),
-    tags: normalizeTags(raw.tags ?? raw.keywords),
-    keywords: normalizeTags(raw.keywords),
+    year,
+    doi: normalizeDoi(
+      typeof metadata.doi === 'string' ? metadata.doi : undefined,
+    ),
+    arxivId: normalizeArxivId(
+      typeof metadata.arxivId === 'string' ? metadata.arxivId : undefined,
+    ),
+    pmid: normalizePmid(
+      typeof metadata.pmid === 'string' ? metadata.pmid : undefined,
+    ),
+    pmcid: normalizePmcid(
+      typeof metadata.pmcid === 'string' ? metadata.pmcid : undefined,
+    ),
+    isbn: normalizeIsbn(
+      typeof metadata.isbn === 'string' ? metadata.isbn : undefined,
+    ),
+    issn: normalizeIssn(
+      typeof metadata.issn === 'string' ? metadata.issn : undefined,
+    ),
+    tags: normalizeTags(rawTagsInput ?? rawKeywordsInput),
+    keywords: normalizeTags(rawKeywordsInput),
   };
 
-  if (raw.provenance && typeof raw.provenance === 'object') {
-    const p = raw.provenance as Partial<Provenance>;
+  if (isRecord(metadata.provenance)) {
+    const p = metadata.provenance;
     normalized.provenance = {
       ...p,
-      resolvedAt: p.resolvedAt ?? new Date().toISOString(),
-      confidenceScore: p.confidenceScore ?? 1,
-      isOpenAccess: p.isOpenAccess ?? false,
+      resolvedAt:
+        typeof p.resolvedAt === 'string'
+          ? p.resolvedAt
+          : new Date().toISOString(),
+      confidenceScore:
+        typeof p.confidenceScore === 'number' ? p.confidenceScore : 1,
+      isOpenAccess:
+        typeof p.isOpenAccess === 'boolean' ? p.isOpenAccess : false,
     };
   }
 
@@ -104,10 +144,10 @@ const BIBLIOGRAPHIC_QUALITY_RULES: readonly IBibliographicQualityRule[] = [
     issueCode: 'missing_authors',
     weight: 25,
     isSatisfied(item: Record<string, unknown>): boolean {
-      return Boolean(
+      return (
         (Array.isArray(item.creators) && item.creators.length > 0) ||
         (Array.isArray(item.authors) && item.authors.length > 0) ||
-        (Array.isArray(item.contributors) && item.contributors.length > 0),
+        (Array.isArray(item.contributors) && item.contributors.length > 0)
       );
     },
   },
@@ -151,7 +191,7 @@ const BIBLIOGRAPHIC_QUALITY_RULES: readonly IBibliographicQualityRule[] = [
     issueCode: 'missing_doi',
     weight: 0,
     isSatisfied(item: Record<string, unknown>): boolean {
-      return Boolean(item.doi && String(item.doi).trim().length > 0);
+      return Boolean(item.doi && toSafeString(item.doi).trim().length > 0);
     },
   },
   {
@@ -237,17 +277,19 @@ export function calculateMetadataQualityScore(
   // Optional type-specific fields (5 pts)
   if (options?.typeSpecificKeys && options.typeSpecificKeys.length > 0) {
     let extraFields: Record<string, unknown> = {};
-    if (item.extraFields && typeof item.extraFields === 'object') {
-      extraFields = item.extraFields as Record<string, unknown>;
+    if (isRecord(item.extraFields)) {
+      extraFields = item.extraFields;
     } else if (
       typeof item.extra === 'string' &&
       item.extra.trim().startsWith('{')
     ) {
+      let parsed: unknown;
       try {
-        extraFields = JSON.parse(item.extra) as Record<string, unknown>;
-      } catch {
-        // ignore
+        parsed = JSON.parse(item.extra);
+      } catch (_err) {
+        // Ignore malformed JSON in item.extra
       }
+      if (isRecord(parsed)) extraFields = parsed;
     }
 
     const hasTypeSpecific = options.typeSpecificKeys.some(
@@ -375,16 +417,18 @@ export function applyUserOverridesToCandidate(
     return candidate;
   }
 
-  const isClientAutoResolved = overrides._clientResolved === true;
-  const userTitleKey = overrides._userTitle === true ? 'title' : undefined;
+  const clientResolvedKey = '_clientResolved';
+  const userTitleFlagKey = '_userTitle';
+  const isClientAutoResolved = overrides[clientResolvedKey] === true;
+  const userTitleKey =
+    overrides[userTitleFlagKey] === true ? 'title' : undefined;
   const baseMetaClean: Record<string, unknown> = {
     ...(candidate.normalizedMetadata || {}),
   };
 
-  const baseExtra = (baseMetaClean.extraFields || {}) as Record<
-    string,
-    unknown
-  >;
+  const baseExtra = isRecord(baseMetaClean.extraFields)
+    ? baseMetaClean.extraFields
+    : {};
   const isFilenameFallback = Boolean(baseExtra.isFilenameTitle);
 
   // Citation-Trap Disambiguation Guard for Client-Resolved FILE candidates:
@@ -490,9 +534,7 @@ export function mapBibtexToRawRecord(
   item: ParsedBibtexEntry | Record<string, unknown>,
 ): Record<string, unknown> {
   const extraFields: Record<string, unknown> = {
-    ...(typeof item.extraFields === 'object' && item.extraFields !== null
-      ? (item.extraFields as Record<string, unknown>)
-      : {}),
+    ...(isRecord(item.extraFields) ? item.extraFields : {}),
     ...(item.university ? { university: item.university } : {}),
     ...(item.institution ? { institution: item.institution } : {}),
     ...(item.thesisType ? { thesisType: item.thesisType } : {}),
@@ -563,10 +605,12 @@ export function mapBibtexToRawRecord(
     tags: item.keywords,
     keywords: item.keywords,
     notes: Array.isArray(item.notes)
-      ? (item.notes as string[]).map((n: string) => ({
-          content: n,
-          source: 'bibtex',
-        }))
+      ? item.notes
+          .filter((n): n is string => typeof n === 'string')
+          .map((n: string) => ({
+            content: n,
+            source: 'bibtex',
+          }))
       : undefined,
     language: item.language,
     rights: item.rights,

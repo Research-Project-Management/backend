@@ -31,6 +31,12 @@ import {
   extractNormalizedAuthorSurnames,
   isSameCanonicalIdentifier,
 } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+  toSafeString,
+  toStringArray,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 const VENUE_METADATA_KEYS = [
   'publicationTitle',
@@ -82,17 +88,14 @@ export function evaluateCandidateEnrichmentReadiness(
   candidate: MetadataCandidate,
   options?: { isBulkRecordBatch?: boolean },
 ): CandidateEnrichmentReadiness {
-  const meta = (candidate.normalizedMetadata || {}) as Record<string, unknown>;
-  const extra = (meta.extraFields as Record<string, unknown>) || {};
+  const meta: Record<string, unknown> = candidate.normalizedMetadata || {};
+  const extra = isRecord(meta.extraFields) ? meta.extraFields : {};
   const isFilenameTitle = extra.isFilenameTitle === true;
   const rawTitle = typeof meta.title === 'string' ? meta.title : undefined;
-  const hasTitle = Boolean(
-    !isFilenameTitle && !isPlaceholderItemTitle(rawTitle),
-  );
-  const hasAuthors = Boolean(
+  const hasTitle = !isFilenameTitle && !isPlaceholderItemTitle(rawTitle);
+  const hasAuthors =
     (Array.isArray(meta.authors) && meta.authors.length > 0) ||
-    (Array.isArray(meta.creators) && meta.creators.length > 0),
-  );
+    (Array.isArray(meta.creators) && meta.creators.length > 0);
   const hasYearOrDate = Boolean(
     meta.year ||
     meta.publicationDate ||
@@ -105,12 +108,12 @@ export function evaluateCandidateEnrichmentReadiness(
   const hasAnyVenueOrSource =
     VENUE_METADATA_KEYS.some((k) => Boolean(meta[k])) ||
     VENUE_EXTRA_KEYS.some((k) => Boolean(extra[k]));
-  const hasVenueAndYear = Boolean(hasAnyVenueOrSource && hasYearOrDate);
+  const hasVenueAndYear = hasAnyVenueOrSource && hasYearOrDate;
   const hasAuthoritativeId = Boolean(
     meta.doi || meta.arxivId || meta.pmid || meta.isbn,
   );
   const hasAbstract = Boolean(
-    meta.abstract && String(meta.abstract).trim().length > 20,
+    meta.abstract && toSafeString(meta.abstract).trim().length > 20,
   );
   const isBulkRecordBatch = Boolean(options?.isBulkRecordBatch);
   const isCompleteStructuredRecord =
@@ -142,10 +145,9 @@ export function evaluateCandidateEnrichmentReadiness(
         (candidate.confidenceScore ?? 0) >= 0.9) ||
         isCompleteStructuredRecord ||
         isAlreadyResolvedByMirror));
-  const hasExtractedTags = Boolean(
+  const hasExtractedTags =
     (Array.isArray(meta.tags) && meta.tags.length > 0) ||
-    (Array.isArray(meta.keywords) && meta.keywords.length > 0),
-  );
+    (Array.isArray(meta.keywords) && meta.keywords.length > 0);
   const trimmedTitle = rawTitle?.trim();
   const isCredibleTitle =
     !isFilenameTitle &&
@@ -176,7 +178,7 @@ function selectCandidateEnrichmentQueries(
   readiness: CandidateEnrichmentReadiness,
 ): string[] {
   if (readiness.shouldSkip) return [];
-  const meta = (candidate.normalizedMetadata || {}) as Record<string, unknown>;
+  const meta: Record<string, unknown> = candidate.normalizedMetadata || {};
   const doi = typeof meta.doi === 'string' ? meta.doi : undefined;
   const arxivId = typeof meta.arxivId === 'string' ? meta.arxivId : undefined;
   const pmid =
@@ -197,7 +199,7 @@ function selectCandidateEnrichmentQueries(
     (readiness.isCredibleTitle ? title : undefined) ||
     url;
   if (!rawQuery) return [];
-  const query = String(rawQuery).trim();
+  const query = rawQuery.trim();
   return query ? [query] : [];
 }
 
@@ -228,10 +230,8 @@ export class ResolveStage implements IWorkflowStage<
     const { scope, proposedItem } = input;
     const actualProposed = proposedItem || {};
     const nestedMeta =
-      'metadata' in actualProposed &&
-      actualProposed.metadata &&
-      typeof actualProposed.metadata === 'object'
-        ? (actualProposed.metadata as Record<string, unknown>)
+      'metadata' in actualProposed && isRecord(actualProposed.metadata)
+        ? actualProposed.metadata
         : undefined;
     const normalizeStringField = (val: unknown): string | undefined => {
       if (typeof val === 'string')
@@ -262,10 +262,9 @@ export class ResolveStage implements IWorkflowStage<
       const normalizedScope =
         typeof scope === 'string' ? { userId: scope } : scope;
       const proposedYear =
-        actualProposed.year !== undefined &&
-        actualProposed.year !== null &&
-        Number.isFinite(Number(actualProposed.year))
-          ? Number(actualProposed.year)
+        typeof actualProposed.year === 'number' &&
+        Number.isFinite(actualProposed.year)
+          ? actualProposed.year
           : undefined;
       const matchResult = await this.catalogFacade.findMatchCandidates(
         normalizedScope,
@@ -321,11 +320,11 @@ export class ResolveStage implements IWorkflowStage<
             if (proposedYear !== undefined) {
               const yearDiffA =
                 a.year !== null && a.year !== undefined
-                  ? Math.abs(proposedYear - Number(a.year))
+                  ? Math.abs(proposedYear - a.year)
                   : 999;
               const yearDiffB =
                 b.year !== null && b.year !== undefined
-                  ? Math.abs(proposedYear - Number(b.year))
+                  ? Math.abs(proposedYear - b.year)
                   : 999;
               return yearDiffA - yearDiffB;
             }
@@ -399,20 +398,21 @@ export class ResolveStage implements IWorkflowStage<
         if (!primaryCandidate) continue;
 
         try {
-          const primaryMeta = (primaryCandidate.normalizedMetadata ||
-            {}) as Record<string, unknown>;
+          const primaryMeta: Record<string, unknown> =
+            primaryCandidate.normalizedMetadata || {};
           const rawAuthors =
             Array.isArray(primaryMeta.authors) && primaryMeta.authors.length > 0
-              ? (primaryMeta.authors as string[])
+              ? toStringArray(primaryMeta.authors)
               : Array.isArray(primaryMeta.creators)
-                ? (
-                    primaryMeta.creators as Array<{
-                      lastName?: string;
-                      fullName?: string;
-                      name?: string;
-                    }>
-                  )
-                    .map((c) => c.lastName || c.fullName || c.name || '')
+                ? primaryMeta.creators
+                    .map((c) =>
+                      isRecord(c)
+                        ? getStringField(c, 'lastName') ||
+                          getStringField(c, 'fullName') ||
+                          getStringField(c, 'name') ||
+                          ''
+                        : '',
+                    )
                     .filter(Boolean)
                 : [];
           const authorHint =
@@ -445,28 +445,16 @@ export class ResolveStage implements IWorkflowStage<
               ? this.normalizer.normalize(rawMetadata)
               : rawMetadata;
             const fields: Record<string, FieldEvidence> = {};
-            const provenanceMap = (resolved.provenance || {}) as Record<
-              string,
-              {
-                provider?: string;
-                source?: string;
-                sourceProvider?: string;
-                confidence?: number;
-                fetchedAt?: string;
-              }
-            >;
-            const metadataProv = (
-              resolved.metadata as Record<string, unknown> | undefined
-            )?.provenance as
-              | { originProvider?: string; provider?: string; source?: string }
-              | undefined;
+            const provenanceMap = resolved.provenance || {};
+            const metadataProv = isRecord(resolved.metadata?.provenance)
+              ? resolved.metadata.provenance
+              : undefined;
             const fallbackProvider =
-              metadataProv?.originProvider ||
-              metadataProv?.provider ||
-              metadataProv?.source ||
-              (resolved as { sourceProvider?: string; provider?: string })
-                .sourceProvider ||
-              (resolved as { provider?: string }).provider ||
+              getStringField(metadataProv, 'originProvider') ||
+              getStringField(metadataProv, 'provider') ||
+              getStringField(metadataProv, 'source') ||
+              getStringField(resolved, 'sourceProvider') ||
+              getStringField(resolved, 'provider') ||
               'MetadataResolution';
 
             for (const [fieldName, propertyValue] of Object.entries(
@@ -593,14 +581,8 @@ export class ResolveStage implements IWorkflowStage<
     let citationTrapRejectedDoi: string | undefined;
     const isFilenameFallback =
       Boolean(
-        fileCandidate?.fields?.extraFields?.normalizedValue &&
-        typeof fileCandidate.fields.extraFields.normalizedValue === 'object' &&
-        (
-          fileCandidate.fields.extraFields.normalizedValue as Record<
-            string,
-            unknown
-          >
-        ).isFilenameTitle,
+        isRecord(fileCandidate?.fields?.extraFields?.normalizedValue) &&
+        fileCandidate.fields.extraFields.normalizedValue.isFilenameTitle,
       ) ||
       Boolean(fileCandidate?.normalizedMetadata?.extraFields?.isFilenameTitle);
 
@@ -704,8 +686,11 @@ export class ResolveStage implements IWorkflowStage<
       Boolean(proposed?.extraFields?.isBlocked);
     if (isBlocked) {
       const wafKind =
-        (urlCandidate?.normalizedMetadata?.extraFields?.wafKind as string) ||
-        (proposed?.extraFields?.wafKind as string) ||
+        getStringField(
+          urlCandidate?.normalizedMetadata?.extraFields,
+          'wafKind',
+        ) ||
+        getStringField(proposed?.extraFields, 'wafKind') ||
         'WAF_BOT_CHALLENGE';
       proposed.extraFields = {
         ...(proposed.extraFields || {}),
@@ -774,16 +759,14 @@ export class ResolveStage implements IWorkflowStage<
     resolved: unknown,
   ): boolean {
     const meta = candidate.normalizedMetadata || {};
-    const resolvedRec = (
-      resolved && typeof resolved === 'object' ? resolved : {}
-    ) as Record<string, unknown>;
+    const resolvedRec = isRecord(resolved) ? resolved : {};
     const own = extractNormalizedAuthorSurnames(
       meta.authors?.length ? meta.authors : meta.creators,
     );
     const theirs = extractNormalizedAuthorSurnames(
       resolvedRec.authors ?? resolvedRec.creators,
     );
-    const ownYear = Number(meta.year || 0);
+    const ownYear = typeof meta.year === 'number' ? meta.year : 0;
     const theirYear = Number(resolvedRec.year || 0);
     const hasYearConflict =
       ownYear >= 1000 && theirYear >= 1000 && Math.abs(ownYear - theirYear) > 1;

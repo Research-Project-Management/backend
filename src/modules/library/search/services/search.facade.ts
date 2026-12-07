@@ -3,6 +3,7 @@ import {
   CatalogItemSummary,
   SEARCH_FACADE,
   ISearchFacade,
+  getErrorMessage,
   type SearchPageTextInput,
 } from '@/modules/library/core';
 import { SearchItemsQueryDto } from '@/modules/library/search/dto/search-items.dto';
@@ -35,7 +36,7 @@ export class SearchFacade implements ISearchFacade {
   }> {
     const result = await this.searchService.search(userId, queryDto);
     return {
-      items: result.items as unknown as CatalogItemSummary[],
+      items: result.items,
       facets: result.facets,
       meta: result.meta,
     };
@@ -77,7 +78,7 @@ export class SearchFacade implements ISearchFacade {
       const res = await this.searchService.indexItem(item);
       return { localIndexed: res.indexed };
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = getErrorMessage(err, 'Unknown error');
       return { localIndexed: false, error: errMsg };
     }
   }

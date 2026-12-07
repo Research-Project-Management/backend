@@ -673,7 +673,7 @@ export class DuplicatePolicy {
               evidence: {
                 proposedTitle: proposed.title,
                 existingTitle: item.title,
-                yearMatch: Boolean(yearMatch),
+                yearMatch,
                 authorMatch: Boolean(authorMatch),
               },
             };

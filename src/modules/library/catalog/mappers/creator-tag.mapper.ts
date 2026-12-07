@@ -12,14 +12,20 @@ import {
   buildTipTapDocFromText,
   getPrimaryCreatorRoleForType,
   mergeCanonicalCreators,
-  deriveFirstAuthor,
   INTERNAL_SYSTEM_AND_TELEMETRY_KEYS,
   convertHtmlToMarkdown,
   ItemProvenancePolicy,
   ManualLockMutationInput,
   ItemsMapper,
+  normalizeProjectSpaceId,
   resolveSpaceId,
 } from '@/modules/library/core';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from './prisma-json.mapper';
 import {
   ITEM_COLUMN_METADATA_FIELDS,
   FIELD_ALIASES,
@@ -34,6 +40,36 @@ import { getFileContentPath } from '@/modules/files/types/files.type';
 export interface ResolvedTag {
   id: string;
   type: TagType;
+}
+
+function isAttachmentType(value: unknown): value is AttachmentType {
+  return (
+    typeof value === 'string' &&
+    Object.values(AttachmentType).some((v) => v === value)
+  );
+}
+
+function isLinkMode(value: unknown): value is LinkMode {
+  return (
+    typeof value === 'string' &&
+    Object.values(LinkMode).some((v) => v === value)
+  );
+}
+
+function isAnnotationType(value: unknown): value is AnnotationType {
+  return (
+    typeof value === 'string' &&
+    Object.values(AnnotationType).some((v) => v === value)
+  );
+}
+
+function getNullableStringField(
+  rec: Record<string, unknown>,
+  key: string,
+): string | null | undefined {
+  const val = rec[key];
+  if (val === null) return null;
+  return typeof val === 'string' ? val : undefined;
 }
 
 export function buildTagTypeMap(
@@ -299,17 +335,13 @@ export function applyManualEditProvenanceLocks(
         : [],
     );
     input.updatedMetadata.lockedFields = Array.from(explicitSet);
-    if (
-      input.updatedMetadata.fieldProvenance &&
-      typeof input.updatedMetadata.fieldProvenance === 'object'
-    ) {
+    if (isRecord(input.updatedMetadata.fieldProvenance)) {
       const provenance = {
-        ...(input.updatedMetadata.fieldProvenance as Record<string, unknown>),
+        ...input.updatedMetadata.fieldProvenance,
       };
       for (const [k, v] of Object.entries(provenance)) {
-        if (!explicitSet.has(k) && v && typeof v === 'object') {
-          const rec = v as Record<string, unknown>;
-          if (rec.isUserOverride === true || rec.source === 'UserOverride')
+        if (!explicitSet.has(k) && isRecord(v)) {
+          if (v.isUserOverride === true || v.source === 'UserOverride')
             delete provenance[k];
         }
       }
@@ -347,8 +379,8 @@ export function extractNonColumnExtraFields(
     }
   };
   copyNonColumn(data);
-  if (data.extraFields && typeof data.extraFields === 'object') {
-    copyNonColumn(data.extraFields as Record<string, unknown>);
+  if (isRecord(data.extraFields)) {
+    copyNonColumn(data.extraFields);
   }
   return result;
 }
@@ -361,9 +393,9 @@ export function prepareNotesToCreate(
   projectId?: string | null,
 ) {
   if (!Array.isArray(notes)) return [];
-  const existingNotesArr = (
-    Array.isArray(existingNotesList) ? existingNotesList : []
-  ) as Array<{ contentMd?: string }>;
+  const existingNotesArr = Array.isArray(existingNotesList)
+    ? existingNotesList.filter(isRecord)
+    : [];
   const seen = new Set(
     existingNotesArr
       .map((n) => (typeof n.contentMd === 'string' ? n.contentMd.trim() : ''))
@@ -371,10 +403,7 @@ export function prepareNotesToCreate(
   );
   return notes
     .map((note) => {
-      const noteObj =
-        typeof note === 'object' && note !== null
-          ? (note as Record<string, unknown>)
-          : null;
+      const noteObj = isRecord(note) ? note : null;
       const rawContent =
         typeof note === 'string'
           ? note
@@ -407,14 +436,12 @@ export function prepareNotesToCreate(
         }
       }
       const contentJson =
-        noteObj?.contentJson &&
-        typeof noteObj.contentJson === 'object' &&
-        'type' in (noteObj.contentJson as Record<string, unknown>)
-          ? (noteObj.contentJson as Record<string, unknown>)
+        isRecord(noteObj?.contentJson) && 'type' in noteObj.contentJson
+          ? noteObj.contentJson
           : buildTipTapDocFromText(contentMd);
       const customTags = Array.isArray(noteObj?.tags)
         ? normalizeTags(
-            (noteObj.tags as unknown[]).filter(
+            noteObj.tags.filter(
               (t): t is string => typeof t === 'string' && t.trim().length > 0,
             ),
             { allowManualAcademicTerms: true },
@@ -435,7 +462,7 @@ export function prepareNotesToCreate(
         createdById: createdById || userId,
         title: noteTitle,
         contentMd,
-        contentJson: contentJson as Prisma.InputJsonValue,
+        contentJson: toInputJsonValue(contentJson),
         tags: mergedTags,
         version: 1,
       };
@@ -453,16 +480,16 @@ export function prepareAttachmentsToCreate(
     mimeType?: string;
   },
   userId?: string,
-): Prisma.AttachmentCreateWithoutItemInput[] {
+): Prisma.AttachmentUncheckedCreateWithoutItemInput[] {
   const resolvedCreatorId =
     userId && userId !== 'system' && isUuid(userId) ? userId : undefined;
-  const result: Prisma.AttachmentCreateWithoutItemInput[] = [];
+  const result: Prisma.AttachmentUncheckedCreateWithoutItemInput[] = [];
   if (Array.isArray(attachments) && attachments.length > 0) {
     let hasPrimaryPdf = false;
     for (const rawAtt of attachments) {
-      if (!rawAtt || typeof rawAtt !== 'object') continue;
-      const attachment = rawAtt as Record<string, unknown>;
-      const rawFileId = attachment.fileId || null;
+      if (!isRecord(rawAtt)) continue;
+      const attachment = rawAtt;
+      const rawFileId = getStringField(attachment, 'fileId') || null;
       const resolvedFileId = rawFileId && isUuid(rawFileId) ? rawFileId : null;
       const title =
         (typeof attachment.title === 'string' && attachment.title.trim()) ||
@@ -500,9 +527,13 @@ export function prepareAttachmentsToCreate(
       const isPdf =
         mimeType === 'application/pdf' ||
         filename.toLowerCase().endsWith('.pdf');
-      let attachmentType: AttachmentType | undefined =
-        (attachment.attachmentType as AttachmentType) ||
-        (attachment.type as AttachmentType | undefined);
+      let attachmentType: AttachmentType | undefined = isAttachmentType(
+        attachment.attachmentType,
+      )
+        ? attachment.attachmentType
+        : isAttachmentType(attachment.type)
+          ? attachment.type
+          : undefined;
       if (!attachmentType) {
         if (!hasPrimaryPdf && isPdf) {
           attachmentType = AttachmentType.primary_pdf;
@@ -518,20 +549,17 @@ export function prepareAttachmentsToCreate(
       } else if (attachmentType === AttachmentType.primary_pdf) {
         hasPrimaryPdf = true;
       }
-      const linkMode: LinkMode =
-        (attachment.linkMode as LinkMode | undefined) ||
-        (resolvedFileId
+      const linkMode: LinkMode = isLinkMode(attachment.linkMode)
+        ? attachment.linkMode
+        : resolvedFileId
           ? LinkMode.imported_file
           : fileUrl.startsWith('http')
             ? attachmentType === AttachmentType.snapshot
               ? LinkMode.imported_url
               : LinkMode.linked_url
-            : LinkMode.imported_file);
+            : LinkMode.imported_file;
       const metadata: Record<string, unknown> = {
-        ...(typeof attachment.metadata === 'object' &&
-        attachment.metadata !== null
-          ? (attachment.metadata as Record<string, unknown>)
-          : {}),
+        ...(isRecord(attachment.metadata) ? attachment.metadata : {}),
         ...(title ? { title } : {}),
         ...(attachment.accessDate ? { accessDate: attachment.accessDate } : {}),
       };
@@ -540,49 +568,42 @@ export function prepareAttachmentsToCreate(
         attachment.annotations.length > 0
           ? attachment.annotations
               .filter(
-                (ann: unknown) =>
-                  ann &&
-                  typeof ann === 'object' &&
-                  !(ann as Record<string, unknown>).deletedAt,
+                (ann: unknown): ann is Record<string, unknown> =>
+                  isRecord(ann) && !ann.deletedAt,
               )
-              .map((rawAnn: unknown) => {
-                const ann = rawAnn as Record<string, unknown>;
-                return {
-                  type:
-                    (ann.type as AnnotationType) || AnnotationType.highlight,
-                  color: (ann.color as string) || '#ffd400',
-                  pageIndex:
-                    typeof ann.pageIndex === 'number' ? ann.pageIndex : 0,
-                  pageLabel:
-                    typeof ann.pageLabel === 'string' ? ann.pageLabel : '',
-                  annotationSortIndex:
-                    typeof ann.annotationSortIndex === 'string'
-                      ? ann.annotationSortIndex
-                      : '',
-                  rectCoords:
-                    ann.rectCoords !== undefined
-                      ? (ann.rectCoords as Prisma.InputJsonValue)
-                      : Prisma.JsonNull,
-                  quoteText:
-                    typeof ann.quoteText === 'string' ? ann.quoteText : null,
-                  comment: typeof ann.comment === 'string' ? ann.comment : '',
-                  tags: Array.isArray(ann.tags)
-                    ? (ann.tags as string[]).filter(
-                        (t): t is string => typeof t === 'string',
-                      )
-                    : [],
-                  createdById:
-                    typeof ann.createdById === 'string' &&
-                    isUuid(ann.createdById)
-                      ? ann.createdById
-                      : typeof ann.authorId === 'string' && isUuid(ann.authorId)
-                        ? ann.authorId
-                        : userId && isUuid(userId)
-                          ? userId
-                          : '00000000-0000-0000-0000-000000000000',
-                  version: 1,
-                };
-              })
+              .map((ann) => ({
+                type: isAnnotationType(ann.type)
+                  ? ann.type
+                  : AnnotationType.highlight,
+                color: getStringField(ann, 'color') || '#ffd400',
+                pageIndex:
+                  typeof ann.pageIndex === 'number' ? ann.pageIndex : 0,
+                pageLabel:
+                  typeof ann.pageLabel === 'string' ? ann.pageLabel : '',
+                annotationSortIndex:
+                  typeof ann.annotationSortIndex === 'string'
+                    ? ann.annotationSortIndex
+                    : '',
+                rectCoords:
+                  ann.rectCoords !== undefined && ann.rectCoords !== null
+                    ? toInputJsonValue(ann.rectCoords)
+                    : Prisma.JsonNull,
+                quoteText:
+                  typeof ann.quoteText === 'string' ? ann.quoteText : null,
+                comment: typeof ann.comment === 'string' ? ann.comment : '',
+                tags: Array.isArray(ann.tags)
+                  ? ann.tags.filter((t): t is string => typeof t === 'string')
+                  : [],
+                createdById:
+                  typeof ann.createdById === 'string' && isUuid(ann.createdById)
+                    ? ann.createdById
+                    : typeof ann.authorId === 'string' && isUuid(ann.authorId)
+                      ? ann.authorId
+                      : userId && isUuid(userId)
+                        ? userId
+                        : '00000000-0000-0000-0000-000000000000',
+                version: 1,
+              }))
           : [];
       const isExtractablePdf =
         isPdf &&
@@ -605,7 +626,7 @@ export function prepareAttachmentsToCreate(
           : {}),
         metadata:
           Object.keys(metadata).length > 0
-            ? (metadata as Prisma.InputJsonValue)
+            ? toInputJsonValue(metadata)
             : undefined,
         ...(annotationsToCreate.length > 0
           ? { annotations: { create: annotationsToCreate } }
@@ -621,7 +642,7 @@ export function prepareAttachmentsToCreate(
                     revisionNumber: 1,
                     url: fileUrl,
                     sizeBytes: size,
-                    fileHash: (attachment.fileHash as string) || null,
+                    fileHash: getStringField(attachment, 'fileHash') || null,
                   },
                 ],
               },
@@ -719,7 +740,7 @@ export function prepareContributorsToCreate(
   const formatCreatorList = (list: CreatorCreditInput[]) =>
     list.map((c, index) => ({
       creatorType: c.creatorType || primaryRole,
-      fieldMode: c.fieldMode !== undefined ? Number(c.fieldMode) : 0,
+      fieldMode: c.fieldMode ?? 0,
       firstName: c.firstName || '',
       lastName: c.lastName || '',
       fullName:
@@ -737,24 +758,45 @@ export function prepareContributorsToCreate(
     existingContributors.length > 0
   ) {
     const primaryRoleLower = primaryRole.toLowerCase();
-    const getRoleLower = (c: Record<string, unknown> | CreatorCreditInput) =>
-      String(
-        (c as Record<string, unknown>).creatorType ||
-          (c as Record<string, unknown>).role ||
-          'author',
-      )
-        .trim()
-        .toLowerCase();
+    const getRoleLower = (c: Record<string, unknown> | CreatorCreditInput) => {
+      const rec = asRecord(c);
+      const roleVal =
+        getStringField(rec, 'creatorType') ||
+        getStringField(rec, 'role') ||
+        'author';
+      return roleVal.trim().toLowerCase();
+    };
+
+    const toCreatorCredit = (
+      c: Record<string, unknown> | CreatorCreditInput,
+    ): CreatorCreditInput => {
+      const rec = asRecord(c);
+      return {
+        creatorType:
+          getStringField(rec, 'creatorType') || getStringField(rec, 'role'),
+        fieldMode:
+          typeof rec.fieldMode === 'number' ? rec.fieldMode : undefined,
+        firstName: getNullableStringField(rec, 'firstName'),
+        lastName: getNullableStringField(rec, 'lastName'),
+        fullName: getStringField(rec, 'fullName'),
+        name: getStringField(rec, 'name'),
+        shortName: getNullableStringField(rec, 'shortName'),
+        orderIndex:
+          typeof rec.orderIndex === 'number' ? rec.orderIndex : undefined,
+      };
+    };
 
     if (data.editors !== undefined && effectiveAuthors === undefined) {
-      baseContributors = existingContributors.filter(
-        (c) => getRoleLower(c) !== 'editor',
-      );
+      baseContributors = existingContributors
+        .filter((c) => getRoleLower(c) !== 'editor')
+        .map(toCreatorCredit);
     } else if (effectiveAuthors !== undefined && data.editors === undefined) {
-      const preservedNonPrimary = existingContributors.filter((c) => {
-        const r = getRoleLower(c);
-        return r !== 'author' && r !== primaryRoleLower;
-      }) as CreatorCreditInput[];
+      const preservedNonPrimary = existingContributors
+        .filter((c) => {
+          const r = getRoleLower(c);
+          return r !== 'author' && r !== primaryRoleLower;
+        })
+        .map(toCreatorCredit);
       if (preservedNonPrimary.length > 0) {
         const mergedAuthors =
           mergeCanonicalCreators(
@@ -924,32 +966,30 @@ const IMPORT_UNPACKED_FALLBACK_KEYS = [
 export function buildImportItemPayload(
   rawSource: ImportSourceItem,
   userId: string,
+  projectId?: string | null,
 ): CreateItemData {
-  const unpacked = ItemsMapper.toDomain(rawSource) as Record<string, unknown>;
+  const unpacked = asRecord(ItemsMapper.toDomain(rawSource));
   const source: ImportSourceItem = {
     ...unpacked,
     ...rawSource,
     publicationDate:
       rawSource.publicationDate ??
-      (unpacked.publicationDate as string | null | undefined) ??
-      (unpacked.date as string | null | undefined),
+      getNullableStringField(unpacked, 'publicationDate') ??
+      getNullableStringField(unpacked, 'date'),
     journalAbbr:
       rawSource.journalAbbr ??
-      (unpacked.journalAbbreviation as string | null | undefined) ??
-      (unpacked.journalAbbr as string | null | undefined),
+      getNullableStringField(unpacked, 'journalAbbreviation') ??
+      getNullableStringField(unpacked, 'journalAbbr'),
   };
   for (const k of IMPORT_UNPACKED_FALLBACK_KEYS) {
     if (rawSource[k] === undefined || rawSource[k] === null) {
-      (source as Record<string, unknown>)[k] = rawSource[k] ?? unpacked[k];
+      Reflect.set(source, k, rawSource[k] ?? unpacked[k]);
     }
   }
 
   const primaryAttachment = rawSource.attachments?.[0];
-  const resolvedFileId = primaryAttachment?.fileId
-    ? String(primaryAttachment.fileId)
-    : source.fileId
-      ? String(source.fileId)
-      : undefined;
+  const resolvedFileId =
+    primaryAttachment?.fileId || source.fileId || undefined;
   const resolvedFileUrl = primaryAttachment?.url || source.fileUrl || undefined;
   const resolvedFilename =
     primaryAttachment?.filename ||
@@ -964,25 +1004,33 @@ export function buildImportItemPayload(
   const resolvedFileHash =
     primaryAttachment?.fileHash || source.fileHash || undefined;
 
+  const normalizedSpaceSegment = normalizeProjectSpaceId(projectId) || 'user';
   const clonedAttachments = (source.attachments || []).map((att) => {
-    const attRec = att as Record<string, unknown>;
+    const attRec = asRecord(att);
     return {
       title: att.name || att.filename || 'document.pdf',
       filename: att.filename || att.name || 'document.pdf',
-      url: att.url || (att.fileId ? `/api/files/${att.fileId}/content` : ''),
-      fileId: att.fileId ? String(att.fileId) : null,
+      url:
+        att.url ||
+        (att.fileId
+          ? `/api/v1/spaces/${normalizedSpaceSegment}/library/files/${att.fileId}/content`
+          : ''),
+      fileId: att.fileId || null,
       fileHash: att.fileHash || '',
       mimeType: att.mimeType || 'application/pdf',
       size: att.size !== undefined && att.size !== null ? Number(att.size) : 0,
-      linkMode: attRec.linkMode as string | undefined,
-      attachmentType: attRec.attachmentType as string | undefined,
-      metadata: attRec.metadata as Record<string, unknown> | undefined,
+      linkMode: getStringField(attRec, 'linkMode'),
+      attachmentType: getStringField(attRec, 'attachmentType'),
+      metadata: isRecord(attRec.metadata) ? attRec.metadata : undefined,
       annotations: Array.isArray(attRec.annotations)
-        ? (attRec.annotations as Array<Record<string, unknown>>)
-            .filter((ann) => ann && !ann.deletedAt)
+        ? attRec.annotations
+            .filter(
+              (ann): ann is Record<string, unknown> =>
+                isRecord(ann) && !ann.deletedAt,
+            )
             .map((ann) => ({
-              type: ann.type || 'highlight',
-              color: ann.color || '#ffd400',
+              type: getStringField(ann, 'type') || 'highlight',
+              color: getStringField(ann, 'color') || '#ffd400',
               pageIndex: typeof ann.pageIndex === 'number' ? ann.pageIndex : 0,
               pageLabel: typeof ann.pageLabel === 'string' ? ann.pageLabel : '',
               annotationSortIndex:
@@ -993,7 +1041,9 @@ export function buildImportItemPayload(
               quoteText:
                 typeof ann.quoteText === 'string' ? ann.quoteText : null,
               comment: typeof ann.comment === 'string' ? ann.comment : '',
-              tags: Array.isArray(ann.tags) ? (ann.tags as string[]) : [],
+              tags: Array.isArray(ann.tags)
+                ? ann.tags.filter((t): t is string => typeof t === 'string')
+                : [],
               authorId: userId,
             }))
         : [],
@@ -1015,9 +1065,9 @@ export function buildImportItemPayload(
     citationKey: source.citationKey ?? undefined,
     journalAbbr: source.journalAbbr ?? undefined,
     accessedAt: source.accessedAt ? new Date(source.accessedAt) : undefined,
-    extraFields:
-      (unpacked.extraFields as Record<string, unknown> | undefined) ??
-      undefined,
+    extraFields: isRecord(unpacked.extraFields)
+      ? unpacked.extraFields
+      : undefined,
     fileId: resolvedFileId,
     fileUrl: resolvedFileUrl,
     filename: resolvedFilename,

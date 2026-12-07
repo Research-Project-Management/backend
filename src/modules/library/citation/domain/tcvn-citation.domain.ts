@@ -3,6 +3,7 @@ import {
   CslName,
   EngineCitationResult,
 } from '@/modules/library/citation/types/citation.types';
+import { getStringField } from '@/modules/library/core';
 import {
   VIETNAMESE_SURNAMES_PREFIX_REGEX,
   hasVietnameseDiacritics,
@@ -370,10 +371,8 @@ export class TcvnCitationFormatterService {
     );
     const citations = sorted.map((item, idx) => {
       const single = this.formatTcvn(item, isNumeric, idx + 1);
-      const itemId =
-        typeof item._itemId === 'string' && item._itemId
-          ? item._itemId
-          : String(item.id ?? '');
+      const explicitItemId = getStringField(item, '_itemId');
+      const itemId = explicitItemId || (item.id ?? '');
       return {
         id: item.id,
         itemId,

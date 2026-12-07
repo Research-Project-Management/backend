@@ -320,7 +320,7 @@ export interface CreateItemData {
   isRetracted?: boolean;
   retractionCheckedAt?: Date | string | null;
   retractionNature?: string | null;
-  retractionDetails?: Record<string, unknown> | unknown | null;
+  retractionDetails?: unknown;
   isMyPublication?: boolean;
   metadata?: Record<string, unknown>;
   creators?: CreatorCreditInput[];

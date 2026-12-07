@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { Injectable, Logger, Inject, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  Inject,
+  Optional,
+  ForbiddenException,
+} from '@nestjs/common';
 import { IFilesPort } from '@/modules/files/types/files.type';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import {
@@ -12,8 +18,68 @@ import { SubmissionPayload } from '@/modules/library/ingestion/types/ingestion.t
 import { MetadataCandidate } from '@/modules/library/ingestion/types/metadata.types';
 import { NormalizationPolicy } from '@/modules/library/ingestion/domain/normalization.policy';
 import { createCandidate } from '../domain/metadata-validation.policy';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
 export { cleanPdfTitle };
+
+function toExtractedPdfMetadata(raw: unknown): ExtractedPdfMetadata {
+  if (!isRecord(raw)) return {};
+  const out: ExtractedPdfMetadata = { ...raw };
+  const strFields = [
+    'title',
+    'doi',
+    'arxivId',
+    'isbn',
+    'publicationDate',
+    'publisher',
+    'publicationTitle',
+    'journal',
+    'pages',
+    'engineUsed',
+    'conferenceName',
+    'bookTitle',
+    'itemType',
+    'rawText',
+    'creationDate',
+  ] as const;
+  for (const k of strFields) {
+    if (typeof raw[k] !== 'string') delete out[k];
+  }
+  for (const k of [
+    'year',
+    'referenceCount',
+    'citationCount',
+    'numberOfPages',
+    'qualityScore',
+  ] as const) {
+    if (typeof raw[k] !== 'number') delete out[k];
+  }
+  if (typeof raw.isSelfSufficient !== 'boolean') delete out.isSelfSufficient;
+  if (!isRecord(raw.extraFields)) delete out.extraFields;
+  const isCreatorEntry = (
+    v: unknown,
+  ): v is NonNullable<ExtractedPdfMetadata['authors']>[number] =>
+    typeof v === 'string' || isRecord(v);
+  out.authors = Array.isArray(raw.authors)
+    ? raw.authors.filter(isCreatorEntry)
+    : undefined;
+  out.creators = Array.isArray(raw.creators)
+    ? raw.creators.filter(isCreatorEntry)
+    : undefined;
+  out.tags = Array.isArray(raw.tags)
+    ? raw.tags.filter((t): t is string => typeof t === 'string')
+    : undefined;
+  out.keywords = Array.isArray(raw.keywords)
+    ? raw.keywords.filter((t): t is string => typeof t === 'string')
+    : undefined;
+  out.notes = Array.isArray(raw.notes)
+    ? raw.notes.filter(
+        (n): n is string | { content?: string } =>
+          typeof n === 'string' || isRecord(n),
+      )
+    : undefined;
+  return out;
+}
 
 export interface ExtractedPdfMetadata {
   title?: string;
@@ -70,13 +136,12 @@ function mergeExtractedPdfMetadata(
   if (Object.keys(primary).length === 0) return fallback;
 
   const merged: Record<string, unknown> = { ...primary };
-  const primaryRec = primary as Record<string, unknown>;
-  const fallbackProv = (fallback.fieldProvenance || {}) as Record<
-    string,
-    unknown
-  >;
+  const primaryRec: Record<string, unknown> = primary;
+  const fallbackProv = isRecord(fallback.fieldProvenance)
+    ? fallback.fieldProvenance
+    : {};
   const mergedProv: Record<string, unknown> = {
-    ...((primaryRec.fieldProvenance as Record<string, unknown>) || {}),
+    ...(isRecord(primaryRec.fieldProvenance) ? primaryRec.fieldProvenance : {}),
   };
 
   for (const [k, v] of Object.entries(fallback)) {
@@ -160,22 +225,27 @@ export class IdentifyFileResolver {
       let result: ExtractedPdfMetadata = {};
 
       if (this.extractionFacade?.extractTrustedMetadata) {
+        // Pass undefined for filename so global content-hash cache remains 100% pure content-derived
+        let trusted: Awaited<
+          ReturnType<
+            NonNullable<typeof this.extractionFacade>['extractTrustedMetadata']
+          >
+        > | null = null;
         try {
-          // Pass undefined for filename so global content-hash cache remains 100% pure content-derived
-          const trusted = await this.extractionFacade.extractTrustedMetadata(
+          trusted = await this.extractionFacade.extractTrustedMetadata(
             fileBuffer,
             undefined,
           );
-          if (trusted?.metadata) {
-            result = {
-              ...(trusted.metadata as unknown as ExtractedPdfMetadata),
-              isSelfSufficient: trusted.isSelfSufficient,
-              qualityScore: trusted.quality?.totalScore,
-              engineUsed: trusted.provenance?.engineUsed,
-            };
-          }
-        } catch {
+        } catch (_err) {
           // Fall through to header document extraction
+        }
+        if (trusted?.metadata) {
+          result = {
+            ...toExtractedPdfMetadata(trusted.metadata),
+            isSelfSufficient: trusted.isSelfSufficient,
+            qualityScore: trusted.quality?.totalScore,
+            engineUsed: trusted.provenance?.engineUsed,
+          };
         }
       }
 
@@ -196,9 +266,9 @@ export class IdentifyFileResolver {
             headerOnly: true,
             skipTrustedExtraction: true,
           });
-        const docMeta =
-          ((extractedDoc?.metadata ||
-            extractedDoc) as unknown as ExtractedPdfMetadata) || {};
+        const docMeta = toExtractedPdfMetadata(
+          extractedDoc?.metadata || extractedDoc,
+        );
         result = mergeExtractedPdfMetadata(result, docMeta);
       }
 
@@ -207,11 +277,11 @@ export class IdentifyFileResolver {
         this.extractionFacade?.extractMetadataFromBuffer
       ) {
         try {
-          result =
-            (this.extractionFacade.extractMetadataFromBuffer(
-              fileBuffer,
-            ) as unknown as ExtractedPdfMetadata) || {};
-        } catch {
+          result = toExtractedPdfMetadata(
+            this.extractionFacade.extractMetadataFromBuffer(fileBuffer),
+          );
+        } catch (_err) {
+          // Non-fatal fallback to empty metadata object
           result = {};
         }
       }
@@ -276,15 +346,11 @@ export class IdentifyFileResolver {
     let extractedMetadata: ExtractedPdfMetadata = {};
     let fileBuffer: Buffer | undefined;
 
-    const rawPayloadAny = payload as unknown as Record<string, unknown>;
-    const rawOverrides = (rawPayloadAny.overrides || {}) as Record<
-      string,
-      unknown
-    >;
-    const inlineExtracted = rawPayloadAny.extractedMetadata as
-      Record<string, unknown> | undefined;
-    if (inlineExtracted && typeof inlineExtracted === 'object') {
-      extractedMetadata = { ...extractedMetadata, ...inlineExtracted };
+    if ('extractedMetadata' in payload && isRecord(payload.extractedMetadata)) {
+      extractedMetadata = {
+        ...extractedMetadata,
+        ...toExtractedPdfMetadata(payload.extractedMetadata),
+      };
     }
 
     const filenameWithoutPdf = payload.filename
@@ -309,6 +375,21 @@ export class IdentifyFileResolver {
       : undefined;
     const filenameArxivId = explicitArxivMatch || bareArxivMatch;
 
+    const effectiveSpaceId =
+      context.spaceId ?? context.projectId ?? context.userId;
+    if (payload.fileId && this.filesPort?.verifyBlobOwnership) {
+      const owned = await this.filesPort.verifyBlobOwnership({
+        fileId: payload.fileId,
+        userId: context.userId,
+        spaceId: effectiveSpaceId,
+      });
+      if (!owned) {
+        throw new ForbiddenException(
+          `Storage blob ${payload.fileId} is not owned by the caller or space`,
+        );
+      }
+    }
+
     if (
       this.filesPort?.readOwnedFile &&
       this.extractionFacade?.extractDocumentFromBuffer &&
@@ -318,7 +399,7 @@ export class IdentifyFileResolver {
         const fileRecord = await this.filesPort.readOwnedFile({
           fileId: payload.fileId,
           userId: context.userId,
-          spaceId: context.spaceId ?? context.projectId,
+          spaceId: effectiveSpaceId,
         });
         if (fileRecord?.buffer) {
           fileBuffer = fileRecord.buffer;
@@ -330,6 +411,9 @@ export class IdentifyFileResolver {
           );
         }
       } catch (caughtError: unknown) {
+        if (caughtError instanceof ForbiddenException) {
+          throw caughtError;
+        }
         this.logger.warn(
           `PDF metadata extraction failed for file ${payload.fileId}: ${caughtError instanceof Error ? caughtError.message : String(caughtError)}`,
         );

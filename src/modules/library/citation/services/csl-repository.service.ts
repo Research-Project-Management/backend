@@ -6,6 +6,8 @@ import {
   Optional,
   Inject,
 } from '@nestjs/common';
+import { plugins as citationJsPlugins } from '@citation-js/core';
+import '@citation-js/plugin-csl';
 import { RedisCacheService } from '@/core';
 import {
   HttpClient,
@@ -13,6 +15,12 @@ import {
   ExternalProviderException,
   LIBRARY_REDIS_KEYS,
   SingleFlightCoalescer,
+  getArrayField,
+  getErrorMessage,
+  getRecordField,
+  getStringField,
+  isRecord,
+  toStringArray,
 } from '@/modules/library/core';
 import { ExportsRepository } from '../repositories/exports.repository';
 import {
@@ -428,9 +436,7 @@ export class CslRepositoryService implements OnModuleInit {
         xmlContent: cslXml,
         sha256,
         userId: actorUserId,
-        projectId: scopeKey.startsWith('proj:')
-          ? scopeKey.slice(5)
-          : undefined,
+        projectId: scopeKey.startsWith('proj:') ? scopeKey.slice(5) : undefined,
       });
     }
 
@@ -580,13 +586,7 @@ export class CslRepositoryService implements OnModuleInit {
           );
         }
 
-        const rawList = (await res.json()) as Array<{
-          name: string;
-          title: string;
-          titleShort?: string;
-          categories?: { format?: string; fields?: string[] };
-          updated?: string;
-        }>;
+        const rawList: unknown = await res.json();
 
         if (!Array.isArray(rawList) || rawList.length === 0) {
           throw new ExternalProviderException('Received empty styles list', {
@@ -594,19 +594,26 @@ export class CslRepositoryService implements OnModuleInit {
           });
         }
 
-        const parsed: CslStyleMetadata[] = rawList.map((item) => {
-          const validCategory = parseCslCategory(item.categories?.format);
+        const parsed: CslStyleMetadata[] = rawList
+          .filter((item): item is Record<string, unknown> => isRecord(item))
+          .map((item) => {
+            const categories = getRecordField(item, 'categories');
+            const validCategory = parseCslCategory(
+              getStringField(categories, 'format'),
+            );
+            const rawFields = getArrayField(categories, 'fields');
+            const name = getStringField(item, 'name') ?? '';
 
-          return {
-            id: item.name,
-            name: item.name,
-            title: item.title,
-            titleShort: item.titleShort,
-            category: validCategory,
-            fields: item.categories?.fields,
-            updated: item.updated,
-          };
-        });
+            return {
+              id: name,
+              name,
+              title: getStringField(item, 'title') ?? name,
+              titleShort: getStringField(item, 'titleShort'),
+              category: validCategory,
+              fields: rawFields ? toStringArray(rawFields) : undefined,
+              updated: getStringField(item, 'updated'),
+            };
+          });
 
         this.remoteStylesIndex = parsed;
         this.remoteStylesIndexExpiresAt =
@@ -626,7 +633,7 @@ export class CslRepositoryService implements OnModuleInit {
 
         return parsed.length;
       } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.warn(
           `Could not refresh remote CSL catalog: ${errMsg}. Using offline fallback.`,
         );
@@ -697,16 +704,59 @@ interface CitationJsPluginConfig {
   locales?: CitationJsTemplateStore;
 }
 
-interface CitationJsPlugins {
-  config: { get(name: string): CitationJsPluginConfig | undefined };
+function parseTemplateStore(raw: unknown): CitationJsTemplateStore | undefined {
+  if (!isRecord(raw)) return undefined;
+  const rawHas = raw.has;
+  const rawAdd = raw.add;
+  if (typeof rawHas !== 'function' || typeof rawAdd !== 'function') {
+    return undefined;
+  }
+  const rawGet = raw.get;
+  const rawRemove = raw.remove;
+  const rawDelete = raw.delete;
+  const dataObj = isRecord(raw.data)
+    ? Object.fromEntries(
+        Object.entries(raw.data).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string',
+        ),
+      )
+    : undefined;
+  return {
+    has: (id: string): boolean => Boolean(Reflect.apply(rawHas, raw, [id])),
+    add: (id: string, xml: string): void => {
+      Reflect.apply(rawAdd, raw, [id, xml]);
+    },
+    get:
+      typeof rawGet === 'function'
+        ? (id: string): string | undefined => {
+            const val: unknown = Reflect.apply(rawGet, raw, [id]);
+            return typeof val === 'string' ? val : undefined;
+          }
+        : undefined,
+    remove:
+      typeof rawRemove === 'function'
+        ? (id: string): void => {
+            Reflect.apply(rawRemove, raw, [id]);
+          }
+        : undefined,
+    delete:
+      typeof rawDelete === 'function'
+        ? (id: string): boolean => Boolean(Reflect.apply(rawDelete, raw, [id]))
+        : undefined,
+    data: dataObj,
+  };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { plugins } = require('@citation-js/core') as {
-  plugins: CitationJsPlugins;
-};
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-require('@citation-js/plugin-csl');
+function getPluginConfig(name: string): CitationJsPluginConfig | undefined {
+  const raw: unknown = citationJsPlugins.config.get(name);
+  if (!isRecord(raw)) return undefined;
+  const formatObj = isRecord(raw.format) ? raw.format : undefined;
+  return {
+    format: formatObj,
+    templates: parseTemplateStore(raw.templates),
+    locales: parseTemplateStore(raw.locales),
+  };
+}
 
 @Injectable()
 export class CslLocaleLoaderService {
@@ -755,9 +805,9 @@ export class CslLocaleLoaderService {
   public initTemplates(): void {
     if (this.templatesInitialized) return;
     try {
-      const bibtexConfig = plugins.config.get('@bibtex');
+      const bibtexConfig = getPluginConfig('@bibtex');
       if (bibtexConfig?.format) bibtexConfig.format.useIdAsLabel = true;
-      const csl = plugins.config.get('@csl');
+      const csl = getPluginConfig('@csl');
       if (csl?.templates) {
         const templateBindings: ReadonlyArray<[string, string]> = [
           ['ieee', IEEE_CSL],
@@ -779,7 +829,7 @@ export class CslLocaleLoaderService {
       }
       this.templatesInitialized = true;
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = getErrorMessage(err, 'Unknown error');
       this.logger.error(`Failed to register CSL templates: ${errMsg}`);
     }
   }
@@ -803,7 +853,7 @@ export class CslLocaleLoaderService {
     if (BUILTIN_SPECIAL_STYLES.has(normalized)) return true;
     const scopedId = this.getScopedStyleId(normalized, spaceId);
     try {
-      const csl = plugins.config.get('@csl');
+      const csl = getPluginConfig('@csl');
       return Boolean(csl?.templates?.has(scopedId));
     } catch {
       return false;
@@ -824,7 +874,7 @@ export class CslLocaleLoaderService {
       return true;
     const scopedId = this.getScopedStyleId(normalized, spaceId);
     try {
-      const csl = plugins.config.get('@csl');
+      const csl = getPluginConfig('@csl');
       if (csl?.templates?.has(scopedId) && !rawXml) {
         this.dynamicTemplateIds.delete(scopedId);
         this.dynamicTemplateIds.add(scopedId);
@@ -857,7 +907,7 @@ export class CslLocaleLoaderService {
         return true;
       }
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = getErrorMessage(err, 'Unknown error');
       this.logger.warn(
         `Could not dynamically load CSL template for "${scopedId}": ${errMsg}`,
       );
@@ -873,7 +923,7 @@ export class CslLocaleLoaderService {
     this.initTemplates();
     const scopedId = this.getScopedStyleId(styleId, spaceId);
     try {
-      const csl = plugins.config.get('@csl');
+      const csl = getPluginConfig('@csl');
       const xml =
         typeof csl?.templates?.get === 'function'
           ? csl.templates.get(scopedId)

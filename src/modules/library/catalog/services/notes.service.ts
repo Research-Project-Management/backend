@@ -13,8 +13,13 @@ import { NotesRepository } from '@/modules/library/catalog/repositories/notes.re
 import {
   CreateNoteData,
   UpdateNoteData,
-  ExtractLiteratureNoteResult,
 } from '@/modules/library/catalog/types/catalog.types';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import {
   formatLiteratureNoteMarkdown,
   appendAnnotationsToLiteratureNoteMarkdown,
@@ -115,7 +120,7 @@ export class NotesService {
     let ranPostCommitHook = false;
     const createdNote = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         const sanitizedData: CreateNoteData = {
           ...data,
           title: sanitizeNoteTitle(data.title),
@@ -207,7 +212,7 @@ export class NotesService {
     let ranPostCommitHook = false;
     const updatedNote = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         const sanitizedData: UpdateNoteData = {
           ...data,
           ...(data.title !== undefined
@@ -289,7 +294,7 @@ export class NotesService {
 
     const deleted = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         const existing = await this.repo.findById(
           userId,
           id,
@@ -454,16 +459,17 @@ export class NotesService {
       Array.isArray(a.tags) ? a.tags : [],
     );
 
-    const itemRecord = item as unknown as Record<string, unknown>;
-    const rawItemNotes = Array.isArray(itemRecord.notes)
-      ? (itemRecord.notes as Array<Record<string, unknown>>)
+    const itemRecord = asRecord(item);
+    const rawNotesSource = Array.isArray(itemRecord.notes)
+      ? itemRecord.notes
       : Array.isArray(itemRecord.notesList)
-        ? (itemRecord.notesList as Array<Record<string, unknown>>)
+        ? itemRecord.notesList
         : [];
+    const rawItemNotes = rawNotesSource.filter(isRecord);
 
     const candidateNoteId =
       opts.noteId ||
-      (opts as { targetNoteId?: string }).targetNoteId ||
+      getStringField(asRecord(opts), 'targetNoteId') ||
       (() => {
         const foundLit = rawItemNotes.find(
           (n) => typeof n?.id === 'string' && isLiteratureNoteCandidate(n),
@@ -489,9 +495,11 @@ export class NotesService {
             contentMd:
               typeof preloadedCandidate.contentMd === 'string'
                 ? preloadedCandidate.contentMd
-                : String(preloadedCandidate.content ?? ''),
+                : toSafeString(preloadedCandidate.content),
             tags: Array.isArray(preloadedCandidate.tags)
-              ? (preloadedCandidate.tags as string[])
+              ? preloadedCandidate.tags.filter(
+                  (t): t is string => typeof t === 'string',
+                )
               : [],
             version:
               typeof preloadedCandidate.version === 'number'
@@ -535,13 +543,13 @@ export class NotesService {
               )
             : existingNote;
         return {
-          ...(updatedNote as unknown as Record<string, unknown>),
+          ...asRecord(updatedNote),
           success: true,
           noteId: updatedNote.id,
           totalExtracted: annotations.length,
           addedCount,
           literatureNote: updatedNote,
-        } as unknown as ExtractLiteratureNoteResult;
+        };
       }
     }
 
@@ -559,11 +567,11 @@ export class NotesService {
     });
 
     return {
-      ...(note as unknown as Record<string, unknown>),
+      ...asRecord(note),
       success: true,
       noteId: note.id,
       totalExtracted: annotations.length,
       literatureNote: note,
-    } as ExtractLiteratureNoteResult;
+    };
   }
 }

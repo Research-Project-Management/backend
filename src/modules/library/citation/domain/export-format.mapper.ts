@@ -5,6 +5,12 @@ import {
   ExportResult,
 } from '@/modules/library/citation/types/citation.types';
 import { CitationItemInput } from '@/modules/library/citation/types/citation.types';
+import {
+  getProp,
+  getRecordField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core';
 import { CslJsonMapper, CslSourceItem } from './csl-json.mapper';
 
 /**
@@ -53,29 +59,20 @@ function formatCsvExport(
 
   const rows = items.map((it) => {
     const csl = CslJsonMapper.toCsl(it);
-    const rec = it as Record<string, unknown>;
-    const meta = (
-      rec.metadata && typeof rec.metadata === 'object' ? rec.metadata : {}
-    ) as Record<string, unknown>;
+    const meta = getRecordField(it, 'metadata');
     const publicationTitle =
       (typeof it.publicationTitle === 'string' ? it.publicationTitle : '') ||
-      (typeof rec.bookTitle === 'string' ? rec.bookTitle : '') ||
-      (typeof rec.proceedingsTitle === 'string' ? rec.proceedingsTitle : '') ||
-      (typeof meta.bookTitle === 'string' ? meta.bookTitle : '') ||
-      (typeof meta.proceedingsTitle === 'string'
-        ? meta.proceedingsTitle
-        : '') ||
+      getStringField(it, 'bookTitle') ||
+      getStringField(it, 'proceedingsTitle') ||
+      getStringField(meta, 'bookTitle') ||
+      getStringField(meta, 'proceedingsTitle') ||
       csl['container-title'] ||
       '';
     const citationKey =
       (typeof it.citationKey === 'string' ? it.citationKey : '') ||
       (typeof csl['citation-key'] === 'string' ? csl['citation-key'] : '');
     const arxivId =
-      typeof csl._arxivId === 'string'
-        ? csl._arxivId
-        : typeof rec.arxivId === 'string'
-          ? rec.arxivId
-          : '';
+      getStringField(csl, '_arxivId') || getStringField(it, 'arxivId') || '';
     const authors =
       Array.isArray(it.authors) && it.authors.length > 0
         ? it.authors.join('; ')
@@ -96,25 +93,13 @@ function formatCsvExport(
       escapeCsvField(it.itemType || ''),
       escapeCsvField(citationKey),
       escapeCsvField(it.url || csl.URL || ''),
-      escapeCsvField(
-        (typeof rec.abstract === 'string' ? rec.abstract : '') ||
-          csl.abstract ||
-          '',
-      ),
-      escapeCsvField(rec.volume ?? csl.volume ?? ''),
-      escapeCsvField(rec.issue ?? csl.issue ?? ''),
-      escapeCsvField(
-        (typeof rec.pages === 'string' ? rec.pages : '') || csl.page || '',
-      ),
-      escapeCsvField(
-        (typeof rec.isbn === 'string' ? rec.isbn : '') || csl.ISBN || '',
-      ),
-      escapeCsvField(
-        (typeof rec.issn === 'string' ? rec.issn : '') || csl.ISSN || '',
-      ),
-      escapeCsvField(
-        (typeof rec.pmid === 'string' ? rec.pmid : '') || csl.PMID || '',
-      ),
+      escapeCsvField(getStringField(it, 'abstract') || csl.abstract || ''),
+      escapeCsvField(getProp(it, 'volume') ?? csl.volume ?? ''),
+      escapeCsvField(getProp(it, 'issue') ?? csl.issue ?? ''),
+      escapeCsvField(getStringField(it, 'pages') || csl.page || ''),
+      escapeCsvField(getStringField(it, 'isbn') || csl.ISBN || ''),
+      escapeCsvField(getStringField(it, 'issn') || csl.ISSN || ''),
+      escapeCsvField(getStringField(it, 'pmid') || csl.PMID || ''),
       escapeCsvField(arxivId),
     ];
   });
@@ -159,8 +144,9 @@ function toCitationItemInput(
   overrideKey?: string,
 ): CitationItemInput {
   const effectiveKey = overrideKey || it.citationKey || undefined;
+  const extraProps: Record<string, unknown> = isRecord(it) ? { ...it } : {};
   return {
-    ...(it as unknown as Record<string, unknown>),
+    ...extraProps,
     id: effectiveKey || it.id,
     itemType: it.itemType ?? 'journalArticle',
     title: it.title ?? '',
@@ -320,8 +306,8 @@ class CslJsonExportStrategy implements IExportFormatStrategy {
         ? { ...it, citationKey: overrideKey }
         : it;
       const rawCsl = { ...CslJsonMapper.toCsl(itemWithKey) };
-      const arxivId =
-        typeof rawCsl._arxivId === 'string' ? rawCsl._arxivId.trim() : '';
+      const rawArxivId = getStringField(rawCsl, '_arxivId');
+      const arxivId = rawArxivId ? rawArxivId.trim() : '';
       if (arxivId) {
         const existingNote =
           typeof rawCsl.note === 'string' ? rawCsl.note.trim() : '';

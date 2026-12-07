@@ -589,10 +589,10 @@ export function buildParsedBibtexEntry(
     tags: keywords,
     notes: notes && notes.length > 0 ? notes : undefined,
     language: csl?.language
-      ? String(csl.language).trim()
+      ? csl.language.trim()
       : rawFields.language || undefined,
     rights: csl?.rights
-      ? String(csl.rights).trim()
+      ? csl.rights.trim()
       : rawFields.rights || rawFields.license || undefined,
     fileUrl,
     arxivId: rawArxiv,

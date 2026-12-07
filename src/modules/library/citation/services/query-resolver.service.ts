@@ -17,6 +17,13 @@ import {
   normalizeDoi,
   getContactEmail,
   getUserAgent,
+  getArrayField,
+  getErrorMessage,
+  getNumberField,
+  getRecordField,
+  getStringField,
+  isRecord,
+  toStringArray,
 } from '@/modules/library/core';
 import { DoiContentNegotiationService } from './doi-negotiation.service';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
@@ -91,7 +98,7 @@ export class QueryResolverService {
           return this.mapItemMetadataToReferenceData(resolved.metadata);
         }
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = getErrorMessage(err, 'Unknown error');
         this.logger.debug(
           `MetadataPort DOI resolution fallback for "${clean}": ${message}`,
         );
@@ -116,18 +123,16 @@ export class QueryResolverService {
         );
       }
 
-      const json = (await res.json()) as {
-        message?: Parameters<QueryResolverService['mapCrossRefMessage']>[0];
-      } | null;
-      const message = json?.message ?? {};
-      return this.mapCrossRefMessage(message);
+      const json: unknown = await res.json();
+      const message = getRecordField(json, 'message') ?? {};
+      return normalizeWork(message);
     } catch (err: unknown) {
       if (
         err instanceof NotFoundException ||
         err instanceof BadRequestException
       )
         throw err;
-      const errMsg = err instanceof Error ? err.message : String(err);
+      const errMsg = getErrorMessage(err, 'Unknown error');
       throw new BadRequestException(`Failed to resolve DOI: ${errMsg}`);
     }
   }
@@ -159,17 +164,15 @@ export class QueryResolverService {
         return { works: [], totalResults: 0 };
       }
 
-      const json = (await res.json()) as {
-        message?: {
-          items?: Array<
-            Parameters<QueryResolverService['mapCrossRefMessage']>[0]
-          >;
-          'total-results'?: number;
-        };
-      } | null;
-      const items = json?.message?.items || [];
-      const totalResults = json?.message?.['total-results'] ?? items.length;
-      const works = items.map((item) => this.mapCrossRefMessage(item));
+      const json: unknown = await res.json();
+      const messageObj = getRecordField(json, 'message');
+      const rawItems = getArrayField(messageObj, 'items') ?? [];
+      const items = rawItems.filter((item): item is Record<string, unknown> =>
+        isRecord(item),
+      );
+      const totalResults =
+        getNumberField(messageObj, 'total-results') ?? items.length;
+      const works = items.map((item) => normalizeWork(item));
       return { works, totalResults };
     } catch {
       return { works: [], totalResults: 0 };
@@ -180,29 +183,29 @@ export class QueryResolverService {
     metadata: Record<string, unknown>,
   ): ReferenceData {
     let authors: string[] = [];
-    if (Array.isArray(metadata.authors) && metadata.authors.length > 0) {
-      authors = metadata.authors as string[];
-    } else if (
-      Array.isArray(metadata.creators) &&
-      metadata.creators.length > 0
-    ) {
-      authors = (
-        metadata.creators as Array<{
-          name?: string;
-          firstName?: string;
-          lastName?: string;
-        }>
-      )
+    const rawAuthors = getArrayField(metadata, 'authors');
+    const rawCreators = getArrayField(metadata, 'creators');
+    if (rawAuthors && rawAuthors.length > 0) {
+      authors = toStringArray(rawAuthors);
+    } else if (rawCreators && rawCreators.length > 0) {
+      authors = rawCreators
+        .filter((c): c is Record<string, unknown> => isRecord(c))
         .map((c) => {
-          if (c.name) return c.name;
-          const parts = [c.firstName, c.lastName].filter(Boolean);
+          const name = getStringField(c, 'name');
+          if (name) return name;
+          const parts = [
+            getStringField(c, 'firstName'),
+            getStringField(c, 'lastName'),
+          ].filter((p): p is string => Boolean(p));
           return parts.join(' ');
         })
         .filter(Boolean);
     }
 
     let year: number | string | undefined =
-      (metadata.year as number | string) ?? undefined;
+      typeof metadata.year === 'number' || typeof metadata.year === 'string'
+        ? metadata.year
+        : undefined;
     if (
       !year &&
       (typeof metadata.publicationDate === 'string' ||
@@ -221,8 +224,8 @@ export class QueryResolverService {
     }
 
     const combinedTags = normalizeTags([
-      ...((metadata.keywords as string[]) || []),
-      ...((metadata.tags as string[]) || []),
+      ...toStringArray(getArrayField(metadata, 'keywords')),
+      ...toStringArray(getArrayField(metadata, 'tags')),
     ]);
 
     const doiStr =
@@ -230,63 +233,72 @@ export class QueryResolverService {
         ? metadata.doi.trim()
         : undefined;
 
+    const mappedCreators = rawCreators
+      ?.filter((c): c is Record<string, unknown> => isRecord(c))
+      .map((c) => {
+        const firstName = getStringField(c, 'firstName');
+        const lastName = getStringField(c, 'lastName');
+        return {
+          creatorType: getStringField(c, 'creatorType') || 'author',
+          name:
+            getStringField(c, 'name') ||
+            [firstName, lastName]
+              .filter((p): p is string => Boolean(p))
+              .join(' ')
+              .trim(),
+          firstName,
+          lastName,
+        };
+      });
+
+    const journalStr = getStringField(metadata, 'journal');
+    const pubTitleStr = getStringField(metadata, 'publicationTitle');
+    const pubDateStr = getStringField(metadata, 'publicationDate');
+    const dateStr = getStringField(metadata, 'date');
+    const urlStr = getStringField(metadata, 'url');
+    const oaPdfUrlStr = getStringField(metadata, 'openAccessPdfUrl');
+    const pdfUrlStr = getStringField(metadata, 'pdfUrl');
+    const abstractStr = getStringField(metadata, 'abstract');
+    const abstractNoteStr = getStringField(metadata, 'abstractNote');
+    const typeStr = getStringField(metadata, 'type');
+    const itemTypeStr = getStringField(metadata, 'itemType');
+    const citationCountVal =
+      typeof metadata.citationCount === 'number' ||
+      typeof metadata.citationCount === 'string'
+        ? metadata.citationCount
+        : undefined;
+
     return {
       doi: doiStr,
-      title: (metadata.title as string) || '',
+      title: getStringField(metadata, 'title') || '',
       authors: authors.length > 0 ? authors : undefined,
-      creators: (
-        metadata.creators as
-          | Array<{
-              creatorType?: string;
-              name?: string;
-              firstName?: string;
-              lastName?: string;
-            }>
-          | undefined
-      )?.map((c) => ({
-        creatorType: c.creatorType || 'author',
-        name:
-          c.name || [c.firstName, c.lastName].filter(Boolean).join(' ').trim(),
-        firstName: c.firstName ?? undefined,
-        lastName: c.lastName ?? undefined,
-      })),
+      creators: mappedCreators,
       year,
-      journal: (metadata.journal || metadata.publicationTitle) as
-        string | undefined,
-      publicationTitle: (metadata.publicationTitle || metadata.journal) as
-        string | undefined,
-      publicationDate: (metadata.publicationDate || metadata.date) as
-        string | undefined,
-      publisher: metadata.publisher as string | undefined,
-      volume: metadata.volume as string | undefined,
-      issue: metadata.issue as string | undefined,
-      pages: metadata.pages as string | undefined,
-      issn: metadata.issn as string | undefined,
-      isbn: metadata.isbn as string | undefined,
-      arxivId: metadata.arxivId as string | undefined,
-      pmid: metadata.pmid as string | undefined,
-      pmcid: metadata.pmcid as string | undefined,
+      journal: journalStr || pubTitleStr,
+      publicationTitle: pubTitleStr || journalStr,
+      publicationDate: pubDateStr || dateStr,
+      publisher: getStringField(metadata, 'publisher'),
+      volume: getStringField(metadata, 'volume'),
+      issue: getStringField(metadata, 'issue'),
+      pages: getStringField(metadata, 'pages'),
+      issn: getStringField(metadata, 'issn'),
+      isbn: getStringField(metadata, 'isbn'),
+      arxivId: getStringField(metadata, 'arxivId'),
+      pmid: getStringField(metadata, 'pmid'),
+      pmcid: getStringField(metadata, 'pmcid'),
       url:
-        (metadata.url as string | undefined) ||
-        (metadata.openAccessPdfUrl as string | undefined) ||
+        urlStr ||
+        oaPdfUrlStr ||
         (doiStr ? `https://doi.org/${doiStr}` : undefined),
-      openAccessPdfUrl: (metadata.openAccessPdfUrl || metadata.pdfUrl) as
-        string | undefined,
-      abstract: (metadata.abstract || metadata.abstractNote) as
-        string | undefined,
-      citationCount: metadata.citationCount as number | undefined,
+      openAccessPdfUrl: oaPdfUrlStr || pdfUrlStr,
+      abstract: abstractStr || abstractNoteStr,
+      citationCount: citationCountVal,
       keywords: combinedTags,
       tags: combinedTags,
-      type:
-        (metadata.type as string | undefined) ||
-        (metadata.itemType as string | undefined) ||
-        'journal-article',
-      itemType:
-        (metadata.itemType as string | undefined) ||
-        (metadata.type as string | undefined) ||
-        'journalArticle',
-      extraFields: metadata.extraFields as Record<string, unknown> | undefined,
-      provenance: metadata.provenance as Record<string, unknown> | undefined,
+      type: typeStr || itemTypeStr || 'journal-article',
+      itemType: itemTypeStr || typeStr || 'journalArticle',
+      extraFields: getRecordField(metadata, 'extraFields'),
+      provenance: getRecordField(metadata, 'provenance'),
     };
   }
 
@@ -417,7 +429,7 @@ export class QueryResolverService {
         };
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = getErrorMessage(err, 'Unknown error');
       this.logger.debug(
         `CrossRef search failed for query "${input}": ${message}`,
       );

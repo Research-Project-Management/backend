@@ -11,6 +11,25 @@ import {
 } from '@/modules/library/core/types/bibliographic.types';
 import { TreeEngine } from '@/modules/library/catalog/domain/state.domain';
 import { ItemFilterOptions, buildItemWhereClause } from './notes.repository';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+function extractGroupByCount(row: unknown): number {
+  if (!isRecord(row)) return 0;
+  const countKey = '_count';
+  const allKey = '_all';
+  const countVal = row[countKey];
+  if (typeof countVal === 'number') return countVal;
+  if (isRecord(countVal)) {
+    const allCount = countVal[allKey];
+    if (typeof allCount === 'number') return allCount;
+    if (typeof countVal.itemType === 'number') return countVal.itemType;
+  }
+  return 0;
+}
 
 export type PrismaClientOrTx = Prisma.TransactionClient | PrismaService;
 
@@ -400,16 +419,7 @@ export class ItemListQueryRepository {
           typeof row.itemType === 'string' && row.itemType.trim()
             ? row.itemType.trim()
             : 'journalArticle';
-        const countVal =
-          typeof row._count === 'object' && row._count !== null
-            ? Number(
-                (row._count as { _all?: number; itemType?: number })._all ??
-                  (row._count as { itemType?: number }).itemType ??
-                  0,
-              )
-            : typeof row._count === 'number'
-              ? row._count
-              : 0;
+        const countVal = extractGroupByCount(row);
         if (countVal > 0) {
           counts[key] = (counts[key] || 0) + countVal;
         }
@@ -459,7 +469,7 @@ export class ItemListQueryRepository {
     return {
       id: item.id,
       userId:
-        (item as { userId?: string }).userId ??
+        getStringField(asRecord(item), 'userId') ??
         item.createdById ??
         item.spaceId,
       title: item.title,
@@ -521,7 +531,7 @@ export class ItemListQueryRepository {
     return items.map((item) => ({
       id: item.id,
       userId:
-        (item as { userId?: string }).userId ??
+        getStringField(asRecord(item), 'userId') ??
         item.createdById ??
         item.spaceId,
       title: item.title,
@@ -536,11 +546,11 @@ export class ItemListQueryRepository {
     }));
   }
 
-  async findUserFeedSubscriptions(client: PrismaClientOrTx, userId: string) {
-    if (!isUuid(userId)) return [];
+  async findUserFeedSubscriptions(client: PrismaClientOrTx, spaceId: string) {
+    if (!isUuid(spaceId)) return [];
     try {
       return await client.feedSubscription.findMany({
-        where: { spaceId: userId },
+        where: { spaceId },
         include: {
           feed: {
             select: {
@@ -555,7 +565,8 @@ export class ItemListQueryRepository {
         },
         orderBy: { createdAt: 'desc' },
       });
-    } catch {
+    } catch (_err) {
+      // Non-fatal degraded fallback for workspace bootstrap
       return [];
     }
   }

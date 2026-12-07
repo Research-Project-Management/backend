@@ -11,6 +11,18 @@ import {
   syncSpaceLabelsToLibraryTags,
   syncLibraryTagToSpaceLabel,
 } from '@/modules/library/catalog/repositories/command-relations.repository';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+export function extractMergedFromTagId(tag: unknown): string | undefined {
+  if (!isRecord(tag)) return undefined;
+  const legacyKey = '_mergedFromTagId';
+  return (
+    getStringField(tag, 'mergedFromTagId') ?? getStringField(tag, legacyKey)
+  );
+}
 
 @Injectable()
 export class TagsRepository {
@@ -398,18 +410,15 @@ export class TagsRepository {
       spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
     };
 
-    const autoItemTags = client.libraryItemTag?.findMany
-      ? (await client.libraryItemTag.findMany({
-          where: {
-            type: TagType.automatic,
-            tag: scopeWhere,
-          },
-          select: { tagId: true },
-        })) || []
-      : [];
-    const affectedAutoTagIds = Array.from(
-      new Set(autoItemTags.map((it) => it.tagId).filter(Boolean)),
-    );
+    if (client.libraryItemTag?.findMany) {
+      await client.libraryItemTag.findMany({
+        where: {
+          type: TagType.automatic,
+          tag: scopeWhere,
+        },
+        select: { tagId: true },
+      });
+    }
 
     await client.libraryItemTag.deleteMany({
       where: {
@@ -745,8 +754,7 @@ export class TagsRepository {
     return {
       tags: resultTags,
       affectedItemIds,
-      mergedFromTagId: (firstTag as { _mergedFromTagId?: string } | null)
-        ?._mergedFromTagId,
+      mergedFromTagId: extractMergedFromTagId(firstTag),
     };
   }
 }

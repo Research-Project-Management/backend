@@ -16,6 +16,7 @@ import {
   AndSpecification,
   OrSpecification,
   NotSpecification,
+  type ISpecification,
   syncItemDenormalizedCountsInClient,
 } from '@/modules/library/core';
 import { Injectable, NotFoundException } from '@nestjs/common';
@@ -29,6 +30,7 @@ import {
   CreateNoteData,
   UpdateNoteData,
 } from '@/modules/library/catalog/types/catalog.types';
+import { toInputJsonValue } from '../mappers/prisma-json.mapper';
 
 export {
   ScopeSpecification,
@@ -72,7 +74,8 @@ export interface ItemFilterOptions {
   fromYear?: number;
   toYear?: number;
   readStatus?: string;
-  searchMode?: 'title_creator_year' | 'fields_tags' | 'everything' | string;
+  searchMode?:
+    'title_creator_year' | 'fields_tags' | 'everything' | (string & {});
   userId?: string;
   ids?: string[];
 }
@@ -124,15 +127,14 @@ function composeAndSpecifications(
 ): Prisma.LibraryItemWhereInput[] {
   if (specs.length === 0) return [];
   if (specs.length === 1) return [specs[0].toPrismaWhere()];
-  const combined = specs
-    .slice(1)
-    .reduce<
-      CompositeSpecification<
-        Record<string, unknown>,
-        Prisma.LibraryItemWhereInput
-      >
-    >((acc, spec) => acc.and(spec), specs[0])
-    .toPrismaWhere();
+  let combinedSpec: ISpecification<
+    Record<string, unknown>,
+    Prisma.LibraryItemWhereInput
+  > = specs[0];
+  for (let i = 1; i < specs.length; i += 1) {
+    combinedSpec = new AndSpecification(combinedSpec, specs[i]);
+  }
+  const combined = combinedSpec.toPrismaWhere();
   if (combined && Array.isArray(combined.AND)) {
     return combined.AND;
   }
@@ -258,15 +260,17 @@ export function buildItemWhereClause(
   const targetCollectionIds =
     options.targetCollectionIds || options.collectionIds;
   if (targetCollectionIds && targetCollectionIds.length > 0) {
-    where.collectionItems = new CollectionSpecification(
-      targetCollectionIds,
-    ).toPrismaWhere()
-      .collectionItems as Prisma.LibraryCollectionItemListRelationFilter;
+    andSpecs.push(
+      new ItemWhereSpecification(
+        new CollectionSpecification(targetCollectionIds).toPrismaWhere(),
+      ),
+    );
   } else if (options.collectionId) {
-    where.collectionItems = new CollectionSpecification(
-      options.collectionId,
-    ).toPrismaWhere()
-      .collectionItems as Prisma.LibraryCollectionItemListRelationFilter;
+    andSpecs.push(
+      new ItemWhereSpecification(
+        new CollectionSpecification(options.collectionId).toPrismaWhere(),
+      ),
+    );
   }
 
   if (options.tagId) {
@@ -286,33 +290,39 @@ export function buildItemWhereClause(
     }
   }
 
-  if (tagSpecs.length === 1) {
-    where.itemTags = tagSpecs[0].toPrismaWhere().itemTags;
-  } else if (tagSpecs.length > 1) {
+  if (tagSpecs.length >= 1) {
     andSpecs.push(...tagSpecs);
   }
 
   const itemType = options.itemType || options.type;
   if (itemType) {
-    const itemTypeWhere = new ItemTypeSpecification(itemType).toPrismaWhere();
-    if (itemTypeWhere.itemType !== undefined) {
-      where.itemType = itemTypeWhere.itemType as Prisma.StringFilter | string;
-    }
+    andSpecs.push(
+      new ItemWhereSpecification(
+        new ItemTypeSpecification(itemType).toPrismaWhere(),
+      ),
+    );
   }
 
   if (options.fromYear !== undefined || options.toYear !== undefined) {
-    where.year = new YearRangeSpecification(
-      options.fromYear,
-      options.toYear,
-    ).toPrismaWhere().year as Prisma.IntNullableFilter;
+    andSpecs.push(
+      new ItemWhereSpecification(
+        new YearRangeSpecification(
+          options.fromYear,
+          options.toYear,
+        ).toPrismaWhere(),
+      ),
+    );
   }
 
   if (options.readStatus && options.readStatus !== 'all') {
-    const validStatuses: ReadStatus[] = ['unread', 'reading', 'completed'];
+    const isReadStatus = (s: string): s is ReadStatus =>
+      s === ReadStatus.unread ||
+      s === ReadStatus.reading ||
+      s === ReadStatus.completed;
     const statuses = options.readStatus
       .split(',')
       .map((s) => (s.trim() === 'read' ? 'completed' : s.trim()))
-      .filter((s): s is ReadStatus => validStatuses.includes(s as ReadStatus));
+      .filter(isReadStatus);
     if (statuses.length > 0) {
       if (statuses.includes('unread')) {
         andSpecs.push(
@@ -473,10 +483,8 @@ export class NotesRepository {
         title: data.title ?? 'Untitled Note',
         contentJson:
           data.contentJson !== undefined && data.contentJson !== null
-            ? (data.contentJson as Prisma.InputJsonValue)
-            : (buildTipTapDocFromText(
-                effectiveContentMd,
-              ) as Prisma.InputJsonValue),
+            ? toInputJsonValue(data.contentJson)
+            : toInputJsonValue(buildTipTapDocFromText(effectiveContentMd)),
         contentMd: effectiveContentMd,
         tags: data.tags
           ? normalizeTags(data.tags, { allowManualAcademicTerms: true })
@@ -523,10 +531,10 @@ export class NotesRepository {
       contentJson:
         data.contentJson !== undefined
           ? data.contentJson !== null
-            ? (data.contentJson as Prisma.InputJsonValue)
+            ? toInputJsonValue(data.contentJson)
             : Prisma.DbNull
           : data.contentMd !== undefined
-            ? (buildTipTapDocFromText(data.contentMd) as Prisma.InputJsonValue)
+            ? toInputJsonValue(buildTipTapDocFromText(data.contentMd))
             : undefined,
       contentMd: resolvedContentMd,
       tags:
@@ -695,7 +703,7 @@ export class NotesRepository {
         itemId,
         title: source ? `Imported Note (${source})` : 'Imported Note',
         contentMd: trimmed,
-        contentJson: buildTipTapDocFromText(trimmed) as Prisma.InputJsonValue,
+        contentJson: toInputJsonValue(buildTipTapDocFromText(trimmed)),
         createdById: userId,
         tags: normalizeTags(['imported', ...(source ? [source] : [])]),
         version: 1,

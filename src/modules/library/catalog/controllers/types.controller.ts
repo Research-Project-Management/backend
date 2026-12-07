@@ -10,27 +10,31 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { BypassEnvelope } from '@/core';
-import { JwtAuthGuard, Public } from '@/modules/identity/auth';
+import { JwtAuthGuard } from '@/modules/identity/auth';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import { TypesService } from '@/modules/library/catalog/services/types.service';
 import { SchemaValidatorService } from '@/modules/library/catalog/services/schema-validator.service';
 import { ValidateItemPayloadDto } from '@/modules/library/catalog/dto/state.dto';
 
 @ApiTags('Library Item Types & Academic Schema')
-@ApiBearerAuth()
+@ApiBearerAuth('JWT-auth')
 @BypassEnvelope()
-@Controller(['api/v1/library/types', 'api/v1/library/item-types'])
-@UseGuards(JwtAuthGuard)
+@Controller('api/v1/spaces/:spaceId/library/types')
+@UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class TypeController {
   constructor(
     private readonly typesService: TypesService,
     private readonly schemaValidator: SchemaValidatorService,
   ) {}
 
-  @Public()
   @Get()
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @Header(
     'Cache-Control',
-    'public, max-age=86400, stale-while-revalidate=604800',
+    'private, max-age=86400, stale-while-revalidate=604800',
   )
   listAllItemTypes() {
     const snapshot = this.typesService.getSnapshot();
@@ -48,11 +52,11 @@ export class TypeController {
     };
   }
 
-  @Public()
   @Get('schema')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @Header(
     'Cache-Control',
-    'public, max-age=86400, stale-while-revalidate=604800',
+    'private, max-age=86400, stale-while-revalidate=604800',
   )
   getSchemaSnapshot() {
     const snapshot = this.typesService.getSnapshot();
@@ -62,11 +66,11 @@ export class TypeController {
     };
   }
 
-  @Public()
   @Get(':itemType')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @Header(
     'Cache-Control',
-    'public, max-age=86400, stale-while-revalidate=604800',
+    'private, max-age=86400, stale-while-revalidate=604800',
   )
   getItemTypeDefinition(@Param('itemType') itemType: string) {
     const def = this.typesService.getItemType(itemType);
@@ -83,6 +87,7 @@ export class TypeController {
   }
 
   @Post('validate')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   validateItemPayload(@Body() body: ValidateItemPayloadDto) {
     const type = body?.itemType || 'journalArticle';
     const data = body?.data || {};

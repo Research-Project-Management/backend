@@ -1,4 +1,6 @@
 import { InvalidStateTransitionException } from '@/modules/library/core/errors/domain.exception';
+import type { IngestionStageName } from '@/modules/library/ingestion/types/ingestion.types';
+export type { IngestionStageName };
 
 type IngestionDomainStatus =
   | 'PENDING'
@@ -10,52 +12,54 @@ type IngestionDomainStatus =
   | 'STALLED'
   | 'COMPENSATING';
 
+function isIngestionDomainStatus(val: string): val is IngestionDomainStatus {
+  return (
+    val === 'PENDING' ||
+    val === 'RUNNING' ||
+    val === 'COMPLETED' ||
+    val === 'FAILED_RETRYABLE' ||
+    val === 'FAILED_FINAL' ||
+    val === 'CANCELLED' ||
+    val === 'STALLED' ||
+    val === 'COMPENSATING'
+  );
+}
+
 /**
  * IngestionStatus Value Object enforcing valid pipeline lifecycle transitions.
  */
 export class IngestionStatusVo {
-  private readonly _value: IngestionDomainStatus;
-
-  private static readonly VALID_STATUSES: Set<IngestionDomainStatus> = new Set([
-    'PENDING',
-    'RUNNING',
-    'COMPLETED',
-    'FAILED_RETRYABLE',
-    'FAILED_FINAL',
-    'CANCELLED',
-    'STALLED',
-    'COMPENSATING',
-  ]);
+  private readonly statusValue: IngestionDomainStatus;
 
   private constructor(value: IngestionDomainStatus) {
-    this._value = value;
+    this.statusValue = value;
   }
 
   public static create(rawStatus?: string | null): IngestionStatusVo {
     if (!rawStatus) return new IngestionStatusVo('PENDING');
     const upper = rawStatus.trim().toUpperCase();
-    if (!IngestionStatusVo.VALID_STATUSES.has(upper as IngestionDomainStatus)) {
+    if (!isIngestionDomainStatus(upper)) {
       throw new InvalidStateTransitionException(
         `Invalid Ingestion status: "${rawStatus}"`,
         { rawStatus: rawStatus ?? 'UNKNOWN' },
       );
     }
-    return new IngestionStatusVo(upper as IngestionDomainStatus);
+    return new IngestionStatusVo(upper);
   }
 
   public get value(): IngestionDomainStatus {
-    return this._value;
+    return this.statusValue;
   }
 
   public get isCompensating(): boolean {
-    return this._value === 'COMPENSATING';
+    return this.statusValue === 'COMPENSATING';
   }
 
   public get isTerminal(): boolean {
     return (
-      this._value === 'COMPLETED' ||
-      this._value === 'FAILED_FINAL' ||
-      this._value === 'CANCELLED'
+      this.statusValue === 'COMPLETED' ||
+      this.statusValue === 'FAILED_FINAL' ||
+      this.statusValue === 'CANCELLED'
     );
   }
 
@@ -64,11 +68,11 @@ export class IngestionStatusVo {
       return false;
     }
 
-    if (this._value === 'PENDING') {
+    if (this.statusValue === 'PENDING') {
       return next.value === 'RUNNING' || next.value === 'CANCELLED';
     }
 
-    if (this._value === 'RUNNING') {
+    if (this.statusValue === 'RUNNING') {
       return (
         next.value === 'COMPLETED' ||
         next.value === 'FAILED_RETRYABLE' ||
@@ -79,7 +83,7 @@ export class IngestionStatusVo {
       );
     }
 
-    if (this._value === 'FAILED_RETRYABLE') {
+    if (this.statusValue === 'FAILED_RETRYABLE') {
       return (
         next.value === 'PENDING' ||
         next.value === 'RUNNING' ||
@@ -88,7 +92,7 @@ export class IngestionStatusVo {
       );
     }
 
-    if (this._value === 'STALLED') {
+    if (this.statusValue === 'STALLED') {
       return (
         next.value === 'PENDING' ||
         next.value === 'RUNNING' ||
@@ -96,7 +100,7 @@ export class IngestionStatusVo {
       );
     }
 
-    if (this._value === 'COMPENSATING') {
+    if (this.statusValue === 'COMPENSATING') {
       return (
         next.value === 'FAILED_FINAL' ||
         next.value === 'FAILED_RETRYABLE' ||
@@ -109,16 +113,13 @@ export class IngestionStatusVo {
 
   public equals(other?: IngestionStatusVo | null): boolean {
     if (!other) return false;
-    return this._value === other._value;
+    return this.statusValue === other.statusValue;
   }
 
   public toString(): string {
-    return this._value;
+    return this.statusValue;
   }
 }
-
-import type { IngestionStageName } from '@/modules/library/ingestion/types/ingestion.types';
-export type { IngestionStageName };
 
 interface CreateIngestionRunProps {
   id?: string;
@@ -146,25 +147,29 @@ interface ReconstituteIngestionRunProps {
   compensationReason?: string | null;
 }
 
+interface IngestionRunState {
+  readonly id: string;
+  readonly userId: string;
+  readonly projectId?: string | null;
+  readonly sourceType: string;
+  status: IngestionStatusVo;
+  totalItems: number;
+  processedItems: number;
+  failedItems: number;
+  errorReason?: string | null;
+  readonly startedAt: Date;
+  completedAt?: Date | null;
+  currentStep?: IngestionStageName | null;
+  completedSteps: IngestionStageName[];
+  compensatedSteps: IngestionStageName[];
+  compensationReason?: string | null;
+}
+
 /**
  * IngestionRun Aggregate Root.
  */
 export class IngestionRunAggregate {
-  private readonly _id: string;
-  private readonly _userId: string;
-  private readonly _projectId?: string | null;
-  private readonly _sourceType: string;
-  private _status: IngestionStatusVo;
-  private _totalItems: number;
-  private _processedItems: number;
-  private _failedItems: number;
-  private _errorReason?: string | null;
-  private readonly _startedAt: Date;
-  private _completedAt?: Date | null;
-  private _currentStep?: IngestionStageName | null;
-  private _completedSteps: IngestionStageName[] = [];
-  private _compensatedSteps: IngestionStageName[] = [];
-  private _compensationReason?: string | null;
+  private readonly state: IngestionRunState;
 
   private constructor(props: {
     id: string;
@@ -183,25 +188,25 @@ export class IngestionRunAggregate {
     compensatedSteps?: IngestionStageName[];
     compensationReason?: string | null;
   }) {
-    this._id = props.id;
-    this._userId = props.userId;
-    this._projectId = props.projectId;
-    this._sourceType = props.sourceType;
-    this._status = props.status;
-    this._totalItems = props.totalItems;
-    this._processedItems = props.processedItems;
-    this._failedItems = props.failedItems;
-    this._errorReason = props.errorReason;
-    this._startedAt = props.startedAt;
-    this._completedAt = props.completedAt;
-    this._completedSteps = props.completedSteps
-      ? [...props.completedSteps]
-      : [];
-    this._currentStep = props.currentStep ?? null;
-    this._compensatedSteps = props.compensatedSteps
-      ? [...props.compensatedSteps]
-      : [];
-    this._compensationReason = props.compensationReason ?? null;
+    this.state = {
+      id: props.id,
+      userId: props.userId,
+      projectId: props.projectId,
+      sourceType: props.sourceType,
+      status: props.status,
+      totalItems: props.totalItems,
+      processedItems: props.processedItems,
+      failedItems: props.failedItems,
+      errorReason: props.errorReason,
+      startedAt: props.startedAt,
+      completedAt: props.completedAt,
+      completedSteps: props.completedSteps ? [...props.completedSteps] : [],
+      currentStep: props.currentStep ?? null,
+      compensatedSteps: props.compensatedSteps
+        ? [...props.compensatedSteps]
+        : [],
+      compensationReason: props.compensationReason ?? null,
+    };
   }
 
   public static create(props: CreateIngestionRunProps): IngestionRunAggregate {
@@ -242,147 +247,147 @@ export class IngestionRunAggregate {
   }
 
   public get id(): string {
-    return this._id;
+    return this.state.id;
   }
   public get userId(): string {
-    return this._userId;
+    return this.state.userId;
   }
   public get projectId(): string | null | undefined {
-    return this._projectId;
+    return this.state.projectId;
   }
   public get sourceType(): string {
-    return this._sourceType;
+    return this.state.sourceType;
   }
   public get status(): string {
-    return this._status.value;
+    return this.state.status.value;
   }
   public get totalItems(): number {
-    return this._totalItems;
+    return this.state.totalItems;
   }
   public get processedItems(): number {
-    return this._processedItems;
+    return this.state.processedItems;
   }
   public get failedItems(): number {
-    return this._failedItems;
+    return this.state.failedItems;
   }
   public get errorReason(): string | null | undefined {
-    return this._errorReason;
+    return this.state.errorReason;
   }
   public get startedAt(): Date {
-    return this._startedAt;
+    return this.state.startedAt;
   }
   public get completedAt(): Date | null | undefined {
-    return this._completedAt;
+    return this.state.completedAt;
   }
   public get currentStep(): IngestionStageName | null | undefined {
-    return this._currentStep;
+    return this.state.currentStep;
   }
   public get completedSteps(): IngestionStageName[] {
-    return [...this._completedSteps];
+    return [...this.state.completedSteps];
   }
   public get compensatedSteps(): IngestionStageName[] {
-    return [...this._compensatedSteps];
+    return [...this.state.compensatedSteps];
   }
   public get compensationReason(): string | null | undefined {
-    return this._compensationReason;
+    return this.state.compensationReason;
   }
 
   public startStep(stageName: IngestionStageName): void {
-    if (this._status.value !== 'RUNNING') {
+    if (this.state.status.value !== 'RUNNING') {
       throw new InvalidStateTransitionException(
-        `Cannot start step "${stageName}" on run in status ${this._status.value}`,
-        { currentStatus: this._status.value, targetStage: stageName },
+        `Cannot start step "${stageName}" on run in status ${this.state.status.value}`,
+        { currentStatus: this.state.status.value, targetStage: stageName },
       );
     }
-    this._currentStep = stageName;
+    this.state.currentStep = stageName;
   }
 
   public completeStep(
     stageName: IngestionStageName,
     _durationMs: number = 0,
   ): void {
-    if (!this._completedSteps.includes(stageName)) {
-      this._completedSteps.push(stageName);
+    if (!this.state.completedSteps.includes(stageName)) {
+      this.state.completedSteps.push(stageName);
     }
-    this._currentStep = null;
+    this.state.currentStep = null;
   }
 
   public failStep(_stageName: IngestionStageName, errorReason: string): void {
-    this._currentStep = null;
-    this._errorReason = errorReason;
+    this.state.currentStep = null;
+    this.state.errorReason = errorReason;
   }
 
   public startCompensation(
     _failedStage: IngestionStageName,
     reason: string,
   ): void {
-    this._status = IngestionStatusVo.create('COMPENSATING');
-    this._compensationReason = reason;
-    this._errorReason = reason;
+    this.state.status = IngestionStatusVo.create('COMPENSATING');
+    this.state.compensationReason = reason;
+    this.state.errorReason = reason;
   }
 
   public recordCompensatedStep(stageName: IngestionStageName): void {
-    if (!this._compensatedSteps.includes(stageName)) {
-      this._compensatedSteps.push(stageName);
+    if (!this.state.compensatedSteps.includes(stageName)) {
+      this.state.compensatedSteps.push(stageName);
     }
   }
 
   public completeCompensation(isRetryable = false): void {
-    this._status = IngestionStatusVo.create(
+    this.state.status = IngestionStatusVo.create(
       isRetryable ? 'FAILED_RETRYABLE' : 'FAILED_FINAL',
     );
-    if (!this._errorReason) {
-      this._errorReason = this._compensationReason;
+    if (!this.state.errorReason) {
+      this.state.errorReason = this.state.compensationReason;
     }
-    if (this._compensatedSteps.length === 0) {
-      this._compensatedSteps = [...this._completedSteps].reverse();
+    if (this.state.compensatedSteps.length === 0) {
+      this.state.compensatedSteps = [...this.state.completedSteps].reverse();
     }
     if (!isRetryable) {
-      this._completedAt = new Date();
+      this.state.completedAt = new Date();
     }
   }
 
   public recordProgress(processedDelta: number, failedDelta: number = 0): void {
-    this._processedItems += processedDelta;
-    this._failedItems += failedDelta;
+    this.state.processedItems += processedDelta;
+    this.state.failedItems += failedDelta;
   }
 
   public complete(processedItems = 1): void {
     const nextStatus = IngestionStatusVo.create('COMPLETED');
-    if (!this._status.canTransitionTo(nextStatus)) {
+    if (!this.state.status.canTransitionTo(nextStatus)) {
       throw new InvalidStateTransitionException(
-        `Cannot transition from status "${this._status.value}" to "COMPLETED" for run ${this._id}`,
+        `Cannot transition from status "${this.state.status.value}" to "COMPLETED" for run ${this.state.id}`,
         {
-          currentStatus: this._status.value,
+          currentStatus: this.state.status.value,
           targetStatus: 'COMPLETED',
-          runId: this._id,
+          runId: this.state.id,
         },
       );
     }
 
-    this._status = nextStatus;
-    this._processedItems = processedItems;
-    this._completedAt = new Date();
+    this.state.status = nextStatus;
+    this.state.processedItems = processedItems;
+    this.state.completedAt = new Date();
   }
 
   public fail(reason: string, failedItems = 1, isRetryable = false): void {
     const nextStatusStr = isRetryable ? 'FAILED_RETRYABLE' : 'FAILED_FINAL';
     const nextStatus = IngestionStatusVo.create(nextStatusStr);
 
-    if (!this._status.canTransitionTo(nextStatus)) {
+    if (!this.state.status.canTransitionTo(nextStatus)) {
       throw new InvalidStateTransitionException(
-        `Cannot transition from status "${this._status.value}" to "${nextStatusStr}" for run ${this._id}`,
+        `Cannot transition from status "${this.state.status.value}" to "${nextStatusStr}" for run ${this.state.id}`,
         {
-          currentStatus: this._status.value,
+          currentStatus: this.state.status.value,
           targetStatus: nextStatusStr,
-          runId: this._id,
+          runId: this.state.id,
         },
       );
     }
 
-    this._status = nextStatus;
-    this._failedItems = failedItems;
-    this._errorReason = reason;
-    this._completedAt = new Date();
+    this.state.status = nextStatus;
+    this.state.failedItems = failedItems;
+    this.state.errorReason = reason;
+    this.state.completedAt = new Date();
   }
 }

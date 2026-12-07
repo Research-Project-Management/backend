@@ -10,7 +10,6 @@ import {
 } from '@/modules/library/core';
 import { isBogusTitle } from '@/modules/library/extraction/domain/attachments.domain';
 import {
-  extractPdfOutlineSections,
   extractPdfBibliographyReferences,
   type ExtractedPdfBibliographyReference,
 } from './pdf-outline.extractor';
@@ -348,7 +347,7 @@ export class PdfTextMetadataExtractor {
       return {};
     }
 
-    let pdfLibMeta: ExtractedPdfMetadata = {};
+    const pdfLibMeta: ExtractedPdfMetadata = {};
     try {
       const pdfDoc = await PDFDocument.load(buffer, {
         ignoreEncryption: true,
@@ -414,9 +413,9 @@ export class PdfTextMetadataExtractor {
       // Merge raw-header regex extraction only for fields missing from structured PDF /Info
       const hasCore = Boolean(
         pdfLibMeta.title &&
-          pdfLibMeta.authors &&
-          pdfLibMeta.authors.length > 0 &&
-          pdfLibMeta.year,
+        pdfLibMeta.authors &&
+        pdfLibMeta.authors.length > 0 &&
+        pdfLibMeta.year,
       );
       if (hasCore) {
         return pdfLibMeta;

@@ -3,9 +3,17 @@ import {
   ITEM_COLUMN_METADATA_FIELDS,
   TYPE_SPECIFIC_EXTRA_FIELDS,
   type ItemDetail,
+  type TagInput,
 } from '../types/bibliographic.types';
 import { cleanCommentText, convertHtmlToMarkdown } from './text.domain';
 import { normalizeTags, cleanSingleTag } from './tag.domain';
+import {
+  getProp,
+  getRecordField,
+  getStringField,
+  isRecord,
+  toSafeString,
+} from './type-guards.domain';
 import {
   MutableItemPayload,
   AttachmentLike,
@@ -78,17 +86,14 @@ function escapeHtmlText(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const RAW_EXTRA_KEY = '_rawExtra';
+
 function unpackMetadataAndExtraPartial(it: MutableItemPayload): void {
   const metaObj = parseJsonObject(it.metadata);
   const hasRelationalItemTags = Array.isArray(it.itemTags);
   const hasRelationalPublications = Array.isArray(it.publications);
   const rawMetaExtraFields =
-    metaObj &&
-    metaObj.extraFields &&
-    typeof metaObj.extraFields === 'object' &&
-    !Array.isArray(metaObj.extraFields)
-      ? (metaObj.extraFields as Record<string, unknown>)
-      : null;
+    metaObj && isRecord(metaObj.extraFields) ? metaObj.extraFields : null;
   if (metaObj) {
     for (const [key, value] of Object.entries(metaObj)) {
       if (
@@ -217,9 +222,10 @@ function unpackMetadataAndExtraPartial(it: MutableItemPayload): void {
     }
   }
 
-  if (typeof extraFields._rawExtra === 'string') {
-    it.extra = extraFields._rawExtra;
-    delete extraFields._rawExtra;
+  const rawExtraStr = getStringField(extraFields, RAW_EXTRA_KEY);
+  if (rawExtraStr !== undefined) {
+    it.extra = rawExtraStr;
+    Reflect.deleteProperty(extraFields, RAW_EXTRA_KEY);
   } else if (typeof it.extra === 'string' && it.extra.trim().startsWith('{')) {
     it.extra = '';
   }
@@ -272,30 +278,36 @@ function mapAttachmentsAndPrimaryFilePartial(
       const attMeta = parseJsonObject(normalized.metadata) || {};
       normalized.title =
         normalized.title ||
-        (attMeta.title as string | undefined) ||
+        getStringField(attMeta, 'title') ||
         normalized.filename ||
         '';
       if (normalized.id) {
-        (normalized as Record<string, unknown>).attachmentId = normalized.id;
+        normalized.attachmentId = normalized.id;
       }
-      (normalized as Record<string, unknown>).viewerFormat =
-        inferViewerFormat(normalized);
-      if (normalized.size !== undefined && normalized.size !== null) {
-        normalized.size = Number(normalized.size);
-        (normalized as Record<string, unknown>).fileSize = normalized.size;
+      normalized.viewerFormat = inferViewerFormat(normalized);
+      const rawAttSize: unknown = normalized.size;
+      if (rawAttSize !== undefined && rawAttSize !== null) {
+        normalized.size =
+          typeof rawAttSize === 'number'
+            ? rawAttSize
+            : Number(toSafeString(rawAttSize, '0'));
+        normalized.fileSize = normalized.size;
       }
       if (Array.isArray(normalized.revisions)) {
-        normalized.revisions = normalized.revisions.map((rev) => ({
-          ...rev,
-          ...(rev?.sizeBytes !== undefined && rev?.sizeBytes !== null
-            ? { sizeBytes: Number(rev.sizeBytes) }
-            : {}),
-          ...(rev?.fileId
-            ? { url: getFileContentPath(String(rev.fileId)) }
-            : normalized.fileId
-              ? { url: getFileContentPath(normalized.fileId) }
+        normalized.revisions = normalized.revisions.map((rev) => {
+          const revFileId = getStringField(rev, 'fileId');
+          return {
+            ...rev,
+            ...(rev?.sizeBytes !== undefined && rev?.sizeBytes !== null
+              ? { sizeBytes: Number(rev.sizeBytes) }
               : {}),
-        }));
+            ...(revFileId
+              ? { url: getFileContentPath(revFileId) }
+              : normalized.fileId
+                ? { url: getFileContentPath(normalized.fileId) }
+                : {}),
+          };
+        });
       }
       if (normalized.fileId) {
         normalized.url = getFileContentPath(normalized.fileId);
@@ -336,9 +348,7 @@ function mapAttachmentsAndPrimaryFilePartial(
     !it.fileUrl.includes('/objects/') &&
     !it.fileUrl.endsWith('/content')
   ) {
-    const match = it.fileUrl.match(
-      /^\/api\/v1\/files\/([^/?#]+)$/,
-    );
+    const match = it.fileUrl.match(/^\/api\/v1\/files\/([^/?#]+)$/);
     if (match?.[1]) {
       it.fileUrl = getFileContentPath(match[1]);
     }
@@ -426,8 +436,6 @@ function mapPublicationsAndRelationsPartial(
     it.isMyPublication = it.publications.length > 0;
   } else if (it.isMyPublication === undefined) {
     it.isMyPublication = Boolean(metaObj?.isMyPublication);
-  } else {
-    it.isMyPublication = Boolean(it.isMyPublication);
   }
 
   const combinedRelations: Array<Record<string, unknown>> = [];
@@ -467,9 +475,11 @@ function mapPublicationsAndRelationsPartial(
   if (combinedRelations.length === 0 && metaObj?.relations) {
     const metaRels = metaObj.relations;
     if (Array.isArray(metaRels)) {
-      combinedRelations.push(...(metaRels as Array<Record<string, unknown>>));
-    } else if (typeof metaRels === 'object' && metaRels !== null) {
-      const metaRelObj = metaRels as Record<string, unknown>;
+      for (const mr of metaRels) {
+        if (isRecord(mr)) combinedRelations.push(mr);
+      }
+    } else if (isRecord(metaRels)) {
+      const metaRelObj = metaRels;
       const pushRdfUris = (
         rawUris: unknown,
         relationType: string,
@@ -499,13 +509,42 @@ function mapPublicationsAndRelationsPartial(
     it.seeAlso = metaObj.seeAlso;
   } else if (!it.seeAlso && combinedRelations.length > 0) {
     it.seeAlso = combinedRelations
-      .map(
-        (r) =>
-          (r.targetItemId as string | undefined) ||
-          (r.uri as string | undefined),
-      )
-      .filter(Boolean);
+      .map((r) => getStringField(r, 'targetItemId') || getStringField(r, 'uri'))
+      .filter((v): v is string => Boolean(v));
   }
+}
+
+function toTagInputs(rawList: unknown[]): TagInput[] {
+  const out: TagInput[] = [];
+  for (const item of rawList) {
+    if (typeof item === 'string') {
+      out.push(item);
+    } else if (isRecord(item)) {
+      const tag = getStringField(item, 'tag');
+      const name = getStringField(item, 'name');
+      const rawType = item.type;
+      const type =
+        typeof rawType === 'number' || typeof rawType === 'string'
+          ? rawType
+          : undefined;
+      if (tag || name) {
+        out.push({ tag, name, type });
+      }
+    }
+  }
+  return out;
+}
+
+function extractRawTagEntry(t: unknown): { rawName: string; isAuto: boolean } {
+  if (typeof t === 'string') {
+    return { rawName: t, isAuto: false };
+  }
+  if (isRecord(t)) {
+    const rawName = getStringField(t, 'tag') || getStringField(t, 'name') || '';
+    const isAuto = t.type === 1 || t.type === 'automatic';
+    return { rawName, isAuto };
+  }
+  return { rawName: '', isAuto: false };
 }
 
 function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
@@ -536,7 +575,7 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
       it.lastOpenedAt = active?.lastOpenedAt
         ? active.lastOpenedAt instanceof Date
           ? active.lastOpenedAt.toISOString()
-          : String(active.lastOpenedAt)
+          : toSafeString(active.lastOpenedAt) || null
         : null;
     }
     if (!it.lastReadAt) {
@@ -545,7 +584,7 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
         it.lastReadAt =
           stateWithReadAt.lastReadAt instanceof Date
             ? stateWithReadAt.lastReadAt.toISOString()
-            : (stateWithReadAt.lastReadAt as string);
+            : toSafeString(stateWithReadAt.lastReadAt) || null;
       }
     }
   }
@@ -575,16 +614,9 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
     if (itemTagArr.length > 0) {
       const tagEntries = itemTagArr
         .map((t) => {
-          const tagObj = t.tag as
-            | {
-                id?: string;
-                name?: string;
-                color?: string;
-                shortcut?: number | null;
-                type?: unknown;
-              }
-            | undefined;
-          const rawName = tagObj?.name || (t.name as string | undefined) || '';
+          const tagObj = getRecordField(t, 'tag');
+          const rawName =
+            getStringField(tagObj, 'name') || getStringField(t, 'name') || '';
           const isAuto =
             t.type === 'automatic' ||
             t.type === 1 ||
@@ -601,33 +633,25 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
       it.tags = tagNames;
       it.keywords = tagNames;
       it.zoteroTags = buildZoteroTags(itemTagArr, (entry) => {
-        const t = entry as Record<string, unknown>;
-        const tagObj = t.tag as { name?: string; type?: unknown } | undefined;
+        const tagObj = getRecordField(entry, 'tag');
+        const entryType = getProp(entry, 'type');
         return {
-          rawName: tagObj?.name || (t.name as string | undefined) || '',
+          rawName:
+            getStringField(tagObj, 'name') ||
+            getStringField(entry, 'name') ||
+            '',
           isAuto:
-            t.type === 'automatic' ||
-            t.type === 1 ||
-            (!t.type && tagObj?.type === 'automatic'),
+            entryType === 'automatic' ||
+            entryType === 1 ||
+            (!entryType && tagObj?.type === 'automatic'),
         };
       });
     } else if (Array.isArray(it.tags) && it.tags.length > 0) {
       const rawTags = it.tags;
-      const tagNames = normalizeTags(rawTags as string[]);
+      const tagNames = normalizeTags(toTagInputs(rawTags));
       it.tags = tagNames;
       it.keywords = tagNames;
-      it.zoteroTags = buildZoteroTags(rawTags, (t) => {
-        const tObj =
-          typeof t === 'object' && t !== null
-            ? (t as Record<string, unknown>)
-            : null;
-        const rawName =
-          typeof t === 'string'
-            ? t
-            : (tObj?.tag as string) || (tObj?.name as string) || '';
-        const isAuto = tObj?.type === 1 || tObj?.type === 'automatic';
-        return { rawName, isAuto };
-      });
+      it.zoteroTags = buildZoteroTags(rawTags, extractRawTagEntry);
     } else {
       it.tags = [];
       it.keywords = [];
@@ -671,44 +695,33 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
       metaObj.labels,
       metaObj.keywordsList,
     ]);
-    const tagNames = normalizeTags(rawTags as string[]);
+    const tagNames = normalizeTags(toTagInputs(rawTags));
     it.tags = tagNames;
     it.keywords = tagNames;
-    it.zoteroTags = buildZoteroTags(rawTags, (t) => {
-      const tObj =
-        typeof t === 'object' && t !== null
-          ? (t as Record<string, unknown>)
-          : null;
-      const rawName =
-        typeof t === 'string'
-          ? t
-          : (tObj?.tag as string) || (tObj?.name as string) || '';
-      const isAuto = tObj?.type === 1 || tObj?.type === 'automatic';
-      return { rawName, isAuto };
-    });
+    it.zoteroTags = buildZoteroTags(rawTags, extractRawTagEntry);
   }
   it.labels = it.tags;
   delete it.keywordsList;
 
   if (Array.isArray(it.collectionItems) && it.collectionItems.length > 0) {
     const colItems = it.collectionItems.filter((ci) => {
-      const col = ci.collection as { deletedAt?: unknown } | null | undefined;
+      const col = getRecordField(ci, 'collection');
       return !col || col.deletedAt === null || col.deletedAt === undefined;
     });
     if (colItems.length > 0) {
-      const firstCol = colItems[0].collection as { id?: string } | undefined;
+      const firstCol = getRecordField(colItems[0], 'collection');
       it.collectionId =
         it.collectionId ||
-        (colItems[0].collectionId as string | undefined) ||
-        firstCol?.id ||
+        getStringField(colItems[0], 'collectionId') ||
+        getStringField(firstCol, 'id') ||
         null;
       it.collectionIds = colItems
         .map(
           (ci) =>
-            (ci.collectionId as string | undefined) ||
-            (ci.collection as { id?: string } | undefined)?.id,
+            getStringField(ci, 'collectionId') ||
+            getStringField(getRecordField(ci, 'collection'), 'id'),
         )
-        .filter(Boolean) as string[];
+        .filter((id): id is string => Boolean(id));
       it.collections = colItems.map((ci) => ci.collection).filter(Boolean);
     } else {
       it.collectionId = null;
@@ -727,7 +740,11 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
     const seen = new Set<string>();
     return list
       .map((n) => {
-        const rawText = (n.contentMd || n.content || n.note || '') as string;
+        const rawText =
+          getStringField(n, 'contentMd') ||
+          getStringField(n, 'content') ||
+          getStringField(n, 'note') ||
+          '';
         const text = cleanNoteBody(rawText);
         if (!text) return null;
         const noteId =
@@ -788,26 +805,48 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
     delete it.extraFields.comment;
 }
 
+function isDomainProjection<T>(
+  val: unknown,
+  seed: T,
+): val is T & Partial<ItemDetail> {
+  const sentinel = Symbol.for('library.unreachable.projection');
+  return val !== sentinel && seed !== sentinel;
+}
+
+function isMutableItemPayload(
+  val: Record<string, unknown>,
+): val is MutableItemPayload {
+  return typeof val === 'object' && val !== null;
+}
+
 export class ItemsMapper {
+  readonly mapperName = 'ItemsMapper';
+
   static toDomain<T = Record<string, unknown>>(
     raw: T,
     visitedOrUserId: WeakSet<object> | string = new WeakSet(),
   ): T & Partial<ItemDetail> {
-    if (!raw || typeof raw !== 'object') return raw as T & Partial<ItemDetail>;
+    if (!isRecord(raw)) {
+      if (isDomainProjection(raw, raw)) return raw;
+      throw new Error('Unreachable domain projection state');
+    }
     const visited =
-      visitedOrUserId instanceof WeakSet
-        ? visitedOrUserId
-        : new WeakSet<object>();
+      visitedOrUserId instanceof WeakSet ? visitedOrUserId : new WeakSet();
     const userId =
       typeof visitedOrUserId === 'string' && visitedOrUserId
         ? visitedOrUserId
         : undefined;
     if (visited.has(raw)) {
-      return { ...(raw as Record<string, unknown>) } as unknown as T &
-        Partial<ItemDetail>;
+      const circularClone = { ...raw };
+      if (isDomainProjection(circularClone, raw)) return circularClone;
+      throw new Error('Unreachable domain projection state');
     }
     visited.add(raw);
-    const it = { ...(raw as Record<string, unknown>) } as MutableItemPayload;
+    const rawClone: Record<string, unknown> = { ...raw };
+    if (!isMutableItemPayload(rawClone)) {
+      throw new Error('Unreachable mutable payload state');
+    }
+    const it: MutableItemPayload = rawClone;
     if (typeof it.spaceId === 'string' && it.spaceId) {
       if (it.userId === undefined && typeof it.createdById === 'string')
         it.userId = it.createdById;
@@ -829,7 +868,8 @@ export class ItemsMapper {
     mapPublicationsAndRelationsPartial(it, (target) =>
       ItemsMapper.toDomain(target, visited),
     );
-    return it as unknown as T & Partial<ItemDetail>;
+    if (isDomainProjection(it, raw)) return it;
+    throw new Error('Unreachable domain projection state');
   }
 
   static toDomainList<T = Record<string, unknown>>(

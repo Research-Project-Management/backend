@@ -7,8 +7,34 @@ import {
   ResolvedMetadata,
 } from '@/modules/library/ingestion/types/metadata.types';
 import { METADATA_POLICY_VERSION } from '@/modules/library/ingestion/domain/metadata.policy';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
 const NEGATIVE_SENTINEL = '__metadata_negative__';
+
+function isQueryType(val: string | undefined): val is QueryType {
+  return (
+    val === 'DOI' ||
+    val === 'ARXIV' ||
+    val === 'PMID' ||
+    val === 'ISBN' ||
+    val === 'URL' ||
+    val === 'TITLE'
+  );
+}
+
+function isResolvedMetadata(val: unknown): val is ResolvedMetadata {
+  return (
+    isRecord(val) &&
+    typeof val.query === 'string' &&
+    typeof val.queryType === 'string' &&
+    isQueryType(val.queryType) &&
+    typeof val.canonicalId === 'string' &&
+    isRecord(val.metadata) &&
+    isRecord(val.provenance) &&
+    typeof val.resolvedAt === 'string' &&
+    typeof val.policyVersion === 'number'
+  );
+}
 
 interface L1CacheEntry {
   value: ResolvedMetadata | false;
@@ -64,8 +90,8 @@ export class MetadataCache {
       return explicitType;
     }
     const parts = key.split(':');
-    const candidate = parts.length >= 3 ? (parts[2] as QueryType) : undefined;
-    return candidate && candidate in this.TTL_MAP ? candidate : undefined;
+    const candidate = parts.length >= 3 ? parts[2] : undefined;
+    return isQueryType(candidate) ? candidate : undefined;
   }
 
   /**
@@ -117,8 +143,16 @@ export class MetadataCache {
       }
 
       this.logger.debug(`L2 Redis Cache HIT: ${key}`);
-      const parsed: ResolvedMetadata =
-        typeof raw === 'string' ? (JSON.parse(raw) as ResolvedMetadata) : raw;
+      let parsed: ResolvedMetadata;
+      if (typeof raw === 'string') {
+        const decoded: unknown = JSON.parse(raw);
+        if (!isResolvedMetadata(decoded)) {
+          return null;
+        }
+        parsed = decoded;
+      } else {
+        parsed = raw;
+      }
 
       const positiveTtl = resolvedQueryType
         ? (this.TTL_MAP[resolvedQueryType] ?? 3_600)

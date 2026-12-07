@@ -4,11 +4,13 @@ import {
   normalizeArxivId,
   normalizePmid,
   normalizeIsbn,
-  isRejectedCitedIdentifier,
-  ItemProvenancePolicy,
   PREPRINT_SERVER_VENUE_REGEX,
   ItemsMapper,
 } from '@/modules/library/core';
+import {
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import {
   DuplicateClusterResult,
   DuplicateClusterItem,
@@ -21,132 +23,18 @@ import {
   hasConflictingPartOrSupplementMarkers,
 } from './deduplication.domain';
 
-export { PREPRINT_SERVER_VENUE_REGEX };
+import {
+  asMetaObject,
+  getEffectiveItemField,
+  type EffectiveFieldLookupOptions,
+} from './duplicate-effective-field.domain';
 
-const EFFECTIVE_FIELD_COUPLED_FALLBACKS: Readonly<
-  Record<string, readonly string[]>
-> = {
-  abstract: ['abstractNote'],
-  abstractNote: ['abstract'],
-  publicationTitle: [
-    'journal',
-    'proceedingsTitle',
-    'bookTitle',
-    'repository',
-    'venue',
-  ],
-  journal: ['publicationTitle'],
-  proceedingsTitle: ['publicationTitle'],
-  bookTitle: ['publicationTitle'],
-  repository: ['publicationTitle'],
-  year: ['date', 'publicationDate'],
-  date: ['publicationDate', 'year'],
-  publicationDate: ['date', 'year'],
+export {
+  PREPRINT_SERVER_VENUE_REGEX,
+  asMetaObject,
+  getEffectiveItemField,
+  type EffectiveFieldLookupOptions,
 };
-
-function isNonEmptyFieldValue(val: unknown): boolean {
-  return val !== undefined && val !== null && val !== '';
-}
-
-export function asMetaObject(val: unknown): Record<string, unknown> {
-  return val && typeof val === 'object' && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : {};
-}
-
-export interface EffectiveFieldLookupOptions {
-  excludeGenericsFromSpecificTarget?: boolean;
-}
-
-export function getEffectiveItemField(
-  item: unknown,
-  field: string,
-  metaOverride?: Record<string, unknown>,
-  options?: EffectiveFieldLookupOptions,
-): unknown {
-  const rec = asMetaObject(item);
-  const meta = metaOverride || asMetaObject(rec.metadata);
-  const lowerField = field.trim().toLowerCase();
-  const isIdentifierLookup =
-    lowerField === 'doi' ||
-    lowerField === 'isbn' ||
-    lowerField === 'issn' ||
-    lowerField === 'pmid' ||
-    lowerField === 'pmcid' ||
-    lowerField === 'arxivid' ||
-    lowerField === 'arxiv';
-  const rejectedCitedDoi = meta.rejectedCitedDoi ?? rec.rejectedCitedDoi;
-  const isBlockedIdentifier = (val: unknown): boolean =>
-    isIdentifierLookup &&
-    Boolean(rejectedCitedDoi) &&
-    isRejectedCitedIdentifier(val, rejectedCitedDoi) &&
-    !ItemProvenancePolicy.inspectFieldUserLock(meta, field).locked;
-
-  const topVal = rec[field];
-  if (isNonEmptyFieldValue(topVal) && !isBlockedIdentifier(topVal)) {
-    return topVal;
-  }
-  const metaVal = meta[field];
-  if (isNonEmptyFieldValue(metaVal) && !isBlockedIdentifier(metaVal)) {
-    return metaVal;
-  }
-
-  const excludeGenerics = options?.excludeGenericsFromSpecificTarget === true;
-  const coupledAliases = Array.from(
-    new Set([
-      ...ItemProvenancePolicy.getCoupledFieldAliases(field),
-      ...(EFFECTIVE_FIELD_COUPLED_FALLBACKS[field] ?? []),
-    ]),
-  ).filter((alias) => {
-    if (excludeGenerics) {
-      if (
-        (field === 'date' || field === 'publicationDate') &&
-        alias === 'year'
-      ) {
-        return false;
-      }
-      if (
-        (field === 'bookTitle' ||
-          field === 'proceedingsTitle' ||
-          field === 'repository') &&
-        alias === 'publicationTitle'
-      ) {
-        return false;
-      }
-    }
-    return true;
-  });
-  for (const alias of coupledAliases) {
-    const aliasTop = rec[alias];
-    if (isNonEmptyFieldValue(aliasTop) && !isBlockedIdentifier(aliasTop)) {
-      return aliasTop;
-    }
-    const aliasMeta = meta[alias];
-    if (isNonEmptyFieldValue(aliasMeta) && !isBlockedIdentifier(aliasMeta)) {
-      return aliasMeta;
-    }
-  }
-
-  if (isIdentifierLookup && Array.isArray(rec.identifiers)) {
-    const targetIdType = lowerField === 'arxivid' ? 'arxiv' : lowerField;
-    for (const ident of rec.identifiers as Array<Record<string, unknown>>) {
-      if (!ident || typeof ident !== 'object') continue;
-      const rawType = String(ident.type ?? ident.identifierType ?? '')
-        .trim()
-        .toLowerCase();
-      const normType = rawType === 'arxivid' ? 'arxiv' : rawType;
-      if (
-        normType === targetIdType &&
-        isNonEmptyFieldValue(ident.value) &&
-        !isBlockedIdentifier(ident.value)
-      ) {
-        return ident.value;
-      }
-    }
-  }
-
-  return undefined;
-}
 
 export interface RawDuplicateCluster {
   clusterId: string;
@@ -233,16 +121,12 @@ export function isPreprintDoiValue(doi?: string | null): boolean {
 }
 
 export function isPreprintCandidateItem(item: DuplicateCandidateItem): boolean {
-  const rec = item as unknown as Record<string, unknown>;
-  const meta =
-    item.metadata &&
-    typeof item.metadata === 'object' &&
-    !Array.isArray(item.metadata)
-      ? item.metadata
-      : {};
-  const itemType = String(item.itemType || meta.itemType || '').trim();
+  const rec = asMetaObject(item);
+  const meta = isRecord(item.metadata) ? item.metadata : {};
+  const itemType = toSafeString(item.itemType || meta.itemType).trim();
   if (itemType === 'preprint') return true;
-  if (isPreprintDoiValue(item.doi || (meta.doi as string | undefined))) {
+  const metaDoi = typeof meta.doi === 'string' ? meta.doi : undefined;
+  if (isPreprintDoiValue(item.doi || metaDoi)) {
     return true;
   }
   const rawArxiv =
@@ -251,7 +135,7 @@ export function isPreprintCandidateItem(item: DuplicateCandidateItem): boolean {
     return true;
   }
   for (const k of ['publicationTitle', 'journal', 'repository', 'venue']) {
-    const val = String(rec[k] ?? meta[k] ?? '').trim();
+    const val = toSafeString(rec[k] ?? meta[k]).trim();
     if (
       val &&
       (PREPRINT_SERVER_VENUE_REGEX.test(val) || /^arxiv\s*:/i.test(val))
@@ -319,7 +203,7 @@ export function isLocalOrElectronicPageRange(raw: string): boolean {
   if (/^(?:e\d+|art(?:icle)?[\s.:#-]*\d+|\d{5,})\b/i.test(trimmed)) {
     return true;
   }
-  if (/^1(?:\s*[-–—]\s*\d+|\s*pp?\.?)?$/i.test(trimmed)) {
+  if (/^1(?:\s*[-â€“â€”]\s*\d+|\s*pp?\.?)?$/i.test(trimmed)) {
     return true;
   }
   return false;
@@ -337,36 +221,62 @@ export function mapCandidateToClusterItem(
   resolveItemType: (item: unknown) => string,
   hydratedRaw?: Record<string, unknown>,
 ): DuplicateClusterItem {
-  const source = hydratedRaw ? { ...m, ...hydratedRaw } : m;
-  const domainProjected = (hydratedRaw &&
-  Array.isArray(hydratedRaw.creators) &&
-  Array.isArray(hydratedRaw.tags) &&
-  typeof hydratedRaw.createdAt === 'string'
-    ? hydratedRaw
-    : ItemsMapper.toDomain({
-        ...source,
-        itemType: resolveItemType(source),
-        authors: getCandidateItemAuthors(
-          source as unknown as DuplicateCandidateItem & {
-            authors?: string[];
-          },
-        ),
-      })) as unknown as DuplicateClusterItem;
+  const source: DuplicateCandidateItem = hydratedRaw
+    ? { ...hydratedRaw, ...m, ...(isRecord(hydratedRaw) ? hydratedRaw : {}) }
+    : m;
+  const rawAuthors = hydratedRaw?.authors;
+  const candidateAuthors = Array.isArray(rawAuthors)
+    ? rawAuthors.filter((a): a is string => typeof a === 'string')
+    : undefined;
+  const domainProjected: Record<string, unknown> =
+    hydratedRaw &&
+    Array.isArray(hydratedRaw.creators) &&
+    Array.isArray(hydratedRaw.tags) &&
+    typeof hydratedRaw.createdAt === 'string'
+      ? hydratedRaw
+      : ItemsMapper.toDomain({
+          ...source,
+          itemType: resolveItemType(source),
+          authors: getCandidateItemAuthors({
+            ...m,
+            ...(candidateAuthors ? { authors: candidateAuthors } : {}),
+          }),
+        });
+
+  const projTitle =
+    typeof domainProjected.title === 'string' ? domainProjected.title : '';
+  const projItemType =
+    typeof domainProjected.itemType === 'string'
+      ? domainProjected.itemType
+      : '';
+  const projDoi =
+    typeof domainProjected.doi === 'string' ? domainProjected.doi : undefined;
+  const projYear =
+    typeof domainProjected.year === 'number'
+      ? domainProjected.year
+      : typeof domainProjected.year === 'string' && domainProjected.year.trim()
+        ? Number(domainProjected.year)
+        : undefined;
+  const projAuthors = Array.isArray(domainProjected.authors)
+    ? domainProjected.authors.filter((a): a is string => typeof a === 'string')
+    : [];
+  const projCitationKey =
+    typeof domainProjected.citationKey === 'string'
+      ? domainProjected.citationKey
+      : undefined;
 
   return {
     ...domainProjected,
     id: m.id,
-    title: domainProjected.title || m.title,
-    itemType:
-      domainProjected.itemType || resolveItemType(m) || 'journalArticle',
-    doi: (domainProjected.doi || m.doi) ?? undefined,
-    year: domainProjected.year ?? m.year ?? undefined,
-    authors:
-      Array.isArray(domainProjected.authors) &&
-      domainProjected.authors.length > 0
-        ? domainProjected.authors
-        : getCandidateItemAuthors(m),
-    citationKey: (domainProjected.citationKey || m.citationKey) ?? undefined,
+    title: projTitle || m.title,
+    itemType: projItemType || resolveItemType(m) || 'journalArticle',
+    doi: (projDoi || m.doi) ?? undefined,
+    year:
+      (typeof projYear === 'number' && Number.isFinite(projYear)
+        ? projYear
+        : m.year) ?? undefined,
+    authors: projAuthors.length > 0 ? projAuthors : getCandidateItemAuthors(m),
+    citationKey: (projCitationKey || m.citationKey) ?? undefined,
   };
 }
 
@@ -390,7 +300,7 @@ export function collectExactIdentifierClusters(params: {
     items,
     groupedItemIds,
     rawClusters,
-    getEffectiveItemField,
+    getEffectiveItemField: lookupEffectiveField,
     areCompatibleIdentifierDuplicates,
     computeRecommendedMasterId,
     isDismissedPair,
@@ -406,7 +316,7 @@ export function collectExactIdentifierClusters(params: {
     for (const rc of rawClusters) {
       const seen = new Set<string>();
       for (const member of rc.rawGroup) {
-        const cleanMemberId = String(getIdFn(member) || '').toLowerCase().trim();
+        const cleanMemberId = (getIdFn(member) || '').toLowerCase().trim();
         if (!cleanMemberId || seen.has(cleanMemberId)) continue;
         seen.add(cleanMemberId);
         const list = clustersByIdent.get(cleanMemberId);
@@ -419,8 +329,10 @@ export function collectExactIdentifierClusters(params: {
       const modified = new Set<RawDuplicateCluster>();
       for (const item of items) {
         if (groupedItemIds.has(item.id)) continue;
-        const cleanItemId = String(getIdFn(item) || '').toLowerCase().trim();
-        const candidateClusters = cleanItemId ? clustersByIdent.get(cleanItemId) : undefined;
+        const cleanItemId = (getIdFn(item) || '').toLowerCase().trim();
+        const candidateClusters = cleanItemId
+          ? clustersByIdent.get(cleanItemId)
+          : undefined;
         if (!candidateClusters) continue;
         for (const rc of candidateClusters) {
           const isCompatible = rc.rawGroup.every(
@@ -436,15 +348,14 @@ export function collectExactIdentifierClusters(params: {
           }
         }
       }
-      for (const rc of modified) rc.recommendedMasterId = computeRecommendedMasterId(rc.rawGroup);
+      for (const rc of modified)
+        rc.recommendedMasterId = computeRecommendedMasterId(rc.rawGroup);
     }
 
     const map = new Map<string, DuplicateCandidateItem[]>();
     for (const item of items) {
       if (groupedItemIds.has(item.id)) continue;
-      const clean = String(getIdFn(item) || '')
-        .toLowerCase()
-        .trim();
+      const clean = (getIdFn(item) || '').toLowerCase().trim();
       if (!clean) continue;
       const existing = map.get(clean) || [];
       existing.push(item);
@@ -500,10 +411,10 @@ export function collectExactIdentifierClusters(params: {
   for (const [field, normFn, reason] of idSpecs) {
     clusterByIdentifier(
       field,
-      (it) =>
-        normFn(
-          (getEffectiveItemField(it, field) as string | undefined) || undefined,
-        ),
+      (it) => {
+        const rawVal = lookupEffectiveField(it, field);
+        return normFn(typeof rawVal === 'string' ? rawVal : undefined);
+      },
       reason,
     );
   }

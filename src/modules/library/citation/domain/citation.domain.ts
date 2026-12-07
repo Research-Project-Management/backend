@@ -3,7 +3,11 @@ import {
   ReferenceData,
   ExportItemRecord,
 } from '@/modules/library/citation/types/citation.types';
-import { cleanBibliographicText } from '@/modules/library/core';
+import {
+  cleanBibliographicText,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core';
 import { CslJsonMapper } from './csl-json.mapper';
 
 export interface RawCslWorkInput {
@@ -139,9 +143,7 @@ export function normalizeWork(
 }
 
 function itemMetaAsRecord(meta: unknown): Record<string, unknown> {
-  return meta && typeof meta === 'object' && !Array.isArray(meta)
-    ? (meta as Record<string, unknown>)
-    : {};
+  return isRecord(meta) ? meta : {};
 }
 
 /**
@@ -150,12 +152,7 @@ function itemMetaAsRecord(meta: unknown): Record<string, unknown> {
  */
 export function extractItemCitationAliases(it: ExportItemRecord): string[] {
   const aliases = new Set<string>();
-  const metaObj =
-    it.metadata &&
-    typeof it.metadata === 'object' &&
-    !Array.isArray(it.metadata)
-      ? itemMetaAsRecord(it.metadata)
-      : {};
+  const metaObj = itemMetaAsRecord(it.metadata);
 
   const addKey = (val: unknown) => {
     if (typeof val === 'string' && val.trim()) {
@@ -173,12 +170,8 @@ export function extractItemCitationAliases(it: ExportItemRecord): string[] {
   addKey(metaObj['citation-key']);
   addKey(metaObj['tex.ids']);
 
-  if (
-    metaObj.extra &&
-    typeof metaObj.extra === 'object' &&
-    !Array.isArray(metaObj.extra)
-  ) {
-    const extraObj = metaObj.extra as Record<string, unknown>;
+  if (isRecord(metaObj.extra)) {
+    const extraObj = metaObj.extra;
     if (Array.isArray(extraObj.mergedCitationKeys)) {
       for (const k of extraObj.mergedCitationKeys) addKey(k);
     }
@@ -196,9 +189,7 @@ export function extractItemCitationAliases(it: ExportItemRecord): string[] {
   const rawExtraStr =
     typeof metaObj.extra === 'string'
       ? metaObj.extra
-      : typeof (it as Record<string, unknown>).extra === 'string'
-        ? ((it as Record<string, unknown>).extra as string)
-        : '';
+      : (getStringField(it, 'extra') ?? '');
   if (rawExtraStr) {
     const matches = rawExtraStr.matchAll(
       /(?:^|\r?\n)\s*(?:citation[-_\s]*key|cite[-_\s]*key|bibtex(?:\s*key)?|tex\.ids)\s*:\s*([^\r\n]+)/gi,

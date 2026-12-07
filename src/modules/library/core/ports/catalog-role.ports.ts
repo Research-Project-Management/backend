@@ -38,7 +38,10 @@ export interface ICatalogItemReadPort {
     projectId?: string,
     options?: { includeContent?: boolean },
   ): Promise<T[]>;
-  countItems(userId: string, options?: Record<string, unknown>): Promise<number>;
+  countItems(
+    userId: string,
+    options?: Record<string, unknown>,
+  ): Promise<number>;
   findMany<T = ItemDetail>(
     userId: string,
     options?: Record<string, unknown>,
@@ -46,16 +49,16 @@ export interface ICatalogItemReadPort {
 }
 
 export interface ICatalogItemWritePort {
-  createItem<T = ItemDetail, D = CreateItemData>(
+  createItem<T = ItemDetail>(
     userId: string,
-    data: D,
+    data: CreateItemData | Record<string, unknown>,
     options?: Record<string, unknown>,
     projectId?: string,
   ): Promise<T>;
-  updateItem<T = ItemDetail, D = UpdateItemData>(
+  updateItem<T = ItemDetail>(
     userId: string,
     itemId: string,
-    data: D,
+    data: UpdateItemData | Record<string, unknown>,
     options?: { expectedVersion?: number; projectId?: string },
   ): Promise<T>;
 }

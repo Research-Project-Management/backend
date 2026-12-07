@@ -1,12 +1,9 @@
 import { Prisma } from '@prisma/client';
-import {
-  ISpecification,
-  CompositeSpecification,
-  AndSpecification,
-  OrSpecification,
-  NotSpecification,
-} from '@/modules/library/core';
 import { asMetaRecord } from '@/modules/library/core/domain/text.domain';
+import {
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 interface ExactMatchCandidateInput {
   cleanDoi: string | null;
@@ -81,13 +78,12 @@ function getIdentifierValue(
 
   const meta = asMetaRecord(row.metadata);
   if (Array.isArray(meta.identifiers)) {
-    const found = (meta.identifiers as Array<Record<string, unknown>>).find(
-      (i) =>
-        i &&
-        typeof i === 'object' &&
-        String(i.type || '').toLowerCase() === normType,
+    const identRecords = meta.identifiers.filter(isRecord);
+    const found = identRecords.find(
+      (i) => toSafeString(i.type).toLowerCase() === normType,
     );
-    if (found?.value) return String(found.value).trim();
+    const val = toSafeString(found?.value).trim();
+    if (val) return val;
   }
 
   return '';
@@ -138,13 +134,12 @@ class DoiExactMatchSpecification implements IExactMatchSpecification {
     const cleanDoi = input.cleanDoi.trim().toLowerCase();
     const meta = asMetaRecord(match.metadata);
     const identDoi = getIdentifierValue(match, 'doi').toLowerCase();
-    const isDoiMatch = Boolean(
+    const isDoiMatch =
       (typeof match.doi === 'string' &&
         match.doi.trim().toLowerCase() === cleanDoi) ||
       (typeof meta.doi === 'string' &&
         meta.doi.trim().toLowerCase() === cleanDoi) ||
-      identDoi === cleanDoi,
-    );
+      identDoi === cleanDoi;
 
     if (isDoiMatch) {
       return { doi: cleanDoi };
@@ -208,12 +203,12 @@ class ArxivExactMatchSpecification implements IExactMatchSpecification {
     const cleanArxiv = input.cleanArxiv.trim();
     const baseArxiv = stripArxivVersion(cleanArxiv);
     const meta = asMetaRecord(match.metadata);
-    const colArxiv = String(match.arxivId || '')
+    const colArxiv = (match.arxivId ?? '')
       .replace(/^arxiv:\s*/i, '')
       .trim()
       .toLowerCase();
-    const metaArxiv = String(
-      meta.arxivId || meta.archiveId || meta.archiveID || '',
+    const metaArxiv = toSafeString(
+      meta.arxivId || meta.archiveId || meta.archiveID,
     )
       .replace(/^arxiv:\s*/i, '')
       .trim()
@@ -293,11 +288,10 @@ class PmidExactMatchSpecification implements IExactMatchSpecification {
     const cleanPmid = input.cleanPmid.trim();
     const meta = asMetaRecord(match.metadata);
     const identPmid = getIdentifierValue(match, 'pmid');
-    const isPmidMatch = Boolean(
-      String(match.pmid || '').trim() === cleanPmid ||
-      String(meta.pmid || '').trim() === cleanPmid ||
-      identPmid === cleanPmid,
-    );
+    const isPmidMatch =
+      (match.pmid ?? '').trim() === cleanPmid ||
+      toSafeString(meta.pmid).trim() === cleanPmid ||
+      identPmid === cleanPmid;
 
     if (isPmidMatch) {
       return { pmid: cleanPmid };
@@ -354,15 +348,10 @@ class IsbnExactMatchSpecification implements IExactMatchSpecification {
     const cleanIsbn = input.cleanIsbn.replace(/[-\s]/g, '').trim();
     const meta = asMetaRecord(match.metadata);
     const identIsbn = getIdentifierValue(match, 'isbn').replace(/[-\s]/g, '');
-    const isIsbnMatch = Boolean(
-      String(match.isbn || '')
-        .replace(/[-\s]/g, '')
-        .trim() === cleanIsbn ||
-      String(meta.isbn || '')
-        .replace(/[-\s]/g, '')
-        .trim() === cleanIsbn ||
-      identIsbn === cleanIsbn,
-    );
+    const isIsbnMatch =
+      (match.isbn ?? '').replace(/[-\s]/g, '').trim() === cleanIsbn ||
+      toSafeString(meta.isbn).replace(/[-\s]/g, '').trim() === cleanIsbn ||
+      identIsbn === cleanIsbn;
 
     if (isIsbnMatch) {
       if (input.cleanDoi) {

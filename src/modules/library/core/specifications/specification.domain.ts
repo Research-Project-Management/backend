@@ -1,6 +1,14 @@
 import { Prisma } from '@prisma/client';
 import { IUnitOfWork, TransactionHelpers } from '../ports/catalog.port';
 import { ConfigurationException } from '../errors/domain.exception';
+import { isUuid } from '../domain/title.domain';
+import {
+  getArrayField,
+  getProp,
+  getRecordField,
+  getStringField,
+  isRecord,
+} from '../domain/type-guards.domain';
 
 export type QueryCriteria = Record<string, unknown>;
 
@@ -46,18 +54,21 @@ function extractCombinatorClauses(
   where: unknown,
   operator: 'AND' | 'OR',
 ): unknown[] {
-  if (where && typeof where === 'object' && !Array.isArray(where)) {
-    const rec = where as Record<string, unknown>;
-    const keys = Object.keys(rec);
-    if (
-      keys.length === 1 &&
-      keys[0] === operator &&
-      Array.isArray(rec[operator])
-    ) {
-      return rec[operator] as unknown[];
+  if (isRecord(where)) {
+    const keys = Object.keys(where);
+    const arr = getArrayField(where, operator);
+    if (keys.length === 1 && keys[0] === operator && arr) {
+      return arr;
     }
   }
   return [where];
+}
+
+function isWhereClause<TWhere>(
+  clause: Record<string, unknown>,
+  spec: { toPrismaWhere(): TWhere },
+): clause is TWhere & Record<string, unknown> {
+  return typeof clause === 'object' && typeof spec.toPrismaWhere === 'function';
 }
 
 export class AndSpecification<
@@ -78,7 +89,8 @@ export class AndSpecification<
     const rightEmpty = isEmptyWhereObject(rightWhere);
 
     if (leftEmpty && rightEmpty) {
-      return {} as unknown as TWhere;
+      const emptyClause: Record<string, unknown> = {};
+      return isWhereClause(emptyClause, this.left) ? emptyClause : leftWhere;
     }
     if (leftEmpty) {
       return rightWhere;
@@ -87,12 +99,15 @@ export class AndSpecification<
       return leftWhere;
     }
 
-    return {
+    const combinedClause: Record<string, unknown> = {
       AND: [
         ...extractCombinatorClauses(leftWhere, 'AND'),
         ...extractCombinatorClauses(rightWhere, 'AND'),
       ],
-    } as unknown as TWhere;
+    };
+    return isWhereClause(combinedClause, this.left)
+      ? combinedClause
+      : leftWhere;
   }
 
   isSatisfiedBy(item: T): boolean {
@@ -125,7 +140,8 @@ export class OrSpecification<
     const rightEmpty = isEmptyWhereObject(rightWhere);
 
     if (leftEmpty && rightEmpty) {
-      return {} as unknown as TWhere;
+      const emptyClause: Record<string, unknown> = {};
+      return isWhereClause(emptyClause, this.left) ? emptyClause : leftWhere;
     }
     if (leftEmpty) {
       return rightWhere;
@@ -134,12 +150,15 @@ export class OrSpecification<
       return leftWhere;
     }
 
-    return {
+    const combinedClause: Record<string, unknown> = {
       OR: [
         ...extractCombinatorClauses(leftWhere, 'OR'),
         ...extractCombinatorClauses(rightWhere, 'OR'),
       ],
-    } as unknown as TWhere;
+    };
+    return isWhereClause(combinedClause, this.left)
+      ? combinedClause
+      : leftWhere;
   }
 
   isSatisfiedBy(item: T): boolean {
@@ -163,9 +182,11 @@ export class NotSpecification<
   }
 
   toPrismaWhere(): TWhere {
-    return {
-      NOT: this.wrapped.toPrismaWhere(),
-    } as unknown as TWhere;
+    const innerWhere = this.wrapped.toPrismaWhere();
+    const notClause: Record<string, unknown> = {
+      NOT: innerWhere,
+    };
+    return isWhereClause(notClause, this.wrapped) ? notClause : innerWhere;
   }
 
   isSatisfiedBy(item: T): boolean {
@@ -291,10 +312,7 @@ export function collectDescendantCollectionIds(
  * ScopeSpecification: Enforces user & project scope isolation.
  * Resolves to projectId for user projects, or userId for personal user library.
  */
-export class ScopeSpecification extends CompositeSpecification<
-  unknown,
-  QueryCriteria
-> {
+export class ScopeSpecification extends CompositeSpecification {
   constructor(
     public readonly userId: string,
     public readonly projectId?: string | null,
@@ -312,20 +330,20 @@ export class ScopeSpecification extends CompositeSpecification<
   }
 
   isSatisfiedBy(item: unknown): boolean {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
+    if (!isRecord(item)) return false;
     const expectedSpaceId = resolveSpaceId({
       userId: this.userId,
       projectId: this.projectId,
     });
-    if (typeof rec.spaceId === 'string') {
-      return rec.spaceId === expectedSpaceId;
+    if (typeof item.spaceId === 'string') {
+      return item.spaceId === expectedSpaceId;
     }
     if (isProjectSpaceId(this.projectId)) {
-      return rec.projectId === this.projectId.trim();
+      return item.projectId === this.projectId.trim();
     }
     return (
-      rec.userId === this.userId && (!rec.projectId || rec.projectId === null)
+      item.userId === this.userId &&
+      (!item.projectId || item.projectId === null)
     );
   }
 }
@@ -339,9 +357,8 @@ export class ActiveItemsSpecification extends CompositeSpecification {
   }
 
   isSatisfiedBy(item: unknown): boolean {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
-    return rec.deletedAt === null || rec.deletedAt === undefined;
+    if (!isRecord(item)) return false;
+    return item.deletedAt === null || item.deletedAt === undefined;
   }
 }
 
@@ -354,9 +371,8 @@ export class TrashItemsSpecification extends CompositeSpecification {
   }
 
   isSatisfiedBy(item: unknown): boolean {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
-    return rec.deletedAt !== null && rec.deletedAt !== undefined;
+    if (!isRecord(item)) return false;
+    return item.deletedAt !== null && item.deletedAt !== undefined;
   }
 }
 
@@ -420,7 +436,7 @@ export class ItemTypeSpecification extends CompositeSpecification {
     super();
     const rawList = Array.isArray(itemTypes) ? itemTypes : [itemTypes];
     const expanded = rawList
-      .flatMap((t) => String(t).split(','))
+      .flatMap((t) => t.split(','))
       .map((t) => normalizeSpecificationItemType(t))
       .filter(Boolean);
     this.itemTypes = Array.from(new Set(expanded));
@@ -438,11 +454,10 @@ export class ItemTypeSpecification extends CompositeSpecification {
   }
 
   isSatisfiedBy(item: unknown): boolean {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
+    if (!isRecord(item)) return false;
     return (
-      typeof rec.itemType === 'string' &&
-      this.lowerItemTypesSet.has(rec.itemType.toLowerCase())
+      typeof item.itemType === 'string' &&
+      this.lowerItemTypesSet.has(item.itemType.toLowerCase())
     );
   }
 }
@@ -461,28 +476,27 @@ export class YearRangeSpecification extends CompositeSpecification {
   toPrismaWhere(): QueryCriteria {
     const yearFilter: Record<string, unknown> = {};
     if (this.yearFrom !== undefined && this.yearFrom !== null) {
-      yearFilter.gte = Number(this.yearFrom);
+      yearFilter.gte = this.yearFrom;
     }
     if (this.yearTo !== undefined && this.yearTo !== null) {
-      yearFilter.lte = Number(this.yearTo);
+      yearFilter.lte = this.yearTo;
     }
     return { year: yearFilter };
   }
 
   isSatisfiedBy(item: unknown): boolean {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
-    const year = typeof rec.year === 'number' ? rec.year : undefined;
+    if (!isRecord(item)) return false;
+    const year = typeof item.year === 'number' ? item.year : undefined;
     if (
       this.yearFrom !== undefined &&
       this.yearFrom !== null &&
-      (year === undefined || year < Number(this.yearFrom))
+      (year === undefined || year < this.yearFrom)
     )
       return false;
     if (
       this.yearTo !== undefined &&
       this.yearTo !== null &&
-      (year === undefined || year > Number(this.yearTo))
+      (year === undefined || year > this.yearTo)
     )
       return false;
     return true;
@@ -524,20 +538,17 @@ export class CollectionSpecification extends CompositeSpecification {
   }
 
   isSatisfiedBy(item: unknown): boolean {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
-    const list = Array.isArray(rec.collectionItems)
-      ? (rec.collectionItems as Array<{
-          collectionId?: string;
-          collection?: { deletedAt?: unknown } | null;
-        } | null>)
-      : [];
-    return list.some(
-      (c) =>
-        c?.collectionId != null &&
-        !c.collection?.deletedAt &&
-        this.collectionIds.includes(c.collectionId),
-    );
+    const list = getArrayField(item, 'collectionItems');
+    if (!list) return false;
+    return list.some((c) => {
+      const colId = getStringField(c, 'collectionId');
+      const col = getRecordField(c, 'collection');
+      return (
+        colId !== undefined &&
+        !getProp(col, 'deletedAt') &&
+        this.collectionIds.includes(colId)
+      );
+    });
   }
 }
 
@@ -558,12 +569,9 @@ export class TagSpecification extends CompositeSpecification {
   }
 
   isSatisfiedBy(item: unknown): boolean {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
-    const list = Array.isArray(rec.itemTags)
-      ? (rec.itemTags as Array<{ tagId?: string } | null>)
-      : [];
-    return list.some((t) => t?.tagId === this.tagId);
+    const list = getArrayField(item, 'itemTags');
+    if (!list) return false;
+    return list.some((t) => getStringField(t, 'tagId') === this.tagId);
   }
 }
 
@@ -579,7 +587,7 @@ export class TagNamesSpecification extends CompositeSpecification {
       ? tagNamesInput
       : [tagNamesInput];
     this.tagNames = rawList
-      .flatMap((t) => String(t).split(','))
+      .flatMap((t) => t.split(','))
       .map((t) => t.trim())
       .filter(Boolean);
   }
@@ -601,17 +609,13 @@ export class TagNamesSpecification extends CompositeSpecification {
 
   isSatisfiedBy(item: unknown): boolean {
     if (this.tagNames.length === 0) return true;
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
+    const list = getArrayField(item, 'itemTags');
+    if (!list) return false;
     const lowerSet = new Set(this.tagNames.map((n) => n.toLowerCase()));
-    const list = Array.isArray(rec.itemTags)
-      ? (rec.itemTags as Array<{ tag?: { name?: string } | null } | null>)
-      : [];
-    return list.some(
-      (t) =>
-        typeof t?.tag?.name === 'string' &&
-        lowerSet.has(t.tag.name.toLowerCase()),
-    );
+    return list.some((t) => {
+      const tagName = getStringField(getRecordField(t, 'tag'), 'name');
+      return tagName !== undefined && lowerSet.has(tagName.toLowerCase());
+    });
   }
 }
 
@@ -632,8 +636,8 @@ export class CustomCriteriaSpecification extends CompositeSpecification {
 
   isSatisfiedBy(item: unknown): boolean {
     if (!this.predicate) return true;
-    if (!item || typeof item !== 'object') return false;
-    return this.predicate(item as Record<string, unknown>);
+    if (!isRecord(item)) return false;
+    return this.predicate(item);
   }
 }
 
@@ -674,8 +678,6 @@ interface ItemDenormalizedCountClient {
     }) => Promise<unknown>;
   };
 }
-
-import { isUuid } from '../domain/title.domain';
 
 /**
  * Shared repository helper to recount and synchronize denormalized `attachmentCount`,
@@ -779,30 +781,13 @@ export async function disambiguateCitationKey(
 ): Promise<string | null> {
   if (!baseKey || !baseKey.trim()) return null;
   const cleanKey = baseKey.trim();
+  if (!db) return cleanKey;
   const itemDelegate =
-    (
-      db as
-        | {
-            libraryItem?: {
-              findMany?: Prisma.TransactionClient['libraryItem']['findMany'];
-            };
-            item?: {
-              findMany?: Prisma.TransactionClient['libraryItem']['findMany'];
-            };
-          }
-        | null
-        | undefined
-    )?.libraryItem ??
-    (
-      db as
-        | {
-            item?: {
-              findMany?: Prisma.TransactionClient['libraryItem']['findMany'];
-            };
-          }
-        | null
-        | undefined
-    )?.item;
+    'libraryItem' in db && db.libraryItem
+      ? db.libraryItem
+      : 'item' in db
+        ? db.item
+        : undefined;
   if (typeof itemDelegate?.findMany !== 'function') return cleanKey;
   const scopeWhere: Prisma.LibraryItemWhereInput = {
     spaceId: resolveSpaceId(scope),

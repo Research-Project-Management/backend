@@ -53,6 +53,11 @@ import {
   updateAndReloadMergedPrimaryInTx,
 } from '@/modules/library/ingestion/repositories/duplicate-merge.repository';
 import { RetractionBloomFilter } from '@/modules/library/ingestion/domain/metadata-validation.policy';
+import {
+  getErrorMessage,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 export type { ContributorShape };
 export {
@@ -195,15 +200,44 @@ export class DuplicateMergerService {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(k) FROM unnest(ARRAY[${Prisma.join(lockKeys)}]::bigint[]) AS k`;
         }
 
+        let activePrimary = primary;
+        let activeDuplicates = duplicates;
+        let activeDupIds = uniqueDupIds;
+        if (typeof tx.libraryItem?.findMany === 'function') {
+          const freshRows = await tx.libraryItem.findMany({
+            where: {
+              id: { in: allItemIds },
+              deletedAt: null,
+            },
+          });
+          const freshMap = new Map(freshRows.map((row) => [row.id, row]));
+          const freshPrimaryRow = freshMap.get(primary.id);
+          if (!freshPrimaryRow) {
+            throw new NotFoundException(
+              'Primary item was concurrently deleted or merged',
+            );
+          }
+          activePrimary = { ...primary, ...freshPrimaryRow };
+          activeDuplicates = duplicates
+            .filter((dup) => freshMap.has(dup.id))
+            .map((dup) => ({ ...dup, ...freshMap.get(dup.id) }));
+          activeDupIds = activeDuplicates.map((dup) => dup.id);
+          if (activeDupIds.length === 0) {
+            throw new NotFoundException(
+              'Duplicate items were already merged or deleted concurrently',
+            );
+          }
+        }
+
         const eventScope = { userId, projectId: effectiveProjectId };
 
         const [rawInitialNotes, rawInitialAttachments] = await Promise.all([
           tx.libraryNote?.findMany?.({
-            where: { itemId: { in: uniqueDupIds } },
+            where: { itemId: { in: activeDupIds } },
             select: { id: true, itemId: true },
           }),
           tx.attachment?.findMany?.({
-            where: { itemId: { in: uniqueDupIds } },
+            where: { itemId: { in: activeDupIds } },
             select: { id: true, itemId: true, attachmentType: true },
           }),
         ]);
@@ -215,8 +249,8 @@ export class DuplicateMergerService {
 
         if (this.extractionFacade?.reassignContentToItem) {
           const orphaned = await this.extractionFacade.reassignContentToItem(
-            uniqueDupIds,
-            primary.id,
+            activeDupIds,
+            activePrimary.id,
             tx,
           );
           if (Array.isArray(orphaned) && orphaned.length > 0) {
@@ -225,7 +259,11 @@ export class DuplicateMergerService {
         }
 
         if (this.catalogFacade) {
-          await this.catalogFacade.mergeItems(tx, uniqueDupIds, primary.id);
+          await this.catalogFacade.mergeItems(
+            tx,
+            activeDupIds,
+            activePrimary.id,
+          );
         }
 
         await recordMergedAssetSyncEventsInTx({
@@ -236,12 +274,12 @@ export class DuplicateMergerService {
           initialAttachments,
         });
 
-        const [preMergeItemRelations, preMergePubs] = await Promise.all([
-          rewireMergedItemRelations(tx, primary.id, uniqueDupIds),
-          consolidateUserPublications(tx, primary.id, uniqueDupIds),
+        await Promise.all([
+          rewireMergedItemRelations(tx, activePrimary.id, activeDupIds),
+          consolidateUserPublications(tx, activePrimary.id, activeDupIds),
         ]);
 
-        const primaryMeta = { ...asMetaObject(primary.metadata) };
+        const primaryMeta = { ...asMetaObject(activePrimary.metadata) };
         delete primaryMeta.extraFields;
         delete primaryMeta.metadata;
         const rawSelections = dto.fieldSelections || {};
@@ -254,14 +292,8 @@ export class DuplicateMergerService {
           ...topScalarSelections
         } = rawSelections;
         const unpackedExtraSelections: Record<string, unknown> = {};
-        if (
-          selectedExtraFields &&
-          typeof selectedExtraFields === 'object' &&
-          !Array.isArray(selectedExtraFields)
-        ) {
-          for (const [efKey, efVal] of Object.entries(
-            selectedExtraFields as Record<string, unknown>,
-          )) {
+        if (isRecord(selectedExtraFields)) {
+          for (const [efKey, efVal] of Object.entries(selectedExtraFields)) {
             if (
               !SYSTEM_RESERVED_MERGE_KEYS.has(efKey) &&
               efKey !== 'extraFields' &&
@@ -284,9 +316,9 @@ export class DuplicateMergerService {
 
         const pipelineCtx: DuplicateMergeStepContext = {
           tx,
-          primary: primary,
-          duplicates: duplicates,
-          uniqueDupIds,
+          primary: activePrimary,
+          duplicates: activeDuplicates,
+          uniqueDupIds: activeDupIds,
           rawSelections,
           scalarSelections,
           primaryMeta,
@@ -299,8 +331,8 @@ export class DuplicateMergerService {
         const syncedWithIds =
           Array.isArray(pipelineCtx.syncedContributors) &&
           pipelineCtx.syncedContributors.length > 0 &&
-          typeof (pipelineCtx.syncedContributors[0] as { id?: unknown })?.id ===
-            'string'
+          isRecord(pipelineCtx.syncedContributors[0]) &&
+          typeof pipelineCtx.syncedContributors[0].id === 'string'
             ? pipelineCtx.syncedContributors
             : null;
         const dbContributors =
@@ -310,6 +342,10 @@ export class DuplicateMergerService {
                 orderBy: { orderIndex: 'asc' },
               })
             : null;
+        const rawPrimaryContribs = Reflect.get(primary, 'contributors');
+        const fallbackPrimaryContribs = Array.isArray(rawPrimaryContribs)
+          ? rawPrimaryContribs.filter(isRecord)
+          : undefined;
         const primaryContributors =
           syncedWithIds ??
           (Array.isArray(dbContributors) && dbContributors.length > 0
@@ -321,8 +357,7 @@ export class DuplicateMergerService {
             : null) ??
           (backfillFields.firstAuthor === null
             ? []
-            : (primary as { contributors?: Array<Record<string, unknown>> })
-                .contributors) ??
+            : fallbackPrimaryContribs) ??
           [];
 
         if (
@@ -336,12 +371,14 @@ export class DuplicateMergerService {
           });
           for (const pub of userPubs) {
             const hasValidLink = primaryContributors.some(
-              (c) => (c as { id?: string }).id === pub.contributorId,
+              (c) =>
+                isRecord(c) && getStringField(c, 'id') === pub.contributorId,
             );
             if (!hasValidLink) {
-              const defaultContribId = (
-                primaryContributors[0] as { id?: string }
-              )?.id;
+              const firstContrib = primaryContributors[0];
+              const defaultContribId = isRecord(firstContrib)
+                ? getStringField(firstContrib, 'id')
+                : undefined;
               if (defaultContribId) {
                 await tx.userPublication.update({
                   where: {
@@ -365,21 +402,22 @@ export class DuplicateMergerService {
             : deriveFirstAuthor({
                 contributors: primaryContributors,
                 creators: Array.isArray(primaryMeta.creators)
-                  ? (primaryMeta.creators as Array<Record<string, unknown>>)
+                  ? primaryMeta.creators.filter(isRecord)
                   : undefined,
                 authors: Array.isArray(primaryMeta.authors)
-                  ? (primaryMeta.authors as Array<
-                      string | Record<string, unknown>
-                    >)
+                  ? primaryMeta.authors.filter(
+                      (a): a is string | Record<string, unknown> =>
+                        typeof a === 'string' || isRecord(a),
+                    )
                   : undefined,
-                itemType: String(effectiveMergedItemType),
+                itemType: effectiveMergedItemType,
               });
 
         const needNoteRecount =
-          !this.catalogFacade && Boolean(tx.libraryNote?.count);
+          !this.catalogFacade && typeof tx.libraryNote?.count === 'function';
         const needAttachmentRecount =
           !this.extractionFacade?.reassignContentToItem &&
-          Boolean(tx.attachment?.count);
+          typeof tx.attachment?.count === 'function';
         const [noteCount, attachmentCount] =
           needNoteRecount || needAttachmentRecount
             ? await Promise.all([
@@ -399,8 +437,8 @@ export class DuplicateMergerService {
         const { topLevelData } =
           await applyMergedUpdatesAndClearDuplicateCitationKeyCollision({
             tx,
-            primary: primary,
-            duplicates: duplicates,
+            primary: activePrimary,
+            duplicates: activeDuplicates,
             effectiveMergedItemType,
             derivedFirstAuthor,
             finalContributors: primaryContributors,
@@ -422,18 +460,18 @@ export class DuplicateMergerService {
 
         await syncMergedIdentifiersInTx({
           tx,
-          primaryId: primary.id,
-          uniqueDupIds,
+          primaryId: activePrimary.id,
+          uniqueDupIds: activeDupIds,
           primaryMeta,
           topLevelData,
-          primaryDoi: primary.doi,
+          primaryDoi: activePrimary.doi,
           explicitlyClearedFields,
         });
 
         const { updatedPrimary, reloadedPrimary } =
           await updateAndReloadMergedPrimaryInTx({
             tx,
-            primaryId: primary.id,
+            primaryId: activePrimary.id,
             userId: String(userId),
             topLevelData,
             primaryMeta,
@@ -441,12 +479,12 @@ export class DuplicateMergerService {
 
         await helpers.publishOutbox(
           eventScope,
-          primary.id,
+          activePrimary.id,
           LIBRARY_EVENT_TYPES.ITEM_MERGED,
           {
-            primaryItemId: primary.id,
-            duplicateItemIds: uniqueDupIds,
-            mergedCount: duplicates.length,
+            primaryItemId: activePrimary.id,
+            duplicateItemIds: activeDupIds,
+            mergedCount: activeDuplicates.length,
             mergedAt: now.toISOString(),
             projectId: effectiveProjectId,
           },
@@ -456,8 +494,8 @@ export class DuplicateMergerService {
           tx,
           helpers,
           eventScope: { userId: String(userId), projectId: effectiveProjectId },
-          primaryId: primary.id,
-          duplicates: duplicates,
+          primaryId: activePrimary.id,
+          duplicates: activeDuplicates,
           userId: String(userId),
           effectiveProjectId,
           now,
@@ -466,9 +504,9 @@ export class DuplicateMergerService {
         if (this.ingestionRepo) {
           try {
             await this.ingestionRepo.resolveReviewCasesForItems(allItemIds, tx);
-          } catch (err) {
+          } catch (err: unknown) {
             this.logger.warn(
-              `Could not resolve ingestion review cases: ${(err as Error).message}`,
+              `Could not resolve ingestion review cases: ${getErrorMessage(err)}`,
             );
           }
         }

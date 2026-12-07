@@ -21,7 +21,21 @@ import {
   getContactEmail,
 } from '@/modules/library/core';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { BaseMetadataProvider } from './base-metadata.provider';
+
+function extractFirstNumberDateParts(val: unknown): number[] | undefined {
+  if (!isRecord(val) || !Array.isArray(val['date-parts'])) return undefined;
+  const firstRow: unknown = val['date-parts'][0];
+  if (!Array.isArray(firstRow)) return undefined;
+  const nums = firstRow.filter(
+    (n): n is number => typeof n === 'number' && Number.isFinite(n),
+  );
+  return nums.length > 0 ? nums : undefined;
+}
 
 @Injectable()
 export class CrossRefProvider extends BaseMetadataProvider {
@@ -98,10 +112,10 @@ export class CrossRefProvider extends BaseMetadataProvider {
       );
     }
 
-    const json = (await response.json()) as {
-      message?: { items?: Array<Record<string, unknown>> };
-    } | null;
-    return Array.isArray(json?.message?.items) ? json.message.items : [];
+    const parsed: unknown = await response.json();
+    const message =
+      isRecord(parsed) && isRecord(parsed.message) ? parsed.message : undefined;
+    return Array.isArray(message?.items) ? message.items.filter(isRecord) : [];
   }
 
   private async resolveByDoi(
@@ -130,7 +144,7 @@ export class CrossRefProvider extends BaseMetadataProvider {
     let json: unknown;
     try {
       json = await response.json();
-    } catch {
+    } catch (_err) {
       throw new ProviderFetchError(
         `Failed to parse CrossRef JSON for DOI: ${doi}`,
         undefined,
@@ -140,9 +154,10 @@ export class CrossRefProvider extends BaseMetadataProvider {
       );
     }
 
-    const payload = json as { message?: Record<string, unknown> } | null;
-    if (!payload?.message) return null;
-    return this.transformMessage(payload.message, doi, true);
+    const message =
+      isRecord(json) && isRecord(json.message) ? json.message : null;
+    if (!message) return null;
+    return this.transformMessage(message, doi, true);
   }
 
   private async searchByTitle(
@@ -175,7 +190,7 @@ export class CrossRefProvider extends BaseMetadataProvider {
     let json: unknown;
     try {
       json = await response.json();
-    } catch {
+    } catch (_err) {
       throw new ProviderFetchError(
         `Failed to parse CrossRef search JSON for title: ${cleanTitle}`,
         undefined,
@@ -185,10 +200,11 @@ export class CrossRefProvider extends BaseMetadataProvider {
       );
     }
 
-    const payload = json as {
-      message?: { items?: Array<Record<string, unknown>> };
-    } | null;
-    const items = payload?.message?.items || [];
+    const message =
+      isRecord(json) && isRecord(json.message) ? json.message : undefined;
+    const items = Array.isArray(message?.items)
+      ? message.items.filter(isRecord)
+      : [];
 
     const { bestMatch: best, bestScore } = this.rankBestTitleCandidate(
       items,
@@ -206,20 +222,10 @@ export class CrossRefProvider extends BaseMetadataProvider {
         getAuthors: (candidate) => candidate.author,
         getYear: (candidate) => {
           const dp =
-            (
-              candidate['published-print'] as
-                { 'date-parts'?: number[][] } | undefined
-            )?.['date-parts']?.[0] ??
-            (
-              candidate.published as { 'date-parts'?: number[][] } | undefined
-            )?.['date-parts']?.[0] ??
-            (
-              candidate['published-online'] as
-                { 'date-parts'?: number[][] } | undefined
-            )?.['date-parts']?.[0] ??
-            (candidate.issued as { 'date-parts'?: number[][] } | undefined)?.[
-              'date-parts'
-            ]?.[0];
+            extractFirstNumberDateParts(candidate['published-print']) ??
+            extractFirstNumberDateParts(candidate.published) ??
+            extractFirstNumberDateParts(candidate['published-online']) ??
+            extractFirstNumberDateParts(candidate.issued);
           return dp?.[0];
         },
       },
@@ -282,15 +288,10 @@ export class CrossRefProvider extends BaseMetadataProvider {
     const addCreators = (list: unknown, role: string) => {
       if (Array.isArray(list)) {
         for (const rawAuth of list) {
-          if (rawAuth && typeof rawAuth === 'object') {
-            const auth = rawAuth as {
-              given?: string;
-              family?: string;
-              name?: string;
-            };
-            const firstName = auth.given?.trim();
-            const lastName = auth.family?.trim();
-            const orgName = auth.name?.trim();
+          if (isRecord(rawAuth)) {
+            const firstName = getStringField(rawAuth, 'given')?.trim();
+            const lastName = getStringField(rawAuth, 'family')?.trim();
+            const orgName = getStringField(rawAuth, 'name')?.trim();
 
             if (!firstName && !lastName && orgName) {
               if (role === 'author') authors.push(orgName);
@@ -338,21 +339,17 @@ export class CrossRefProvider extends BaseMetadataProvider {
 
     let year: number | null = null;
     let publicationDate: string | undefined = undefined;
-    const pubPrint = message['published-print'] as
-      { 'date-parts'?: number[][] } | undefined;
-    const published = message.published as
-      { 'date-parts'?: number[][] } | undefined;
-    const pubOnline = message['published-online'] as
-      { 'date-parts'?: number[][] } | undefined;
-    const issued = message.issued as { 'date-parts'?: number[][] } | undefined;
-    const created = message.created as
-      { 'date-parts'?: number[][] } | undefined;
-
     // Zotero academic priority: published-print -> published -> published-online -> issued -> created.
     // Once the canonical publication year is anchored by the highest-priority date source,
     // allow a fuller date (with month/day) ONLY if it shares the exact same year.
-    const candidateDateParts = [pubPrint, published, pubOnline, issued, created]
-      .map((d) => d?.['date-parts']?.[0])
+    const candidateDateParts = [
+      message['published-print'],
+      message.published,
+      message['published-online'],
+      message.issued,
+      message.created,
+    ]
+      .map((d) => extractFirstNumberDateParts(d))
       .filter((parts): parts is number[] => Array.isArray(parts) && !!parts[0]);
     const primaryParts = candidateDateParts[0];
     const dateParts = primaryParts
@@ -364,7 +361,7 @@ export class CrossRefProvider extends BaseMetadataProvider {
         }, primaryParts)
       : undefined;
     if (dateParts && dateParts[0]) {
-      year = Number(dateParts[0]);
+      year = dateParts[0];
       const y = String(dateParts[0]).padStart(4, '0');
       if (dateParts[1]) {
         const m = String(dateParts[1]).padStart(2, '0');
@@ -454,10 +451,7 @@ export class CrossRefProvider extends BaseMetadataProvider {
         : undefined;
     const series = cleanBibliographicText(rawSeries);
 
-    const eventObj =
-      typeof message.event === 'object' && message.event !== null
-        ? (message.event as Record<string, unknown>)
-        : undefined;
+    const eventObj = isRecord(message.event) ? message.event : undefined;
     const rawConferenceName =
       typeof eventObj?.name === 'string' ? eventObj.name : undefined;
     const conferenceName = cleanBibliographicText(rawConferenceName);
@@ -487,11 +481,11 @@ export class CrossRefProvider extends BaseMetadataProvider {
     let institutionPlace: string | undefined;
     const rawInst = message.institution;
     const instObj = Array.isArray(rawInst)
-      ? rawInst[0] && typeof rawInst[0] === 'object'
-        ? (rawInst[0] as Record<string, unknown>)
+      ? isRecord(rawInst[0])
+        ? rawInst[0]
         : undefined
-      : rawInst && typeof rawInst === 'object'
-        ? (rawInst as Record<string, unknown>)
+      : isRecord(rawInst)
+        ? rawInst
         : undefined;
     if (instObj) {
       if (typeof instObj.name === 'string' && instObj.name.trim()) {
@@ -588,13 +582,12 @@ export class CrossRefProvider extends BaseMetadataProvider {
     const links = Array.isArray(message.link) ? message.link : [];
     let crossrefPdfUrl: string | undefined;
     for (const l of links) {
-      if (!l || typeof l !== 'object') continue;
-      const linkObj = l as Record<string, unknown>;
+      if (!isRecord(l)) continue;
       if (
-        linkObj['content-type'] === 'application/pdf' &&
-        typeof linkObj.URL === 'string'
+        l['content-type'] === 'application/pdf' &&
+        typeof l.URL === 'string'
       ) {
-        const u = linkObj.URL.trim();
+        const u = l.URL.trim();
         if (u) {
           crossrefPdfUrl = u;
           break;
@@ -603,12 +596,11 @@ export class CrossRefProvider extends BaseMetadataProvider {
     }
 
     const isOpenAccess = links.some((l) => {
-      if (!l || typeof l !== 'object') return false;
-      const linkObj = l as Record<string, unknown>;
-      if (linkObj['content-type'] !== 'application/pdf') return false;
+      if (!isRecord(l)) return false;
+      if (l['content-type'] !== 'application/pdf') return false;
       const intendedApp =
-        typeof linkObj['intended-application'] === 'string'
-          ? linkObj['intended-application'].toLowerCase()
+        typeof l['intended-application'] === 'string'
+          ? l['intended-application'].toLowerCase()
           : '';
       return (
         intendedApp !== 'text-mining' && intendedApp !== 'similarity-checking'
@@ -621,9 +613,9 @@ export class CrossRefProvider extends BaseMetadataProvider {
 
     let license: string | undefined;
     if (Array.isArray(message.license) && message.license.length > 0) {
-      const firstLicense = message.license[0] as { URL?: string };
-      if (firstLicense && typeof firstLicense.URL === 'string') {
-        license = firstLicense.URL.trim();
+      const licUrl = getStringField(message.license[0], 'URL');
+      if (licUrl) {
+        license = licUrl.trim();
       }
     }
 
@@ -678,11 +670,17 @@ export class CrossRefProvider extends BaseMetadataProvider {
         ? reportNumberStr
         : undefined;
     const updates = [
-      ...(Array.isArray(message['updated-by']) ? message['updated-by'] : []),
-      ...(Array.isArray(message['update-to']) ? message['update-to'] : []),
-    ] as Array<{ type?: string; label?: string; doi?: string }>;
+      ...(Array.isArray(message['updated-by'])
+        ? message['updated-by'].filter(isRecord)
+        : []),
+      ...(Array.isArray(message['update-to'])
+        ? message['update-to'].filter(isRecord)
+        : []),
+    ];
     const hasRetractionNotice = updates.some((u) =>
-      /^(?:retraction|withdrawal|removal)$/i.test(String(u?.type || '')),
+      /^(?:retraction|withdrawal|removal)$/i.test(
+        getStringField(u, 'type') || '',
+      ),
     );
 
     return this.buildProviderResult({

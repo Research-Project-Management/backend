@@ -187,16 +187,16 @@ export interface ICatalogFacade {
     fileId: string,
     scope?: { userId?: string; projectId?: string },
   ): Promise<{ id: string; itemId: string; metadata?: unknown } | null>;
-  createItem<T = ItemDetail, D = CreateItemData>(
+  createItem<T = ItemDetail>(
     userId: string,
-    data: D,
+    data: CreateItemData | Record<string, unknown>,
     options?: Record<string, unknown>,
     projectId?: string,
   ): Promise<T>;
-  updateItem<T = ItemDetail, D = UpdateItemData>(
+  updateItem<T = ItemDetail>(
     userId: string,
     itemId: string,
-    data: D,
+    data: UpdateItemData | Record<string, unknown>,
     options?: { expectedVersion?: number; projectId?: string },
   ): Promise<T>;
   deleteItem(userId: string, itemId: string, projectId?: string): Promise<void>;

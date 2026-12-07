@@ -5,10 +5,15 @@ import {
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { RedisCacheService } from '@/core';
 import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config';
 import { StateRepository } from '@/modules/library/catalog/repositories/state.repository';
+import {
+  getErrorMessage,
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 interface BufferedReadingProgress {
   currentPage?: number;
@@ -16,6 +21,26 @@ interface BufferedReadingProgress {
   attachmentId?: string;
   lastReadAt?: string;
   lastOpenedAt?: string;
+}
+
+function normalizeScrollPositionValue(
+  val: unknown,
+): Record<string, unknown> | unknown[] | null | undefined {
+  if (val === undefined || val === null) return val;
+  if (Array.isArray(val)) return val;
+  if (isRecord(val)) return val;
+  return null;
+}
+
+function toBufferedReadingProgress(parsed: unknown): BufferedReadingProgress {
+  if (!isRecord(parsed)) return {};
+  return {
+    currentPage: getNumberField(parsed, 'currentPage'),
+    scrollPosition: parsed.scrollPosition,
+    attachmentId: getStringField(parsed, 'attachmentId'),
+    lastReadAt: getStringField(parsed, 'lastReadAt'),
+    lastOpenedAt: getStringField(parsed, 'lastOpenedAt'),
+  };
 }
 
 @Injectable()
@@ -48,7 +73,7 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.flushBatch(500);
     } catch (err) {
-      this.logger.warn(`Shutdown drain error: ${(err as Error).message}`);
+      this.logger.warn(`Shutdown drain error: ${getErrorMessage(err)}`);
     }
   }
 
@@ -73,8 +98,7 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
       if (this.stateRepository) {
         await this.stateRepository.upsertState(userId, itemId, {
           currentPage: data.currentPage,
-          scrollPosition: data.scrollPosition as
-            Record<string, unknown> | unknown[] | null | undefined,
+          scrollPosition: normalizeScrollPositionValue(data.scrollPosition),
           attachmentId: data.attachmentId,
           lastReadAt: data.lastReadAt,
           lastOpenedAt: data.lastOpenedAt,
@@ -107,13 +131,12 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
       return true;
     } catch (err) {
       this.logger.debug(
-        `Failed to buffer progress for user ${userId}, falling back to DB: ${(err as Error).message}`,
+        `Failed to buffer progress for user ${userId}, falling back to DB: ${getErrorMessage(err)}`,
       );
       if (this.stateRepository) {
         await this.stateRepository.upsertState(userId, itemId, {
           currentPage: data.currentPage,
-          scrollPosition: data.scrollPosition as
-            Record<string, unknown> | unknown[] | null | undefined,
+          scrollPosition: normalizeScrollPositionValue(data.scrollPosition),
           attachmentId: data.attachmentId,
           lastReadAt: data.lastReadAt,
           lastOpenedAt: data.lastOpenedAt,
@@ -137,7 +160,8 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
       const hashKey = LIBRARY_REDIS_KEYS.readerProgress(userId);
       const raw = await client.hget(hashKey, itemId);
       if (!raw) return null;
-      return JSON.parse(raw) as BufferedReadingProgress;
+      const parsed: unknown = JSON.parse(raw);
+      return toBufferedReadingProgress(parsed);
     } catch (_err) {
       // Non-fatal: ignore malformed or unreadable buffered progress JSON
       return null;
@@ -196,14 +220,13 @@ return deleted
           await Promise.all(
             chunk.map(async ([itemId, progressJson]) => {
               try {
-                const data = JSON.parse(progressJson) as BufferedReadingProgress;
+                const parsed: unknown = JSON.parse(progressJson);
+                const data = toBufferedReadingProgress(parsed);
                 await this.stateRepository!.upsertState(userId, itemId, {
                   currentPage: data.currentPage,
-                  scrollPosition: data.scrollPosition as
-                    | Record<string, unknown>
-                    | unknown[]
-                    | null
-                    | undefined,
+                  scrollPosition: normalizeScrollPositionValue(
+                    data.scrollPosition,
+                  ),
                   attachmentId: data.attachmentId,
                   lastReadAt: data.lastReadAt
                     ? new Date(data.lastReadAt)
@@ -271,7 +294,7 @@ return deleted
       }
     } catch (flushErr) {
       this.logger.warn(
-        `Error during write-behind flush cycle: ${(flushErr as Error).message}`,
+        `Error during write-behind flush cycle: ${getErrorMessage(flushErr)}`,
       );
     } finally {
       this.isFlushing = false;

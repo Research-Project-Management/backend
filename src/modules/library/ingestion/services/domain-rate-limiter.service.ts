@@ -28,12 +28,12 @@ export class DomainRateLimiterService {
     @Optional() options?: { bypassDelay?: boolean },
   ) {
     if (options?.bypassDelay !== undefined) {
-      this.bypassDelayEnabled = Boolean(options.bypassDelay);
+      this.bypassDelayEnabled = options.bypassDelay;
     }
   }
 
   public setBypassDelay(bypass: boolean): void {
-    this.bypassDelayEnabled = Boolean(bypass);
+    this.bypassDelayEnabled = bypass;
   }
 
   public get bypassDelay(): boolean {
@@ -41,7 +41,7 @@ export class DomainRateLimiterService {
   }
 
   public set bypassDelay(bypass: boolean) {
-    this.bypassDelayEnabled = Boolean(bypass);
+    this.bypassDelayEnabled = bypass;
   }
 
   private readonly domainConfigs: Record<string, DomainRateLimitConfig> = {

@@ -1,3 +1,4 @@
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import type {
   CompactableChange,
   OutboxDiagnosticSummary,
@@ -15,17 +16,12 @@ export type {
 function mergePayloadData(prev: unknown, next: unknown): unknown {
   if (!prev) return next;
   if (!next) return prev;
-  if (
-    typeof prev !== 'object' ||
-    typeof next !== 'object' ||
-    Array.isArray(prev) ||
-    Array.isArray(next)
-  ) {
+  if (!isRecord(prev) || !isRecord(next)) {
     return next;
   }
   return {
-    ...(prev as Record<string, unknown>),
-    ...(next as Record<string, unknown>),
+    ...prev,
+    ...next,
   };
 }
 
@@ -67,13 +63,7 @@ export function compactLibraryChanges<T extends CompactableChange>(
 
     if (currAction === 'DELETE') {
       if (prevAction === 'CREATE') {
-        const prevData =
-          existing.data && typeof existing.data === 'object'
-            ? (existing.data as {
-                restored?: unknown;
-                isRestored?: unknown;
-              })
-            : undefined;
+        const prevData = isRecord(existing.data) ? existing.data : undefined;
         const isRestoredLifecycle =
           prevData?.restored === true ||
           prevData?.isRestored === true ||

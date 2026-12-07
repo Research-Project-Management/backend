@@ -14,6 +14,10 @@ import {
   normalizeIsbn,
   normalizeTags,
 } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { BaseMetadataProvider } from './base-metadata.provider';
 
 @Injectable()
@@ -55,10 +59,11 @@ export class OpenLibraryProvider extends BaseMetadataProvider {
       Accept: 'application/json',
     };
 
-    const payload = await this.fetchJsonWithResilience<
-      Record<string, Record<string, unknown>>
-    >(url, signal, headers, { contextLabel: `ISBN: ${cleanIsbn}` });
-    const item = payload?.[bibKey];
+    const payload = await this.fetchJsonWithResilience(url, signal, headers, {
+      contextLabel: `ISBN: ${cleanIsbn}`,
+    });
+    const rawItem = payload?.[bibKey];
+    const item = isRecord(rawItem) ? rawItem : null;
     if (!item) return null;
 
     return this.transformPayload(item, cleanIsbn);
@@ -86,12 +91,9 @@ export class OpenLibraryProvider extends BaseMetadataProvider {
     const authors: string[] = [];
     if (Array.isArray(item.authors)) {
       for (const a of item.authors) {
-        if (
-          a &&
-          typeof a === 'object' &&
-          typeof (a as { name?: string }).name === 'string'
-        ) {
-          authors.push((a as { name: string }).name.trim());
+        const aName = getStringField(a, 'name');
+        if (aName) {
+          authors.push(aName.trim());
         }
       }
     }
@@ -104,24 +106,22 @@ export class OpenLibraryProvider extends BaseMetadataProvider {
 
     let publisher: string | undefined;
     if (Array.isArray(item.publishers) && item.publishers[0]) {
-      const firstPub = item.publishers[0] as { name?: string };
-      if (typeof firstPub.name === 'string' && firstPub.name.trim()) {
-        publisher = firstPub.name.trim();
+      const pubName = getStringField(item.publishers[0], 'name');
+      if (pubName && pubName.trim()) {
+        publisher = pubName.trim();
       }
     }
 
     let place: string | undefined;
     if (Array.isArray(item.publish_places) && item.publish_places[0]) {
-      const firstPlace = item.publish_places[0] as { name?: string } | string;
+      const firstPlace = item.publish_places[0];
       if (typeof firstPlace === 'string' && firstPlace.trim()) {
         place = firstPlace.trim();
-      } else if (
-        firstPlace &&
-        typeof firstPlace === 'object' &&
-        typeof firstPlace.name === 'string' &&
-        firstPlace.name.trim()
-      ) {
-        place = firstPlace.name.trim();
+      } else {
+        const placeName = getStringField(firstPlace, 'name');
+        if (placeName && placeName.trim()) {
+          place = placeName.trim();
+        }
       }
     }
 
@@ -135,13 +135,11 @@ export class OpenLibraryProvider extends BaseMetadataProvider {
       for (const s of item.subjects.slice(0, 8)) {
         if (typeof s === 'string' && s.trim()) {
           rawSubjects.push(s.trim());
-        } else if (
-          s &&
-          typeof s === 'object' &&
-          typeof (s as { name?: string }).name === 'string' &&
-          (s as { name: string }).name.trim()
-        ) {
-          rawSubjects.push((s as { name: string }).name.trim());
+        } else {
+          const subjName = getStringField(s, 'name');
+          if (subjName && subjName.trim()) {
+            rawSubjects.push(subjName.trim());
+          }
         }
       }
     }

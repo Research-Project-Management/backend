@@ -1,7 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { Prisma } from '@prisma/client';
-import { syncItemDenormalizedCountsInClient } from '@/modules/library/core';
+import {
+  getProp,
+  getRecordField,
+  getStringField,
+  isRecord,
+  syncItemDenormalizedCountsInClient,
+  toJsonObject,
+} from '@/modules/library/core';
 
 @Injectable()
 export class AttachmentsRepository {
@@ -13,36 +20,56 @@ export class AttachmentsRepository {
     return tx ?? this.prisma;
   }
 
-  async findUnique<
-    I extends Prisma.AttachmentInclude = Prisma.AttachmentInclude,
-  >(
+  async findUnique(
     id: string,
-    includeOptions?: Prisma.Subset<I, Prisma.AttachmentInclude>,
     tx?: Prisma.TransactionClient,
-  ): Promise<Prisma.AttachmentGetPayload<{ include: I }> | null> {
-    const client = this.getClient(tx);
+  ): Promise<Prisma.AttachmentGetPayload<Record<string, never>> | null>;
+  async findUnique<I extends Prisma.AttachmentInclude>(
+    id: string,
+    includeOptions: I,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.AttachmentGetPayload<{ include: I }> | null>;
+  async findUnique(
+    id: string,
+    includeOrTx?: Prisma.AttachmentInclude | Prisma.TransactionClient,
+    tx?: Prisma.TransactionClient,
+  ): Promise<unknown> {
+    const isTx =
+      includeOrTx !== undefined &&
+      typeof includeOrTx === 'object' &&
+      '$executeRaw' in includeOrTx;
+    const resolvedTx = isTx ? includeOrTx : tx;
+    const includeOptions = isTx ? undefined : includeOrTx;
+    const client = this.getClient(resolvedTx);
+    if (!includeOptions) {
+      return client.attachment.findUnique({ where: { id } });
+    }
     return client.attachment.findUnique({
       where: { id },
       include: includeOptions,
-    }) as unknown as Promise<Prisma.AttachmentGetPayload<{
-      include: I;
-    }> | null>;
+    });
   }
 
-  async findFirst<
-    I extends Prisma.AttachmentInclude = Prisma.AttachmentInclude,
-  >(
+  async findFirst(
     where: Prisma.AttachmentWhereInput,
-    include?: Prisma.Subset<I, Prisma.AttachmentInclude>,
+    include?: undefined,
     tx?: Prisma.TransactionClient,
-  ): Promise<Prisma.AttachmentGetPayload<{ include: I }> | null> {
+  ): Promise<Prisma.AttachmentGetPayload<Record<string, never>> | null>;
+  async findFirst<I extends Prisma.AttachmentInclude>(
+    where: Prisma.AttachmentWhereInput,
+    include: I,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.AttachmentGetPayload<{ include: I }> | null>;
+  async findFirst(
+    where: Prisma.AttachmentWhereInput,
+    include?: Prisma.AttachmentInclude,
+    tx?: Prisma.TransactionClient,
+  ) {
     const client = this.getClient(tx);
     return client.attachment.findFirst({
       where,
       include,
-    }) as unknown as Promise<Prisma.AttachmentGetPayload<{
-      include: I;
-    }> | null>;
+    });
   }
 
   async findManyByItemId(itemId: string, tx?: Prisma.TransactionClient) {
@@ -63,28 +90,42 @@ export class AttachmentsRepository {
     });
   }
 
-  async create<I extends Prisma.AttachmentInclude = Prisma.AttachmentInclude>(
+  async create(
     data: Prisma.AttachmentCreateInput,
-    include?: Prisma.Subset<I, Prisma.AttachmentInclude>,
+    include?: undefined,
     tx?: Prisma.TransactionClient,
-  ): Promise<Prisma.AttachmentGetPayload<{ include: I }>> {
+  ): Promise<Prisma.AttachmentGetPayload<Record<string, never>>>;
+  async create<I extends Prisma.AttachmentInclude>(
+    data: Prisma.AttachmentCreateInput,
+    include: I,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.AttachmentGetPayload<{ include: I }>>;
+  async create(
+    data: Prisma.AttachmentCreateInput,
+    include?: Prisma.AttachmentInclude,
+    tx?: Prisma.TransactionClient,
+  ) {
     const client = this.getClient(tx);
-    const sanitizedData = { ...data } as Record<string, unknown>;
-    if (sanitizedData.itemId && typeof sanitizedData.itemId === 'string') {
-      if (!sanitizedData.item)
-        sanitizedData.item = { connect: { id: sanitizedData.itemId } };
-      delete sanitizedData.itemId;
+    const legacyItemId = getStringField(data, 'itemId');
+    const createPayload: Prisma.AttachmentCreateInput = {
+      ...data,
+      ...(legacyItemId && !data.item
+        ? { item: { connect: { id: legacyItemId } } }
+        : {}),
+    };
+    if ('itemId' in createPayload) {
+      Reflect.deleteProperty(createPayload, 'itemId');
     }
-    const targetItemId = (sanitizedData.item as { connect?: { id?: string } })
-      ?.connect?.id;
+    const itemConnect = getRecordField(createPayload.item, 'connect');
+    const targetItemId = getStringField(itemConnect, 'id');
     const targetFileId =
-      typeof sanitizedData.fileId === 'string'
-        ? sanitizedData.fileId
+      typeof createPayload.fileId === 'string'
+        ? createPayload.fileId
         : undefined;
     const isPrimaryPdf =
-      sanitizedData.attachmentType === 'primary_pdf' ||
-      (!sanitizedData.attachmentType &&
-        sanitizedData.mimeType === 'application/pdf');
+      createPayload.attachmentType === 'primary_pdf' ||
+      (!createPayload.attachmentType &&
+        createPayload.mimeType === 'application/pdf');
 
     if (
       targetItemId &&
@@ -107,50 +148,55 @@ export class AttachmentsRepository {
             data: { attachmentType: 'supplementary' },
           });
         }
-        const updatePayload: Record<string, unknown> = {};
-        for (const strKey of [
-          'filename',
-          'title',
-          'url',
-          'mimeType',
-          'attachmentType',
-          'fileHash',
-        ] as const) {
-          if (
-            typeof sanitizedData[strKey] === 'string' &&
-            sanitizedData[strKey]
-          ) {
-            updatePayload[strKey] = sanitizedData[strKey];
-          }
+        const updatePayload: Prisma.AttachmentUpdateInput = {};
+        if (
+          typeof createPayload.filename === 'string' &&
+          createPayload.filename
+        ) {
+          updatePayload.filename = createPayload.filename;
+        }
+        const rawTitle = getStringField(createPayload, 'title');
+        if (rawTitle) {
+          Reflect.set(updatePayload, 'title', rawTitle);
+        }
+        if (typeof createPayload.url === 'string' && createPayload.url) {
+          updatePayload.url = createPayload.url;
         }
         if (
-          typeof sanitizedData.size === 'number' ||
-          typeof sanitizedData.size === 'bigint'
+          typeof createPayload.mimeType === 'string' &&
+          createPayload.mimeType
         ) {
-          updatePayload.size = sanitizedData.size;
+          updatePayload.mimeType = createPayload.mimeType;
+        }
+        if (createPayload.attachmentType) {
+          updatePayload.attachmentType = createPayload.attachmentType;
         }
         if (
-          sanitizedData.metadata &&
-          typeof sanitizedData.metadata === 'object'
+          typeof createPayload.fileHash === 'string' &&
+          createPayload.fileHash
         ) {
-          const existingMeta =
-            existingSameFile.metadata &&
-            typeof existingSameFile.metadata === 'object' &&
-            !Array.isArray(existingSameFile.metadata)
-              ? (existingSameFile.metadata as Record<string, unknown>)
-              : {};
-          updatePayload.metadata = {
+          updatePayload.fileHash = createPayload.fileHash;
+        }
+        if (
+          typeof createPayload.size === 'number' ||
+          typeof createPayload.size === 'bigint'
+        ) {
+          updatePayload.size = createPayload.size;
+        }
+        if (isRecord(createPayload.metadata)) {
+          const existingMeta = isRecord(existingSameFile.metadata)
+            ? existingSameFile.metadata
+            : {};
+          updatePayload.metadata = toJsonObject({
             ...existingMeta,
-            ...(sanitizedData.metadata as Record<string, unknown>),
-          };
+            ...createPayload.metadata,
+          });
         }
-        const updated = (await client.attachment.update({
+        const updated = await client.attachment.update({
           where: { id: existingSameFile.id },
           data: updatePayload,
           include,
-        })) as Prisma.AttachmentGetPayload<{ include: I }> & {
-          itemId?: string;
-        };
+        });
         await this.syncItemAttachmentCounts(targetItemId, tx);
         return updated;
       }
@@ -166,12 +212,17 @@ export class AttachmentsRepository {
         data: { attachmentType: 'supplementary' },
       });
     }
-    const created = (await client.attachment.create({
-      data: sanitizedData as Prisma.AttachmentCreateInput,
+    const created = await client.attachment.create({
+      data: createPayload,
       include,
-    })) as Prisma.AttachmentGetPayload<{ include: I }> & { itemId?: string };
-    if (created?.itemId)
-      await this.syncItemAttachmentCounts(created.itemId, tx);
+    });
+    const createdItemId =
+      typeof created?.itemId === 'string'
+        ? created.itemId
+        : getStringField(getProp(created, 'item'), 'id');
+    if (createdItemId) {
+      await this.syncItemAttachmentCounts(createdItemId, tx);
+    }
     return created;
   }
 
@@ -198,8 +249,7 @@ export class AttachmentsRepository {
     if (itemId && (!existing || !existing.deletedAt)) {
       if (
         (existing?.attachmentType === 'primary_pdf' ||
-          (deleted as { attachmentType?: string } | undefined)
-            ?.attachmentType === 'primary_pdf') &&
+          deleted?.attachmentType === 'primary_pdf') &&
         client.attachment?.findFirst &&
         client.attachment?.update
       ) {

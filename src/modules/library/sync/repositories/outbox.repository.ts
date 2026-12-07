@@ -1,7 +1,13 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { OutboxStatus, OutboxEvent, Prisma } from '@prisma/client';
-import { uuidv7 } from '@/modules/library/core';
+import {
+  uuidv7,
+  getCountAll,
+  getErrorMessage,
+  getStringField,
+  toJsonValue,
+} from '@/modules/library/core';
 import type { ChangeLogRepository } from './changelog.repository';
 import {
   evaluateOutboxFailureDecision,
@@ -91,7 +97,7 @@ export class OutboxRepository {
           actorId: this.resolveActorId(validUserId, ev.actorId),
           aggregateId: ev.aggregateId,
           eventType: ev.eventType,
-          payload: (ev.payload as Prisma.InputJsonValue) ?? {},
+          payload: toJsonValue(ev.payload) ?? {},
           dedupeKey: ev.dedupeKey ?? null,
           status: OutboxStatus.PENDING,
           retryCount: 0,
@@ -425,38 +431,42 @@ export class OutboxRepository {
     }
 
     return rows.map((r) => {
-      const legacyRow = r as { userId?: string; projectId?: string | null };
+      const legacyUserId = getStringField(r, 'userId');
+      const legacyProjectId = getStringField(r, 'projectId');
+      const hasLegacyProjectId = 'projectId' in r;
       const effectiveSpaceId =
-        r.spaceId || legacyRow.projectId || legacyRow.userId || '';
-      const effectiveUserId = legacyRow.userId || r.actorId || effectiveSpaceId;
-      const effectiveProjectId =
-        legacyRow.projectId !== undefined
-          ? legacyRow.projectId
-          : effectiveSpaceId && effectiveSpaceId !== effectiveUserId
-            ? effectiveSpaceId
-            : null;
+        r.spaceId || legacyProjectId || legacyUserId || '';
+      const effectiveUserId = legacyUserId || r.actorId || effectiveSpaceId;
+      const effectiveProjectId = hasLegacyProjectId
+        ? (legacyProjectId ?? null)
+        : effectiveSpaceId && effectiveSpaceId !== effectiveUserId
+          ? effectiveSpaceId
+          : null;
+      const mappedEvent: ClaimedOutboxEvent['event'] = {
+        id: r.id,
+        spaceId: effectiveSpaceId,
+        actorId: r.actorId ?? null,
+        aggregateId: r.aggregateId,
+        eventType: r.eventType,
+        payload: r.payload,
+        status: r.status,
+        retryCount: r.retryCount,
+        error: r.error,
+        scheduledAt: r.scheduledAt ? new Date(r.scheduledAt) : null,
+        claimedAt: r.claimedAt ? new Date(r.claimedAt) : null,
+        leaseExpiresAt: r.leaseExpiresAt ? new Date(r.leaseExpiresAt) : null,
+        claimedBy: r.claimedBy,
+        dedupeKey: r.dedupeKey,
+        createdAt: new Date(r.createdAt),
+        updatedAt: new Date(r.updatedAt),
+        processedAt: r.processedAt ? new Date(r.processedAt) : null,
+      };
+      Object.assign(mappedEvent, {
+        userId: effectiveUserId,
+        projectId: effectiveProjectId,
+      });
       return {
-        event: {
-          id: r.id,
-          spaceId: effectiveSpaceId,
-          actorId: r.actorId ?? null,
-          userId: effectiveUserId,
-          projectId: effectiveProjectId,
-          aggregateId: r.aggregateId,
-          eventType: r.eventType,
-          payload: r.payload,
-          status: r.status,
-          retryCount: r.retryCount,
-          error: r.error,
-          scheduledAt: r.scheduledAt ? new Date(r.scheduledAt) : null,
-          claimedAt: r.claimedAt ? new Date(r.claimedAt) : null,
-          leaseExpiresAt: r.leaseExpiresAt ? new Date(r.leaseExpiresAt) : null,
-          claimedBy: r.claimedBy,
-          dedupeKey: r.dedupeKey,
-          createdAt: new Date(r.createdAt),
-          updatedAt: new Date(r.updatedAt),
-          processedAt: r.processedAt ? new Date(r.processedAt) : null,
-        } as OutboxEvent,
+        event: mappedEvent,
         isLeaseRecovery:
           r.previousStatus === OutboxStatus.PROCESSING &&
           r.previousLeaseExpiresAt !== null &&
@@ -529,7 +539,7 @@ export class OutboxRepository {
     return {
       groupedPending: grouped.map((g) => ({
         eventType: g.eventType,
-        count: g._count._all,
+        count: getCountAll(g),
       })),
       oldestPendingCreatedAt: oldest?.createdAt ?? null,
       processingCount: processing,
@@ -829,7 +839,7 @@ export async function handleOutboxDispatchFailure(params: {
   metricsService?: OutboxMetricsRecorder;
 }): Promise<'deadLettered' | 'retried'> {
   const { event, err, maxRetries } = params;
-  const errMsg = err instanceof Error ? err.message : String(err);
+  const errMsg = getErrorMessage(err, 'Unknown error');
   return transitionRetryOrDeadLetter({
     ...params,
     counterName: 'outbox_retry_total',
@@ -887,7 +897,7 @@ export async function executeOutboxGarbageCollection(params: {
     }
   } catch (err: unknown) {
     logger.warn(
-      `Outbox database GC sweep encountered error: ${err instanceof Error ? err.message : String(err)}`,
+      `Outbox database GC sweep encountered error: ${getErrorMessage(err, 'Unknown error')}`,
     );
   }
   return { purgedPublished, purgedFailed, purgedChanges, purgedTombstones };

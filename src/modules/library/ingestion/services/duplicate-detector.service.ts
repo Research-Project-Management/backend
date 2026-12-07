@@ -57,6 +57,13 @@ import {
   getEffectiveItemField,
 } from '@/modules/library/ingestion/domain/duplicate-clustering.domain';
 import { invalidateIngestionItemCache } from '@/modules/library/ingestion/repositories/duplicate-merge.repository';
+import { toInputJsonValue } from '@/modules/library/ingestion/repositories/retraction.repository';
+import {
+  asRecord,
+  getErrorMessage,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 export { asMetaObject, getEffectiveItemField };
 export type { EffectiveFieldLookupOptions };
@@ -300,11 +307,11 @@ export class DuplicateDetectorService {
   private scoreMasterCandidate(item: DuplicateCandidateItem): number {
     const type = this.resolveItemType(item);
     const meta = asMetaObject(item.metadata);
-    const itemRec = item as unknown as Record<string, unknown>;
+    const itemRec: Record<string, unknown> = { ...item };
     const isRetracted =
       meta.isRetracted === true || itemRec.isRetracted === true;
-    const abstractText = String(
-      getEffectiveItemField(item, 'abstract', meta) || '',
+    const abstractText = toSafeString(
+      getEffectiveItemField(item, 'abstract', meta),
     ).trim();
     const contributors = extractContributorAuthors(item);
     const attachmentCount =
@@ -396,8 +403,11 @@ export class DuplicateDetectorService {
     }
 
     for (const item of items) {
+      const rawProjId = Reflect.get(item, 'projectId');
       const itemScope = this.normalizeScopeProjectId(
-        (item as { projectId?: string | null }).projectId,
+        typeof rawProjId === 'string' || rawProjId === null
+          ? rawProjId
+          : undefined,
       );
       if (itemScope !== effectiveProjectId) {
         throw new BadRequestException(
@@ -419,7 +429,9 @@ export class DuplicateDetectorService {
               const existingDismissed = Array.isArray(
                 meta.dismissedDuplicateIds,
               )
-                ? (meta.dismissedDuplicateIds as string[])
+                ? meta.dismissedDuplicateIds.filter(
+                    (id): id is string => typeof id === 'string',
+                  )
                 : [];
               const peerIds = uniqueIds.filter((id) => id !== item.id);
               meta.dismissedDuplicateIds = Array.from(
@@ -429,7 +441,7 @@ export class DuplicateDetectorService {
               const updated = await tx.libraryItem.update({
                 where: { id: item.id },
                 data: {
-                  metadata: meta as Prisma.InputJsonValue,
+                  metadata: toInputJsonValue(meta),
                   version: { increment: 1 },
                 },
                 include: {
@@ -453,12 +465,16 @@ export class DuplicateDetectorService {
 
           if (helpers && updatedResults.length > 0) {
             const changeEntries = updatedResults.map(({ item, updated }) => {
-              const itemRecord = item as unknown as Record<string, unknown>;
-              const updatedRecord = (updated ?? {}) as Record<string, unknown>;
-              const domainMapped = ItemsMapper.toDomain(
+              const itemRecord: Record<string, unknown> = { ...item };
+              const updatedRecord: Record<string, unknown> = updated
+                ? { ...updated }
+                : {};
+              const mapped = ItemsMapper.toDomain(
                 { ...itemRecord, ...updatedRecord },
                 String(userId),
-              ) as unknown as Record<string, unknown>;
+              );
+              const domainMapped: Record<string, unknown> = asRecord(mapped);
+              const rawMeta = updatedRecord.metadata ?? domainMapped.metadata;
               return {
                 entityType: 'Item' as const,
                 entityId: item.id,
@@ -468,8 +484,7 @@ export class DuplicateDetectorService {
                   {
                     ...itemRecord,
                     ...domainMapped,
-                    metadata: (updatedRecord.metadata ??
-                      domainMapped.metadata) as Record<string, unknown>,
+                    metadata: isRecord(rawMeta) ? rawMeta : {},
                   },
                   effectiveProjectId,
                 ),
@@ -560,7 +575,7 @@ export class DuplicateDetectorService {
             })
             .catch((err: unknown) => {
               this.logger.warn(
-                `Could not load ingestion duplicate suspects: ${(err as Error).message}`,
+                `Could not load ingestion duplicate suspects: ${getErrorMessage(err)}`,
               );
               return [];
             })
@@ -642,9 +657,9 @@ export class DuplicateDetectorService {
             }
           }
         }
-      } catch (err) {
+      } catch (err: unknown) {
         this.logger.warn(
-          `Batch hydration of duplicate cluster items skipped: ${(err as Error).message}`,
+          `Batch hydration of duplicate cluster items skipped: ${getErrorMessage(err)}`,
         );
       }
     }
@@ -653,13 +668,20 @@ export class DuplicateDetectorService {
       const mappedItems = rc.rawGroup.map((m) =>
         mapCandidateToClusterItem(
           m,
-          (it) =>
-            this.resolveItemType(
-              it as {
-                itemType?: string | null;
-                metadata?: Record<string, unknown> | null;
-              },
-            ),
+          (it) => {
+            if (!isRecord(it)) return 'journalArticle';
+            return this.resolveItemType({
+              itemType:
+                typeof it.itemType === 'string' || it.itemType === null
+                  ? it.itemType
+                  : undefined,
+              metadata: isRecord(it.metadata)
+                ? it.metadata
+                : it.metadata === null
+                  ? null
+                  : undefined,
+            });
+          },
           hydratedRawById.get(m.id),
         ),
       );

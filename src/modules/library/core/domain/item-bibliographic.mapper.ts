@@ -19,18 +19,26 @@ import {
   type ItemIdentifierLike,
   type MutableItemPayload,
 } from '../types/bibliographic.types';
+import {
+  getArrayField,
+  getNumberField,
+  getStringField,
+  isRecord,
+  parseJsonUnknown,
+  toSafeString,
+} from './type-guards.domain';
 
 export type { AttachmentLike, ItemIdentifierLike, MutableItemPayload };
 
 export function parseJsonObject(val: unknown): Record<string, unknown> | null {
-  if (val && typeof val === 'object' && !Array.isArray(val)) {
-    return val as Record<string, unknown>;
+  if (isRecord(val)) {
+    return val;
   }
   if (typeof val === 'string' && val.trim().startsWith('{')) {
     try {
-      const parsed: unknown = JSON.parse(val.trim());
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
+      const parsed = parseJsonUnknown(val.trim());
+      if (isRecord(parsed)) {
+        return parsed;
       }
     } catch {
       return null;
@@ -58,7 +66,7 @@ export function mapCreatorsPartial(it: MutableItemPayload): void {
         [c.firstName, c.lastName].filter(Boolean).join(' ') ||
         c.name ||
         '';
-      const rawFieldMode = (c as { fieldMode?: number }).fieldMode;
+      const rawFieldMode = getNumberField(c, 'fieldMode');
       const inferredFieldMode =
         rawFieldMode === 1
           ? 1
@@ -68,7 +76,7 @@ export function mapCreatorsPartial(it: MutableItemPayload): void {
               ? 1
               : 0;
       return {
-        id: (c as { id?: string }).id,
+        id: getStringField(c, 'id'),
         orderIndex: c.orderIndex ?? idx,
         creatorType: resolveCanonicalCreatorRole(c.creatorType, {
           itemType: it.itemType,
@@ -76,18 +84,20 @@ export function mapCreatorsPartial(it: MutableItemPayload): void {
         fieldMode: inferredFieldMode,
         firstName: c.firstName || undefined,
         lastName: c.lastName || undefined,
-        shortName: (c as { shortName?: string }).shortName || undefined,
+        shortName: getStringField(c, 'shortName') || undefined,
         fullName: full,
         name: full,
       };
     });
   } else if (Array.isArray(it.authors) && it.authors.length > 0) {
-    it.creators = (it.authors as string[]).map((name: string, idx: number) => ({
-      orderIndex: idx,
-      creatorType: 'author',
-      fullName: name,
-      name,
-    }));
+    it.creators = it.authors
+      .filter((name): name is string => typeof name === 'string')
+      .map((name, idx) => ({
+        orderIndex: idx,
+        creatorType: 'author',
+        fullName: name,
+        name,
+      }));
   } else {
     it.creators = [];
   }
@@ -107,9 +117,9 @@ export function mapCreatorsPartial(it: MutableItemPayload): void {
       )
       .filter(Boolean);
   } else if (Array.isArray(it.authors) && it.authors.length > 0) {
-    it.authors = (it.authors as string[]).flatMap((a: string) =>
-      splitAuthorString(a),
-    );
+    it.authors = it.authors
+      .filter((a): a is string => typeof a === 'string')
+      .flatMap((a) => splitAuthorString(a));
   } else {
     it.authors = [];
   }
@@ -129,7 +139,8 @@ export function harmonizeDomainMetadataAndIdentifiersPartial(
     val: unknown,
     fallback: unknown,
   ): number | null => {
-    const candidate = val === undefined || val === null || val === '' ? fallback : val;
+    const candidate =
+      val === undefined || val === null || val === '' ? fallback : val;
     if (candidate === undefined || candidate === null || candidate === '') {
       return null;
     }
@@ -147,12 +158,12 @@ export function harmonizeDomainMetadataAndIdentifiersPartial(
   );
   if (!it.openAccessPdfUrl) {
     it.openAccessPdfUrl =
-      (extraFields.openAccessPdfUrl as string | null | undefined) ?? null;
+      getStringField(extraFields, 'openAccessPdfUrl') ?? null;
   }
   if (!it.arxivId) {
     it.arxivId =
-      (extraFields.arxivId as string | null | undefined) ??
-      (extraFields.archiveId as string | null | undefined) ??
+      getStringField(extraFields, 'arxivId') ??
+      getStringField(extraFields, 'archiveId') ??
       null;
   }
 
@@ -248,7 +259,7 @@ export function harmonizeDomainMetadataAndIdentifiersPartial(
     const existingExtra = typeof it.extra === 'string' ? it.extra.trim() : '';
     const catStr = resolveCanonicalArxivCategory(
       canonicalCleanId,
-      Array.isArray(it.tags) ? (it.tags as string[]) : undefined,
+      Array.isArray(it.tags) ? it.tags : undefined,
       extraFields,
       it,
     );
@@ -256,7 +267,7 @@ export function harmonizeDomainMetadataAndIdentifiersPartial(
     const isPreprintOrArxivPrimary =
       it.itemType === 'preprint' ||
       !it.doi ||
-      /^10\.48550\/arxiv\./i.test(String(it.doi));
+      /^10\.48550\/arxiv\./i.test(it.doi);
     if (
       isPreprintOrArxivPrimary &&
       !existingExtra.toLowerCase().includes('arxiv:')
@@ -298,8 +309,14 @@ export function harmonizeDomainMetadataAndIdentifiersPartial(
           (baseField === 'medium' ? it.medium : undefined) ||
           currentSubtype ||
           '';
-        if (baseField === 'type' && it[mappedField] && !currentSubtype) {
-          it.type = it[mappedField] as string;
+        const mappedVal = it[mappedField];
+        if (
+          baseField === 'type' &&
+          typeof mappedVal === 'string' &&
+          mappedVal &&
+          !currentSubtype
+        ) {
+          it.type = mappedVal;
         }
         continue;
       }
@@ -606,59 +623,54 @@ export function mapFlattenedStateHelper<T extends Record<string, unknown>>(
   | (T & { readStatus: string; rating: number; lastReadAt: string | null })
   | null {
   if (!item) return null;
-  interface StateRecordLike {
-    userId?: string;
-    readStatus?: string;
-    rating?: number;
-    lastReadAt?: Date | string | null;
-    [key: string]: unknown;
-  }
-  const normalized = toDomainFn(item) as Record<string, unknown>;
-  const statesArr =
-    Array.isArray(normalized.states) && normalized.states.length > 0
-      ? (normalized.states as StateRecordLike[])
-      : null;
+  const normalizedItem = toDomainFn(item);
+  const normalized: Record<string, unknown> = normalizedItem;
+  const rawStates = getArrayField(normalized, 'states');
   const userState =
-    statesArr && userId
-      ? statesArr.find((s) => s.userId === userId)
+    rawStates && userId
+      ? rawStates.find(
+          (s): s is Record<string, unknown> =>
+            isRecord(s) && getStringField(s, 'userId') === userId,
+        )
       : undefined;
-  const { states: _states, ...rest } = normalized;
-  return {
-    ...rest,
+  const cloned = { ...normalizedItem };
+  const clonedRec: Record<string, unknown> = cloned;
+  delete clonedRec.states;
+
+  const formatStateTimestamp = (val: unknown): string | null => {
+    if (!val) return null;
+    if (val instanceof Date) return val.toISOString();
+    if (typeof val === 'string') return val;
+    return toSafeString(val) || null;
+  };
+
+  const currentPage = getNumberField(userState, 'currentPage') ?? null;
+  const rawScroll = userState ? userState.scrollPosition : undefined;
+  const scrollPosition: Record<string, unknown> | number | null =
+    typeof rawScroll === 'number' || isRecord(rawScroll) ? rawScroll : null;
+
+  return Object.assign(cloned, {
     isStarred:
       userState?.isStarred !== undefined
         ? Boolean(userState.isStarred)
         : Boolean(normalized.isStarred),
-    readStatus: userState?.readStatus ?? 'unread',
-    rating: userState?.rating ?? 0,
-    currentPage: (userState?.currentPage as number | null | undefined) ?? null,
-    lastReadPage: (userState?.currentPage as number | null | undefined) ?? null,
-    scrollPosition:
-      (userState?.scrollPosition as
-        Record<string, unknown> | number | null | undefined) ?? null,
-    lastOpenedAt: userState?.lastOpenedAt
-      ? userState.lastOpenedAt instanceof Date
-        ? userState.lastOpenedAt.toISOString()
-        : String(userState.lastOpenedAt)
-      : null,
-    lastReadAt: userState?.lastReadAt
-      ? userState.lastReadAt instanceof Date
-        ? userState.lastReadAt.toISOString()
-        : String(userState.lastReadAt)
-      : null,
-  } as unknown as T & {
-    readStatus: string;
-    rating: number;
-    lastReadAt: string | null;
-  };
+    readStatus: getStringField(userState, 'readStatus') ?? 'unread',
+    rating: getNumberField(userState, 'rating') ?? 0,
+    currentPage,
+    lastReadPage: currentPage,
+    scrollPosition,
+    lastOpenedAt: formatStateTimestamp(userState?.lastOpenedAt),
+    lastReadAt: formatStateTimestamp(userState?.lastReadAt),
+  });
 }
 
 export function stripPersonalOverlayForSharedScope<T>(
   item: T,
   projectId?: string | null,
 ): T {
-  if (!projectId || !item || typeof item !== 'object') return item;
-  const clone = { ...(item as unknown as Record<string, unknown>) };
+  if (!projectId || !isRecord(item)) return item;
+  const clone = { ...item };
+  const cloneRec: Record<string, unknown> = clone;
   for (const k of [
     'isStarred',
     'starred',
@@ -674,7 +686,7 @@ export function stripPersonalOverlayForSharedScope<T>(
     'states',
     'publications',
   ]) {
-    delete clone[k];
+    delete cloneRec[k];
   }
-  return clone as unknown as T;
+  return clone;
 }

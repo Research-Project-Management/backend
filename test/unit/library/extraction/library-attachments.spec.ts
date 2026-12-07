@@ -193,7 +193,7 @@ describe('Library Attachments, Storage Offload, Extraction Handler & Metadata Sy
       mockRepo.findFirst.mockResolvedValueOnce({
         id: 'att-url-only',
         fileId: null,
-        url: '/api/v1/library/files/storage-file-456/content',
+        url: '/api/v1/spaces/user/library/files/storage-file-456/content',
         item: { id: 'item-1', spaceId: 'user-1', createdById: 'user-1' },
       });
       await service.deleteAttachment('user-1', 'att-url-only');
@@ -475,7 +475,9 @@ describe('Library Attachments, Storage Offload, Extraction Handler & Metadata Sy
           .fn()
           .mockResolvedValueOnce([])
           .mockImplementationOnce(
-            (args: { where?: { OR?: Array<{ name?: { equals?: string } }> } }) =>
+            (args: {
+              where?: { OR?: Array<{ name?: { equals?: string } }> };
+            }) =>
               Promise.resolve(
                 (args.where?.OR || []).map((c) => ({
                   id: `tag-${c.name?.equals}`,

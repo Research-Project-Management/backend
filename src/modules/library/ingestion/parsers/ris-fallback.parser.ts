@@ -528,18 +528,20 @@ const RIS_TAG_HANDLERS: Record<string, RisTagHandler> = {
   N2: handleRisAbstractTag,
 };
 
-export class RisFallbackParser {
+export const RisFallbackParser = {
   /**
    * Resilient line-by-line parser for non-standard RIS dialect variations
    */
-  static parse(content: string): RisItem[] {
-    return this.parseRawRecords(content).map((rec) => this.finalizeRecord(rec));
-  }
+  parse(content: string): RisItem[] {
+    return RisFallbackParser.parseRawRecords(content).map((rec) =>
+      RisFallbackParser.finalizeRecord(rec),
+    );
+  },
 
   /**
    * Parses raw RIS content into intermediate FallbackRisRecord objects.
    */
-  static parseRawRecords(content: string): FallbackRisRecord[] {
+  parseRawRecords(content: string): FallbackRisRecord[] {
     const normalizedContent =
       !/^TY\s*-/m.test(content) && /^%[A-Z0-9@]\s+/m.test(content)
         ? convertReferToRis(content)
@@ -622,9 +624,9 @@ export class RisFallbackParser {
     }
 
     return records;
-  }
+  },
 
-  static finalizeRecord(record: FallbackRisRecord): RisItem {
+  finalizeRecord(record: FallbackRisRecord): RisItem {
     const creators: CreatorInput[] = [];
     const cleanRawAuthors: string[] = [];
     for (let i = 0; i < record.rawAuthors.length; i++) {
@@ -741,5 +743,5 @@ export class RisFallbackParser {
       keywords: tags,
       notes: consolidatedNotes.length > 0 ? consolidatedNotes : undefined,
     };
-  }
-}
+  },
+};

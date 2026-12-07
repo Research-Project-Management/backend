@@ -28,6 +28,15 @@ import {
 } from './identifier.domain';
 import { ItemMetadata } from '../types/bibliographic.types';
 import {
+  asRecord,
+  getBooleanField,
+  getRecordField,
+  getStringField,
+  isRecord,
+  toSafeString,
+  toStringArray,
+} from './type-guards.domain';
+import {
   OriginTier,
   TIER_BASE_WEIGHT,
   AUTHORITY_SOURCE_WEIGHTS,
@@ -128,29 +137,30 @@ export function upgradePreprintToPublished(
   const upgradedFields: string[] = [];
   const extractArxiv = (rec?: Record<string, unknown>): string => {
     if (!rec) return '';
+    const archiveIdStr = toSafeString(rec.archiveId);
     const raw =
-      rec.arxivId ||
-      (/^arxiv:/i.test(String(rec.archiveId || '')) ? rec.archiveId : '') ||
+      toSafeString(rec.arxivId) ||
+      (/^arxiv:/i.test(archiveIdStr) ? archiveIdStr : '') ||
       (typeof rec.doi === 'string' && /^10\.48550\/arxiv\./i.test(rec.doi)
         ? rec.doi.replace(/^10\.48550\/arxiv\./i, '')
         : '');
-    return normalizeArxivId(String(raw || ''), { stripVersion: true }) || '';
+    return normalizeArxivId(raw, { stripVersion: true }) || '';
   };
   const preservedArxivId =
     extractArxiv(existingRecord) || extractArxiv(incomingRecord);
-  const existingVenue = String(
-    existingRecord.publicationTitle ||
-      existingRecord.journal ||
-      existingRecord.proceedingsTitle ||
-      existingRecord.venue ||
-      existingRecord.repository ||
-      '',
+  const existingVenue = (
+    toSafeString(existingRecord.publicationTitle) ||
+    toSafeString(existingRecord.journal) ||
+    toSafeString(existingRecord.proceedingsTitle) ||
+    toSafeString(existingRecord.venue) ||
+    toSafeString(existingRecord.repository)
   ).trim();
   const existingDoi =
     typeof existingRecord.doi === 'string' ? existingRecord.doi.trim() : '';
-  const existingType = String(
-    existingRecord.itemType || existingRecord.type || 'journalArticle',
-  );
+  const existingType =
+    toSafeString(existingRecord.itemType) ||
+    toSafeString(existingRecord.type) ||
+    'journalArticle';
   const existingIsPreprint =
     existingType === 'preprint' ||
     isPreprintVenue(existingVenue) ||
@@ -158,12 +168,11 @@ export function upgradePreprintToPublished(
     Boolean(preservedArxivId && (!existingDoi || isPreprintDoi(existingDoi)));
 
   if (incomingRecord) {
-    const incomingVenue = String(
-      incomingRecord.publicationTitle ||
-        incomingRecord.journal ||
-        incomingRecord.proceedingsTitle ||
-        incomingRecord.venue ||
-        '',
+    const incomingVenue = (
+      toSafeString(incomingRecord.publicationTitle) ||
+      toSafeString(incomingRecord.journal) ||
+      toSafeString(incomingRecord.proceedingsTitle) ||
+      toSafeString(incomingRecord.venue)
     ).trim();
     const incomingDoi =
       typeof incomingRecord.doi === 'string' ? incomingRecord.doi.trim() : '';
@@ -199,20 +208,18 @@ export function upgradePreprintToPublished(
 
   const resolvedDoi = typeof merged.doi === 'string' ? merged.doi.trim() : '';
   const isPublishedDoi = Boolean(resolvedDoi && !isPreprintDoi(resolvedDoi));
-  const resolvedVenue = String(
-    merged.proceedingsTitle ||
-      merged.publicationTitle ||
-      merged.journal ||
-      merged.venue ||
-      '',
+  const resolvedVenue = (
+    toSafeString(merged.proceedingsTitle) ||
+    toSafeString(merged.publicationTitle) ||
+    toSafeString(merged.journal) ||
+    toSafeString(merged.venue)
   ).trim();
   const hasPublishedVenue = Boolean(
     resolvedVenue && !isPreprintVenue(resolvedVenue),
   );
   let upgraded = upgradedFields.length > 0;
-  let targetItemType = String(
-    merged.itemType || existingType || 'journalArticle',
-  );
+  let targetItemType =
+    toSafeString(merged.itemType) || existingType || 'journalArticle';
 
   if (existingIsPreprint && (isPublishedDoi || hasPublishedVenue)) {
     const hasConferenceSignal = Boolean(
@@ -479,10 +486,7 @@ function mergeReconciledNotesArrays(
   for (const arr of arrays) {
     if (!Array.isArray(arr)) continue;
     for (const item of arr) {
-      const noteObj =
-        item && typeof item === 'object'
-          ? (item as Record<string, unknown>)
-          : null;
+      const noteObj = isRecord(item) ? item : null;
       const rawNoteContent =
         noteObj?.content ?? noteObj?.contentMd ?? noteObj?.note;
       const text =
@@ -498,6 +502,10 @@ function mergeReconciledNotesArrays(
           : JSON.stringify(item);
       if (dedupeKey && !seen.has(dedupeKey)) {
         seen.add(dedupeKey);
+        const noteTags =
+          noteObj && Array.isArray(noteObj.tags)
+            ? toStringArray(noteObj.tags)
+            : [];
         merged.push(
           normalizeToObject
             ? typeof item === 'string'
@@ -511,9 +519,7 @@ function mergeReconciledNotesArrays(
                   noteObj.source.trim()
                     ? { source: noteObj.source.trim() }
                     : {}),
-                  ...(Array.isArray(noteObj?.tags) && noteObj.tags.length > 0
-                    ? { tags: noteObj.tags as string[] }
-                    : {}),
+                  ...(noteTags.length > 0 ? { tags: noteTags } : {}),
                 }
             : item,
         );
@@ -557,16 +563,10 @@ export function finalizeReconciledBibliographicMetadata(
       ) {
         const matchingCandDate = _candidates
           ?.map((c) => {
-            const candVal = ((c.metadata ?? c) as Record<string, unknown>)?.[
-              dateKey
-            ];
+            const candRec: Record<string, unknown> = c.metadata ?? asRecord(c);
+            const candVal = candRec[dateKey];
             if (typeof candVal === 'string') return candVal;
-            return candVal &&
-              typeof candVal === 'object' &&
-              typeof (candVal as { normalizedValue?: unknown })
-                .normalizedValue === 'string'
-              ? (candVal as { normalizedValue: string }).normalizedValue
-              : undefined;
+            return getStringField(candVal, 'normalizedValue');
           })
           .find(
             (d) =>
@@ -578,18 +578,15 @@ export function finalizeReconciledBibliographicMetadata(
     }
   }
   resolveBidirectionalBaseFields(resolved, itemType, undefined, false);
+  const resolvedArchiveId = toSafeString(resolved.archiveId);
   const rawArxivCandidate =
     normalizeArxivId(
-      String(
-        resolved.arxivId ||
-          (/^arxiv:/i.test(String(resolved.archiveId || ''))
-            ? resolved.archiveId
-            : '') ||
-          (typeof resolved.doi === 'string' &&
-          /^10\.48550\/arxiv\./i.test(resolved.doi)
-            ? resolved.doi.replace(/^10\.48550\/arxiv\./i, '')
-            : ''),
-      ),
+      toSafeString(resolved.arxivId) ||
+        (/^arxiv:/i.test(resolvedArchiveId) ? resolvedArchiveId : '') ||
+        (typeof resolved.doi === 'string' &&
+        /^10\.48550\/arxiv\./i.test(resolved.doi)
+          ? resolved.doi.replace(/^10\.48550\/arxiv\./i, '')
+          : ''),
       { stripVersion: true },
     ) || '';
   const isValidArxivId =
@@ -600,11 +597,10 @@ export function finalizeReconciledBibliographicMetadata(
     resolved.doi.trim() &&
     !isPreprintDoi(resolved.doi.trim()),
   );
-  const rawVenue = String(
-    resolved.publicationTitle ||
-      resolved.journal ||
-      resolved.proceedingsTitle ||
-      '',
+  const rawVenue = (
+    toSafeString(resolved.publicationTitle) ||
+    toSafeString(resolved.journal) ||
+    toSafeString(resolved.proceedingsTitle)
   ).trim();
   if (
     itemType === 'preprint' &&
@@ -643,8 +639,8 @@ export function finalizeReconciledBibliographicMetadata(
   const deleteForeignKeys = (keys: readonly string[]) => {
     for (const k of keys) {
       delete resolved[k];
-      if (resolved.extraFields && typeof resolved.extraFields === 'object') {
-        delete (resolved.extraFields as Record<string, unknown>)[k];
+      if (isRecord(resolved.extraFields)) {
+        delete resolved.extraFields[k];
       }
     }
   };
@@ -719,10 +715,9 @@ export function finalizeReconciledBibliographicMetadata(
     ]);
   } else if (itemType === 'preprint') {
     if (rawVenue && !isPreprintVenue(rawVenue)) {
-      const extraObj =
-        resolved.extraFields && typeof resolved.extraFields === 'object'
-          ? (resolved.extraFields as Record<string, unknown>)
-          : {};
+      const extraObj = isRecord(resolved.extraFields)
+        ? resolved.extraFields
+        : {};
       if (!extraObj.journalRef)
         resolved.extraFields = { ...extraObj, journalRef: rawVenue };
     }
@@ -757,21 +752,18 @@ export function finalizeReconciledBibliographicMetadata(
     ]);
   }
   if (Array.isArray(resolved.creators) && resolved.creators.length > 0) {
-    const creatorsList = resolved.creators as Array<{
-      creatorType?: string;
-      fullName?: string;
-      name?: string;
-      firstName?: string;
-      lastName?: string;
-      orderIndex?: number;
-    }>;
-    const authorsList = resolved.authors as unknown[] | undefined;
-    const authorCreators = creatorsList.filter(
-      (c) => c.creatorType === 'author' || !c.creatorType,
-    );
-    const nonAuthorCreators = creatorsList.filter((c) =>
-      Boolean(c.creatorType && c.creatorType !== 'author'),
-    );
+    const creatorsList = resolved.creators.filter(isRecord);
+    const authorsList = Array.isArray(resolved.authors)
+      ? resolved.authors
+      : undefined;
+    const authorCreators = creatorsList.filter((c) => {
+      const ct = getStringField(c, 'creatorType');
+      return ct === 'author' || !ct;
+    });
+    const nonAuthorCreators = creatorsList.filter((c) => {
+      const ct = getStringField(c, 'creatorType');
+      return Boolean(ct && ct !== 'author');
+    });
     const effectiveList =
       authorCreators.length > 0 ? authorCreators : creatorsList;
     if (
@@ -784,18 +776,18 @@ export function finalizeReconciledBibliographicMetadata(
       resolved.authors = effectiveList
         .map(
           (c) =>
-            c.fullName ||
-            c.name ||
-            `${c.firstName || ''} ${c.lastName || ''}`.trim(),
+            getStringField(c, 'fullName') ||
+            getStringField(c, 'name') ||
+            `${getStringField(c, 'firstName') || ''} ${getStringField(c, 'lastName') || ''}`.trim(),
         )
         .filter(Boolean);
     } else if (
-      Array.isArray(authorsList) &&
+      authorsList &&
       (authorsList.length > effectiveList.length ||
         countFullGivenNames(authorsList) > countFullGivenNames(effectiveList))
     ) {
-      const upgradedAuthors = (authorsList as string[])
-        .map((a, idx) => parseCreatorString(String(a), idx, 'author'))
+      const upgradedAuthors = authorsList
+        .map((a, idx) => parseCreatorString(toSafeString(a), idx, 'author'))
         .filter((c): c is NonNullable<typeof c> => c !== null);
       resolved.creators = [
         ...upgradedAuthors,
@@ -810,27 +802,18 @@ export function finalizeReconciledBibliographicMetadata(
     resolved.authors.length > 0 &&
     (!Array.isArray(resolved.creators) || resolved.creators.length === 0)
   ) {
-    resolved.creators = (resolved.authors as string[])
-      .map((a, idx) => parseCreatorString(a, idx, 'author'))
+    resolved.creators = resolved.authors
+      .map((a, idx) => parseCreatorString(toSafeString(a), idx, 'author'))
       .filter((c): c is NonNullable<typeof c> => c !== null);
   }
   const currentCreators = Array.isArray(resolved.creators)
-    ? (resolved.creators as Array<{
-        creatorType?: string;
-        fullName?: string;
-        name?: string;
-        firstName?: string;
-        lastName?: string;
-        orderIndex?: number;
-      }>)
+    ? resolved.creators.filter(isRecord)
     : [];
   const editorCreators = currentCreators.filter(
-    (c) => c.creatorType === 'editor',
+    (c) => getStringField(c, 'creatorType') === 'editor',
   );
   const editorsList = Array.isArray(resolved.editors)
-    ? (resolved.editors as string[])
-        .map((e) => String(e).trim())
-        .filter(Boolean)
+    ? resolved.editors.map((e) => toSafeString(e).trim()).filter(Boolean)
     : [];
   if (editorsList.length > 0 && editorCreators.length === 0) {
     const parsedEditors = editorsList
@@ -843,16 +826,16 @@ export function finalizeReconciledBibliographicMetadata(
     resolved.editors = editorCreators
       .map(
         (c) =>
-          c.fullName ||
-          c.name ||
-          `${c.firstName || ''} ${c.lastName || ''}`.trim(),
+          getStringField(c, 'fullName') ||
+          getStringField(c, 'name') ||
+          `${getStringField(c, 'firstName') || ''} ${getStringField(c, 'lastName') || ''}`.trim(),
       )
       .filter(Boolean);
   }
 }
 
 function normalizeComparableIdentifier(rawValue: unknown): string {
-  const raw = String(rawValue ?? '').trim();
+  const raw = toSafeString(rawValue).trim();
   if (!raw) return '';
   const norm =
     normalizeDoi(raw) ||
@@ -891,10 +874,9 @@ export function evaluateCitationTrap(
   rejectedDoi?: string;
   rejectedIdentifier?: string;
 } {
-  const localExtra =
-    localMeta.extraFields && typeof localMeta.extraFields === 'object'
-      ? (localMeta.extraFields as Record<string, unknown>)
-      : {};
+  const localExtra = isRecord(localMeta.extraFields)
+    ? localMeta.extraFields
+    : {};
   const effectiveFilenameFallback =
     isFilenameFallback ??
     Boolean(localExtra.isFilenameTitle || localMeta.isFilenameTitle);
@@ -959,14 +941,10 @@ export function verifyTitleLookupCorroboration(
   }
   const localSurnames = extractNormalizedAuthorSurnames(localMeta),
     resolvedSurnames = extractNormalizedAuthorSurnames(resolvedMeta);
-  const localExtra =
-    localMeta.extraFields && typeof localMeta.extraFields === 'object'
-      ? (localMeta.extraFields as Record<string, unknown>)
-      : {};
-  const localNested =
-    localMeta.metadata && typeof localMeta.metadata === 'object'
-      ? (localMeta.metadata as Record<string, unknown>)
-      : {};
+  const localExtra = isRecord(localMeta.extraFields)
+    ? localMeta.extraFields
+    : {};
+  const localNested = isRecord(localMeta.metadata) ? localMeta.metadata : {};
   const existingYear = Number(
       localMeta.year || localExtra.year || localNested.year || 0,
     ),
@@ -1011,7 +989,7 @@ interface CoalesceFieldEvidence {
   retrievedAt?: string;
   warnings?: string[];
   isUserOverride?: boolean;
-  readonly __isAlreadyWeighted?: boolean;
+  alreadyWeighted?: boolean;
 }
 interface CoalesceMetadataCandidate {
   candidateId?: string;
@@ -1107,9 +1085,9 @@ function isUserSourceProvider(
   provider?: string,
   isUserOverride?: boolean,
 ): boolean {
-  return Boolean(
-    isUserOverride ||
-    resolveProviderTier(provider) === OriginTier.USER_OVERRIDE,
+  return (
+    isUserOverride === true ||
+    resolveProviderTier(provider) === OriginTier.USER_OVERRIDE
   );
 }
 
@@ -1153,8 +1131,9 @@ export function coalesceMetadataValues(
   const stripAnnotation = (
     ev: CoalesceFieldEvidence,
   ): CoalesceFieldEvidence => {
-    if (!('__isAlreadyWeighted' in ev)) return ev;
-    const { __isAlreadyWeighted: _, ...clean } = ev;
+    if (!('alreadyWeighted' in ev)) return ev;
+    const clean: CoalesceFieldEvidence = { ...ev };
+    delete clean.alreadyWeighted;
     return clean;
   };
   const sorted = [...evidences].sort((a, b) => {
@@ -1163,7 +1142,7 @@ export function coalesceMetadataValues(
       computeProviderPriorityScore(
         a.sourceProvider,
         field,
-        a.__isAlreadyWeighted,
+        a.alreadyWeighted,
         a.isUserOverride,
       );
     const scoreB =
@@ -1171,7 +1150,7 @@ export function coalesceMetadataValues(
       computeProviderPriorityScore(
         b.sourceProvider,
         field,
-        b.__isAlreadyWeighted,
+        b.alreadyWeighted,
         b.isUserOverride,
       );
     if (scoreB !== scoreA) return scoreB - scoreA;
@@ -1196,9 +1175,7 @@ export function coalesceMetadataValues(
             .reduce<Record<string, unknown>>(
               (acc, ev) => ({
                 ...acc,
-                ...(ev.normalizedValue && typeof ev.normalizedValue === 'object'
-                  ? (ev.normalizedValue as Record<string, unknown>)
-                  : {}),
+                ...(isRecord(ev.normalizedValue) ? ev.normalizedValue : {}),
               }),
               {},
             );
@@ -1343,27 +1320,23 @@ export class MetadataCoalescePolicy {
     const fieldMap = new Map<string, CoalesceFieldEvidence[]>();
     for (const candidate of candidates) {
       if (!candidate || typeof candidate !== 'object') continue;
-      const candAny = candidate as unknown as {
-        source?: string;
-        sourceProvider?: string;
-        metadata?: Record<string, unknown>;
-        isUserOverride?: boolean;
-      };
+      const candSource = getStringField(candidate, 'source');
+      const candSourceProvider =
+        candidate.sourceProvider ?? getStringField(candidate, 'sourceProvider');
+      const candMetadata = getRecordField(candidate, 'metadata');
+      const candIsUserOverride = getBooleanField(candidate, 'isUserOverride');
       const isAlreadyWeighted =
         candidate.sourceName === 'EnrichedProvider' ||
-        candAny.source === 'EnrichedProvider' ||
-        candAny.sourceProvider === 'EnrichedProvider';
+        candSource === 'EnrichedProvider' ||
+        candSourceProvider === 'EnrichedProvider';
       let fieldEvidences = candidate.fields;
       if (!fieldEvidences || Object.keys(fieldEvidences).length === 0) {
-        const rawMeta =
-          (candidate.normalizedMetadata as Record<string, unknown>) ??
-          candAny.metadata;
-        if (!rawMeta || typeof rawMeta !== 'object') continue;
+        const rawMeta = isRecord(candidate.normalizedMetadata)
+          ? candidate.normalizedMetadata
+          : candMetadata;
+        if (!rawMeta) continue;
         const defaultProv =
-          candAny.sourceProvider ||
-          candAny.source ||
-          candidate.sourceName ||
-          'Unknown';
+          candSourceProvider || candSource || candidate.sourceName || 'Unknown';
         const defaultConf =
           typeof candidate.confidenceScore === 'number'
             ? candidate.confidenceScore
@@ -1371,7 +1344,7 @@ export class MetadataCoalescePolicy {
         const defaultTime = candidate.retrievedAt || new Date().toISOString();
         const isCandUser = isUserSourceProvider(
           defaultProv,
-          candAny.isUserOverride,
+          candIsUserOverride,
         );
         fieldEvidences = {};
         for (const [k, v] of Object.entries(rawMeta)) {
@@ -1414,11 +1387,10 @@ export class MetadataCoalescePolicy {
             ev.normalizedValue !== null,
         );
       if (!fallbackEvidence) continue;
-      const candType = String(
-        harmonizedMeta.itemType ||
-          candidate.normalizedMetadata?.itemType ||
-          'journalArticle',
-      );
+      const candType =
+        toSafeString(harmonizedMeta.itemType) ||
+        getStringField(candidate.normalizedMetadata, 'itemType') ||
+        'journalArticle';
       resolveFieldAliases(harmonizedMeta);
       resolveBidirectionalBaseFields(
         harmonizedMeta,
@@ -1450,9 +1422,9 @@ export class MetadataCoalescePolicy {
           effectiveBase.sourceProvider !== 'EnrichedProvider' &&
           effectiveBase.sourceProvider !== 'MetadataResolution'
             ? effectiveBase.sourceProvider
-            : (effectiveBase as { source?: string }).source) ||
+            : getStringField(effectiveBase, 'source')) ||
           effectiveBase.sourceProvider ||
-          candAny.sourceProvider ||
+          candSourceProvider ||
           candidate.sourceName ||
           'UNKNOWN';
         const evidenceToPush: CoalesceFieldEvidence =
@@ -1466,7 +1438,7 @@ export class MetadataCoalescePolicy {
                 path: key,
                 normalizedValue: normVal,
                 sourceProvider: resolvedProvider,
-                ...(isAlreadyWeighted ? { __isAlreadyWeighted: true } : {}),
+                ...(isAlreadyWeighted ? { alreadyWeighted: true } : {}),
               };
         const existing = fieldMap.get(key) || [];
         existing.push(evidenceToPush);
@@ -1484,9 +1456,9 @@ export class MetadataCoalescePolicy {
           proposedItem.keywords !== undefined ||
           proposedItem.labels !== undefined)
       ) {
-        const cachedTags = (proposedItem.tags ??
-          proposedItem.keywords ??
-          proposedItem.labels) as string[];
+        const cachedTags = toStringArray(
+          proposedItem.tags ?? proposedItem.keywords ?? proposedItem.labels,
+        );
         const cachedEv =
           selectedFields.tags ??
           selectedFields.keywords ??
@@ -1518,11 +1490,13 @@ export class MetadataCoalescePolicy {
       proposedItem,
       candidates.map((c) => ({
         sourceProvider:
-          (c as { sourceProvider?: string }).sourceProvider || c.sourceName,
-        metadata:
-          (c.normalizedMetadata as unknown as Record<string, unknown>) ??
-          (c as { metadata?: Record<string, unknown> }).metadata ??
-          (c.fields as unknown as Record<string, unknown>),
+          c.sourceProvider ??
+          getStringField(c, 'sourceProvider') ??
+          c.sourceName,
+        metadata: isRecord(c.normalizedMetadata)
+          ? c.normalizedMetadata
+          : (getRecordField(c, 'metadata') ??
+            (isRecord(c.fields) ? c.fields : undefined)),
       })),
     );
     for (const sKey of Object.keys(selectedFields)) {
@@ -1577,20 +1551,14 @@ export class MetadataCoalescePolicy {
         ...(isUser ? { isUserOverride: true, lockedByUser: true } : {}),
       };
     }
-    const existingExtra =
-      proposedItem.extraFields &&
-      typeof proposedItem.extraFields === 'object' &&
-      !Array.isArray(proposedItem.extraFields)
-        ? (proposedItem.extraFields as Record<string, unknown>)
-        : {};
-    const existingFieldProv =
-      existingExtra.fieldProvenance &&
-      typeof existingExtra.fieldProvenance === 'object' &&
-      !Array.isArray(existingExtra.fieldProvenance)
-        ? (existingExtra.fieldProvenance as Record<string, unknown>)
-        : {};
+    const existingExtra = isRecord(proposedItem.extraFields)
+      ? proposedItem.extraFields
+      : {};
+    const existingFieldProv = isRecord(existingExtra.fieldProvenance)
+      ? existingExtra.fieldProvenance
+      : {};
     const existingLocked = Array.isArray(existingExtra.lockedFields)
-      ? (existingExtra.lockedFields as string[])
+      ? toStringArray(existingExtra.lockedFields)
       : [];
     const mergedLockedFields = Array.from(
       new Set([...existingLocked, ...userOverrideFieldKeys]),

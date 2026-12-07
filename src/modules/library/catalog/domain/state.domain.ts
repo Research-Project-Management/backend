@@ -6,6 +6,44 @@ import {
 } from '@/modules/library/catalog/types/catalog.types';
 import { DomainBadRequestError } from '@/core/errors/domain-error';
 import { collectDescendantCollectionIds } from '@/modules/library/core';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
+
+export function toReadingStatus(
+  value: unknown,
+  fallback: ReadingStatus = ReadingStatus.UNREAD,
+): ReadingStatus {
+  if (
+    value === ReadingStatus.UNREAD ||
+    value === ReadingStatus.READING ||
+    value === ReadingStatus.COMPLETED
+  ) {
+    return value;
+  }
+  return fallback;
+}
+
+function extractByAttachmentMap(
+  val: unknown,
+): Record<string, Record<string, unknown>> {
+  if (!isRecord(val)) return {};
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (isRecord(v)) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function readCollectionItemsCount(item: unknown): number | undefined {
+  if (!isRecord(item)) return undefined;
+  const countKey = '_count';
+  const countObj = item[countKey];
+  if (!isRecord(countObj)) return undefined;
+  return typeof countObj.collectionItems === 'number'
+    ? countObj.collectionItems
+    : undefined;
+}
 
 export function isValidStateTransition(
   current: ReadingStatus,
@@ -75,14 +113,9 @@ export function mergeScrollPosition(
   if (Array.isArray(incomingScroll)) {
     return incomingScroll;
   }
-  if (typeof incomingScroll === 'object') {
-    const incomingObj = incomingScroll as Record<string, unknown>;
-    const existingObj =
-      existingScroll &&
-      typeof existingScroll === 'object' &&
-      !Array.isArray(existingScroll)
-        ? (existingScroll as Record<string, unknown>)
-        : {};
+  if (isRecord(incomingScroll)) {
+    const incomingObj = incomingScroll;
+    const existingObj = isRecord(existingScroll) ? existingScroll : {};
     const merged: Record<string, unknown> = {
       ...existingObj,
       ...incomingObj,
@@ -96,24 +129,8 @@ export function mergeScrollPosition(
         : undefined);
 
     if (resolvedAttId) {
-      const existingByAtt =
-        existingObj.byAttachment &&
-        typeof existingObj.byAttachment === 'object' &&
-        !Array.isArray(existingObj.byAttachment)
-          ? (existingObj.byAttachment as Record<
-              string,
-              Record<string, unknown>
-            >)
-          : {};
-      const incomingByAtt =
-        incomingObj.byAttachment &&
-        typeof incomingObj.byAttachment === 'object' &&
-        !Array.isArray(incomingObj.byAttachment)
-          ? (incomingObj.byAttachment as Record<
-              string,
-              Record<string, unknown>
-            >)
-          : {};
+      const existingByAtt = extractByAttachmentMap(existingObj.byAttachment);
+      const incomingByAtt = extractByAttachmentMap(incomingObj.byAttachment);
       const { byAttachment: _ignoreByAtt, ...perAttFields } = incomingObj;
       merged.byAttachment = {
         ...existingByAtt,
@@ -128,9 +145,9 @@ export function mergeScrollPosition(
 
     return merged;
   }
-  return existingScroll && typeof existingScroll === 'object'
-    ? (existingScroll as Record<string, unknown> | unknown[])
-    : null;
+  if (Array.isArray(existingScroll)) return existingScroll;
+  if (isRecord(existingScroll)) return existingScroll;
+  return null;
 }
 
 export function toStateResponse(
@@ -146,12 +163,13 @@ export function toStateResponse(
 ): StateData {
   return {
     isStarred: Boolean(state?.isStarred),
-    readStatus: (state?.readStatus as ReadingStatus) ?? ReadingStatus.UNREAD,
+    readStatus: toReadingStatus(state?.readStatus, ReadingStatus.UNREAD),
     rating: state?.rating ?? 0,
     currentPage: state?.currentPage ?? 1,
-    scrollPosition:
-      state?.scrollPosition !== undefined && state?.scrollPosition !== null
-        ? (state.scrollPosition as Record<string, unknown> | Array<unknown>)
+    scrollPosition: Array.isArray(state?.scrollPosition)
+      ? state.scrollPosition
+      : isRecord(state?.scrollPosition)
+        ? state.scrollPosition
         : null,
     lastOpenedAt: formatStateDate(state?.lastOpenedAt),
     lastReadAt: formatStateDate(state?.lastReadAt),
@@ -246,28 +264,15 @@ export function pickPreferredMergedState(
     }
 
     if (s.scrollPosition !== null && s.scrollPosition !== undefined) {
-      if (
-        typeof s.scrollPosition === 'object' &&
-        !Array.isArray(s.scrollPosition)
-      ) {
-        const spObj = s.scrollPosition as Record<string, unknown>;
-        if (
-          spObj.byAttachment &&
-          typeof spObj.byAttachment === 'object' &&
-          !Array.isArray(spObj.byAttachment)
-        ) {
-          for (const [attId, attState] of Object.entries(
-            spObj.byAttachment as Record<string, unknown>,
-          )) {
-            if (
-              attState &&
-              typeof attState === 'object' &&
-              !Array.isArray(attState)
-            ) {
+      if (isRecord(s.scrollPosition)) {
+        const spObj = s.scrollPosition;
+        if (isRecord(spObj.byAttachment)) {
+          for (const [attId, attState] of Object.entries(spObj.byAttachment)) {
+            if (isRecord(attState)) {
               hasByAttachment = true;
               mergedByAttachment[attId] = {
                 ...(mergedByAttachment[attId] || {}),
-                ...(attState as Record<string, unknown>),
+                ...attState,
               };
             }
           }
@@ -290,14 +295,9 @@ export function pickPreferredMergedState(
     }
   }
 
-  if (
-    latestScroll &&
-    typeof latestScroll === 'object' &&
-    !Array.isArray(latestScroll) &&
-    hasByAttachment
-  ) {
+  if (isRecord(latestScroll) && hasByAttachment) {
     latestScroll = {
-      ...(latestScroll as Record<string, unknown>),
+      ...latestScroll,
       byAttachment: mergedByAttachment,
     };
   }
@@ -409,7 +409,7 @@ export class TreeEngine {
       }
       const directCount =
         c.itemCount ??
-        c._count?.collectionItems ??
+        readCollectionItemsCount(c) ??
         directItemIdsByCol.get(c.id)?.length ??
         0;
       map.set(c.id, {

@@ -22,6 +22,16 @@ import {
 type LegacyRecordFormat =
   'ENDNOTE_XML' | 'MODS' | 'ZOTERO_RDF' | 'MEDLINE' | 'CSV';
 
+function isLegacyRecordFormat(val: string): val is LegacyRecordFormat {
+  return (
+    val === 'ENDNOTE_XML' ||
+    val === 'MODS' ||
+    val === 'ZOTERO_RDF' ||
+    val === 'MEDLINE' ||
+    val === 'CSV'
+  );
+}
+
 function decodeXmlEntities(raw: string): string {
   if (!raw) return '';
   const stripped = raw
@@ -198,8 +208,8 @@ export class XmlLegacyFormatsParser {
       return parsers[detected](content);
     }
     const normalizedHint = (formatHint || '').toUpperCase();
-    if (normalizedHint in parsers) {
-      return parsers[normalizedHint as LegacyRecordFormat](content);
+    if (isLegacyRecordFormat(normalizedHint)) {
+      return parsers[normalizedHint](content);
     }
     return [];
   }

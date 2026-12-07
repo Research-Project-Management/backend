@@ -4,6 +4,10 @@ import {
   normalizeDoi,
   parseCreatorString,
 } from '@/modules/library/core';
+import {
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { FallbackMeta } from '@/modules/library/ingestion/types/metadata.types';
 
 export type { FallbackMeta };
@@ -173,10 +177,7 @@ export class PublisherDomExtractor {
     if (nodes.length === 0) return out;
 
     const typesOf = (n: unknown): string[] => {
-      const nObj =
-        typeof n === 'object' && n !== null
-          ? (n as Record<string, unknown>)
-          : null;
+      const nObj = isRecord(n) ? n : null;
       const typeVal = nObj?.['@type'];
       return (Array.isArray(typeVal) ? typeVal : [typeVal])
         .filter((t: unknown): t is string => typeof t === 'string')
@@ -201,9 +202,8 @@ export class PublisherDomExtractor {
         return s || undefined;
       }
       if (Array.isArray(v)) return str(v[0]);
-      if (typeof v === 'object' && v !== null) {
-        const vObj = v as Record<string, unknown>;
-        return str(vObj.name ?? vObj['@value'] ?? vObj.value);
+      if (isRecord(v)) {
+        return str(v.name ?? v['@value'] ?? v.value);
       }
       return undefined;
     };
@@ -222,8 +222,8 @@ export class PublisherDomExtractor {
           authors.push(s);
           creators.push(this.toCreator(s, creators.length, 'author'));
         }
-      } else if (a && typeof a === 'object') {
-        const aObj = a as Record<string, unknown>;
+      } else if (isRecord(a)) {
+        const aObj = a;
         const aTypes = typesOf(aObj).map((t) => t.toLowerCase());
         const isOrg = aTypes.some(
           (t) =>
@@ -292,10 +292,7 @@ export class PublisherDomExtractor {
         out.publicationTitle = out.publicationTitle || str(container);
         break;
       }
-      const cObj =
-        typeof container === 'object' && container !== null
-          ? (container as Record<string, unknown>)
-          : {};
+      const cObj = isRecord(container) ? container : {};
       const ctypes = typesOf(container);
       if (ctypes.includes('PublicationIssue')) {
         out.issue = out.issue || str(cObj.issueNumber);
@@ -314,10 +311,9 @@ export class PublisherDomExtractor {
     const idCandidates: string[] = [];
     for (const id of arr(node.identifier)) {
       if (typeof id === 'string') idCandidates.push(id);
-      else if (id && typeof id === 'object') {
-        const idObj = id as Record<string, unknown>;
-        const prop = (str(idObj.propertyID) || '').toLowerCase();
-        const val = str(idObj.value ?? idObj['@id']);
+      else if (isRecord(id)) {
+        const prop = (str(id.propertyID) || '').toLowerCase();
+        const val = str(id.value ?? id['@id']);
         if (val && (!prop || prop === 'doi' || /10\.\d{4,9}\//.test(val))) {
           idCandidates.push(val);
         }
@@ -348,13 +344,13 @@ export class PublisherDomExtractor {
       for (const v of value) this.flattenJsonLd(v, acc, depth + 1);
       return;
     }
-    const valObj = value as Record<string, unknown>;
-    if (valObj['@type']) acc.push(valObj);
-    if (Array.isArray(valObj['@graph'])) {
-      this.flattenJsonLd(valObj['@graph'], acc, depth + 1);
+    if (!isRecord(value)) return;
+    if (value['@type']) acc.push(value);
+    if (Array.isArray(value['@graph'])) {
+      this.flattenJsonLd(value['@graph'], acc, depth + 1);
     }
-    if (valObj.mainEntity && typeof valObj.mainEntity === 'object') {
-      this.flattenJsonLd(valObj.mainEntity, acc, depth + 1);
+    if (value.mainEntity && typeof value.mainEntity === 'object') {
+      this.flattenJsonLd(value.mainEntity, acc, depth + 1);
     }
   }
 
@@ -484,8 +480,14 @@ export class PublisherDomExtractor {
       const braceStart = html.indexOf('{', ieeeMarker);
       const rawJson = this.extractBalancedJsonObject(html, braceStart);
       if (rawJson) {
+        let parsedMeta: unknown;
         try {
-          const meta = JSON.parse(rawJson) as Record<string, unknown>;
+          parsedMeta = JSON.parse(rawJson);
+        } catch (_err) {
+          // Ignore malformed xplGlobal JSON
+        }
+        if (isRecord(parsedMeta)) {
+          const meta = parsedMeta;
           const rawTitle =
             (typeof meta.formulaStrippedArticleTitle === 'string' &&
               meta.formulaStrippedArticleTitle) ||
@@ -549,18 +551,15 @@ export class PublisherDomExtractor {
           out.publisher =
             (typeof meta.publisher === 'string' && meta.publisher.trim()) ||
             'IEEE';
+          const contentTypeLower = toSafeString(meta.contentType).toLowerCase();
           if (
             meta.isConference === true ||
-            String(meta.contentType || '')
-              .toLowerCase()
-              .includes('conference')
+            contentTypeLower.includes('conference')
           ) {
             out.itemType = 'conferencePaper';
           } else if (
             meta.isJournal === true ||
-            String(meta.contentType || '')
-              .toLowerCase()
-              .includes('journal')
+            contentTypeLower.includes('journal')
           ) {
             out.itemType = 'journalArticle';
           }
@@ -569,11 +568,10 @@ export class PublisherDomExtractor {
             const authors: string[] = [];
             const creators: NonNullable<FallbackMeta['creators']> = [];
             for (const a of meta.authors) {
-              if (a && typeof a === 'object') {
-                const aObj = a as Record<string, unknown>;
+              if (isRecord(a)) {
                 const name =
-                  (typeof aObj.name === 'string' && aObj.name.trim()) ||
-                  [aObj.firstName, aObj.lastName]
+                  (typeof a.name === 'string' && a.name.trim()) ||
+                  [a.firstName, a.lastName]
                     .filter((x): x is string => typeof x === 'string')
                     .join(' ')
                     .trim();
@@ -592,8 +590,8 @@ export class PublisherDomExtractor {
           if (Array.isArray(meta.keywords)) {
             const kwList: string[] = [];
             for (const kwGroup of meta.keywords) {
-              if (kwGroup && typeof kwGroup === 'object') {
-                const kwd = (kwGroup as Record<string, unknown>).kwd;
+              if (isRecord(kwGroup)) {
+                const kwd = kwGroup.kwd;
                 if (Array.isArray(kwd)) {
                   for (const k of kwd) {
                     if (typeof k === 'string' && k.trim()) {
@@ -605,8 +603,6 @@ export class PublisherDomExtractor {
             }
             if (kwList.length > 0) out.keywords = kwList;
           }
-        } catch {
-          // Ignore malformed xplGlobal JSON
         }
       }
     }
@@ -617,24 +613,23 @@ export class PublisherDomExtractor {
     );
     if (nextDataMatch?.[1]) {
       try {
-        const nextObj = JSON.parse(nextDataMatch[1].trim()) as Record<
-          string,
-          unknown
-        >;
-        const pageProps = ((
-          nextObj.props as Record<string, unknown> | undefined
-        )?.pageProps ?? {}) as Record<string, unknown>;
-        const forumNote = (pageProps.forumNote ??
+        const parsedNext: unknown = JSON.parse(nextDataMatch[1].trim());
+        const nextObj = isRecord(parsedNext) ? parsedNext : {};
+        const propsObj = isRecord(nextObj.props) ? nextObj.props : undefined;
+        const pageProps = isRecord(propsObj?.pageProps)
+          ? propsObj.pageProps
+          : {};
+        const rawForum =
+          pageProps.forumNote ??
           pageProps.note ??
           pageProps.submission ??
-          pageProps.article) as Record<string, unknown> | undefined;
-        const content = (forumNote?.content ?? forumNote) as
-          Record<string, unknown> | undefined;
+          pageProps.article;
+        const forumNote = isRecord(rawForum) ? rawForum : undefined;
+        const rawContent = forumNote?.content ?? forumNote;
+        const content = isRecord(rawContent) ? rawContent : undefined;
 
         const unwrapVal = (v: unknown): unknown =>
-          v && typeof v === 'object' && !Array.isArray(v) && 'value' in v
-            ? (v as Record<string, unknown>).value
-            : v;
+          isRecord(v) && 'value' in v ? v.value : v;
 
         if (content && typeof content === 'object') {
           const titleVal = unwrapVal(content.title);

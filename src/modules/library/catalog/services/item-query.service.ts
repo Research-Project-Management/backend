@@ -20,6 +20,11 @@ import {
   ItemDetail,
 } from '@/modules/library/core/types/bibliographic.types';
 import { AccessService, Permission } from '@/modules/project/project/access';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 export interface LibraryPermissionsContract {
   canRead: boolean;
@@ -51,14 +56,32 @@ const PERSONAL_LIBRARY_PERMISSIONS: LibraryPermissionsContract = {
   canAnnotate: true,
 };
 
-const PERM_BIT: Readonly<Record<string, number>> = {
-  [Permission.LIBRARY_READ]: 1 << 0,
-  [Permission.LIBRARY_UPLOAD]: 1 << 1,
-  [Permission.LIBRARY_UPDATE]: 1 << 2,
-  [Permission.LIBRARY_DELETE]: 1 << 3,
-  [Permission.LIBRARY_EXPORT]: 1 << 4,
-  [Permission.LIBRARY_ANNOTATE]: 1 << 5,
-};
+const PERM_ENTRIES: ReadonlyArray<readonly [Permission, number]> = [
+  [Permission.LIBRARY_READ, 1 << 0],
+  [Permission.LIBRARY_UPLOAD, 1 << 1],
+  [Permission.LIBRARY_UPDATE, 1 << 2],
+  [Permission.LIBRARY_DELETE, 1 << 3],
+  [Permission.LIBRARY_EXPORT, 1 << 4],
+  [Permission.LIBRARY_ANNOTATE, 1 << 5],
+];
+
+const PERM_BIT: Readonly<Record<string, number>> =
+  Object.fromEntries(PERM_ENTRIES);
+
+function normalizeProjectRole(
+  role: string,
+): 'owner' | 'coordinator' | 'contributor' | 'reviewer' {
+  const lower = role.toLowerCase();
+  if (
+    lower === 'owner' ||
+    lower === 'coordinator' ||
+    lower === 'contributor' ||
+    lower === 'reviewer'
+  ) {
+    return lower;
+  }
+  return 'reviewer';
+}
 
 const ROLE_PERM_MASK: Readonly<
   Record<'owner' | 'coordinator' | 'contributor' | 'reviewer', number>
@@ -198,11 +221,7 @@ export class ItemQueryService {
       };
     }
 
-    const normalizedRole = String(resolvedRole).toLowerCase() as
-      | 'owner'
-      | 'coordinator'
-      | 'contributor'
-      | 'reviewer';
+    const normalizedRole = normalizeProjectRole(resolvedRole);
 
     let mask: number;
     if (normalizedRole === 'owner') {
@@ -215,13 +234,9 @@ export class ItemQueryService {
         }
       } else if (this.accessService?.hasPermission) {
         mask = 0;
-        for (const [perm, bit] of Object.entries(PERM_BIT)) {
+        for (const [perm, bit] of PERM_ENTRIES) {
           if (
-            this.accessService.hasPermission(
-              normalizedRole,
-              perm as Permission,
-              overrides,
-            )
+            this.accessService.hasPermission(normalizedRole, perm, overrides)
           ) {
             mask |= bit;
           }
@@ -231,7 +246,7 @@ export class ItemQueryService {
       }
 
       if (overrides) {
-        for (const [perm, bit] of Object.entries(PERM_BIT)) {
+        for (const [perm, bit] of PERM_ENTRIES) {
           if (typeof overrides[perm] === 'boolean') {
             mask = overrides[perm] ? mask | bit : mask & ~bit;
           }
@@ -364,8 +379,8 @@ export class ItemQueryService {
           ItemDetail | Record<string, unknown>
         >(cacheKey);
         if (cached) {
-          const cachedRec = cached as Record<string, unknown>;
-          const cachedSpaceId = cachedRec.spaceId as string | undefined;
+          const cachedRec = asRecord(cached);
+          const cachedSpaceId = getStringField(cachedRec, 'spaceId');
           const isOwner = cachedSpaceId
             ? cachedSpaceId === userId
             : cached.userId === userId && !cached.projectId;
@@ -375,22 +390,18 @@ export class ItemQueryService {
               cached.projectId === validProjectId),
           );
           if (isOwner || isProjectMatch) {
-            const cachedStates = Array.isArray(
-              (cached as Record<string, unknown>).states,
-            )
-              ? ((cached as Record<string, unknown>).states as Array<{
-                  userId?: string;
-                }>)
+            const cachedStates = Array.isArray(cachedRec.states)
+              ? cachedRec.states.filter(isRecord)
               : null;
             const hasMatchingUserState =
               !cachedStates ||
               cachedStates.length === 0 ||
-              cachedStates.some((s) => !s.userId || s.userId === userId);
+              cachedStates.some((s) => {
+                const stateUserId = getStringField(s, 'userId');
+                return !stateUserId || stateUserId === userId;
+              });
             if (hasMatchingUserState) {
-              if (
-                cachedStates !== null ||
-                (cached as Record<string, unknown>).readStatus !== undefined
-              ) {
+              if (cachedStates !== null || cachedRec.readStatus !== undefined) {
                 return this.mapFlattenedState(cached, userId);
               }
               return cached;
@@ -418,8 +429,8 @@ export class ItemQueryService {
 
     if (!item) return null;
 
-    const itemRec = item as Record<string, unknown>;
-    const itemSpaceId = itemRec.spaceId as string | undefined;
+    const itemRec = asRecord(item);
+    const itemSpaceId = getStringField(itemRec, 'spaceId');
     const isAuthorized = validProjectId
       ? itemSpaceId === validProjectId || item.projectId === validProjectId
       : itemSpaceId
@@ -451,7 +462,8 @@ export class ItemQueryService {
       tagId?: string;
       tag?: string;
       search?: string;
-      searchMode?: 'title_creator_year' | 'fields_tags' | 'everything' | string;
+      searchMode?:
+        'title_creator_year' | 'fields_tags' | 'everything' | (string & {});
       limit?: number;
       cursor?: string;
       page?: number;
@@ -773,11 +785,15 @@ export class ItemQueryService {
     limit?: number,
     projectId?: string,
   ): Promise<DuplicateCandidateItem[]> {
-    return (await this.queryRepo.findDuplicateCandidateItems(
+    const rows = await this.queryRepo.findDuplicateCandidateItems(
       userId,
       limit,
       projectId,
-    )) as unknown as DuplicateCandidateItem[];
+    );
+    return rows.map((row) => ({
+      ...row,
+      metadata: isRecord(row.metadata) ? row.metadata : null,
+    }));
   }
 
   async count(

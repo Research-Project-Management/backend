@@ -8,6 +8,10 @@ import {
   findMatchingTargetFieldInSchema,
   previewItemTypeConversion,
 } from '../domain/type-conversion.policy';
+import {
+  asRecord,
+  getStringField,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 /**
  * ItemTransformer — Deep Module for item metadata projections and conversions.
@@ -44,10 +48,11 @@ export class ItemTransformer {
     targetType: string,
     options: { retainUnmappedInExtra?: boolean } = {},
   ): TypeConversionPreview {
-    const item = ItemsMapper.toDomain(rawItem) as Record<string, unknown>;
-    const sourceType = (item.itemType ||
-      item.type ||
-      'journalArticle') as string;
+    const item = asRecord(ItemsMapper.toDomain(rawItem));
+    const sourceType =
+      getStringField(item, 'itemType') ||
+      getStringField(item, 'type') ||
+      'journalArticle';
 
     if (!this.typesService.isValidItemType(targetType)) {
       throw new BadRequestException(`Invalid target itemType: ${targetType}`);

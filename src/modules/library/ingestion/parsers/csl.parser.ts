@@ -12,7 +12,36 @@ import {
   parseCreatorString,
 } from '@/modules/library/core';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { ItemMetadata } from '@/modules/library/ingestion/types/metadata.types';
+
+const CSL_UNDERSCORE_KEYWORDS_KEY = '_keywords';
+
+type CslDateShape = {
+  'date-parts'?: (number | string)[][];
+  raw?: string;
+  literal?: string;
+};
+
+function toCslDateShape(val: unknown): CslDateShape | undefined {
+  if (!isRecord(val)) return undefined;
+  const rawParts = val['date-parts'];
+  const dateParts = Array.isArray(rawParts)
+    ? rawParts
+        .filter((row): row is unknown[] => Array.isArray(row))
+        .map((row) =>
+          row.filter(
+            (cell): cell is number | string =>
+              typeof cell === 'number' || typeof cell === 'string',
+          ),
+        )
+    : undefined;
+  return {
+    ...(dateParts ? { 'date-parts': dateParts } : {}),
+    ...(typeof val.raw === 'string' ? { raw: val.raw } : {}),
+    ...(typeof val.literal === 'string' ? { literal: val.literal } : {}),
+  };
+}
 
 interface ParsedCslEntry {
   title: string;
@@ -121,10 +150,12 @@ export class CslParser {
     const results: ParsedCslEntry[] = [];
 
     for (const item of items) {
-      if (!item || typeof item !== 'object') continue;
-      const csl = item as Record<string, unknown>;
+      if (!isRecord(item)) continue;
+      const csl = item;
 
-      const itemType = mapCslTypeToZoteroItemType(csl.type as string);
+      const itemType = mapCslTypeToZoteroItemType(
+        typeof csl.type === 'string' ? csl.type : undefined,
+      );
 
       const authors = this.extractPeople(csl.author);
       const editors = this.extractPeople(csl.editor);
@@ -143,30 +174,21 @@ export class CslParser {
         ...this.buildCreators(csl.contributor, 'contributor'),
       ];
 
-      const issued = csl.issued as
-        | {
-            'date-parts'?: (number | string)[][];
-            raw?: string;
-            literal?: string;
-          }
-        | undefined;
+      const issued = toCslDateShape(csl.issued);
       const year =
         issued?.['date-parts']?.[0]?.[0] != null
           ? Number(issued['date-parts'][0][0])
           : undefined;
       const publicationDate = this.formatDateParts(issued);
 
-      const accessed = csl.accessed as
-        | {
-            'date-parts'?: (number | string)[][];
-            raw?: string;
-            literal?: string;
-          }
-        | undefined;
+      const accessed = toCslDateShape(csl.accessed);
       const accessedAt = this.formatDateParts(accessed);
 
       const keywords = this.extractKeywords(
-        csl._keywords || csl.keyword || csl.keywords || csl.subject,
+        csl[CSL_UNDERSCORE_KEYWORDS_KEY] ||
+          csl.keyword ||
+          csl.keywords ||
+          csl.subject,
       );
 
       const numPages = toOptStr(csl['number-of-pages']);
@@ -202,11 +224,8 @@ export class CslParser {
           const text =
             typeof n === 'string'
               ? n.trim()
-              : n && typeof n === 'object'
-                ? toStr(
-                    (n as { content?: unknown; note?: unknown }).content ??
-                      (n as { note?: unknown }).note,
-                  )
+              : isRecord(n)
+                ? toStr(n.content ?? n.note)
                 : '';
           if (text && !parsedNotes.includes(text)) {
             parsedNotes.push(text);
@@ -395,12 +414,11 @@ export class CslParser {
       typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
     return people
       .map((p: unknown) => {
-        if (!p || typeof p !== 'object') return '';
-        const rec = p as Record<string, unknown>;
-        const literal = toStr(rec.literal);
+        if (!isRecord(p)) return '';
+        const literal = toStr(p.literal);
         if (literal) return literal;
-        const given = toStr(rec.given);
-        const family = toStr(rec.family);
+        const given = toStr(p.given);
+        const family = toStr(p.family);
         if (given && family) return `${given} ${family}`.trim();
         return family || given || '';
       })
@@ -423,11 +441,10 @@ export class CslParser {
       typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
     return people
       .map((p: unknown) => {
-        if (!p || typeof p !== 'object') return null;
-        const rec = p as Record<string, unknown>;
-        const literal = toStr(rec.literal);
-        const rawGiven = toStr(rec.given);
-        const rawFamily = toStr(rec.family);
+        if (!isRecord(p)) return null;
+        const literal = toStr(p.literal);
+        const rawGiven = toStr(p.given);
+        const rawFamily = toStr(p.family);
         if (literal && !rawGiven && !rawFamily) {
           return {
             name: literal,
@@ -438,14 +455,14 @@ export class CslParser {
             fieldMode: 1,
           };
         }
-        const nonDropping = toStr(rec['non-dropping-particle']);
-        const dropping = toStr(rec['dropping-particle']);
+        const nonDropping = toStr(p['non-dropping-particle']);
+        const dropping = toStr(p['dropping-particle']);
         const prefix = nonDropping
           ? `${nonDropping} `
           : dropping
             ? `${dropping} `
             : '';
-        const suffixStr = toStr(rec.suffix);
+        const suffixStr = toStr(p.suffix);
         const suffix = suffixStr ? ` ${suffixStr}` : '';
         const family = rawFamily ? `${prefix}${rawFamily}${suffix}`.trim() : '';
         const given = rawGiven;
@@ -468,16 +485,17 @@ export class CslParser {
   private extractKeywords(raw: unknown): string[] | undefined {
     if (Array.isArray(raw)) {
       const list = normalizeTags(
-        raw.map((k) => {
+        raw.map((k: unknown) => {
           if (typeof k === 'string') return k;
-          if (typeof k === 'object' && k !== null) {
-            const obj = k as Record<string, unknown>;
-            const val = obj.name ?? obj.keyword ?? obj.value ?? obj.tag ?? '';
+          if (isRecord(k)) {
+            const val = k.name ?? k.keyword ?? k.value ?? k.tag ?? '';
             return typeof val === 'string' || typeof val === 'number'
               ? String(val)
               : '';
           }
-          return k != null ? String(k) : '';
+          return typeof k === 'number' || typeof k === 'boolean'
+            ? String(k)
+            : '';
         }),
       );
       return list.length > 0 ? list : undefined;

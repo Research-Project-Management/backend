@@ -12,7 +12,13 @@ import {
   isPlaceholderItemTitle,
 } from '@/modules/library/core';
 import { getFileContentPath } from '@/modules/files/types/files.type';
-import { IngestionStatus, Prisma } from '@prisma/client';
+import { IngestionStatus } from '@prisma/client';
+import { toInputJsonValue } from '@/modules/library/ingestion/repositories/retraction.repository';
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { IngestionSubmissionEnvelope } from '@/modules/library/ingestion/types/ingestion.types';
 import {
   DuplicateMatchResult,
@@ -26,6 +32,42 @@ import {
 import { UrlMetadataScraperService } from './url-metadata-scraper.service';
 
 export { materializeDeduplicatedNotes };
+
+const CLIENT_RESOLVED_KEY = '_clientResolved';
+
+function toRenamerContributors(
+  raw: unknown[],
+): RenamerItemMetadata['contributors'] {
+  const out: NonNullable<RenamerItemMetadata['contributors']> = [];
+  for (const c of raw) {
+    if (!isRecord(c)) continue;
+    out.push({
+      firstName:
+        typeof c.firstName === 'string' || c.firstName === null
+          ? c.firstName
+          : undefined,
+      lastName:
+        typeof c.lastName === 'string' || c.lastName === null
+          ? c.lastName
+          : undefined,
+      fullName:
+        typeof c.fullName === 'string' || c.fullName === null
+          ? c.fullName
+          : undefined,
+      name: typeof c.name === 'string' || c.name === null ? c.name : undefined,
+      role: typeof c.role === 'string' || c.role === null ? c.role : undefined,
+      creatorType:
+        typeof c.creatorType === 'string' || c.creatorType === null
+          ? c.creatorType
+          : undefined,
+      orderIndex:
+        typeof c.orderIndex === 'number' || c.orderIndex === null
+          ? c.orderIndex
+          : undefined,
+    });
+  }
+  return out;
+}
 
 @Injectable()
 export class PipelineSideEffectsService {
@@ -142,20 +184,20 @@ export class PipelineSideEffectsService {
     if (!fileId || !this.extractionFacade?.createAttachment) return;
     if (parentMetadata) {
       const existingAttachments = Array.isArray(parentMetadata.attachments)
-        ? (parentMetadata.attachments as Array<{
-            fileId?: string | null;
-            url?: string | null;
-            size?: number | null;
-            extractedText?: string | null;
-          }>)
+        ? parentMetadata.attachments
         : [];
-      const alreadyHasFile = existingAttachments.some(
-        (att) =>
-          att &&
-          (att.fileId === fileId ||
-            (typeof att.url === 'string' && att.url.includes(fileId))) &&
-          (att.size == null || att.size > 0 || Boolean(att.extractedText)),
-      );
+      const alreadyHasFile = existingAttachments.some((att: unknown) => {
+        if (!isRecord(att)) return false;
+        const attFileId = getStringField(att, 'fileId');
+        const attUrl = getStringField(att, 'url');
+        const attSize = getNumberField(att, 'size');
+        const attText = getStringField(att, 'extractedText');
+        return (
+          (attFileId === fileId ||
+            (typeof attUrl === 'string' && attUrl.includes(fileId))) &&
+          (attSize === undefined || attSize > 0 || Boolean(attText))
+        );
+      });
       if (alreadyHasFile) {
         return;
       }
@@ -171,10 +213,8 @@ export class PipelineSideEffectsService {
             : '';
         const isGenericTitle =
           isPlaceholderItemTitle(rawTitle) ||
-          (parentMetadata.extraFields &&
-            typeof parentMetadata.extraFields === 'object' &&
-            (parentMetadata.extraFields as Record<string, unknown>)
-              .isFilenameTitle === true);
+          (isRecord(parentMetadata.extraFields) &&
+            parentMetadata.extraFields.isFilenameTitle === true);
 
         if (!isGenericTitle) {
           const rawContributors = Array.isArray(parentMetadata.contributors)
@@ -229,8 +269,7 @@ export class PipelineSideEffectsService {
               typeof parentMetadata.doi === 'string'
                 ? parentMetadata.doi
                 : undefined,
-            contributors:
-              rawContributors as RenamerItemMetadata['contributors'],
+            contributors: toRenamerContributors(rawContributors),
           };
 
           const formatted = formatAttachmentFilename(
@@ -287,7 +326,6 @@ export class PipelineSideEffectsService {
       userId,
       projectId,
       itemId,
-      payloadKind,
       sourceUrl,
       proposedItem,
       existingFileId,
@@ -298,7 +336,7 @@ export class PipelineSideEffectsService {
     let capturedSnapshot = false;
 
     const shouldAttachOaPdf =
-      overrides?._clientResolved === true
+      overrides?.[CLIENT_RESOLVED_KEY] === true
         ? overrides?.attachOaPdf === true
         : overrides?.attachOaPdf !== false;
     const shouldSaveSnapshot = overrides?.saveSnapshot !== false;
@@ -528,7 +566,7 @@ export class PipelineSideEffectsService {
         userId,
         projectId,
         itemId,
-        candidate.notes as Array<string | { content?: string }>,
+        Array.isArray(candidate.notes) ? candidate.notes : undefined,
         existingRecord,
       );
     }
@@ -554,15 +592,16 @@ export class PipelineSideEffectsService {
     sourceLabel?: string;
   }): Promise<void> {
     const { spaceId, runId, decision, aggregate, sourceLabel } = params;
+    const rawWafKind = decision.proposedItem?.extraFields?.wafKind;
     const wafKind =
-      (decision.proposedItem?.extraFields?.wafKind as string) ||
+      (typeof rawWafKind === 'string' && rawWafKind) ||
       'WAF_CLOUDFLARE_TURNSTILE';
     const blockedSourceLabel =
       sourceLabel || decision.proposedItem?.url || 'Document';
 
     await this.repo.updateRunStatus(spaceId, runId, IngestionStatus.COMPLETED, {
       completedAt: new Date(),
-      executionLog: {
+      executionLog: toInputJsonValue({
         total: 1,
         processed: 1,
         succeeded: 0,
@@ -584,7 +623,7 @@ export class PipelineSideEffectsService {
               'Website is protected by WAF / Cloudflare Turnstile. Please upload the PDF file directly.',
           },
         ],
-      } as unknown as Prisma.InputJsonValue,
+      }),
     });
 
     aggregate.recordProgress(0, 1);
@@ -612,8 +651,9 @@ export class PipelineSideEffectsService {
       targetItemId,
       projectId,
     );
-    const existingRecord = existing as
-      Record<string, unknown> | null | undefined;
+    const existingRecord: Record<string, unknown> | null | undefined = existing
+      ? { ...existing }
+      : existing;
     const enrichPatch = buildEnrichmentPatch(
       existingRecord,
       candidateItem || {},
@@ -681,7 +721,7 @@ export class PipelineSideEffectsService {
           userId,
           projectId,
           targetItemId,
-          candidateItem?.notes as unknown[] | undefined,
+          Array.isArray(candidateItem?.notes) ? candidateItem.notes : undefined,
           existingRecord,
         );
       } catch (enrichErr: unknown) {
@@ -743,15 +783,15 @@ export class PipelineSideEffectsService {
       .createReviewCase(scope, runId, {
         targetItemId: matchResult.targetItemId,
         reason: `Probable match with existing item "${matchResult.targetItemTitle}"`,
-        evidence: {
+        evidence: toInputJsonValue({
           matchReason: matchResult.matchReason,
           confidence: matchResult.confidence,
           details: matchResult.evidence,
           ...(createdItemId ? { createdItemId } : {}),
-        } as unknown as Prisma.InputJsonValue,
-        options: {
+        }),
+        options: toInputJsonValue({
           proposedMetadata: proposedMetadata || {},
-        } as unknown as Prisma.InputJsonValue,
+        }),
         assignedToId: scope.userId,
       })
       .catch((rcErr: unknown) => {

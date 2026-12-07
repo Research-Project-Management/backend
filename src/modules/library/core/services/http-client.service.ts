@@ -201,13 +201,20 @@ export class HttpClient {
         ? AbortSignal.any(signals)
         : controller.signal;
 
+    const normalizedBody: BodyInit | undefined =
+      options.body === undefined
+        ? undefined
+        : Buffer.isBuffer(options.body)
+          ? new Uint8Array(options.body)
+          : options.body;
+
     const init: RequestInit = {
       method: options.method ?? 'GET',
       headers: {
         ...this.getDefaultHeaders(),
         ...(options.headers || {}),
       },
-      body: options.body as BodyInit | null | undefined,
+      body: normalizedBody,
       signal: effectiveSignal,
     };
 

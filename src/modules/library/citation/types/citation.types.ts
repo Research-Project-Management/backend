@@ -212,15 +212,7 @@ export interface BurnableAnnotation {
   color?: string;
   quoteText?: string;
   comment?: string;
-  rectCoords?:
-    | {
-        x?: number;
-        y?: number;
-        width?: number;
-        height?: number;
-        rects?: Array<{ x: number; y: number; width: number; height: number }>;
-      }
-    | unknown;
+  rectCoords?: unknown;
 }
 
 export interface CsvExportItem {

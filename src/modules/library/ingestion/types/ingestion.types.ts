@@ -281,6 +281,10 @@ export interface IngestionRunSnapshot {
   startedAt: Date;
   completedAt?: Date | null;
   lastError?: string | null;
+  errorMessage?: string | null;
+  ingestionStatus?: string;
+  resolutionStatus?: string;
+  title?: string | null;
   itemId?: string | null;
   item?: Record<string, unknown> | null;
   stages: IngestionStage[];
@@ -463,12 +467,12 @@ export interface DuplicateClusterItem {
   [key: string]: unknown;
 }
 
-export class DuplicateClusterResult {
-  clusterId!: string;
-  matchReason!: 'EXACT_DOI' | 'FUZZY_TITLE_YEAR_AUTHOR' | (string & {});
-  confidence!: number;
+export interface DuplicateClusterResult {
+  clusterId: string;
+  matchReason: 'EXACT_DOI' | 'FUZZY_TITLE_YEAR_AUTHOR' | (string & {});
+  confidence: number;
   recommendedMasterId?: string;
-  items!: DuplicateClusterItem[];
+  items: DuplicateClusterItem[];
 }
 
 export interface PrismaMergeAuditTrail {

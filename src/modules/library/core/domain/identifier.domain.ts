@@ -1,5 +1,6 @@
 import { IdentifierScheme } from '@/modules/library/core/types/bibliographic.types';
 import { parseCreatorString } from './author.domain';
+import { getNumberField } from './type-guards.domain';
 
 // Identifier Normalization
 
@@ -591,8 +592,7 @@ export function cleanDoi(doi?: string | null): string {
 
 /**
  * Centralized extractor for resolving fileId from an attachment URL or path.
- * Supports `/api/v1/files/:id`, `/api/v1/library/files/:id`,
- * project/space-scoped `/api/v1/(projects|spaces)/:id/.../files/:id`,
+ * Supports `/api/v1/files/:id`, space-scoped `/api/v1/spaces/:id/library/files/:id/content`,
  * and `/api/v1/experiments/files/:id`.
  */
 export function extractFileIdFromUrl(url?: string | null): string | null {
@@ -702,7 +702,7 @@ export function generateCitationKey(metadata: {
       firstAuthor.fullName ||
       firstAuthor.name)
   ) {
-    if ((firstAuthor as { fieldMode?: number | null }).fieldMode === 1) {
+    if (getNumberField(firstAuthor, 'fieldMode') === 1) {
       const rawSingle = (
         firstAuthor.lastName ||
         firstAuthor.family ||
@@ -769,9 +769,16 @@ export function buildCanonicalIdentifierUri(
   const trimmedVal = value.trim();
   if (!trimmedVal) return null;
   const normType = type.trim().toLowerCase();
-  const key = (
-    normType === 'arxivid' ? 'arxiv' : normType
-  ) as keyof typeof CANONICAL_IDENTIFIER_URI_BUILDERS;
-  const builder = CANONICAL_IDENTIFIER_URI_BUILDERS[key];
-  return builder ? builder(trimmedVal) : null;
+  const key = normType === 'arxivid' ? 'arxiv' : normType;
+  if (
+    key === 'doi' ||
+    key === 'arxiv' ||
+    key === 'pmid' ||
+    key === 'pmcid' ||
+    key === 'isbn' ||
+    key === 'issn'
+  ) {
+    return CANONICAL_IDENTIFIER_URI_BUILDERS[key](trimmedVal);
+  }
+  return null;
 }

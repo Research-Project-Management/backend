@@ -2,8 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { Prisma, ReadStatus } from '@prisma/client';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
-import { StateEntity, UpsertStateData } from '@/modules/library/catalog/types/catalog.types';
+import {
+  StateEntity,
+  UpsertStateData,
+} from '@/modules/library/catalog/types/catalog.types';
 import { pickPreferredMergedState } from '@/modules/library/catalog/domain/state.domain';
+import { toInputJsonValue } from '../mappers/prisma-json.mapper';
+
+function toPrismaReadStatus(status?: string): ReadStatus | undefined {
+  if (status === ReadStatus.unread) return ReadStatus.unread;
+  if (status === ReadStatus.reading) return ReadStatus.reading;
+  if (status === ReadStatus.completed) return ReadStatus.completed;
+  return undefined;
+}
 
 const STATE_SELECT = {
   userId: true,
@@ -92,14 +103,12 @@ export class StateRepository {
       }
     }
 
-    const dbReadStatus = data.readStatus
-      ? (data.readStatus as unknown as ReadStatus)
-      : undefined;
+    const dbReadStatus = toPrismaReadStatus(data.readStatus);
 
     const scrollJson =
       data.scrollPosition !== undefined
         ? data.scrollPosition !== null
-          ? (data.scrollPosition as Prisma.InputJsonValue)
+          ? toInputJsonValue(data.scrollPosition)
           : Prisma.JsonNull
         : undefined;
 

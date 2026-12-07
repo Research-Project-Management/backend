@@ -11,7 +11,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { IngestionRepository } from '@/modules/library/ingestion/repositories/ingestion.repository';
-import { Prisma } from '@prisma/client';
+import { toInputJsonValue } from '@/modules/library/ingestion/repositories/retraction.repository';
 import { SubsystemUnavailableException } from '@/modules/library/core/errors/domain.exception';
 import {
   UrlCaptureProvider,
@@ -36,8 +36,14 @@ import {
 import { calculateTitleSimilarity } from '@/modules/library/ingestion/domain/deduplication.domain';
 import { buildEnrichmentPatch } from '@/modules/library/ingestion/domain/enrichment-patch.mapper';
 import { toItemData } from '@/modules/library/ingestion/stages/commit.stage';
-import { ItemMetadata } from '@/modules/library/ingestion/types/metadata.types';
 import { ParsedFeed } from '@/modules/library/ingestion/parsers/rss-atom-feed.parser';
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+  toSafeString,
+  toStringArray,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { createHash, randomUUID } from 'crypto';
 import { IFilesPort } from '@/modules/files/types/files.type';
 import { FILES_PORT } from '@/modules/files/files.constant';
@@ -159,8 +165,7 @@ export class UrlCaptureService {
       sourceUrl: result.url || url,
       spaceId: projectId || userId || effectiveSpaceId,
       createdById: userId || effectiveSpaceId,
-      canonicalMetadata:
-        boundCanonicalMetadata as unknown as Prisma.InputJsonValue,
+      canonicalMetadata: toInputJsonValue(boundCanonicalMetadata),
       metadataDigest,
       tokenHash,
       expiresAt: new Date(Date.now() + 15 * 60 * 1000),
@@ -197,32 +202,26 @@ export class UrlCaptureService {
       throw new BadRequestException('Invalid or expired capture preview token');
     }
 
+    const previewRec: Record<string, unknown> = { ...preview };
     const previewUserId =
-      (preview as { userId?: string; createdById?: string }).userId ??
-      preview.createdById;
+      getStringField(previewRec, 'userId') ?? preview.createdById;
     if (previewUserId && previewUserId !== targetUserId) {
       throw new ForbiddenException('Access denied to capture preview');
     }
 
-    const rawCanonical =
-      preview.canonicalMetadata &&
-      typeof preview.canonicalMetadata === 'object' &&
-      !Array.isArray(preview.canonicalMetadata)
-        ? (preview.canonicalMetadata as Record<string, unknown>)
-        : {};
-    const boundUserId =
-      typeof rawCanonical.userId === 'string' ? rawCanonical.userId : undefined;
+    const rawCanonical = isRecord(preview.canonicalMetadata)
+      ? preview.canonicalMetadata
+      : {};
+    const boundUserId = getStringField(rawCanonical, 'userId');
     if (boundUserId && boundUserId !== targetUserId) {
       throw new ForbiddenException('Access denied to capture preview');
     }
     const boundProjectId =
-      (preview as { projectId?: string | null }).projectId ||
+      getStringField(previewRec, 'projectId') ||
       (preview.spaceId && preview.spaceId !== preview.createdById
         ? preview.spaceId
         : undefined) ||
-      (typeof rawCanonical.projectId === 'string'
-        ? rawCanonical.projectId
-        : undefined);
+      getStringField(rawCanonical, 'projectId');
     if (boundProjectId && projectId && boundProjectId !== projectId) {
       throw new ForbiddenException(
         'Capture preview project scope does not match confirmation project scope',
@@ -246,17 +245,29 @@ export class UrlCaptureService {
     }
 
     if (this.urlCaptureProvider?.verifyPreviewToken) {
-      const canonicalMeta =
-        preview.canonicalMetadata &&
-        typeof preview.canonicalMetadata === 'object' &&
-        !Array.isArray(preview.canonicalMetadata)
-          ? (preview.canonicalMetadata as {
-              url?: string;
-              title: string;
-              doi?: string;
-              year?: number;
-            })
-          : { title: '' };
+      const canonicalCreators = Array.isArray(rawCanonical.creators)
+        ? rawCanonical.creators.filter(isRecord).map((c) => ({
+            firstName: getStringField(c, 'firstName'),
+            lastName: getStringField(c, 'lastName') || '',
+            creatorType: getStringField(c, 'creatorType'),
+          }))
+        : undefined;
+      const canonicalMeta = {
+        url: getStringField(rawCanonical, 'url'),
+        title: getStringField(rawCanonical, 'title') || '',
+        doi: getStringField(rawCanonical, 'doi'),
+        year: getNumberField(rawCanonical, 'year'),
+        publicationTitle: getStringField(rawCanonical, 'publicationTitle'),
+        abstract: getStringField(rawCanonical, 'abstract'),
+        itemType: getStringField(rawCanonical, 'itemType'),
+        creators: canonicalCreators,
+        tags: Array.isArray(rawCanonical.tags)
+          ? toStringArray(rawCanonical.tags)
+          : undefined,
+        keywords: Array.isArray(rawCanonical.keywords)
+          ? toStringArray(rawCanonical.keywords)
+          : undefined,
+      };
       const verifyRes = this.urlCaptureProvider.verifyPreviewToken(
         canonicalMeta,
         dto.previewToken,
@@ -264,8 +275,7 @@ export class UrlCaptureService {
           spaceId:
             boundProjectId ||
             projectId ||
-            (typeof rawCanonical.spaceId === 'string' &&
-              rawCanonical.spaceId) ||
+            getStringField(rawCanonical, 'spaceId') ||
             spaceId ||
             targetUserId ||
             'unassigned',
@@ -292,10 +302,11 @@ export class UrlCaptureService {
     }
 
     try {
-      const canonical =
-        (preview.canonicalMetadata as Record<string, unknown>) || {};
+      const canonical = isRecord(preview.canonicalMetadata)
+        ? preview.canonicalMetadata
+        : {};
       const itemType =
-        dto.itemType || (canonical.itemType as string | undefined) || 'webpage';
+        dto.itemType || getStringField(canonical, 'itemType') || 'webpage';
 
       const hasDtoCreators =
         Array.isArray(dto.creators) && dto.creators.length > 0;
@@ -303,7 +314,9 @@ export class UrlCaptureService {
         !hasDtoCreators && Array.isArray(val) ? val : undefined;
       let authors = hasDtoCreators
         ? undefined
-        : (canonical.authors as string[] | undefined);
+        : Array.isArray(canonical.authors)
+          ? toStringArray(canonical.authors)
+          : undefined;
       const normalizedCreators = mergeCanonicalCreators({
         creators: hasDtoCreators ? dto.creators : asArray(canonical.creators),
         contributors: asArray(canonical.contributors),
@@ -320,12 +333,9 @@ export class UrlCaptureService {
         );
       }
 
-      const canonicalExtraFields =
-        canonical.extraFields &&
-        typeof canonical.extraFields === 'object' &&
-        !Array.isArray(canonical.extraFields)
-          ? { ...(canonical.extraFields as Record<string, unknown>) }
-          : {};
+      const canonicalExtraFields = isRecord(canonical.extraFields)
+        ? { ...canonical.extraFields }
+        : {};
 
       const reservedPreviewKeys = new Set([
         'previewToken',
@@ -377,7 +387,7 @@ export class UrlCaptureService {
           dtoVal !== undefined &&
           dtoVal !== null &&
           dtoVal !== '' &&
-          String(dtoVal).trim() !== String(baselineVal ?? '').trim()
+          String(dtoVal).trim() !== toSafeString(baselineVal).trim()
         ) {
           userOverriddenRecord[dtoField] = dtoVal;
         }
@@ -394,13 +404,13 @@ export class UrlCaptureService {
         Array.isArray(dto.tags) && dto.tags.length > 0
           ? dto.tags
           : Array.isArray(canonical.tags)
-            ? (canonical.tags as string[])
+            ? toStringArray(canonical.tags)
             : Array.isArray(canonical.keywords)
-              ? (canonical.keywords as string[])
+              ? toStringArray(canonical.keywords)
               : [];
       const effectiveCollectionId =
         dto.collectionId ||
-        (canonical.collectionId as string | undefined) ||
+        getStringField(canonical, 'collectionId') ||
         undefined;
 
       const baseItemData = toItemData(
@@ -414,8 +424,7 @@ export class UrlCaptureService {
           ...(dto.publicationTitle
             ? { publicationTitle: dto.publicationTitle }
             : {}),
-          url:
-            (passthroughFields.url as string | undefined) || preview.sourceUrl,
+          url: getStringField(passthroughFields, 'url') || preview.sourceUrl,
           itemType,
           authors,
           creators: normalizedCreators,
@@ -432,6 +441,14 @@ export class UrlCaptureService {
         },
       );
 
+      const canonicalContributors =
+        !hasDtoCreators && Array.isArray(canonical.contributors)
+          ? mergeCanonicalCreators({
+              contributors: canonical.contributors,
+              itemType,
+            })
+          : undefined;
+
       const itemData: CreateItemData = {
         ...baseItemData,
         title:
@@ -439,14 +456,14 @@ export class UrlCaptureService {
           (baseItemData.title !== 'Untitled Document'
             ? baseItemData.title
             : undefined) ||
-          (canonical.title as string | undefined) ||
+          getStringField(canonical, 'title') ||
           'Untitled',
         authors,
         creators: normalizedCreators,
-        contributors: (hasDtoCreators
-          ? normalizedCreators
-          : canonical.contributors ||
-            normalizedCreators) as CreateItemData['contributors'],
+        contributors:
+          canonicalContributors && canonicalContributors.length > 0
+            ? canonicalContributors
+            : normalizedCreators,
         collectionId: effectiveCollectionId,
         extraFields:
           baseItemData.extraFields &&
@@ -458,22 +475,21 @@ export class UrlCaptureService {
 
       const scrapedPdfFileId = this.extractPreviewPdfFileId(canonical);
       const scrapedPdfFilename =
-        (typeof canonicalExtraFields.filename === 'string' &&
-          canonicalExtraFields.filename) ||
-        (typeof canonical.filename === 'string' && canonical.filename) ||
+        getStringField(canonicalExtraFields, 'filename') ||
+        getStringField(canonical, 'filename') ||
         undefined;
 
       await this.sideEffects.scanRetraction(itemData, { localOnly: true });
 
       const runPostCommitSideEffects = async (
-        targetItem: ItemDetail,
+        targetItem: { id: string },
         isExistingMatch = false,
       ) => {
         if (!targetItem?.id) return;
-        const parentMeta = {
+        const parentMeta: Record<string, unknown> = {
           ...canonical,
-          ...(itemData as unknown as Record<string, unknown>),
-          ...(targetItem as unknown as Record<string, unknown>),
+          ...itemData,
+          ...targetItem,
         };
         if (scrapedPdfFileId) {
           await this.sideEffects.attachFile(
@@ -509,14 +525,15 @@ export class UrlCaptureService {
 
       if (this.duplicateDetector?.checkDuplicates) {
         try {
+          const itemDataRec: Record<string, unknown> = { ...itemData };
           const match = await this.duplicateDetector.checkDuplicates(
             { userId: targetUserId, projectId },
             {
               doi: itemData.doi,
               title: itemData.title,
-              arxivId: (itemData as Record<string, unknown>).arxivId as string,
-              pmid: (itemData as Record<string, unknown>).pmid as string,
-              isbn: (itemData as Record<string, unknown>).isbn as string,
+              arxivId: getStringField(itemDataRec, 'arxivId'),
+              pmid: getStringField(itemDataRec, 'pmid'),
+              isbn: getStringField(itemDataRec, 'isbn'),
             },
           );
           if (match?.exactMatch) {
@@ -538,9 +555,7 @@ export class UrlCaptureService {
               this.logger.warn(
                 `URL capture matched existing item ${match.exactMatch.id} (${match.exactMatch.matchReason})`,
               );
-              const allowDuplicate = Boolean(
-                (dto as unknown as Record<string, unknown>).allowDuplicate,
-              );
+              const allowDuplicate = Boolean(dto.allowDuplicate);
               if (!dto.userOverride && !allowDuplicate) {
                 throw new ConflictException({
                   message:
@@ -576,14 +591,27 @@ export class UrlCaptureService {
                     // Non-critical additive enrichment on duplicate URL capture
                   }
                 }
-                const targetExisting =
-                  enrichedExisting ??
-                  ({
-                    id: match.exactMatch.id,
-                    title: match.exactMatch.title || itemData.title,
-                  } as ItemDetail);
-                await runPostCommitSideEffects(targetExisting, true);
-                return targetExisting;
+                if (enrichedExisting) {
+                  await runPostCommitSideEffects(enrichedExisting, true);
+                  return enrichedExisting;
+                }
+                const fallbackExisting: ItemDetail = {
+                  id: match.exactMatch.id,
+                  title: match.exactMatch.title || itemData.title,
+                  itemType,
+                  version: 1,
+                  creators: [],
+                  tags: [],
+                  collectionIds: [],
+                  attachments: [],
+                  notes: [],
+                  isFavorite: false,
+                  readStatus: 'unread',
+                  createdAt: new Date(),
+                  updatedAt: new Date(),
+                };
+                await runPostCommitSideEffects(fallbackExisting, true);
+                return fallbackExisting;
               }
             }
           }
@@ -619,27 +647,17 @@ export class UrlCaptureService {
   }
 
   private extractPreviewPdfFileId(metaInput: unknown): string | undefined {
-    if (!metaInput || typeof metaInput !== 'object' || Array.isArray(metaInput))
-      return undefined;
-    const meta = metaInput as Record<string, unknown>;
-    const extra =
-      meta.extraFields &&
-      typeof meta.extraFields === 'object' &&
-      !Array.isArray(meta.extraFields)
-        ? (meta.extraFields as Record<string, unknown>)
-        : {};
-    const scraped =
-      meta.scrapedData &&
-      typeof meta.scrapedData === 'object' &&
-      !Array.isArray(meta.scrapedData)
-        ? (meta.scrapedData as Record<string, unknown>)
-        : {};
+    if (!isRecord(metaInput)) return undefined;
+    const extra = isRecord(metaInput.extraFields) ? metaInput.extraFields : {};
+    const scraped = isRecord(metaInput.scrapedData)
+      ? metaInput.scrapedData
+      : {};
     for (const v of [
       scraped.pdfFileId,
-      meta.pdfFileId,
+      metaInput.pdfFileId,
       extra.pdfFileId,
       extra.fileId,
-      meta.fileId,
+      metaInput.fileId,
     ]) {
       if (typeof v === 'string' && v.length > 0) return v;
     }
@@ -672,7 +690,7 @@ export class UrlCaptureService {
               const pdfFileId = this.extractPreviewPdfFileId(
                 p.canonicalMetadata,
               );
-              const spaceId = (p as { spaceId?: string }).spaceId;
+              const spaceId = p.spaceId;
               return pdfFileId
                 ? deleteFileFn(
                     pdfFileId,

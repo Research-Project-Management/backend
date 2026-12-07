@@ -18,7 +18,10 @@ import {
 } from '@/modules/library/extraction/domain/attachments.domain';
 import { extractText, getDocumentProxy } from 'unpdf';
 import {
+  callOptionalMethod,
   cleanAuthorName,
+  getBooleanField,
+  getStringField,
   normalizeTitleCase,
   isPlausibleAuthorName,
   splitConcatenatedAuthors,
@@ -129,12 +132,12 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
     } finally {
       if (ctx.sharedDoc && ctx.sharedDoc !== pdfDocument) {
         try {
-          const disposable = ctx.sharedDoc as {
-            cleanup?: () => Promise<void> | void;
-            destroy?: () => Promise<void> | void;
-          };
-          await Promise.resolve(disposable.cleanup?.()).catch(() => {});
-          await Promise.resolve(disposable.destroy?.()).catch(() => {});
+          await Promise.resolve(
+            callOptionalMethod(ctx.sharedDoc, 'cleanup'),
+          ).catch(() => undefined);
+          await Promise.resolve(
+            callOptionalMethod(ctx.sharedDoc, 'destroy'),
+          ).catch(() => undefined);
         } catch {
           // Ignore PDF.js cleanup errors
         }
@@ -242,7 +245,7 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
         },
         'XMP',
         0.95,
-        { isBogusTitle: PdfMetadataExtractor.isBogusTitle },
+        { isBogusTitle },
       );
       ctx.engineUsed = 'XMP';
     }
@@ -274,7 +277,7 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
           },
           'XMP',
           0.9,
-          { isBogusTitle: PdfMetadataExtractor.isBogusTitle },
+          { isBogusTitle },
         );
         if (didMergeInfo && !ctx.xmpFound) {
           ctx.xmpFound = true;
@@ -307,14 +310,13 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
             const page = await doc.getPage(pageNum);
             try {
               const content = await page.getTextContent();
-              if (content?.items && content.items.length > 0) {
-                const items = content.items as Array<{
-                  str?: string;
-                  hasEOL?: boolean;
-                }>;
-                return items
-                  .filter((it) => it && it.str != null)
-                  .map((it) => (it.str || '') + (it.hasEOL ? '\n' : ' '))
+              if (Array.isArray(content?.items) && content.items.length > 0) {
+                return content.items
+                  .map((it) => {
+                    const str = getStringField(it, 'str');
+                    if (str === undefined) return '';
+                    return str + (getBooleanField(it, 'hasEOL') ? '\n' : ' ');
+                  })
                   .join('')
                   .trim();
               }
@@ -474,7 +476,7 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
           },
           'LAYOUT',
           0.75,
-          { isBogusTitle: PdfMetadataExtractor.isBogusTitle },
+          { isBogusTitle },
         );
 
         if (layoutResults.doi && !ctx.rawMatches.detectedDoi) {

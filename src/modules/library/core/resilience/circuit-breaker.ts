@@ -1,5 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { LIBRARY_REDIS_KEYS } from '../config/library.config';
+import {
+  getErrorMessage,
+  getErrorStatus,
+  toSafeString,
+} from '../domain/type-guards.domain';
 
 export type CircuitState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
@@ -192,10 +197,8 @@ export class CircuitBreaker {
       }
       return result;
     } catch (err: unknown) {
-      const status =
-        (err as { status?: number; statusCode?: number } | null)?.status ??
-        (err as { status?: number; statusCode?: number } | null)?.statusCode;
-      const errMessage = err instanceof Error ? err.message : String(err ?? '');
+      const status = getErrorStatus(err);
+      const errMessage = getErrorMessage(err);
       const isClientError =
         status === 400 ||
         status === 404 ||
@@ -207,7 +210,12 @@ export class CircuitBreaker {
         this.recordFailure(true);
       }
       if (fallback) {
-        const errorObj = err instanceof Error ? err : new Error(String(err));
+        const errorObj =
+          err instanceof Error
+            ? err
+            : new Error(
+                getErrorMessage(err, 'CircuitBreaker execution failed'),
+              );
         return fallback(errorObj);
       }
       throw err;
@@ -378,7 +386,7 @@ export class TokenBucketRateLimiter {
     if (client) {
       try {
         const redisKey = LIBRARY_REDIS_KEYS.tokenBucketRateLimit(this.name);
-        const res = (await client.eval(
+        const res = await client.eval(
           TokenBucketRateLimiter.ACQUIRE_LUA_SCRIPT,
           1,
           redisKey,
@@ -386,9 +394,13 @@ export class TokenBucketRateLimiter {
           this.refillRatePerSec,
           Date.now(),
           count,
-        )) as [number, string];
+        );
 
-        const waitMs = Number(res[0]);
+        const rawWait = Array.isArray(res) ? res[0] : 0;
+        const waitMs =
+          typeof rawWait === 'number'
+            ? rawWait
+            : Number(toSafeString(rawWait, '0'));
 
         if (waitMs <= 0) {
           return;
@@ -542,6 +554,13 @@ export class TokenBucketRateLimiter {
  * Once the Promise settles (resolves or rejects), the in-flight entry is immediately evicted so
  * subsequent callers observe fresh state or L1/L2 cache.
  */
+function isSameFlightPromise<T>(
+  candidate: Promise<unknown>,
+  factory: () => Promise<T>,
+): candidate is Promise<T> {
+  return candidate instanceof Promise && typeof factory === 'function';
+}
+
 export class SingleFlightCoalescer {
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
@@ -551,8 +570,8 @@ export class SingleFlightCoalescer {
    */
   public execute<T>(key: string, factory: () => Promise<T>): Promise<T> {
     const existing = this.inFlight.get(key);
-    if (existing) {
-      return existing as Promise<T>;
+    if (existing && isSameFlightPromise(existing, factory)) {
+      return existing;
     }
 
     const promise = (async () => {

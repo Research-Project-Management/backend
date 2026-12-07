@@ -30,7 +30,7 @@ import {
   LibraryConfigService,
 } from '@/modules/library/core/config/library.config';
 import { SubsystemUnavailableException } from '@/modules/library/core/errors/domain.exception';
-import { shouldRunWorkerConsumers, getDefaultResourceGovernor } from '@/core';
+import { shouldRunWorkerConsumers } from '@/core';
 import { OutboxMetrics } from './outbox-metrics.service';
 import { OutboxDispatcher } from './outbox-dispatcher.service';
 import { OutboxQueueConsumer, OutboxBullProcessor } from './outbox.processor';

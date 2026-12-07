@@ -12,6 +12,12 @@ import {
   IngestionReviewCase,
 } from '@/modules/library/ingestion/types/ingestion.types';
 import { uuidv7 } from '@/modules/library/core';
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { isUUID } from 'class-validator';
 import {
   CreateIngestionRunData,
@@ -20,6 +26,7 @@ import {
   IngestionScope,
   parseRunScope,
 } from '@/modules/library/ingestion/specifications/duplicate-merge.domain';
+import { toInputJsonValue } from './retraction.repository';
 export type {
   CreateIngestionRunData,
   CreateIngestionStageData,
@@ -29,30 +36,69 @@ export type {
 export { parseRunScope };
 export type Item = LibraryItem;
 
+function toReviewCaseFromRecord(
+  obj: Record<string, unknown>,
+): IngestionReviewCase {
+  const toOptDate = (v: unknown): Date | null => {
+    if (v instanceof Date) return v;
+    if (typeof v === 'string' || typeof v === 'number') {
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+  };
+  return {
+    id: typeof obj.id === 'string' ? obj.id : '',
+    userId:
+      typeof obj.userId === 'string' || obj.userId === null
+        ? obj.userId
+        : undefined,
+    projectId:
+      typeof obj.projectId === 'string' || obj.projectId === null
+        ? obj.projectId
+        : undefined,
+    ingestionRunId:
+      typeof obj.ingestionRunId === 'string' ? obj.ingestionRunId : '',
+    targetItemId:
+      typeof obj.targetItemId === 'string' || obj.targetItemId === null
+        ? obj.targetItemId
+        : undefined,
+    reason: typeof obj.reason === 'string' ? obj.reason : '',
+    evidence: obj.evidence,
+    options: obj.options,
+    assignedToId:
+      typeof obj.assignedToId === 'string' || obj.assignedToId === null
+        ? obj.assignedToId
+        : undefined,
+    status: typeof obj.status === 'string' ? obj.status : 'PENDING',
+    resolution:
+      typeof obj.resolution === 'string' || obj.resolution === null
+        ? obj.resolution
+        : undefined,
+    createdAt: toOptDate(obj.createdAt) ?? new Date(),
+    resolvedAt: toOptDate(obj.resolvedAt),
+  };
+}
+
 function parseReviewCase(val: unknown): IngestionReviewCase | null {
-  if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
-  const obj = val as Record<string, unknown>;
+  if (!isRecord(val)) return null;
   if (
-    typeof obj.reason !== 'string' &&
-    Array.isArray(obj.cases) &&
-    obj.cases.length > 0
+    typeof val.reason !== 'string' &&
+    Array.isArray(val.cases) &&
+    val.cases.length > 0
   ) {
-    const first = obj.cases[0];
-    if (first && typeof first === 'object' && !Array.isArray(first)) {
-      return first as IngestionReviewCase;
+    const first: unknown = val.cases[0];
+    if (isRecord(first)) {
+      return toReviewCaseFromRecord(first);
     }
   }
-  return val as IngestionReviewCase;
+  return toReviewCaseFromRecord(val);
 }
 
 function parseReviewCases(val: unknown): IngestionReviewCase[] {
-  if (!val || typeof val !== 'object' || Array.isArray(val)) return [];
-  const obj = val as Record<string, unknown>;
-  if (Array.isArray(obj.cases) && obj.cases.length > 0) {
-    return obj.cases.filter(
-      (c): c is IngestionReviewCase =>
-        Boolean(c) && typeof c === 'object' && !Array.isArray(c),
-    );
+  if (!isRecord(val)) return [];
+  if (Array.isArray(val.cases) && val.cases.length > 0) {
+    return val.cases.filter(isRecord).map(toReviewCaseFromRecord);
   }
   const single = parseReviewCase(val);
   return single &&
@@ -61,8 +107,8 @@ function parseReviewCases(val: unknown): IngestionReviewCase[] {
     : [];
 }
 
-function toJsonValue<T>(val: T): Prisma.InputJsonValue {
-  return val as unknown as Prisma.InputJsonValue;
+function toJsonValue(val: unknown): Prisma.InputJsonValue {
+  return toInputJsonValue(val);
 }
 
 function idempotencyConflict(): Error & { code: 'P2002' } {
@@ -117,12 +163,7 @@ export class IngestionRepository {
       select: { executionLog: true },
     });
     if (!existing) return null;
-    const log =
-      existing.executionLog &&
-      typeof existing.executionLog === 'object' &&
-      !Array.isArray(existing.executionLog)
-        ? (existing.executionLog as Record<string, unknown>)
-        : {};
+    const log = isRecord(existing.executionLog) ? existing.executionLog : {};
     this.setCachedExecutionLog(runId, log);
     return { ...log };
   }
@@ -173,12 +214,9 @@ export class IngestionRepository {
       },
     });
     if (created?.id) {
-      const initialLog =
-        created.executionLog &&
-        typeof created.executionLog === 'object' &&
-        !Array.isArray(created.executionLog)
-          ? (created.executionLog as Record<string, unknown>)
-          : {};
+      const initialLog = isRecord(created.executionLog)
+        ? created.executionLog
+        : {};
       this.setCachedExecutionLog(created.id, initialLog);
     }
     return created;
@@ -239,16 +277,18 @@ export class IngestionRepository {
       include: { item: true },
     });
     if (!run) return null;
-    const log =
-      run.executionLog && typeof run.executionLog === 'object'
-        ? (run.executionLog as Record<string, unknown>)
-        : {};
+    const log = isRecord(run.executionLog) ? run.executionLog : {};
     const rawStages = Array.isArray(log.stages) ? log.stages : [];
+    const toStageDate = (v: unknown): Date | null => {
+      if (v instanceof Date) return v;
+      if (typeof v === 'string' || typeof v === 'number') {
+        const d = new Date(v);
+        return Number.isNaN(d.getTime()) ? null : d;
+      }
+      return null;
+    };
     const stages: IngestionStage[] = rawStages.map((stage) => {
-      const s =
-        stage && typeof stage === 'object'
-          ? (stage as Record<string, unknown>)
-          : {};
+      const s = isRecord(stage) ? stage : {};
       return {
         id: typeof s.id === 'string' ? s.id : uuidv7(),
         ingestionRunId: run.id,
@@ -259,12 +299,8 @@ export class IngestionRepository {
           typeof s.errorMessage === 'string' ? s.errorMessage : null,
         outputSnapshot: s.outputSnapshot,
         leaseToken: typeof s.leaseToken === 'string' ? s.leaseToken : null,
-        leaseExpiresAt: s.leaseExpiresAt
-          ? new Date(s.leaseExpiresAt as string | number | Date)
-          : null,
-        executedAt: s.executedAt
-          ? new Date(s.executedAt as string | number | Date)
-          : new Date(),
+        leaseExpiresAt: s.leaseExpiresAt ? toStageDate(s.leaseExpiresAt) : null,
+        executedAt: toStageDate(s.executedAt) ?? new Date(),
       };
     });
     return { ...run, stages, reviews: parseReviewCases(run.reviewData) };
@@ -306,12 +342,9 @@ export class IngestionRepository {
       status === IngestionStatus.CANCELLED;
     let resolvedExecutionLog: Prisma.InputJsonValue | undefined;
     if (details?.executionLog !== undefined) {
-      if (
-        details.executionLog &&
-        typeof details.executionLog === 'object' &&
-        !Array.isArray(details.executionLog)
-      ) {
-        const incomingLog = details.executionLog as Record<string, unknown>;
+      const rawExecutionLog: unknown = details.executionLog;
+      if (isRecord(rawExecutionLog)) {
+        const incomingLog = rawExecutionLog;
         const existingLog =
           (await this.resolveExecutionLog(client, runId)) ?? {};
         const mergedLog: Record<string, unknown> = {
@@ -324,7 +357,7 @@ export class IngestionRepository {
         };
         if (isTerminal) this.executionLogCache.delete(runId);
         else this.setCachedExecutionLog(runId, mergedLog);
-        resolvedExecutionLog = mergedLog as Prisma.InputJsonValue;
+        resolvedExecutionLog = toInputJsonValue(mergedLog);
       } else {
         if (isTerminal) this.executionLogCache.delete(runId);
         resolvedExecutionLog = details.executionLog;
@@ -397,7 +430,11 @@ export class IngestionRepository {
     runId: string,
     expectedStatuses: IngestionStatus[],
     newStatus: IngestionStatus,
-    details?: { lastError?: string; completedAt?: Date },
+    details?: {
+      lastError?: string;
+      completedAt?: Date;
+      staleRunningBefore?: Date;
+    },
     tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
     const client = this.getClient(tx);
@@ -419,8 +456,22 @@ export class IngestionRepository {
         ));
     const effectiveCompletedAt =
       details?.completedAt ?? (isTerminal ? new Date() : undefined);
+    const statusWhere: Prisma.IngestionRunWhereInput =
+      details?.staleRunningBefore
+        ? {
+            id: runId,
+            OR: [
+              { status: { in: expectedStatuses } },
+              {
+                status: IngestionStatus.RUNNING,
+                updatedAt: { lt: details.staleRunningBefore },
+                completedAt: null,
+              },
+            ],
+          }
+        : { id: runId, status: { in: expectedStatuses } };
     const result = await client.ingestionRun.updateMany({
-      where: { id: runId, status: { in: expectedStatuses } },
+      where: statusWhere,
       data: {
         status: newStatus,
         ...(shouldIncrementAttempts ? { attempts: { increment: 1 } } : {}),
@@ -443,22 +494,18 @@ export class IngestionRepository {
   ): Promise<void> {
     const client = this.getClient(tx);
     let mergedProgress = progress;
-    if (progress && typeof progress === 'object' && !Array.isArray(progress)) {
+    const rawProgress: unknown = progress;
+    if (isRecord(rawProgress)) {
       const existingLog = (await this.resolveExecutionLog(client, runId)) ?? {};
       const nextLog: Record<string, unknown> = {
         ...existingLog,
-        ...(progress as Record<string, unknown>),
-        ...((progress as Record<string, unknown>).stages !== undefined ||
-        existingLog.stages !== undefined
-          ? {
-              stages:
-                (progress as Record<string, unknown>).stages ??
-                existingLog.stages,
-            }
+        ...rawProgress,
+        ...(rawProgress.stages !== undefined || existingLog.stages !== undefined
+          ? { stages: rawProgress.stages ?? existingLog.stages }
           : {}),
       };
       this.setCachedExecutionLog(runId, nextLog);
-      mergedProgress = nextLog as Prisma.InputJsonValue;
+      mergedProgress = toInputJsonValue(nextLog);
     }
     await client.ingestionRun.update({
       where: { id: runId },
@@ -546,8 +593,8 @@ export class IngestionRepository {
     try {
       const log = await this.resolveExecutionLog(client, ingestionRunId);
       if (log) {
-        const stages = Array.isArray(log.stages)
-          ? [...(log.stages as unknown[])]
+        const stages: unknown[] = Array.isArray(log.stages)
+          ? [...log.stages]
           : [];
         stages.push({
           id: stage.id,
@@ -564,7 +611,7 @@ export class IngestionRepository {
         this.setCachedExecutionLog(ingestionRunId, nextLog);
         await client.ingestionRun.update({
           where: { id: ingestionRunId },
-          data: { executionLog: nextLog as unknown as Prisma.InputJsonValue },
+          data: { executionLog: toInputJsonValue(nextLog) },
         });
       }
     } catch (err: unknown) {
@@ -599,8 +646,7 @@ export class IngestionRepository {
         (typeof scope === 'object' && !scope.userId))
     ) {
       const runUserId =
-        (existingRun as { userId?: string; createdById?: string } | null)
-          ?.userId ?? existingRun?.createdById;
+        getStringField(existingRun, 'userId') ?? existingRun?.createdById;
       if (runUserId) fallbackUserId = runUserId;
     }
     const { userId, projectId } = parseRunScope(scope, fallbackUserId);
@@ -662,8 +708,7 @@ export class IngestionRepository {
       .filter(
         (rc): rc is IngestionReviewCase =>
           Boolean(rc) &&
-          (!statusFilter ||
-            String(rc?.status || '').toUpperCase() === statusFilter),
+          (!statusFilter || (rc.status || '').toUpperCase() === statusFilter),
       );
   }
 
@@ -706,11 +751,17 @@ export class IngestionRepository {
       );
     }
     const existingCases = parseReviewCases(run.reviewData);
-    const matchedCase =
-      existingCases.find((c) => c.id === id) ??
+    const matchedCase: IngestionReviewCase = existingCases.find(
+      (c) => c.id === id,
+    ) ??
       existingCases[0] ??
-      parseReviewCase(run?.reviewData) ??
-      ({} as IngestionReviewCase);
+      parseReviewCase(run?.reviewData) ?? {
+        id,
+        ingestionRunId: run.id,
+        reason: '',
+        status: 'PENDING',
+        createdAt: new Date(),
+      };
     const isResolved =
       status === 'APPROVED' ||
       status === 'REJECTED' ||
@@ -799,11 +850,7 @@ export class IngestionRepository {
       matchReason: string;
     }> = [];
     for (const run of runs) {
-      const cases = parseReviewCases(run.reviewData) as Array<
-        IngestionReviewCase & {
-          evidence?: { confidence?: number; matchReason?: string };
-        }
-      >;
+      const cases = parseReviewCases(run.reviewData);
       for (const rd of cases) {
         if (
           rd?.targetItemId &&
@@ -815,8 +862,9 @@ export class IngestionRepository {
             runId: run.id,
             createdItemId: run.itemId,
             targetItemId: rd.targetItemId,
-            confidence: rd.evidence?.confidence ?? 0.85,
-            matchReason: rd.evidence?.matchReason ?? 'PROBABLE_MATCH',
+            confidence: getNumberField(rd.evidence, 'confidence') ?? 0.85,
+            matchReason:
+              getStringField(rd.evidence, 'matchReason') ?? 'PROBABLE_MATCH',
           });
         }
       }
@@ -845,14 +893,11 @@ export class IngestionRepository {
         select: { id: true, reviewData: true },
       });
       const updateOps = matchingRuns.flatMap((run) => {
-        const existingReviewData =
-          run.reviewData &&
-          typeof run.reviewData === 'object' &&
-          !Array.isArray(run.reviewData)
-            ? (run.reviewData as Record<string, unknown>)
-            : {};
-        const currentStatus = String(
-          existingReviewData.status || 'PENDING',
+        const existingReviewData = isRecord(run.reviewData)
+          ? run.reviewData
+          : {};
+        const currentStatus = (
+          toSafeString(existingReviewData.status) || 'PENDING'
         ).toUpperCase();
         if (currentStatus !== 'OPEN' && currentStatus !== 'PENDING') return [];
         const existingCases = parseReviewCases(run.reviewData);
@@ -884,13 +929,11 @@ export class IngestionRepository {
     }
   }
   async createCapturePreview(
-    data:
-      | Prisma.CapturePreviewCreateInput
-      | Prisma.CapturePreviewUncheckedCreateInput,
+    data: Prisma.CapturePreviewUncheckedCreateInput,
     tx?: Prisma.TransactionClient,
   ) {
     return this.getClient(tx).capturePreview.create({
-      data: data as Prisma.CapturePreviewUncheckedCreateInput,
+      data,
     });
   }
 

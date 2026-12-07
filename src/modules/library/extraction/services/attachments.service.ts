@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   InternalServerErrorException,
   Inject,
   Optional,
@@ -25,6 +26,11 @@ import {
   ItemId,
   AttachmentId,
   ProjectId,
+  getErrorMessage,
+  getProp,
+  getRecordField,
+  getStringField,
+  toJsonObject,
 } from '@/modules/library/core';
 import { CreateAttachmentInput } from '@/modules/library/core/types/extraction.types';
 import {
@@ -64,6 +70,53 @@ export class AttachmentsService {
     private readonly cacheCoordinator?: IItemCacheInvalidator,
     @Optional() private readonly extractionRepo?: ExtractionRepository,
   ) {}
+
+  public async hasActiveAttachmentForFileInSpace(
+    fileId: string,
+    userId: string,
+    projectId?: string,
+  ): Promise<boolean> {
+    if (!fileId) return false;
+    const validProjectId = normalizeProjectSpaceId(projectId);
+    const targetSpaceId = validProjectId || userId;
+    if (!targetSpaceId) return false;
+    const found = await this.attachmentsRepo.findFirst({
+      fileId,
+      deletedAt: null,
+      item: {
+        spaceId: targetSpaceId,
+        deletedAt: null,
+      },
+    });
+    return Boolean(found);
+  }
+
+  private async assertBlobOwnedForAttachment(
+    fileId: string,
+    userId: string,
+    targetSpaceId: string,
+  ): Promise<void> {
+    if (!fileId) return;
+    if (this.filesPort?.verifyBlobOwnership) {
+      const owned = await this.filesPort.verifyBlobOwnership({
+        fileId,
+        userId: userId !== 'system' ? userId : undefined,
+        spaceId: targetSpaceId,
+      });
+      if (!owned) {
+        const alreadyInSpace = await this.attachmentsRepo.findFirst({
+          fileId,
+          deletedAt: null,
+          item: { spaceId: targetSpaceId, deletedAt: null },
+        });
+        if (!alreadyInSpace) {
+          throw new ForbiddenException(
+            `Storage blob ${fileId} is not owned by the caller or space`,
+          );
+        }
+      }
+    }
+  }
 
   public async assertItemExists(
     userId: string,
@@ -106,11 +159,17 @@ export class AttachmentsService {
 
     let resolvedFileId = input.fileId || extractFileIdFromUrl(input.url);
     const targetSpaceId = effectiveProjectId || userId;
+    if (resolvedFileId) {
+      await this.assertBlobOwnedForAttachment(
+        resolvedFileId,
+        userId,
+        targetSpaceId,
+      );
+    }
 
     // Content-Addressable Storage (CAS) Deduplication:
     // If incoming upload has a valid fileHash without an existing fileId, reuse storage blob within the same space and acquire CAS ref + quota
     let storageKey = input.storageKey;
-    let deduplicated = false;
     let acquiredCasBlob: { fileId: string; sizeBytes: bigint } | null = null;
     let reservedCasQuota = false;
     if (!resolvedFileId && input.fileHash && isValidFileHash(input.fileHash)) {
@@ -122,7 +181,6 @@ export class AttachmentsService {
       });
       if (existingWithHash?.storageKey) {
         storageKey = existingWithHash.storageKey;
-        deduplicated = true;
         if (existingWithHash.fileId) {
           resolvedFileId = existingWithHash.fileId;
           if (this.filesPort?.acquireBlob) {
@@ -146,7 +204,7 @@ export class AttachmentsService {
                     .releaseBlob?.(existingWithHash.fileId)
                     .catch((releaseErr: unknown) => {
                       this.logger.warn(
-                        `Failed to release CAS blob ${existingWithHash.fileId} after quota error: ${String(releaseErr)}`,
+                        `Failed to release CAS blob ${existingWithHash.fileId} after quota error: ${getErrorMessage(releaseErr, 'Unknown error')}`,
                       );
                     });
                   throw quotaErr;
@@ -158,14 +216,16 @@ export class AttachmentsService {
       }
     }
 
-    const effectiveUrl =
-      input.url && input.url.trim() !== ''
-        ? input.url
-        : resolvedFileId
-          ? effectiveProjectId
-            ? `/api/v1/spaces/${effectiveProjectId}/library/files/${resolvedFileId}/content`
-            : `/api/v1/library/files/${resolvedFileId}/content`
-          : '';
+    const canonicalFileUrl = resolvedFileId
+      ? `/api/v1/spaces/${effectiveProjectId || 'user'}/library/files/${resolvedFileId}/content`
+      : '';
+    const trimmedInputUrl = input.url?.trim() || '';
+    const isInternalFileApiUrl =
+      Boolean(resolvedFileId) &&
+      (trimmedInputUrl === '' || trimmedInputUrl.startsWith('/api/'));
+    const effectiveUrl = isInternalFileApiUrl
+      ? canonicalFileUrl
+      : trimmedInputUrl || canonicalFileUrl;
 
     let sizeBigInt = 0n;
     if (input.size !== undefined && input.size !== null) {
@@ -175,7 +235,7 @@ export class AttachmentsService {
         }
         sizeBigInt = input.size;
       } else {
-        const numericSize = Number(input.size);
+        const numericSize = input.size;
         if (!Number.isFinite(numericSize) || numericSize < 0) {
           throw new BadRequestException(
             'Attachment size must be a valid non-negative integer',
@@ -252,7 +312,7 @@ export class AttachmentsService {
             fileHash: input.fileHash ?? '',
             fileId: resolvedFileId,
             ...(input.metadata && Object.keys(input.metadata).length > 0
-              ? { metadata: input.metadata as Prisma.InputJsonValue }
+              ? { metadata: toJsonObject(input.metadata) }
               : {}),
             revisions: {
               create: {
@@ -426,10 +486,8 @@ export class AttachmentsService {
     const raw = await this.attachmentsRepo.findFirst(where, {
       revisions: { orderBy: { revisionNumber: 'desc' } },
     });
-    const rawItem = (
-      raw as { item?: { deletedAt?: Date | null } | null } | null
-    )?.item;
-    if (!raw || raw.deletedAt || rawItem?.deletedAt) {
+    const rawItem = getRecordField(raw, 'item');
+    if (!raw || raw.deletedAt || getProp(rawItem, 'deletedAt')) {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
     }
     const attachment = {
@@ -472,16 +530,9 @@ export class AttachmentsService {
         if (revFileId) fileIdsToDelete.add(revFileId);
       }
     }
-    const itemRec = attachment.item as
-      | {
-          spaceId?: string;
-          projectId?: string | null;
-          createdById?: string;
-        }
-      | null
-      | undefined;
+    const itemRec = attachment.item;
     const itemProjectId =
-      itemRec?.projectId ??
+      getStringField(itemRec, 'projectId') ??
       (itemRec?.spaceId && itemRec.spaceId !== itemRec.createdById
         ? itemRec.spaceId
         : undefined);
@@ -547,6 +598,29 @@ export class AttachmentsService {
       await Promise.all(
         candidateFileIds.map(async (fid) => {
           try {
+            if (targetSpaceId) {
+              const stillReferencedInSpace =
+                await this.attachmentsRepo.findFirst({
+                  fileId: fid,
+                  deletedAt: null,
+                  id: { not: attachment.id },
+                  item: { spaceId: targetSpaceId, deletedAt: null },
+                });
+              if (stillReferencedInSpace) {
+                return;
+              }
+            }
+            if (
+              targetSpaceId &&
+              this.filesPort?.verifyBlobOwnership &&
+              !(await this.filesPort.verifyBlobOwnership({
+                fileId: fid,
+                userId: typeof userId === 'string' ? userId : undefined,
+                spaceId: targetSpaceId,
+              }))
+            ) {
+              return;
+            }
             await this.filesPort!.deleteFile(fid, deleteTarget);
           } catch (err: unknown) {
             const message = err instanceof Error ? err.message : String(err);
@@ -665,12 +739,15 @@ export class AttachmentsService {
       spaceId: effectiveProjectId || userId,
       deletedAt: null,
     };
-    const attachment = await this.attachmentsRepo.findFirst({
-      id: attachmentId,
-      itemId,
-      deletedAt: null,
-      item: scopeItemWhere,
-    });
+    const attachment = await this.attachmentsRepo.findFirst(
+      {
+        id: attachmentId,
+        itemId,
+        deletedAt: null,
+        item: scopeItemWhere,
+      },
+      { item: true },
+    );
     if (
       !attachment ||
       attachment.deletedAt ||

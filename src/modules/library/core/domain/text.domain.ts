@@ -10,11 +10,10 @@ import {
   UNICODE_SUP_MAP,
   MATH_BLOCK_REGEX,
 } from './text.lexicon';
+import { isRecord } from './type-guards.domain';
 
 export function asMetaRecord(raw: unknown): Record<string, unknown> {
-  return raw && typeof raw === 'object' && !Array.isArray(raw)
-    ? (raw as Record<string, unknown>)
-    : {};
+  return isRecord(raw) ? raw : {};
 }
 
 function safeFromCodePoint(code: number): string {
@@ -244,9 +243,17 @@ function decodeLatexOutsideMath(segment: string): string {
   for (let pass = 0; pass < 2; pass++) {
     s = s.replace(
       /\{?\\([uvHckrdb])\{\\?([^\W\d_])\}\}?|\{\\([uvHckrdb])\s+\\?([^\W\d_])\}|\\([uvHckrdb])\s+\\?([^\W\d_])/gu,
-      (_, cmd1, ch1, cmd2, ch2, cmd3, ch3) => {
-        const cmd = (cmd1 || cmd2 || cmd3) as string;
-        const ch = (ch1 || ch2 || ch3) as string;
+      (
+        _,
+        cmd1?: string,
+        ch1?: string,
+        cmd2?: string,
+        ch2?: string,
+        cmd3?: string,
+        ch3?: string,
+      ) => {
+        const cmd = cmd1 || cmd2 || cmd3 || '';
+        const ch = ch1 || ch2 || ch3 || '';
         const comb = LATEX_COMBINING_MAP[cmd];
         return comb ? (ch + comb).normalize('NFC') : ch;
       },
@@ -282,7 +289,8 @@ export function stripLatexBraces(text: string): string {
   let result = '';
   let lastIndex = 0;
   text.replace(MATH_BLOCK_REGEX, (match: string, ...args: unknown[]) => {
-    const offset = args[args.length - 2] as number;
+    const rawOffset = args[args.length - 2];
+    const offset = typeof rawOffset === 'number' ? rawOffset : 0;
     result += decodeLatexOutsideMath(text.slice(lastIndex, offset));
     result += match;
     lastIndex = offset + match.length;
@@ -321,7 +329,7 @@ export function cleanBibliographicText(
  */
 export function cleanBannedString(val?: string | null): string | undefined {
   if (val === undefined || val === null) return undefined;
-  const str = String(val).trim();
+  const str = val.trim();
   if (BANNED_STRINGS.has(str.toLowerCase())) {
     return undefined;
   }

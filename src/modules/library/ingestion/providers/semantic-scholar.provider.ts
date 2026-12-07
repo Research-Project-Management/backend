@@ -19,6 +19,11 @@ import {
   libraryConfig,
   getUserAgent,
 } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { BaseMetadataProvider } from './base-metadata.provider';
 
 /**
@@ -91,7 +96,7 @@ export class SemanticScholarProvider extends BaseMetadataProvider {
       Accept: 'application/json',
     };
 
-    const payload = await this.fetchJsonWithResilience<Record<string, unknown>>(
+    const payload = await this.fetchJsonWithResilience(
       targetUrl,
       signal,
       headers,
@@ -107,7 +112,7 @@ export class SemanticScholarProvider extends BaseMetadataProvider {
       paper = payload;
     } else {
       const candidates = Array.isArray(payload?.data)
-        ? (payload.data as Array<Record<string, unknown>>)
+        ? payload.data.filter(isRecord)
         : [];
       const { bestMatch } = this.rankBestTitleCandidate(
         candidates,
@@ -139,11 +144,9 @@ export class SemanticScholarProvider extends BaseMetadataProvider {
     const cleanTitle = cleanBibliographicText(
       typeof paper.title === 'string' ? paper.title : '',
     );
-    const authorsList = (
-      Array.isArray(paper.authors) ? paper.authors : []
-    ) as Array<{ name?: string } | string>;
+    const authorsList = Array.isArray(paper.authors) ? paper.authors : [];
     const authors: string[] = authorsList
-      .map((a) => (typeof a === 'string' ? a : a?.name))
+      .map((a) => (typeof a === 'string' ? a : getStringField(a, 'name')))
       .filter((name: string | undefined): name is string =>
         Boolean(name && typeof name === 'string'),
       );
@@ -168,54 +171,50 @@ export class SemanticScholarProvider extends BaseMetadataProvider {
       if (m) year = parseInt(m[1], 10);
     }
 
-    const pubVenue = paper.publicationVenue as
-      { name?: string; type?: string; issn?: string } | undefined;
-    const issn =
-      typeof pubVenue?.issn === 'string' && pubVenue.issn.trim()
-        ? pubVenue.issn.trim()
-        : undefined;
-    const journalObj = paper.journal as
-      { name?: string; volume?: string; pages?: string } | undefined;
+    const pubVenue = isRecord(paper.publicationVenue)
+      ? paper.publicationVenue
+      : undefined;
+    const pubVenueIssn = getStringField(pubVenue, 'issn');
+    const issn = pubVenueIssn?.trim() ? pubVenueIssn.trim() : undefined;
+    const journalObj = isRecord(paper.journal) ? paper.journal : undefined;
+    const pubVenueName = getStringField(pubVenue, 'name');
     const rawVenue =
       typeof paper.venue === 'string' && paper.venue.trim()
         ? paper.venue.trim()
-        : pubVenue?.name?.trim() || undefined;
+        : pubVenueName?.trim() || undefined;
+    const journalName = getStringField(journalObj, 'name');
     const venue =
-      (journalObj?.name && journalObj.name.trim()
-        ? journalObj.name.trim()
-        : undefined) || rawVenue;
-    const volume =
-      typeof journalObj?.volume === 'string' && journalObj.volume.trim()
-        ? journalObj.volume.trim()
-        : undefined;
-    const pages =
-      typeof journalObj?.pages === 'string' && journalObj.pages.trim()
-        ? normalizePageRange(journalObj.pages.trim())
-        : undefined;
+      (journalName && journalName.trim() ? journalName.trim() : undefined) ||
+      rawVenue;
+    const journalVolume = getStringField(journalObj, 'volume');
+    const volume = journalVolume?.trim() ? journalVolume.trim() : undefined;
+    const journalPages = getStringField(journalObj, 'pages');
+    const pages = journalPages?.trim()
+      ? normalizePageRange(journalPages.trim())
+      : undefined;
 
     const abstract =
       typeof paper.abstract === 'string'
         ? cleanAbstractText(paper.abstract)
         : undefined;
-    const externalIds = paper.externalIds as
-      Record<string, string | number | undefined> | undefined;
-    const doi = externalIds?.DOI
-      ? normalizeDoi(String(externalIds.DOI))
+    const externalIds = isRecord(paper.externalIds)
+      ? paper.externalIds
       : undefined;
-    const arxivId = externalIds?.ArXiv
-      ? normalizeArxivId(String(externalIds.ArXiv))
-      : undefined;
-    const pmid = externalIds?.PubMed
-      ? normalizePmid(String(externalIds.PubMed))
-      : undefined;
-    const pmcid = externalIds?.PubMedCentral
-      ? normalizePmcid(String(externalIds.PubMedCentral))
-      : undefined;
+    const extDoi = externalIds?.DOI ? toSafeString(externalIds.DOI) : '';
+    const doi = extDoi ? normalizeDoi(extDoi) : undefined;
+    const extArxiv = externalIds?.ArXiv ? toSafeString(externalIds.ArXiv) : '';
+    const arxivId = extArxiv ? normalizeArxivId(extArxiv) : undefined;
+    const extPmid = externalIds?.PubMed ? toSafeString(externalIds.PubMed) : '';
+    const pmid = extPmid ? normalizePmid(extPmid) : undefined;
+    const extPmcid = externalIds?.PubMedCentral
+      ? toSafeString(externalIds.PubMedCentral)
+      : '';
+    const pmcid = extPmcid ? normalizePmcid(extPmcid) : undefined;
 
     const pubTypes = (
       Array.isArray(paper.publicationTypes) ? paper.publicationTypes : []
-    ).map((t) => String(t).toLowerCase());
-    const venueType = (pubVenue?.type || '').toLowerCase();
+    ).map((t) => toSafeString(t).toLowerCase());
+    const venueType = (getStringField(pubVenue, 'type') || '').toLowerCase();
 
     let itemType = 'journalArticle';
     if (pubTypes.includes('booksection')) {
@@ -235,7 +234,7 @@ export class SemanticScholarProvider extends BaseMetadataProvider {
     const proceedingsTitle = itemType === 'conferencePaper' ? venue : undefined;
     const conferenceName =
       itemType === 'conferencePaper'
-        ? pubVenue?.name?.trim() || venue
+        ? pubVenueName?.trim() || venue
         : undefined;
     const repository = itemType === 'preprint' && arxivId ? 'arXiv' : undefined;
     const archive = arxivId ? 'arXiv' : undefined;
@@ -250,8 +249,8 @@ export class SemanticScholarProvider extends BaseMetadataProvider {
         ? paper.referenceCount
         : undefined;
 
-    const openAccessPdf = paper.openAccessPdf as { url?: string } | undefined;
-    const openAccessUrl = openAccessPdf?.url || undefined;
+    const openAccessUrl =
+      getStringField(paper.openAccessPdf, 'url') || undefined;
     const canonicalUrl =
       openAccessUrl ||
       (typeof paper.url === 'string' && paper.url.trim()

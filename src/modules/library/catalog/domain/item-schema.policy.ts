@@ -6,7 +6,11 @@ import {
   ItemFieldDefinition,
   SchemaRegistrySnapshot,
 } from '@/modules/library/core/types/schema.types';
-import { FIELD_ALIASES, REVERSE_FIELD_ALIASES, SCHEMA_V42_DATA } from '@/modules/library/core/types/schema.constants';
+import {
+  FIELD_ALIASES,
+  REVERSE_FIELD_ALIASES,
+  SCHEMA_V42_DATA,
+} from '@/modules/library/core/types/schema.constants';
 import {
   CreatorCreditInput,
   getEffectiveBaseFieldMap,
@@ -19,6 +23,22 @@ import {
   SYSTEM_AND_TELEMETRY_KEYS,
   UNIVERSAL_FIELDS,
 } from '@/modules/library/catalog/types/catalog.types';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+export function isCreatorCreditInputArray(
+  value: unknown,
+): value is CreatorCreditInput[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        entry === null || entry === undefined || typeof entry === 'object',
+    )
+  );
+}
 
 const CREATOR_SYNONYMS: Readonly<Record<string, string>> = {
   primary_author: 'author',
@@ -294,13 +314,9 @@ export function validateAndSanitizeSchemaFields(
     }
   }
 
-  if (
-    cleanFields.extraFields &&
-    typeof cleanFields.extraFields === 'object' &&
-    !Array.isArray(cleanFields.extraFields)
-  ) {
+  if (isRecord(cleanFields.extraFields)) {
     const sanitizedExtraFields = {
-      ...(cleanFields.extraFields as Record<string, unknown>),
+      ...cleanFields.extraFields,
     };
     for (const pk of PRIVILEGED_INTERNAL_KEYS) delete sanitizedExtraFields[pk];
     cleanFields.extraFields = sanitizedExtraFields;
@@ -338,7 +354,7 @@ export function validateAndSanitizeSchemaItem(
 ): SchemaValidationResult {
   const itemType = validateSchemaItemType(
     rawType ||
-      (rawData.itemType as string | undefined) ||
+      getStringField(rawData, 'itemType') ||
       (typeof rawData.type === 'string' &&
       isSchemaValidItemType(rawData.type.trim(), snapshot)
         ? rawData.type.trim()
@@ -346,12 +362,14 @@ export function validateAndSanitizeSchemaItem(
     snapshot,
   );
 
-  let creators = rawData.creators as CreatorCreditInput[] | undefined;
+  let creators: CreatorCreditInput[] | undefined;
   let changes: CreatorHarmonizationChange[] = [];
   if (rawData.creators !== undefined) {
     const harm = validateAndHarmonizeSchemaCreators(
       itemType,
-      rawData.creators as CreatorCreditInput[],
+      isCreatorCreditInputArray(rawData.creators)
+        ? rawData.creators
+        : undefined,
       {
         validCreatorTypes: getSchemaValidCreatorTypes(itemType, snapshot),
         primaryCreatorType: getSchemaPrimaryCreatorType(itemType, snapshot),

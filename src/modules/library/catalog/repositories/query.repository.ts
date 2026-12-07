@@ -24,6 +24,12 @@ import {
   MatchCandidateResult,
 } from './item-match-query.repository';
 import { ItemListQueryRepository } from './item-list-query.repository';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toJsonValue } from '../mappers/prisma-json.mapper';
 
 export async function hydrateOffloadedMetadataPayload(
   raw: Record<string, unknown>,
@@ -67,11 +73,10 @@ export async function hydrateOffloadedMetadataPayload(
           : null;
       if (compressedBuffer) {
         const decompressed = await gunzipAsync(compressedBuffer);
-        const fullData = JSON.parse(decompressed.toString('utf-8')) as Record<
-          string,
-          unknown
-        >;
-        return { ...raw, ...fullData };
+        const parsed: unknown = JSON.parse(decompressed.toString('utf-8'));
+        if (isRecord(parsed)) {
+          return { ...raw, ...parsed };
+        }
       }
     } catch (err: unknown) {
       if (onWarning)
@@ -302,23 +307,19 @@ export class QueryRepository {
     if (!item) {
       return null;
     }
+    const itemRec = asRecord(item);
     const itemSpaceId =
       item.spaceId ??
-      (item as { projectId?: string | null; userId?: string }).projectId ??
-      (item as { userId?: string }).userId;
+      getStringField(itemRec, 'projectId') ??
+      getStringField(itemRec, 'userId');
     if (itemSpaceId !== expectedSpaceId) {
       return null;
     }
 
     const relationTags = item.itemTags.map((it) => it.tag.name);
     const tags = normalizeTags(relationTags);
-    const meta = (item.metadata as Record<string, unknown>) ?? {};
-    const idents = Array.isArray(
-      (item as { identifiers?: unknown }).identifiers,
-    )
-      ? (item as { identifiers: Array<{ type?: string; value?: string }> })
-          .identifiers
-      : [];
+    const meta = asRecord(item.metadata);
+    const idents = Array.isArray(item.identifiers) ? item.identifiers : [];
     const findIdentVal = (type: string): string | null => {
       const found = idents.find(
         (ident) =>
@@ -331,9 +332,7 @@ export class QueryRepository {
     return {
       id: item.id,
       userId:
-        (item as { userId?: string }).userId ??
-        item.createdById ??
-        item.spaceId,
+        getStringField(itemRec, 'userId') ?? item.createdById ?? item.spaceId,
       title: item.title,
       abstract: item.abstract,
       year: item.year,
@@ -341,7 +340,7 @@ export class QueryRepository {
       citationKey: item.citationKey,
       publicationTitle:
         item.publicationTitle ??
-        (meta.publicationTitle as string | null) ??
+        getStringField(meta, 'publicationTitle') ??
         null,
       volume: meta.volume ?? null,
       issue: meta.issue ?? null,
@@ -443,8 +442,8 @@ export class QueryRepository {
     record: T,
     scope?: { userId?: string; projectId?: string | null },
   ): Promise<T> {
-    const raw = record.rawPayload as Record<string, unknown> | null;
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return record;
+    if (!isRecord(record.rawPayload)) return record;
+    const raw = record.rawPayload;
     const hydrated = await hydrateOffloadedMetadataPayload(
       raw,
       this.filesPort,
@@ -453,7 +452,7 @@ export class QueryRepository {
     if (hydrated === raw) return record;
     return {
       ...record,
-      rawPayload: hydrated as Prisma.JsonValue,
+      rawPayload: toJsonValue(hydrated),
     };
   }
 
@@ -510,17 +509,13 @@ export class QueryRepository {
         const exactMatch = records.find((r) => {
           if (r.sourceProvider !== provider) return false;
           if (
-            (r as { sourceUri?: string | null }).sourceUri ===
-            trimmedAttachmentId
+            getStringField(asRecord(r), 'sourceUri') === trimmedAttachmentId
           ) {
             return true;
           }
-          const raw = r.rawPayload as Record<string, unknown> | null;
           return (
-            raw !== null &&
-            typeof raw === 'object' &&
-            !Array.isArray(raw) &&
-            raw.attachmentId === trimmedAttachmentId
+            isRecord(r.rawPayload) &&
+            r.rawPayload.attachmentId === trimmedAttachmentId
           );
         });
         if (exactMatch) {
@@ -624,7 +619,7 @@ export class QueryRepository {
           select: { createdById: true },
         }),
       ]);
-      if (member?.role) return String(member.role).toLowerCase();
+      if (member?.role) return member.role.toLowerCase();
       if (project?.createdById === userId) return 'owner';
     } catch {
       return null;
@@ -656,10 +651,11 @@ export class QueryRepository {
 
     if (userId === 'system') return true;
 
+    const itemRec = asRecord(item);
     const itemSpaceId =
       item.spaceId ??
-      (item as { projectId?: string | null; userId?: string }).projectId ??
-      (item as { userId?: string }).userId;
+      getStringField(itemRec, 'projectId') ??
+      getStringField(itemRec, 'userId');
 
     if (hasValidProject) {
       return itemSpaceId === validProjectId;
@@ -851,10 +847,10 @@ export class QueryRepository {
   }
 
   async findUserFeedSubscriptions(
-    userId: string,
+    spaceId: string,
     tx?: Prisma.TransactionClient,
   ) {
-    return this.listRepo.findUserFeedSubscriptions(this.getClient(tx), userId);
+    return this.listRepo.findUserFeedSubscriptions(this.getClient(tx), spaceId);
   }
 
   /**

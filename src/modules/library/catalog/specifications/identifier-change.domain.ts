@@ -12,8 +12,12 @@ import {
   extractExtraKeyValues,
   isPlaceholderItemTitle,
 } from '@/modules/library/core';
-import { ITEM_COLUMN_METADATA_FIELDS } from '@/modules/library/catalog/types/catalog.types';
 import { ItemDetail } from '@/modules/library/core/types/bibliographic.types';
+import {
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 const SAFE_PROVENANCE_AND_TELEMETRY_KEYS = [
   'isFilenameTitle',
@@ -37,9 +41,7 @@ export function applyMetadataProvenanceAndTelemetry(
     else if (val !== undefined) result[key] = val;
   }
   const asPlainObj = (v: unknown): Record<string, unknown> =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? (v as Record<string, unknown>)
-      : {};
+    isRecord(v) ? v : {};
   const incomingProvTop = asPlainObj(dataRecord.fieldProvenance);
   const incomingProvExtra = asPlainObj(dataExtra.fieldProvenance);
   if (
@@ -103,11 +105,11 @@ export function applyMetadataProvenanceAndTelemetry(
   ) {
     result.isFilenameTitle = false;
     const provMap = asPlainObj(result.fieldProvenance);
-    if (provMap.title && typeof provMap.title === 'object') {
+    if (isRecord(provMap.title)) {
       result.fieldProvenance = {
         ...provMap,
         title: {
-          ...(provMap.title as Record<string, unknown>),
+          ...provMap.title,
           isFilenameTitle: false,
         },
       };
@@ -377,19 +379,22 @@ export function calculateIdentifierChanges(
     canonicalUri?: string | null;
   }> | null,
 ): Array<{ type: string; value: string; canonicalUri: string }> {
-  const existingIdentifiers = Array.isArray(existing.identifiers)
-    ? (existing.identifiers as Array<{
-        type?: string;
-        value?: string;
-        canonicalUri?: string | null;
-      }>)
+  const existingRec: Record<string, unknown> = isRecord(existing)
+    ? existing
+    : {};
+  const existingIdentifiers = Array.isArray(existingRec.identifiers)
+    ? existingRec.identifiers.filter(isRecord).map((entry) => ({
+        type: getStringField(entry, 'type'),
+        value: getStringField(entry, 'value'),
+        canonicalUri:
+          entry.canonicalUri === null
+            ? null
+            : getStringField(entry, 'canonicalUri'),
+      }))
     : undefined;
-  const existingMeta =
-    existing.metadata &&
-    typeof existing.metadata === 'object' &&
-    !Array.isArray(existing.metadata)
-      ? (existing.metadata as Record<string, unknown>)
-      : {};
+  const existingMeta = isRecord(existingRec.metadata)
+    ? existingRec.metadata
+    : {};
 
   const changes: Array<{ type: string; value: string; canonicalUri: string }> =
     [];
@@ -404,9 +409,10 @@ export function calculateIdentifierChanges(
     const fromRelation = existingIdentifiers?.find(
       (item) => (item.type || '').toLowerCase() === type,
     )?.value;
+    const rawTopVal = existingRec[key];
     const fromTop =
-      typeof existing[key] === 'string' && existing[key].trim()
-        ? existing[key].trim()
+      typeof rawTopVal === 'string' && rawTopVal.trim()
+        ? rawTopVal.trim()
         : undefined;
     const fromMeta =
       typeof existingMeta[key] === 'string' && existingMeta[key].trim()
@@ -476,12 +482,9 @@ export function buildMyPublicationMetadata(
     stripSharedFlag?: boolean;
   },
 ): Record<string, unknown> {
-  const metadataObj: Record<string, unknown> =
-    typeof existingMetadata === 'object' &&
-    existingMetadata !== null &&
-    !Array.isArray(existingMetadata)
-      ? { ...(existingMetadata as Record<string, unknown>) }
-      : {};
+  const metadataObj: Record<string, unknown> = isRecord(existingMetadata)
+    ? { ...existingMetadata }
+    : {};
   const clearKeys = [
     'myPublicationDetails',
     'publicationConfirmedAt',
@@ -760,8 +763,8 @@ export function syncMetadataIdentifierAliases(
         if (mappedDateKey) delete result[mappedDateKey];
       } else {
         const yearStr = String(options.year).trim();
-        const existingDate = String(
-          result.date ?? result.publicationDate ?? '',
+        const existingDate = toSafeString(
+          result.date ?? result.publicationDate,
         ).trim();
         if (!existingDate || /^\d{4}$/.test(existingDate)) {
           result.date = yearStr;

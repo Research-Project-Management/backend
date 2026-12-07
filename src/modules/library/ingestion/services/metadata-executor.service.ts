@@ -13,6 +13,11 @@ import {
   ProviderResult,
 } from '@/modules/library/ingestion/types/metadata.types';
 import { normalizeArxivId, normalizeDoi } from '@/modules/library/core';
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { DomainRateLimiterService } from './domain-rate-limiter.service';
 
 interface BatchableArxivProvider extends MetadataProvider {
@@ -27,6 +32,26 @@ interface BatchableOpenAlexProvider extends MetadataProvider {
     rawDois: string[],
     signal?: AbortSignal,
   ): Promise<Map<string, ProviderResult | null>>;
+}
+
+function isBatchableArxivProvider(
+  provider: MetadataProvider,
+): provider is BatchableArxivProvider {
+  return (
+    provider.id === 'arXiv' &&
+    'resolveBatch' in provider &&
+    typeof provider.resolveBatch === 'function'
+  );
+}
+
+function isBatchableOpenAlexProvider(
+  provider: MetadataProvider,
+): provider is BatchableOpenAlexProvider {
+  return (
+    provider.id === 'OpenAlex' &&
+    'resolveDoiBatch' in provider &&
+    typeof provider.resolveDoiBatch === 'function'
+  );
 }
 
 interface PendingMicroBatchItem {
@@ -185,22 +210,13 @@ export class MetadataExecutorService {
     provider: MetadataProvider,
     request: MetadataRequest,
   ): { batchKey: string; itemKey: string } | null {
-    if (
-      provider.id === 'arXiv' &&
-      request.queryType === 'ARXIV' &&
-      typeof (provider as BatchableArxivProvider).resolveBatch === 'function'
-    ) {
+    if (request.queryType === 'ARXIV' && isBatchableArxivProvider(provider)) {
       const clean = normalizeArxivId(request.query) ?? request.query.trim();
       if (clean) {
         return { batchKey: 'arXiv:ARXIV', itemKey: clean.toLowerCase() };
       }
     }
-    if (
-      provider.id === 'OpenAlex' &&
-      request.queryType === 'DOI' &&
-      typeof (provider as BatchableOpenAlexProvider).resolveDoiBatch ===
-        'function'
-    ) {
+    if (request.queryType === 'DOI' && isBatchableOpenAlexProvider(provider)) {
       const clean = normalizeDoi(request.query);
       if (clean) {
         return { batchKey: 'OpenAlex:DOI', itemKey: clean.toLowerCase() };
@@ -284,15 +300,11 @@ export class MetadataExecutorService {
           new Set(items.map((item) => item.rawQuery)),
         );
         const batchResults =
-          batchKey === 'arXiv:ARXIV'
-            ? await (provider as BatchableArxivProvider).resolveBatch(
-                uniqueQueries,
-                controller.signal,
-              )
-            : await (provider as BatchableOpenAlexProvider).resolveDoiBatch(
-                uniqueQueries,
-                controller.signal,
-              );
+          batchKey === 'arXiv:ARXIV' && isBatchableArxivProvider(provider)
+            ? await provider.resolveBatch(uniqueQueries, controller.signal)
+            : isBatchableOpenAlexProvider(provider)
+              ? await provider.resolveDoiBatch(uniqueQueries, controller.signal)
+              : new Map<string, ProviderResult | null>();
 
         for (const item of items) {
           item.resolve(batchResults.get(item.key) ?? null);
@@ -404,10 +416,14 @@ export class MetadataExecutorService {
           }
           // Record failure and avoid 40x single-item retry amplification on upstream rate-limit/5xx/timeout errors.
           circuitBreaker.recordFailure();
-          if (/\b(?:429|500|502|503|504)\b|timeout|rate.?limit/i.test(batchMsg)) {
+          if (
+            /\b(?:429|500|502|503|504)\b|timeout|rate.?limit/i.test(batchMsg)
+          ) {
             return {
               provider: provider.id,
-              status: /429|rate.?limit/i.test(batchMsg) ? 'rate_limited' : 'unavailable',
+              status: /429|rate.?limit/i.test(batchMsg)
+                ? 'rate_limited'
+                : 'unavailable',
               result: null,
               error: batchMsg,
               durationMs: Date.now() - startTime,
@@ -491,10 +507,7 @@ export class MetadataExecutorService {
             };
           }
         } catch (err: unknown) {
-          const errRecord =
-            err && typeof err === 'object'
-              ? (err as Record<string, unknown>)
-              : null;
+          const errRecord = isRecord(err) ? err : null;
           const errMessage =
             err instanceof Error
               ? err.message
@@ -509,21 +522,24 @@ export class MetadataExecutorService {
             errRecord?.name === 'TimeoutError' ||
             /timeout/i.test(errMessage);
 
+          const respRecord =
+            errRecord && isRecord(errRecord.response)
+              ? errRecord.response
+              : null;
           const statusCode =
             typeof errRecord?.statusCode === 'number'
               ? errRecord.statusCode
               : typeof errRecord?.status === 'number'
                 ? errRecord.status
-                : typeof (
-                      errRecord?.response as { status?: number } | undefined
-                    )?.status === 'number'
-                  ? (errRecord?.response as { status?: number }).status
+                : respRecord
+                  ? getNumberField(respRecord, 'status')
                   : undefined;
+          const headersRecord =
+            errRecord && isRecord(errRecord.headers) ? errRecord.headers : null;
           const rawRetryAfter = this.parseRetryAfter(
-            (
-              errRecord?.headers as
-                Record<string, string | undefined> | undefined
-            )?.['retry-after'],
+            headersRecord
+              ? getStringField(headersRecord, 'retry-after')
+              : undefined,
           );
           const retryAfterMs =
             typeof errRecord?.retryAfterMs === 'number'
@@ -671,8 +687,7 @@ export class MetadataExecutorService {
   ): ProviderExecutionStatus {
     if (isTimeout) return 'timeout';
 
-    const errObj =
-      err && typeof err === 'object' ? (err as Record<string, unknown>) : null;
+    const errObj = isRecord(err) ? err : null;
     const errMessage =
       err instanceof Error
         ? err.message

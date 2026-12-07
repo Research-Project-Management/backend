@@ -25,10 +25,7 @@ import {
   CreateItemData,
   UpdateItemData,
 } from '@/modules/library/core/types/bibliographic.types';
-import {
-  isUuid,
-  disambiguateCitationKey,
-} from '@/modules/library/core';
+import { isUuid, disambiguateCitationKey } from '@/modules/library/core';
 import {
   cleanSingleIdentifier,
   normalizeItemIdentifiers,
@@ -55,6 +52,41 @@ import {
   setMyPublicationInClient,
   buildCommandMutationInclude,
 } from './command-relations.repository';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from '../mappers/prisma-json.mapper';
+
+function extractExplicitUpdateIdentifiers(
+  rec: Record<string, unknown>,
+):
+  | Array<{ type: string; value: string | null; canonicalUri?: string | null }>
+  | undefined {
+  if (!Array.isArray(rec.identifiers)) return undefined;
+  const out: Array<{
+    type: string;
+    value: string | null;
+    canonicalUri?: string | null;
+  }> = [];
+  for (const item of rec.identifiers) {
+    if (!isRecord(item)) continue;
+    const type = getStringField(item, 'type');
+    const val = item.value === null ? null : getStringField(item, 'value');
+    if (type !== undefined && val !== undefined) {
+      out.push({
+        type,
+        value: val,
+        canonicalUri:
+          item.canonicalUri === null
+            ? null
+            : getStringField(item, 'canonicalUri'),
+      });
+    }
+  }
+  return out;
+}
 export {
   isUuid,
   cleanSingleIdentifier,
@@ -200,11 +232,10 @@ export class CommandRepository {
       }),
     };
     const hasIncomingNotes = Array.isArray(data.notes) && data.notes.length > 0;
-    const hasIncomingTags = Boolean(
+    const hasIncomingTags =
       data.tags !== undefined ||
       data.keywords !== undefined ||
-      data.labels !== undefined,
-    );
+      data.labels !== undefined;
     const existing = await client.libraryItem.findFirst({
       where: {
         id,
@@ -262,22 +293,26 @@ export class CommandRepository {
       sanitizedData,
       { skipVersionIncrement: expectedVersion !== undefined },
     );
-    const createdAttachments = (
-      updateData.attachments as { create?: unknown[] } | undefined
-    )?.create;
-    const createdNotes = (
-      updateData.notesList as { create?: unknown[] } | undefined
-    )?.create;
-    const needAttCount = Boolean(
+    const attCreateRaw = isRecord(updateData.attachments)
+      ? updateData.attachments.create
+      : undefined;
+    const createdAttachments = Array.isArray(attCreateRaw)
+      ? attCreateRaw
+      : undefined;
+    const notesCreateRaw = isRecord(updateData.notesList)
+      ? updateData.notesList.create
+      : undefined;
+    const createdNotes = Array.isArray(notesCreateRaw)
+      ? notesCreateRaw
+      : undefined;
+    const needAttCount =
       Array.isArray(createdAttachments) &&
       createdAttachments.length > 0 &&
-      client.attachment?.count,
-    );
-    const needNoteCount = Boolean(
+      typeof client.attachment?.count === 'function';
+    const needNoteCount =
       Array.isArray(createdNotes) &&
       createdNotes.length > 0 &&
-      client.libraryNote?.count,
-    );
+      typeof client.libraryNote?.count === 'function';
     if (needAttCount || needNoteCount) {
       const [existingAttCount, existingNoteCount] = await Promise.all([
         needAttCount
@@ -321,10 +356,13 @@ export class CommandRepository {
         });
       }
     }
+    const rawUpdateCitationKey =
+      typeof updateData.citationKey === 'string'
+        ? updateData.citationKey.trim()
+        : '';
     const shouldDisambiguateKey =
-      typeof updateData.citationKey === 'string' &&
-      Boolean(updateData.citationKey.trim()) &&
-      updateData.citationKey.trim().toLowerCase() !==
+      Boolean(rawUpdateCitationKey) &&
+      rawUpdateCitationKey.toLowerCase() !==
         (existing.citationKey ?? '').trim().toLowerCase();
     const [, disambiguatedKey] = await Promise.all([
       syncUpdatedIdentifiers(
@@ -332,20 +370,12 @@ export class CommandRepository {
         id,
         cleanIds,
         existing,
-        (
-          sanitizedData as {
-            identifiers?: ReadonlyArray<{
-              type: string;
-              value: string;
-              canonicalUri?: string | null;
-            }>;
-          }
-        ).identifiers,
+        extractExplicitUpdateIdentifiers(asRecord(sanitizedData)),
       ),
       shouldDisambiguateKey
         ? disambiguateCitationKey(
             client,
-            (updateData.citationKey as string).trim(),
+            rawUpdateCitationKey,
             { userId, projectId: validProjectId ?? existingProjectId },
             id,
           )
@@ -385,31 +415,41 @@ export class CommandRepository {
       savedUserPubContributors.length > 0 &&
       typeof client.userPublication?.update === 'function'
     ) {
+      const updatedRec = asRecord(updated);
+      const inlineUpdatedContributors = Array.isArray(updatedRec.contributors)
+        ? updatedRec.contributors
+            .filter(isRecord)
+            .map((c) => ({
+              id: getStringField(c, 'id') ?? '',
+              orderIndex:
+                typeof c.orderIndex === 'number' ? c.orderIndex : null,
+              firstName: getStringField(c, 'firstName') ?? null,
+              lastName: getStringField(c, 'lastName') ?? null,
+              fullName: getStringField(c, 'fullName') ?? null,
+            }))
+            .filter((c) => Boolean(c.id))
+        : null;
       const updatedContributors =
-        (Array.isArray(
-          (updated as unknown as { contributors?: unknown[] }).contributors,
-        )
-          ? (
-              updated as unknown as {
-                contributors: Array<{
-                  id: string;
-                  orderIndex?: number | null;
-                  firstName?: string | null;
-                  lastName?: string | null;
-                  fullName?: string | null;
-                }>;
-              }
-            ).contributors
-          : typeof client.contributor?.findMany === 'function'
-            ? await client.contributor.findMany({
-                where: { itemId: id },
-                orderBy: { orderIndex: 'asc' },
-              })
-            : []) || [];
+        inlineUpdatedContributors ??
+        (typeof client.contributor?.findMany === 'function'
+          ? await client.contributor.findMany({
+              where: { itemId: id },
+              orderBy: { orderIndex: 'asc' },
+            })
+          : []);
       const normStr = (s?: string | null) => (s || '').trim().toLowerCase();
-      const byNamePair = new Map<string, (typeof updatedContributors)[number]>();
-      const byFullName = new Map<string, (typeof updatedContributors)[number]>();
-      const byOrderIndex = new Map<number, (typeof updatedContributors)[number]>();
+      const byNamePair = new Map<
+        string,
+        (typeof updatedContributors)[number]
+      >();
+      const byFullName = new Map<
+        string,
+        (typeof updatedContributors)[number]
+      >();
+      const byOrderIndex = new Map<
+        number,
+        (typeof updatedContributors)[number]
+      >();
       for (const nc of updatedContributors) {
         const last = normStr(nc.lastName);
         if (last) {
@@ -447,10 +487,12 @@ export class CommandRepository {
       }
     }
     if (hasTagSync && rawTags) {
-      const sanitizedRecord = sanitizedData as Record<string, unknown>;
+      const sanitizedRecord = asRecord(sanitizedData);
+      const sysUpdateKey = '__isSystemUpdate';
+      const updateSourceKey = '__updateSource';
       const isSystemTagUpdate =
-        Boolean(sanitizedRecord.__isSystemUpdate) ||
-        typeof sanitizedRecord.__updateSource === 'string';
+        Boolean(sanitizedRecord[sysUpdateKey]) ||
+        typeof sanitizedRecord[updateSourceKey] === 'string';
       const existingItemTags = Array.isArray(
         (existing as { itemTags?: unknown[] }).itemTags,
       )
@@ -597,7 +639,7 @@ export class CommandRepository {
     ) {
       delete metadataObj.mergedIntoId;
       delete metadataObj.mergedAt;
-      cleanedMetadata = metadataObj as Prisma.InputJsonValue;
+      cleanedMetadata = toInputJsonValue(metadataObj);
     }
     if (expectedVersion !== undefined) {
       if (existing.version !== expectedVersion) {
@@ -929,17 +971,16 @@ export class CommandRepository {
   ): Promise<void> {
     const client = this.getClient(tx);
     if (!client?.attachment?.update) return;
-    const validStatuses = new Set<string>(
-      Object.values(AttachmentExtractionStatus),
-    );
     const normalizedUpper = status.toUpperCase();
-    const isExtractionEnum = validStatuses.has(normalizedUpper);
+    const matchedExtractionStatus = Object.values(
+      AttachmentExtractionStatus,
+    ).find((v) => v === normalizedUpper);
 
     await client.attachment.update({
       where: { id: attachmentId },
       data: {
-        ...(isExtractionEnum
-          ? { extractionStatus: normalizedUpper as AttachmentExtractionStatus }
+        ...(matchedExtractionStatus
+          ? { extractionStatus: matchedExtractionStatus }
           : {}),
         metadata: {
           ...currentMeta,

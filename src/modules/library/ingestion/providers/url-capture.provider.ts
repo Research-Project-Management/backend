@@ -268,7 +268,7 @@ export class UrlCaptureProvider {
             rm.itemType === 'preprint' ||
             Boolean(
               candidateArxiv &&
-              (!rm.doi || /^10\.48550\/arxiv\./i.test(String(rm.doi))),
+              (!rm.doi || /^10\.48550\/arxiv\./i.test(rm.doi)),
             );
           const cleanArxiv = candidateArxiv
             ? candidateArxiv.replace(/^arxiv:\s*/i, '').replace(/v\d+$/i, '')
@@ -280,8 +280,8 @@ export class UrlCaptureProvider {
                 issn: rm.issn || captured.issn,
                 journal: rm.journal || captured.journal,
                 journalAbbr: rm.journalAbbr || captured.journalAbbr,
-                volume: rm.volume != null ? String(rm.volume) : captured.volume,
-                issue: rm.issue != null ? String(rm.issue) : captured.issue,
+                volume: rm.volume ?? captured.volume,
+                issue: rm.issue ?? captured.issue,
                 pages: rm.pages || captured.pages,
                 conferenceName: rm.conferenceName || captured.conferenceName,
                 proceedingsTitle:
@@ -496,6 +496,7 @@ export class UrlCaptureProvider {
         creatorType?: string;
       }>;
       tags?: string[];
+      keywords?: string[];
     },
     token?: string,
     context?: {

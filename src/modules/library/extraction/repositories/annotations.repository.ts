@@ -715,7 +715,7 @@ export class AnnotationsRepository {
       ]);
       if (
         member?.role &&
-        ['owner', 'coordinator'].includes(String(member.role).toLowerCase())
+        ['owner', 'coordinator'].includes(member.role.toLowerCase())
       ) {
         return true;
       }

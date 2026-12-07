@@ -36,7 +36,15 @@ import {
   buildEnrichmentPatch,
   buildReResolvePatch,
 } from '@/modules/library/ingestion/domain/enrichment-patch.mapper';
+import {
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { UrlMetadataScraperService } from './url-metadata-scraper.service';
+
+const SYSTEM_UPDATE_KEY = '__isSystemUpdate';
+const UPDATE_SOURCE_KEY = '__updateSource';
 
 export interface ReResolveMetadataOptions {
   doi?: string;
@@ -184,18 +192,10 @@ export class MetadataResolverService {
       throw new NotFoundException(`Item "${itemId}" not found in library`);
     }
 
+    const rawExistingMeta = Reflect.get(existingItem, 'metadata');
     const existingExtra: Record<string, unknown> = {
-      ...(((existingItem as unknown as { metadata?: Record<string, unknown> })
-        .metadata &&
-      typeof (existingItem as unknown as { metadata?: Record<string, unknown> })
-        .metadata === 'object'
-        ? (existingItem as unknown as { metadata?: Record<string, unknown> })
-            .metadata
-        : {}) as Record<string, unknown>),
-      ...(existingItem.extraFields &&
-      typeof existingItem.extraFields === 'object'
-        ? existingItem.extraFields
-        : {}),
+      ...(isRecord(rawExistingMeta) ? rawExistingMeta : {}),
+      ...(isRecord(existingItem.extraFields) ? existingItem.extraFields : {}),
     };
 
     let query: string | undefined;
@@ -263,7 +263,7 @@ export class MetadataResolverService {
       const corroboration = verifyTitleLookupCorroboration(
         query,
         {
-          ...(existingItem as unknown as Record<string, unknown>),
+          ...existingItem,
           extraFields: existingExtra,
         },
         resolved.metadata,
@@ -281,22 +281,23 @@ export class MetadataResolverService {
       }
     }
 
-    const resolvedProv = (
-      resolved.metadata as {
-        provenance?: { originProvider?: string; provider?: string };
-      }
-    ).provenance;
+    const resolvedMetaRec: Record<string, unknown> = { ...resolved.metadata };
+    const resolvedProv = isRecord(resolvedMetaRec.provenance)
+      ? resolvedMetaRec.provenance
+      : undefined;
     const resolvedOriginProvider =
-      (resolved.metadata as { sourceProvider?: string }).sourceProvider ||
-      resolvedProv?.originProvider ||
-      resolvedProv?.provider ||
+      getStringField(resolvedMetaRec, 'sourceProvider') ||
+      (resolvedProv
+        ? getStringField(resolvedProv, 'originProvider')
+        : undefined) ||
+      (resolvedProv ? getStringField(resolvedProv, 'provider') : undefined) ||
       (queryType === 'ARXIV'
         ? 'arXiv'
         : queryType === 'PMID'
           ? 'PubMed'
           : 'CrossRef');
     const resolvedPayloadForPatch: Record<string, unknown> = {
-      ...(resolved.metadata as unknown as Record<string, unknown>),
+      ...resolvedMetaRec,
       sourceProvider: resolvedOriginProvider,
       extraFields: {
         ...(resolved.metadata.extraFields || {}),
@@ -340,15 +341,13 @@ export class MetadataResolverService {
       Boolean(existingItem.fileId) ||
       (Array.isArray(existingItem.attachments) &&
         existingItem.attachments.some((rawAtt: unknown) => {
-          const attachment = rawAtt as {
-            fileId?: string | null;
-            mimeType?: string | null;
-            attachmentType?: string | null;
-          } | null;
+          if (!isRecord(rawAtt)) return false;
+          const attFileId = getStringField(rawAtt, 'fileId');
+          const attMimeType = getStringField(rawAtt, 'mimeType');
+          const attType = getStringField(rawAtt, 'attachmentType');
           return (
-            Boolean(attachment?.fileId) &&
-            (attachment?.mimeType === 'application/pdf' ||
-              attachment?.attachmentType === 'primary_pdf')
+            Boolean(attFileId) &&
+            (attMimeType === 'application/pdf' || attType === 'primary_pdf')
           );
         }));
 
@@ -367,23 +366,21 @@ export class MetadataResolverService {
         });
         if (scraped?.isPdf && scraped.fileId) {
           const fallbackFilename = scraped.filename || 'open-access.pdf';
-          const effectiveTitle = String(
-            resolved.metadata.title || existingItem.title || '',
+          const effectiveTitle = (
+            resolved.metadata.title ||
+            existingItem.title ||
+            ''
           ).trim();
           const renamerInput: RenamerItemMetadata = {
             title: effectiveTitle,
             year:
               Number(resolved.metadata.year || existingItem.year) || undefined,
             publicationTitle:
-              String(
-                resolved.metadata.publicationTitle ||
-                  resolved.metadata.journal ||
-                  existingItem.publicationTitle ||
-                  '',
-              ) || undefined,
-            doi:
-              String(resolved.metadata.doi || existingItem.doi || '') ||
+              resolved.metadata.publicationTitle ||
+              resolved.metadata.journal ||
+              existingItem.publicationTitle ||
               undefined,
+            doi: resolved.metadata.doi || existingItem.doi || undefined,
             contributors: Array.isArray(existingItem.creators)
               ? existingItem.creators
               : [],
@@ -507,22 +504,14 @@ export class MetadataResolverService {
             : undefined;
     if (!query || !queryType) return { updated: false, updatedFields: [] };
 
+    const rawExistingMeta = Reflect.get(existingItem, 'metadata');
     const existingExtra: Record<string, unknown> = {
-      ...(((existingItem as unknown as { metadata?: Record<string, unknown> })
-        .metadata &&
-      typeof (existingItem as unknown as { metadata?: Record<string, unknown> })
-        .metadata === 'object'
-        ? (existingItem as unknown as { metadata?: Record<string, unknown> })
-            .metadata
-        : {}) as Record<string, unknown>),
-      ...(existingItem.extraFields &&
-      typeof existingItem.extraFields === 'object'
-        ? existingItem.extraFields
-        : {}),
+      ...(isRecord(rawExistingMeta) ? rawExistingMeta : {}),
+      ...(isRecord(existingItem.extraFields) ? existingItem.extraFields : {}),
     };
 
-    const existingRejectedCited = String(
-      existingExtra.rejectedCitedDoi || '',
+    const existingRejectedCited = toSafeString(
+      existingExtra.rejectedCitedDoi,
     ).trim();
     if (
       existingRejectedCited &&
@@ -530,7 +519,7 @@ export class MetadataResolverService {
     ) {
       const currentDoiNorm =
         normalizeDoi(
-          String(existingItem.doi || existingExtra.doi || '').trim(),
+          (existingItem.doi || toSafeString(existingExtra.doi)).trim(),
         ) || '';
       const isDoiLocked = ItemProvenancePolicy.isFieldLocked(
         existingItem,
@@ -553,8 +542,8 @@ export class MetadataResolverService {
             {
               doi: null,
               extraFields: nextExtra,
-              __isSystemUpdate: true,
-              __updateSource: 'ingestion.citation_trap_guard',
+              [SYSTEM_UPDATE_KEY]: true,
+              [UPDATE_SOURCE_KEY]: 'ingestion.citation_trap_guard',
             },
             {
               expectedVersion: existingItem.version,
@@ -580,26 +569,28 @@ export class MetadataResolverService {
       .catch(() => null);
     if (!resolved?.metadata) return { updated: false, updatedFields: [] };
 
-    const pdfTitle = String(
+    const pdfTitle = (
       (typeof extractedMetadata.title === 'string'
         ? extractedMetadata.title
         : '') ||
-        (!isPlaceholderItemTitle(existingItem.title) &&
-        existingExtra.isFilenameTitle !== true
-          ? existingItem.title
-          : '') ||
-        '',
+      (!isPlaceholderItemTitle(existingItem.title) &&
+      existingExtra.isFilenameTitle !== true
+        ? existingItem.title
+        : '') ||
+      ''
     ).trim();
 
+    const existingRec: Record<string, unknown> = { ...existingItem };
+    const extractedRec: Record<string, unknown> = { ...extractedMetadata };
     const localCorroborationRecord: Record<string, unknown> = {
-      ...(existingItem as unknown as Record<string, unknown>),
-      ...(extractedMetadata as unknown as Record<string, unknown>),
+      ...existingRec,
+      ...extractedRec,
       title: pdfTitle,
       authors:
         (Array.isArray(extractedMetadata.authors) &&
         extractedMetadata.authors.length > 0
           ? extractedMetadata.authors
-          : (existingItem as unknown as Record<string, unknown>).authors) ?? [],
+          : existingRec.authors) ?? [],
       creators:
         (Array.isArray(extractedMetadata.creators) &&
         extractedMetadata.creators.length > 0
@@ -619,44 +610,47 @@ export class MetadataResolverService {
       );
       const rejectedCitedDoi = cleanDoi || query;
       const getIdentVal = (type: string): string => {
-        const idents = (
-          existingItem as unknown as {
-            identifiers?: Array<{ type?: string; value?: string }>;
-          }
-        ).identifiers;
+        const idents = existingRec.identifiers;
         if (!Array.isArray(idents)) return '';
-        return (
-          idents.find(
-            (i) => (i.type || '').toLowerCase() === type.toLowerCase(),
-          )?.value || ''
-        ).trim();
+        for (const rawIdent of idents) {
+          if (!isRecord(rawIdent)) continue;
+          const identType = getStringField(rawIdent, 'type') || '';
+          if (identType.toLowerCase() === type.toLowerCase()) {
+            return (getStringField(rawIdent, 'value') || '').trim();
+          }
+        }
+        return '';
       };
-      const existingRec = existingItem as unknown as Record<string, unknown>;
       const currentDoiNorm =
         normalizeDoi(
-          String(
-            existingItem.doi || existingExtra.doi || getIdentVal('doi') || '',
+          (
+            existingItem.doi ||
+            toSafeString(existingExtra.doi) ||
+            getIdentVal('doi')
           ).trim(),
         ) || '';
-      const rawArxiv = String(
-        existingRec.arxivId ||
-          existingExtra.arxivId ||
-          existingExtra.archiveId ||
-          existingExtra.archiveID ||
-          getIdentVal('arxiv') ||
-          '',
+      const rawArxiv = (
+        toSafeString(existingRec.arxivId) ||
+        toSafeString(existingExtra.arxivId) ||
+        toSafeString(existingExtra.archiveId) ||
+        toSafeString(existingExtra.archiveID) ||
+        getIdentVal('arxiv')
       ).trim();
       const currentArxivNorm = rawArxiv
         ? (normalizeArxivId(rawArxiv) || rawArxiv).toLowerCase()
         : '';
-      const rawPmid = String(
-        existingRec.pmid || existingExtra.pmid || getIdentVal('pmid') || '',
+      const rawPmid = (
+        toSafeString(existingRec.pmid) ||
+        toSafeString(existingExtra.pmid) ||
+        getIdentVal('pmid')
       ).trim();
       const currentPmidNorm = rawPmid
         ? (normalizePmid(rawPmid) || rawPmid).toLowerCase()
         : '';
-      const rawIsbn = String(
-        existingRec.isbn || existingExtra.isbn || getIdentVal('isbn') || '',
+      const rawIsbn = (
+        toSafeString(existingRec.isbn) ||
+        toSafeString(existingExtra.isbn) ||
+        getIdentVal('isbn')
       ).trim();
       const currentIsbnNorm = rawIsbn
         ? (normalizeIsbn(rawIsbn) || rawIsbn).toLowerCase()
@@ -666,26 +660,25 @@ export class MetadataResolverService {
 
       const resolvedDoiNorm = resolved.metadata.doi
         ? (
-            normalizeDoi(resolved.metadata.doi) ||
-            String(resolved.metadata.doi).trim()
+            normalizeDoi(resolved.metadata.doi) || resolved.metadata.doi.trim()
           ).toLowerCase()
         : '';
       const resolvedArxivNorm = resolved.metadata.arxivId
         ? (
             normalizeArxivId(resolved.metadata.arxivId) ||
-            String(resolved.metadata.arxivId).trim()
+            resolved.metadata.arxivId.trim()
           ).toLowerCase()
         : '';
       const resolvedPmidNorm = resolved.metadata.pmid
         ? (
             normalizePmid(resolved.metadata.pmid) ||
-            String(resolved.metadata.pmid).trim()
+            resolved.metadata.pmid.trim()
           ).toLowerCase()
         : '';
       const resolvedIsbnNorm = resolved.metadata.isbn
         ? (
             normalizeIsbn(resolved.metadata.isbn) ||
-            String(resolved.metadata.isbn).trim()
+            resolved.metadata.isbn.trim()
           ).toLowerCase()
         : '';
 
@@ -746,8 +739,8 @@ export class MetadataResolverService {
               ...(clearPmid ? { pmid: null } : {}),
               ...(clearIsbn ? { isbn: null } : {}),
               extraFields: nextExtra,
-              __isSystemUpdate: true,
-              __updateSource: 'ingestion.citation_trap_guard',
+              [SYSTEM_UPDATE_KEY]: true,
+              [UPDATE_SOURCE_KEY]: 'ingestion.citation_trap_guard',
             },
             {
               expectedVersion: existingItem.version,
@@ -759,22 +752,23 @@ export class MetadataResolverService {
       return { updated: false, updatedFields: [], rejectedCitedDoi };
     }
 
-    const resolvedProv = (
-      resolved.metadata as {
-        provenance?: { originProvider?: string; provider?: string };
-      }
-    ).provenance;
+    const resolvedMetaRec: Record<string, unknown> = { ...resolved.metadata };
+    const resolvedProv = isRecord(resolvedMetaRec.provenance)
+      ? resolvedMetaRec.provenance
+      : undefined;
     const sourceProvider =
-      (resolved.metadata as { sourceProvider?: string }).sourceProvider ||
-      resolvedProv?.originProvider ||
-      resolvedProv?.provider ||
+      getStringField(resolvedMetaRec, 'sourceProvider') ||
+      (resolvedProv
+        ? getStringField(resolvedProv, 'originProvider')
+        : undefined) ||
+      (resolvedProv ? getStringField(resolvedProv, 'provider') : undefined) ||
       (queryType === 'ARXIV'
         ? 'arXiv'
         : queryType === 'PMID'
           ? 'PubMed'
           : 'CrossRef');
     const proposedPayload: Record<string, unknown> = {
-      ...(resolved.metadata as unknown as Record<string, unknown>),
+      ...resolvedMetaRec,
       sourceProvider,
       extraFields: {
         ...(resolved.metadata.extraFields || {}),

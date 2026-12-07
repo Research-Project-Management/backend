@@ -10,6 +10,7 @@ import {
   LIBRARY_REDIS_KEYS,
   SearchQueryEngine,
   collectDescendantCollectionIds,
+  getCountAll,
   normalizeCanonicalItemType,
 } from '@/modules/library/core';
 
@@ -224,21 +225,21 @@ export function buildSearchFacetCacheKey(
 }
 
 export function aggregateFacetGroups(params: {
-  typeGroups: Array<{ itemType?: string | null; _count?: { _all?: number } }>;
-  yearGroups: Array<{ year?: number | null; _count?: { _all?: number } }>;
+  typeGroups: Array<{ itemType?: string | null }>;
+  yearGroups: Array<{ year?: number | null }>;
   tagItems: Array<{ tag?: { name?: string | null } | null }>;
 }): FacetResult {
   const itemTypes: Record<string, number> = {};
   for (const g of params.typeGroups || []) {
     if (g.itemType) {
-      itemTypes[g.itemType] = g._count?._all ?? 0;
+      itemTypes[g.itemType] = getCountAll(g);
     }
   }
 
   const years: Record<number, number> = {};
   for (const g of params.yearGroups || []) {
     if (g.year != null) {
-      years[Number(g.year)] = g._count?._all ?? 0;
+      years[g.year] = getCountAll(g);
     }
   }
 
@@ -314,7 +315,7 @@ function buildFtsWhereClause(params: {
         `EXISTS (SELECT 1 FROM "library_notes" n WHERE n.item_id = "library_items".id AND n.deleted_at IS NULL AND (LOWER(COALESCE(n.title, '')) LIKE ('%' || LOWER($3) || '%') OR LOWER(COALESCE(n.content_md, '')) LIKE ('%' || LOWER($3) || '%')))`,
         `EXISTS (SELECT 1 FROM "attachments" a WHERE a.item_id = "library_items".id AND a.deleted_at IS NULL AND LOWER(COALESCE(a.filename, '')) LIKE ('%' || LOWER($3) || '%'))`,
         `EXISTS (SELECT 1 FROM "attachments" a JOIN "annotations" ann ON ann.attachment_id = a.id WHERE a.item_id = "library_items".id AND a.deleted_at IS NULL AND ann.deleted_at IS NULL AND (LOWER(COALESCE(ann.quote_text, '')) LIKE ('%' || LOWER($3) || '%') OR LOWER(COALESCE(ann.comment, '')) LIKE ('%' || LOWER($3) || '%')))`,
-        `EXISTS (SELECT 1 FROM "attachments" a JOIN "full_text_indexes" fti ON fti.attachment_id = a.id WHERE a.item_id = "library_items".id AND a.deleted_at IS NULL AND (COALESCE(fti.search_vector, to_tsvector('english', COALESCE(fti.text_content, ''))) @@ ${tsQuerySqlExpr} OR fti.text_content ILIKE ('%' || $3 || '%')))`,
+        `EXISTS (SELECT 1 FROM "attachments" a JOIN "full_text_indexes" fti ON fti.attachment_id = a.id WHERE a.item_id = "library_items".id AND a.deleted_at IS NULL AND (fti.search_vector @@ ${tsQuerySqlExpr} OR fti.text_content ILIKE ('%' || $3 || '%')))`,
       );
     }
 
@@ -434,7 +435,7 @@ function buildFtsWhereClause(params: {
     const typeList = Array.from(
       new Set(
         (Array.isArray(rawItemType) ? rawItemType : [rawItemType])
-          .flatMap((t) => String(t).split(','))
+          .flatMap((t) => t.split(','))
           .map((t) => normalizeCanonicalItemType(t))
           .filter(Boolean),
       ),
@@ -461,7 +462,7 @@ function buildFtsWhereClause(params: {
 
   if (options.hasFile !== undefined) {
     baseFilters.push(`has_file = $${paramIdx++}`);
-    sqlParams.push(Boolean(options.hasFile));
+    sqlParams.push(options.hasFile);
   }
 
   if (options.hasNotes !== undefined) {
@@ -719,7 +720,11 @@ export function buildSearchTrgmFallbackSqlQuery(params: {
   if (!isValidUuid(scopeParamVal)) return null;
 
   const foldedQuery = SearchQueryEngine.stripDiacritics(trimmed);
-  const trgmParams: unknown[] = [scopeParamVal, foldedQuery || trimmed, threshold];
+  const trgmParams: unknown[] = [
+    scopeParamVal,
+    foldedQuery || trimmed,
+    threshold,
+  ];
   let pIdx = 4;
   const whereClauses: string[] = [
     `space_id = $1::uuid`,
@@ -801,7 +806,10 @@ export function buildSearchTrgmFallbackSqlQuery(params: {
     trgmParams.push(options.tagId);
   }
   if (options.tag) {
-    const tagNames = options.tag.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const tagNames = options.tag
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
     if (tagNames.length === 1) {
       whereClauses.push(
         `EXISTS (SELECT 1 FROM "library_item_tags" it JOIN "library_tags" t ON t.id = it.tag_id WHERE it.item_id = "library_items".id AND LOWER(t.name) = $${pIdx++})`,
@@ -814,7 +822,10 @@ export function buildSearchTrgmFallbackSqlQuery(params: {
       trgmParams.push(tagNames);
     }
   }
-  if ((options.starred === true || options.view === 'starred') && isValidUuid(userId)) {
+  if (
+    (options.starred === true || options.view === 'starred') &&
+    isValidUuid(userId)
+  ) {
     whereClauses.push(
       `EXISTS (SELECT 1 FROM "library_item_states" s WHERE s.item_id = "library_items".id AND s.user_id = $${pIdx++}::uuid AND s.is_starred = true)`,
     );

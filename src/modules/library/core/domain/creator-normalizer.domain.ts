@@ -15,24 +15,19 @@ import {
   ITEM_TYPE_ALIASES,
   CSL_TYPE_TO_ITEM_TYPE,
 } from '@/modules/library/core/domain/text.lexicon';
+import { getNumberField, getStringField, isRecord } from './type-guards.domain';
 
 function extractCreatorString(input: unknown): string {
   if (!input) return '';
   if (typeof input === 'string') return input;
-  if (typeof input === 'object' && input !== null) {
-    const obj = input as {
-      fullName?: unknown;
-      name?: unknown;
-      firstName?: unknown;
-      lastName?: unknown;
-    };
-    if (typeof obj.fullName === 'string' && obj.fullName.trim()) {
-      return obj.fullName.trim();
+  if (isRecord(input)) {
+    if (typeof input.fullName === 'string' && input.fullName.trim()) {
+      return input.fullName.trim();
     }
-    if (typeof obj.name === 'string' && obj.name.trim()) {
-      return obj.name.trim();
+    if (typeof input.name === 'string' && input.name.trim()) {
+      return input.name.trim();
     }
-    const parts = [obj.firstName, obj.lastName].filter(
+    const parts = [input.firstName, input.lastName].filter(
       (p): p is string => typeof p === 'string' && Boolean(p.trim()),
     );
     return parts.join(' ');
@@ -58,13 +53,12 @@ export function mergeCanonicalCreators(
   },
   primaryRole: string = 'author',
 ): CreatorCreditInput[] | undefined {
-  const initialCreators = (
+  const initialCreators: unknown[] =
     Array.isArray(input.contributors) && input.contributors.length > 0
       ? input.contributors
       : Array.isArray(input.creators)
         ? input.creators
-        : []
-  ) as CreatorCreditInput[];
+        : [];
 
   const creators: CreatorCreditInput[] = [];
   const knownCreators = new Set<string>();
@@ -159,23 +153,24 @@ export function mergeCanonicalCreators(
       }
       continue;
     }
-    const c = rawC as CreatorCreditInput & Record<string, unknown>;
+    if (!isRecord(rawC)) continue;
     const creatorType = resolveCanonicalCreatorRole(
-      c.creatorType || (c.role as string | undefined) || primaryRole,
+      getStringField(rawC, 'creatorType') ||
+        getStringField(rawC, 'role') ||
+        primaryRole,
       { itemType: input.itemType },
     );
-    const cFieldMode =
-      typeof c.fieldMode === 'number' ? c.fieldMode : undefined;
-    const cShortName =
-      typeof c.shortName === 'string' && c.shortName.trim()
-        ? c.shortName.trim()
-        : undefined;
-    const cOrderIndex =
-      typeof c.orderIndex === 'number' ? c.orderIndex : undefined;
+    const cFieldMode = getNumberField(rawC, 'fieldMode');
+    const rawShortName = getStringField(rawC, 'shortName');
+    const cShortName = rawShortName?.trim() ? rawShortName.trim() : undefined;
+    const cOrderIndex = getNumberField(rawC, 'orderIndex');
+    const cFirstName = getStringField(rawC, 'firstName');
+    const cLastName = getStringField(rawC, 'lastName');
+    const cFullName = getStringField(rawC, 'fullName');
+    const cName = getStringField(rawC, 'name');
 
     if (cFieldMode === 1) {
-      const singleName =
-        c.lastName || c.fullName || c.name || c.firstName || '';
+      const singleName = cLastName || cFullName || cName || cFirstName || '';
       append(
         singleName,
         creatorType,
@@ -188,14 +183,13 @@ export function mergeCanonicalCreators(
       continue;
     }
 
-    const rawName = extractCreatorString(c);
+    const rawName = extractCreatorString(rawC);
     if (rawName) {
       const hasExplicitFields =
-        Boolean(c.firstName) ||
-        Boolean(c.lastName) ||
-        cFieldMode === 1 ||
-        Boolean(c.fullName) ||
-        Boolean(c.name);
+        Boolean(cFirstName) ||
+        Boolean(cLastName) ||
+        Boolean(cFullName) ||
+        Boolean(cName);
       const shouldSplitObjName =
         !hasExplicitFields ||
         rawName.includes(';') ||
@@ -204,26 +198,25 @@ export function mergeCanonicalCreators(
       const parts = shouldSplitObjName ? splitAuthorString(rawName) : [rawName];
       for (const p of parts) {
         const useSingleField =
-          cFieldMode === 1 ||
-          (!c.firstName &&
-            !c.lastName &&
-            (isInstitutionName(p) || /\s+(?:and|&)\s+/i.test(p)));
+          !cFirstName &&
+          !cLastName &&
+          (isInstitutionName(p) || /\s+(?:and|&)\s+/i.test(p));
         append(
           p,
           creatorType,
-          c.firstName || undefined,
-          c.lastName || (useSingleField ? p : undefined),
+          cFirstName || undefined,
+          cLastName || (useSingleField ? p : undefined),
           useSingleField ? 1 : cFieldMode,
           cShortName,
           cOrderIndex,
         );
       }
-    } else if (c.firstName || c.lastName) {
+    } else if (cFirstName || cLastName) {
       append(
         '',
         creatorType,
-        c.firstName || undefined,
-        c.lastName || undefined,
+        cFirstName || undefined,
+        cLastName || undefined,
         cFieldMode,
         cShortName,
         cOrderIndex,
@@ -293,8 +286,12 @@ export function deriveFirstAuthor(data: {
         ? data.creators
         : null;
   if (structured) {
-    const isAuthorRole = (c: Record<string, unknown>) => {
-      const role = String(c.creatorType || c.role || 'author')
+    const isAuthorRole = (c: unknown): boolean => {
+      const role = (
+        getStringField(c, 'creatorType') ||
+        getStringField(c, 'role') ||
+        'author'
+      )
         .trim()
         .toLowerCase();
       return (
@@ -304,27 +301,28 @@ export function deriveFirstAuthor(data: {
         role === ''
       );
     };
-    const isNonEditorRole = (c: Record<string, unknown>) => {
-      const role = String(c.creatorType || c.role || 'author')
+    const isNonEditorRole = (c: unknown): boolean => {
+      const role = (
+        getStringField(c, 'creatorType') ||
+        getStringField(c, 'role') ||
+        'author'
+      )
         .trim()
         .toLowerCase();
       return role !== 'editor' && role !== 'serieseditor';
     };
 
-    const preferredPool = structured.filter((c) =>
-      isAuthorRole(c as Record<string, unknown>),
-    );
+    const preferredPool = structured.filter((c) => isAuthorRole(c));
     const nonEditorPool =
       preferredPool.length > 0
         ? preferredPool
-        : structured.filter((c) =>
-            isNonEditorRole(c as Record<string, unknown>),
-          );
+        : structured.filter((c) => isNonEditorRole(c));
     const effectivePool = nonEditorPool.length > 0 ? nonEditorPool : structured;
 
-    const c0 = effectivePool[0] as Record<string, unknown>;
-    const rawLast = (c0.lastName as string) || '';
-    const rawFull = (c0.fullName as string) || (c0.name as string) || '';
+    const c0: unknown = effectivePool[0];
+    const rawLast = getStringField(c0, 'lastName') || '';
+    const rawFull =
+      getStringField(c0, 'fullName') || getStringField(c0, 'name') || '';
     let authorName = rawLast;
     if (!authorName && rawFull) {
       const parsed = parseCreatorString(rawFull, 0);
@@ -342,16 +340,13 @@ export function deriveFirstAuthor(data: {
           ? data.editors
           : null;
   if (authorList && authorList.length > 0) {
-    const firstAuthor = authorList[0] as
-      | string
-      | { name?: string; fullName?: string; lastName?: string }
-      | undefined;
+    const firstAuthor: unknown = authorList[0];
     const authorStr: string =
       typeof firstAuthor === 'string'
         ? firstAuthor
-        : firstAuthor?.name ||
-          firstAuthor?.fullName ||
-          firstAuthor?.lastName ||
+        : getStringField(firstAuthor, 'name') ||
+          getStringField(firstAuthor, 'fullName') ||
+          getStringField(firstAuthor, 'lastName') ||
           '';
     const parsed0 = parseCreatorString(authorStr, 0);
     const authorName = parsed0.lastName || parsed0.fullName;

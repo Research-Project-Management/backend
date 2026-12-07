@@ -4,6 +4,9 @@ import {
   cleanAuthorName,
   normalizeDoi,
   normalizeArxivId,
+  getArrayField,
+  getProp,
+  getStringField,
 } from '@/modules/library/core';
 import type {
   DocumentSection,
@@ -120,7 +123,7 @@ export function extractPdfBibliographyReferences(
   const rawEntries: string[] = [];
   const numberedStartRe = /^(?:\[\d{1,4}\]|\d{1,4}\.(?=\s+[A-Z"\u201C]))\s*/;
   const authorYearStartRe =
-    /^[A-ZÀ-Ỹ][A-Za-zÀ-ỹ'\-]{1,24},\s+(?:[A-ZÀ-Ỹ]\.(?:\s*[A-ZÀ-Ỹ]\.)*|[A-ZÀ-Ỹ][A-Za-zÀ-ỹ'\-]{1,24}\b)/;
+    /^[A-ZÀ-Ỹ][A-Za-zÀ-ỹ'-]{1,24},\s+(?:[A-ZÀ-Ỹ]\.(?:\s*[A-ZÀ-Ỹ]\.)*|[A-ZÀ-Ỹ][A-Za-zÀ-ỹ'-]{1,24}\b)/;
   const hasNumberedEntries =
     lines.filter((l) => numberedStartRe.test(l)).length >= 2;
   let currentEntry = '';
@@ -266,38 +269,38 @@ export async function extractPdfOutlineSections(
   }>,
 ): Promise<DocumentSection[]> {
   const sections: DocumentSection[] = [];
-  const docProxy = document as unknown as {
-    getOutline?: () => Promise<Array<{
-      title?: string;
-      dest?: unknown;
-      items?: unknown[];
-    }> | null>;
-    getDestination?: (dest: string) => Promise<unknown[] | null>;
-    getPageIndex?: (ref: unknown) => Promise<number>;
-  };
+  const getOutlineFn = getProp(document, 'getOutline');
+  const getDestinationFn = getProp(document, 'getDestination');
+  const getPageIndexFn = getProp(document, 'getPageIndex');
 
   try {
-    if (typeof docProxy.getOutline === 'function') {
-      const outline = await docProxy.getOutline();
+    if (typeof getOutlineFn === 'function') {
+      const outline: unknown = await Reflect.apply(getOutlineFn, document, []);
       if (Array.isArray(outline) && outline.length > 0) {
         const resolvePageNum = async (dest: unknown): Promise<number> => {
           try {
             let explicitDest = dest;
             if (
               typeof dest === 'string' &&
-              typeof docProxy.getDestination === 'function'
+              typeof getDestinationFn === 'function'
             ) {
-              explicitDest = await docProxy.getDestination(dest);
+              explicitDest = await Reflect.apply(getDestinationFn, document, [
+                dest,
+              ]);
             }
             if (Array.isArray(explicitDest) && explicitDest.length > 0) {
-              const ref = explicitDest[0];
+              const ref: unknown = explicitDest[0];
               if (typeof ref === 'number') return ref + 1;
               if (
                 ref &&
                 typeof ref === 'object' &&
-                typeof docProxy.getPageIndex === 'function'
+                typeof getPageIndexFn === 'function'
               ) {
-                const idx = await docProxy.getPageIndex(ref);
+                const idx: unknown = await Reflect.apply(
+                  getPageIndexFn,
+                  document,
+                  [ref],
+                );
                 if (typeof idx === 'number' && idx >= 0) return idx + 1;
               }
             }
@@ -309,25 +312,27 @@ export async function extractPdfOutlineSections(
 
         let sectionCounter = 0;
         const traverseOutline = async (
-          items: Array<{ title?: string; dest?: unknown; items?: unknown[] }>,
+          items: unknown[],
           level: number,
           prefix: string,
-        ) => {
+        ): Promise<void> => {
           const pageNums = await Promise.all(
             items.map((item) => {
-              const rawTitle =
-                typeof item?.title === 'string'
-                  ? item.title.replace(/\s+/g, ' ').trim()
-                  : '';
-              return rawTitle ? resolvePageNum(item.dest) : Promise.resolve(1);
+              const itemTitle = getStringField(item, 'title');
+              const rawTitle = itemTitle
+                ? itemTitle.replace(/\s+/g, ' ').trim()
+                : '';
+              return rawTitle
+                ? resolvePageNum(getProp(item, 'dest'))
+                : Promise.resolve(1);
             }),
           );
           for (let i = 0; i < items.length; i++) {
             const item = items[i];
-            const rawTitle =
-              typeof item?.title === 'string'
-                ? item.title.replace(/\s+/g, ' ').trim()
-                : '';
+            const itemTitle = getStringField(item, 'title');
+            const rawTitle = itemTitle
+              ? itemTitle.replace(/\s+/g, ' ').trim()
+              : '';
             const num = prefix ? `${prefix}.${i + 1}` : `${i + 1}`;
             if (rawTitle) {
               sectionCounter++;
@@ -342,16 +347,9 @@ export async function extractPdfOutlineSections(
                 paragraphs: [],
               });
             }
-            if (Array.isArray(item?.items) && item.items.length > 0) {
-              await traverseOutline(
-                item.items as Array<{
-                  title?: string;
-                  dest?: unknown;
-                  items?: unknown[];
-                }>,
-                level + 1,
-                num,
-              );
+            const childItems = getArrayField(item, 'items');
+            if (childItems && childItems.length > 0) {
+              await traverseOutline(childItems, level + 1, num);
             }
           }
         };
@@ -473,125 +471,112 @@ export async function extractPdfOutlineSections(
  * or `<rdf:RDF>` packets, and also decompresses `/FlateDecode` `/Type /Metadata` streams
  * when publisher PDFs compress their XMP stream.
  */
-export class XmpParser {
-  private static readonly logger = new Logger(XmpParser.name);
+const xmpLogger = new Logger('XmpParser');
+const XMP_OPEN_BYTES = Buffer.from('<x:xmpmeta', 'utf-8');
+const XMP_CLOSE_BYTES = Buffer.from('</x:xmpmeta>', 'utf-8');
+const RDF_OPEN_BYTES = Buffer.from('<rdf:RDF', 'utf-8');
+const RDF_CLOSE_BYTES = Buffer.from('</rdf:RDF>', 'utf-8');
+const METADATA_TYPE_BYTES = Buffer.from('/Metadata', 'latin1');
+const STREAM_OPEN_BYTES = Buffer.from('stream', 'latin1');
+const STREAM_CLOSE_BYTES = Buffer.from('endstream', 'latin1');
 
-  private static readonly XMP_OPEN_BYTES = Buffer.from('<x:xmpmeta', 'utf-8');
-  private static readonly XMP_CLOSE_BYTES = Buffer.from(
-    '</x:xmpmeta>',
-    'utf-8',
-  );
-  private static readonly RDF_OPEN_BYTES = Buffer.from('<rdf:RDF', 'utf-8');
-  private static readonly RDF_CLOSE_BYTES = Buffer.from('</rdf:RDF>', 'utf-8');
-  private static readonly METADATA_TYPE_BYTES = Buffer.from(
-    '/Metadata',
-    'latin1',
-  );
-  private static readonly STREAM_OPEN_BYTES = Buffer.from('stream', 'latin1');
-  private static readonly STREAM_CLOSE_BYTES = Buffer.from(
-    'endstream',
-    'latin1',
-  );
+function decodeXmlEntities(str: string): string {
+  return decodeHtmlEntities(str).trim();
+}
 
-  private static decodeXmlEntities(str: string): string {
-    return decodeHtmlEntities(str).trim();
+function extractRawXmpPacket(buffer: Buffer): string | null {
+  if (!buffer || buffer.length === 0) return null;
+
+  // 1. Fast native C++ byte search across the entire buffer for uncompressed <x:xmpmeta>
+  const xmpStart = buffer.indexOf(XMP_OPEN_BYTES);
+  if (xmpStart !== -1) {
+    const xmpEnd = buffer.indexOf(XMP_CLOSE_BYTES, xmpStart);
+    if (xmpEnd !== -1 && xmpEnd > xmpStart && xmpEnd - xmpStart <= 524288) {
+      return buffer
+        .subarray(xmpStart, xmpEnd + XMP_CLOSE_BYTES.length)
+        .toString('utf-8');
+    }
   }
 
-  private static extractRawXmpPacket(buffer: Buffer): string | null {
-    if (!buffer || buffer.length === 0) return null;
+  // 2. Fast native byte search across the entire buffer for standalone <rdf:RDF>
+  const rdfStart = buffer.indexOf(RDF_OPEN_BYTES);
+  if (rdfStart !== -1) {
+    const rdfEnd = buffer.indexOf(RDF_CLOSE_BYTES, rdfStart);
+    if (rdfEnd !== -1 && rdfEnd > rdfStart && rdfEnd - rdfStart <= 524288) {
+      return buffer
+        .subarray(rdfStart, rdfEnd + RDF_CLOSE_BYTES.length)
+        .toString('utf-8');
+    }
+  }
 
-    // 1. Fast native C++ byte search across the entire buffer for uncompressed <x:xmpmeta>
-    const xmpStart = buffer.indexOf(this.XMP_OPEN_BYTES);
-    if (xmpStart !== -1) {
-      const xmpEnd = buffer.indexOf(this.XMP_CLOSE_BYTES, xmpStart);
-      if (xmpEnd !== -1 && xmpEnd > xmpStart && xmpEnd - xmpStart <= 524288) {
-        return buffer
-          .subarray(xmpStart, xmpEnd + this.XMP_CLOSE_BYTES.length)
-          .toString('utf-8');
-      }
+  // 3. Fallback for /FlateDecode compressed /Metadata streams in publisher/LaTeX PDFs
+  let searchPos = 0;
+  while (searchPos < buffer.length) {
+    const metaIdx = buffer.indexOf(METADATA_TYPE_BYTES, searchPos);
+    if (metaIdx === -1) break;
+    searchPos = metaIdx + METADATA_TYPE_BYTES.length;
+
+    // Inspect dictionary window around `/Metadata` (up to 512 bytes forward)
+    const dictWindowEnd = Math.min(buffer.length, metaIdx + 512);
+    const dictWindow = buffer
+      .subarray(metaIdx, dictWindowEnd)
+      .toString('latin1');
+    if (!/\/Subtype\s*\/XML\b|\/Type\s*\/Metadata\b/i.test(dictWindow)) {
+      continue;
     }
 
-    // 2. Fast native byte search across the entire buffer for standalone <rdf:RDF>
-    const rdfStart = buffer.indexOf(this.RDF_OPEN_BYTES);
-    if (rdfStart !== -1) {
-      const rdfEnd = buffer.indexOf(this.RDF_CLOSE_BYTES, rdfStart);
-      if (rdfEnd !== -1 && rdfEnd > rdfStart && rdfEnd - rdfStart <= 524288) {
-        return buffer
-          .subarray(rdfStart, rdfEnd + this.RDF_CLOSE_BYTES.length)
-          .toString('utf-8');
-      }
+    const streamKeywordIdx = buffer.indexOf(STREAM_OPEN_BYTES, metaIdx);
+    if (streamKeywordIdx === -1 || streamKeywordIdx > metaIdx + 1024) {
+      continue;
     }
 
-    // 3. Fallback for /FlateDecode compressed /Metadata streams in publisher/LaTeX PDFs
-    let searchPos = 0;
-    while (searchPos < buffer.length) {
-      const metaIdx = buffer.indexOf(this.METADATA_TYPE_BYTES, searchPos);
-      if (metaIdx === -1) break;
-      searchPos = metaIdx + this.METADATA_TYPE_BYTES.length;
+    let dataStart = streamKeywordIdx + STREAM_OPEN_BYTES.length;
+    if (buffer[dataStart] === 0x0d && buffer[dataStart + 1] === 0x0a) {
+      dataStart += 2;
+    } else if (buffer[dataStart] === 0x0a || buffer[dataStart] === 0x0d) {
+      dataStart += 1;
+    }
 
-      // Inspect dictionary window around `/Metadata` (up to 512 bytes forward)
-      const dictWindowEnd = Math.min(buffer.length, metaIdx + 512);
-      const dictWindow = buffer
-        .subarray(metaIdx, dictWindowEnd)
-        .toString('latin1');
-      if (!/\/Subtype\s*\/XML\b|\/Type\s*\/Metadata\b/i.test(dictWindow)) {
-        continue;
-      }
+    const streamEndIdx = buffer.indexOf(STREAM_CLOSE_BYTES, dataStart);
+    if (
+      streamEndIdx === -1 ||
+      streamEndIdx <= dataStart ||
+      streamEndIdx - dataStart > 262144
+    ) {
+      continue;
+    }
 
-      const streamKeywordIdx = buffer.indexOf(this.STREAM_OPEN_BYTES, metaIdx);
-      if (streamKeywordIdx === -1 || streamKeywordIdx > metaIdx + 1024) {
-        continue;
-      }
+    let compressedSlice = buffer.subarray(dataStart, streamEndIdx);
+    while (
+      compressedSlice.length > 0 &&
+      (compressedSlice[compressedSlice.length - 1] === 0x0a ||
+        compressedSlice[compressedSlice.length - 1] === 0x0d)
+    ) {
+      compressedSlice = compressedSlice.subarray(0, compressedSlice.length - 1);
+    }
 
-      let dataStart = streamKeywordIdx + this.STREAM_OPEN_BYTES.length;
-      if (buffer[dataStart] === 0x0d && buffer[dataStart + 1] === 0x0a) {
-        dataStart += 2;
-      } else if (buffer[dataStart] === 0x0a || buffer[dataStart] === 0x0d) {
-        dataStart += 1;
-      }
-
-      const streamEndIdx = buffer.indexOf(this.STREAM_CLOSE_BYTES, dataStart);
-      if (
-        streamEndIdx === -1 ||
-        streamEndIdx <= dataStart ||
-        streamEndIdx - dataStart > 262144
-      ) {
-        continue;
-      }
-
-      let compressedSlice = buffer.subarray(dataStart, streamEndIdx);
-      while (
-        compressedSlice.length > 0 &&
-        (compressedSlice[compressedSlice.length - 1] === 0x0a ||
-          compressedSlice[compressedSlice.length - 1] === 0x0d)
-      ) {
-        compressedSlice = compressedSlice.subarray(
-          0,
-          compressedSlice.length - 1,
-        );
-      }
-
+    try {
+      let decompressed: Buffer;
+      const zlibOpts = { maxOutputLength: 10 * 1024 * 1024 }; // 10MB Zip Bomb protection
       try {
-        let decompressed: Buffer;
-        const zlibOpts = { maxOutputLength: 10 * 1024 * 1024 }; // 10MB Zip Bomb protection
-        try {
-          decompressed = inflateSync(compressedSlice, zlibOpts);
-        } catch {
-          decompressed = inflateRawSync(compressedSlice, zlibOpts);
-        }
-        const xmlText = decompressed.toString('utf-8');
-        if (xmlText.includes('<x:xmpmeta') || xmlText.includes('<rdf:RDF')) {
-          return xmlText;
-        }
+        decompressed = inflateSync(compressedSlice, zlibOpts);
       } catch {
-        // Not a valid zlib/deflate metadata stream; continue scanning
+        decompressed = inflateRawSync(compressedSlice, zlibOpts);
       }
+      const xmlText = decompressed.toString('utf-8');
+      if (xmlText.includes('<x:xmpmeta') || xmlText.includes('<rdf:RDF')) {
+        return xmlText;
+      }
+    } catch {
+      // Not a valid zlib/deflate metadata stream; continue scanning
     }
-
-    return null;
   }
 
-  public static parse(buffer: Buffer):
+  return null;
+}
+
+export const XmpParser = {
+  parse(buffer: Buffer):
     | (RawXmpMetadata & {
         volume?: string;
         issue?: string;
@@ -602,7 +587,7 @@ export class XmpParser {
         isbn?: string;
       })
     | null {
-    const rawPacket = this.extractRawXmpPacket(buffer);
+    const rawPacket = extractRawXmpPacket(buffer);
     if (!rawPacket) return null;
 
     try {
@@ -639,7 +624,7 @@ export class XmpParser {
           ),
         ];
         for (const m of liMatches) {
-          const candidate = stripDoiPrefix(this.decodeXmlEntities(m[1]));
+          const candidate = stripDoiPrefix(decodeXmlEntities(m[1]));
           if (/^10\.\d{4,9}\/\S+$/i.test(candidate)) {
             dcIdentifierBagDoi = candidate;
             break;
@@ -649,7 +634,7 @@ export class XmpParser {
 
       const candidateDois = [prismDoi, dcIdentifierBagDoi, dcIdentifierFlat]
         .filter((v): v is string => Boolean(v))
-        .map((v) => stripDoiPrefix(this.decodeXmlEntities(v)));
+        .map((v) => stripDoiPrefix(decodeXmlEntities(v)));
       const validDoi = candidateDois.find((d) => /^10\.\d{4,9}\/\S+$/i.test(d));
       if (validDoi) {
         metadata.doi = validDoi;
@@ -667,7 +652,7 @@ export class XmpParser {
           : undefined) || rawPacket.match(/\bdc:title=["']([^"']+)["']/i)?.[1];
       const rawTitle = dcTitleLi || dcTitleFlat;
       if (rawTitle && rawTitle.trim().length > 3) {
-        metadata.title = this.decodeXmlEntities(rawTitle.trim());
+        metadata.title = decodeXmlEntities(rawTitle.trim());
       }
 
       const creatorContainer = rawPacket.match(
@@ -678,7 +663,7 @@ export class XmpParser {
           ...creatorContainer.matchAll(/<rdf:li[^>]*>([\s\S]*?)<\/rdf:li>/gi),
         ];
         const authors = authorMatches
-          .map((m) => this.decodeXmlEntities(m[1]))
+          .map((m) => decodeXmlEntities(m[1]))
           .filter((name) => name.length > 1 && !/^\d+$/.test(name));
 
         if (authors.length > 0) {
@@ -726,7 +711,7 @@ export class XmpParser {
         rawPacket.match(/<dc:publisher>([^<]+)<\/dc:publisher>/i)?.[1] ||
         rawPacket.match(/\b(?:prism|dc):publisher=["']([^"']+)["']/i)?.[1];
       if (publisher) {
-        metadata.publisher = this.decodeXmlEntities(publisher.trim());
+        metadata.publisher = decodeXmlEntities(publisher.trim());
       }
 
       const publicationName =
@@ -735,21 +720,21 @@ export class XmpParser {
         )?.[1] ||
         rawPacket.match(/\bprism:publicationName=["']([^"']+)["']/i)?.[1];
       if (publicationName) {
-        metadata.journal = this.decodeXmlEntities(publicationName.trim());
+        metadata.journal = decodeXmlEntities(publicationName.trim());
       }
 
       const rawVolume =
         rawPacket.match(/<prism:volume>([^<]+)<\/prism:volume>/i)?.[1] ||
         rawPacket.match(/\bprism:volume=["']([^"']+)["']/i)?.[1];
       if (rawVolume && rawVolume.trim()) {
-        metadata.volume = this.decodeXmlEntities(rawVolume.trim());
+        metadata.volume = decodeXmlEntities(rawVolume.trim());
       }
 
       const rawIssue =
         rawPacket.match(/<prism:issue>([^<]+)<\/prism:issue>/i)?.[1] ||
         rawPacket.match(/\bprism:issue=["']([^"']+)["']/i)?.[1];
       if (rawIssue && rawIssue.trim()) {
-        metadata.issue = this.decodeXmlEntities(rawIssue.trim());
+        metadata.issue = decodeXmlEntities(rawIssue.trim());
       }
 
       const rawStartingPage =
@@ -765,15 +750,15 @@ export class XmpParser {
         rawPacket.match(/<prism:pageRange>([^<]+)<\/prism:pageRange>/i)?.[1] ||
         rawPacket.match(/\bprism:pageRange=["']([^"']+)["']/i)?.[1];
       if (rawStartingPage && rawStartingPage.trim()) {
-        metadata.startingPage = this.decodeXmlEntities(rawStartingPage.trim());
+        metadata.startingPage = decodeXmlEntities(rawStartingPage.trim());
       }
       if (rawEndingPage && rawEndingPage.trim()) {
-        metadata.endingPage = this.decodeXmlEntities(rawEndingPage.trim());
+        metadata.endingPage = decodeXmlEntities(rawEndingPage.trim());
       }
       if (metadata.startingPage && metadata.endingPage) {
         metadata.pages = `${metadata.startingPage}-${metadata.endingPage}`;
       } else if (rawPageRange && rawPageRange.trim()) {
-        metadata.pages = this.decodeXmlEntities(rawPageRange.trim());
+        metadata.pages = decodeXmlEntities(rawPageRange.trim());
       } else if (metadata.startingPage) {
         metadata.pages = metadata.startingPage;
       }
@@ -784,14 +769,14 @@ export class XmpParser {
         rawPacket.match(/<prism:eIssn>([^<]+)<\/prism:eIssn>/i)?.[1] ||
         rawPacket.match(/\bprism:eIssn=["']([^"']+)["']/i)?.[1];
       if (rawIssn && rawIssn.trim()) {
-        metadata.issn = this.decodeXmlEntities(rawIssn.trim());
+        metadata.issn = decodeXmlEntities(rawIssn.trim());
       }
 
       const rawIsbn =
         rawPacket.match(/<prism:isbn>([^<]+)<\/prism:isbn>/i)?.[1] ||
         rawPacket.match(/\bprism:isbn=["']([^"']+)["']/i)?.[1];
       if (rawIsbn && rawIsbn.trim()) {
-        metadata.isbn = this.decodeXmlEntities(rawIsbn.trim());
+        metadata.isbn = decodeXmlEntities(rawIsbn.trim());
       }
 
       const descriptionContainer = rawPacket.match(
@@ -809,7 +794,7 @@ export class XmpParser {
         rawPacket.match(/\bdc:description=["']([^"']+)["']/i)?.[1];
       const rawDesc = descriptionLi || descriptionFlat;
       if (rawDesc && rawDesc.trim().length > 20) {
-        metadata.description = this.decodeXmlEntities(rawDesc.trim());
+        metadata.description = decodeXmlEntities(rawDesc.trim());
       }
 
       const subjectContainer = rawPacket.match(
@@ -820,7 +805,7 @@ export class XmpParser {
           ...subjectContainer.matchAll(/<rdf:li[^>]*>([\s\S]*?)<\/rdf:li>/gi),
         ];
         const rawSubjects = keywordMatches
-          .map((m) => this.decodeXmlEntities(m[1]))
+          .map((m) => decodeXmlEntities(m[1]))
           .filter(Boolean);
         const keywords = normalizeTags(rawSubjects);
         if (keywords.length > 0) {
@@ -830,10 +815,10 @@ export class XmpParser {
 
       return metadata;
     } catch (err: unknown) {
-      this.logger.debug(
+      xmpLogger.debug(
         `Failed to parse XMP packet: ${err instanceof Error ? err.message : String(err)}`,
       );
       return null;
     }
-  }
-}
+  },
+};

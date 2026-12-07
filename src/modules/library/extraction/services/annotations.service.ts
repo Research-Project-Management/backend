@@ -32,6 +32,7 @@ import {
   libraryConfig,
   isUuid,
   SingleFlightCoalescer,
+  getStringField,
 } from '@/modules/library/core';
 import { AttachmentsService } from './attachments.service';
 
@@ -168,8 +169,7 @@ export class AnnotationsService {
         );
         resolvedItemId = attachment?.itemId;
         const itemProjectId =
-          (attachment?.item as { projectId?: string | null } | undefined)
-            ?.projectId ??
+          getStringField(attachment?.item, 'projectId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId
@@ -257,8 +257,7 @@ export class AnnotationsService {
         );
         resolvedItemId = attachment?.itemId;
         const itemProjectId =
-          (attachment?.item as { projectId?: string | null } | undefined)
-            ?.projectId ??
+          getStringField(attachment?.item, 'projectId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId
@@ -357,8 +356,7 @@ export class AnnotationsService {
         );
         resolvedItemId = attachment?.itemId;
         const itemProjectId =
-          (attachment?.item as { projectId?: string | null } | undefined)
-            ?.projectId ??
+          getStringField(attachment?.item, 'projectId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId
@@ -466,8 +464,7 @@ export class AnnotationsService {
         );
         resolvedItemId = attachment?.itemId;
         const itemProjectId =
-          (attachment?.item as { projectId?: string | null } | undefined)
-            ?.projectId ??
+          getStringField(attachment?.item, 'projectId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId

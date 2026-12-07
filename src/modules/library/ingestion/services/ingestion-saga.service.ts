@@ -19,7 +19,22 @@ import {
   INGESTION_QUEUE_PORT,
   IIngestionQueuePort,
 } from '@/modules/library/ingestion/types/ingestion.types';
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { isUUID } from 'class-validator';
+
+function isSubmissionEnvelope(
+  val: unknown,
+): val is IngestionSubmissionEnvelope {
+  return (
+    isRecord(val) &&
+    isRecord(val.payload) &&
+    typeof val.payload.kind === 'string'
+  );
+}
 
 interface ExecuteStepOptions<T> {
   compensate?: (result: T) => Promise<void>;
@@ -37,7 +52,7 @@ interface RegisteredCompensation {
  */
 export class IngestionSagaSession {
   private readonly compensationStack: RegisteredCompensation[] = [];
-  private _isCompensating = false;
+  private compensating = false;
 
   constructor(
     public readonly runId: string,
@@ -133,8 +148,8 @@ export class IngestionSagaSession {
     failedStage: IngestionStageName,
     reason: string,
   ): Promise<void> {
-    if (this._isCompensating) return;
-    this._isCompensating = true;
+    if (this.compensating) return;
+    this.compensating = true;
 
     this.logger.warn(
       `[SAGA_ROLLBACK] Initiating compensation for run ${this.runId} at stage ${failedStage}: ${reason}`,
@@ -184,7 +199,7 @@ export class IngestionSagaSession {
   }
 
   public get isCompensating(): boolean {
-    return this._isCompensating;
+    return this.compensating;
   }
 
   public get pendingCompensationsCount(): number {
@@ -429,14 +444,39 @@ export class IngestionRunReporterService {
   ) {}
 
   parseExecutionLog(executionLog: unknown): IngestionExecutionLog {
-    if (
-      executionLog &&
-      typeof executionLog === 'object' &&
-      !Array.isArray(executionLog)
-    ) {
-      return executionLog as IngestionExecutionLog;
+    if (!isRecord(executionLog)) {
+      return {};
     }
-    return {};
+    const rawItem = isRecord(executionLog.item)
+      ? {
+          id: getStringField(executionLog.item, 'id'),
+          title: getStringField(executionLog.item, 'title'),
+        }
+      : undefined;
+    const rawItems = Array.isArray(executionLog.items)
+      ? executionLog.items.filter(isRecord).map((it) => ({
+          itemId: getStringField(it, 'itemId'),
+          title: getStringField(it, 'title'),
+          itemName: getStringField(it, 'itemName'),
+          status: getStringField(it, 'status'),
+          error: getStringField(it, 'error'),
+        }))
+      : undefined;
+    return {
+      ...executionLog,
+      item: rawItem,
+      items: rawItems,
+      status: getStringField(executionLog, 'status'),
+      ingestionStatus: getStringField(executionLog, 'ingestionStatus'),
+      message: getStringField(executionLog, 'message'),
+      currentTitle: getStringField(executionLog, 'currentTitle'),
+      total: getNumberField(executionLog, 'total'),
+      processed: getNumberField(executionLog, 'processed'),
+      succeeded: getNumberField(executionLog, 'succeeded'),
+      duplicates: getNumberField(executionLog, 'duplicates'),
+      failed: getNumberField(executionLog, 'failed'),
+      percentage: getNumberField(executionLog, 'percentage'),
+    };
   }
 
   clearRunTracking(runId: string): void {
@@ -489,9 +529,12 @@ export class IngestionRunReporterService {
             title: firstLogItem.itemName || firstLogItem.title,
           }
         : null);
-    const runItem = run.item as
-      { id?: string; title?: string } | null | undefined;
-    const resolvedItem = runItem || logItem || null;
+    const runItem = run.item ?? null;
+    const resolvedItem: Record<string, unknown> | null = runItem
+      ? { ...runItem }
+      : logItem
+        ? { ...logItem }
+        : null;
     const title =
       runItem?.title ||
       firstLogItem?.itemName ||
@@ -500,7 +543,10 @@ export class IngestionRunReporterService {
       log.item?.title ||
       null;
     const itemId =
-      run.itemId || resolvedItem?.id || firstLogItem?.itemId || null;
+      run.itemId ||
+      (resolvedItem ? getStringField(resolvedItem, 'id') : undefined) ||
+      firstLogItem?.itemId ||
+      null;
 
     const isBlocked =
       log.status === 'BLOCKED' || log.ingestionStatus === 'BLOCKED';
@@ -510,8 +556,21 @@ export class IngestionRunReporterService {
       firstLogItem?.error ||
       null;
 
-    return {
+    const runRec: Record<string, unknown> = { ...run };
+    const snapshot: IngestionRunSnapshot = {
       ...run,
+      projectId:
+        getStringField(runRec, 'projectId') ?? projectId ?? run.spaceId,
+      sourceType:
+        getStringField(runRec, 'sourceType') ??
+        (isRecord(run.inputParams) && isRecord(run.inputParams.payload)
+          ? (getStringField(run.inputParams.payload, 'kind') ?? 'UNKNOWN')
+          : 'UNKNOWN'),
+      totalItems: getNumberField(runRec, 'totalItems') ?? (log.total || 1),
+      processedItems:
+        getNumberField(runRec, 'processedItems') ?? (log.processed || 0),
+      failedItems: getNumberField(runRec, 'failedItems') ?? (log.failed || 0),
+      errors: Array.isArray(runRec.errors) ? runRec.errors : [],
       ...(isBlocked
         ? {
             ingestionStatus: 'BLOCKED',
@@ -526,10 +585,14 @@ export class IngestionRunReporterService {
         : {}),
       itemId,
       item: resolvedItem
-        ? { ...resolvedItem, title: resolvedItem.title || title }
+        ? {
+            ...resolvedItem,
+            title: getStringField(resolvedItem, 'title') || title,
+          }
         : null,
       title,
-    } as unknown as IngestionRunSnapshot;
+    };
+    return snapshot;
   }
 
   async getRunProgress(
@@ -570,8 +633,7 @@ export class IngestionRunReporterService {
           ? 100
           : Math.min(Math.round((processed / total) * 100), 99);
 
-    const runItem = run.item as
-      { id?: string; title?: string } | null | undefined;
+    const runItem = run.item ?? null;
     const firstLogItem =
       Array.isArray(log.items) && log.items.length > 0 ? log.items[0] : null;
     const title =
@@ -625,7 +687,7 @@ export class IngestionRunReporterService {
     return {
       runId: run.id,
       projectId: effectiveSpaceId,
-      status: isBlocked ? 'BLOCKED' : String(run.status),
+      status: isBlocked ? 'BLOCKED' : run.status,
       currentStage: run.currentStage || undefined,
       total,
       processed,
@@ -658,12 +720,13 @@ export class IngestionRunReporterService {
       throw new NotFoundException(`Ingestion run '${runId}' not found`);
     }
 
-    const envelope = run.inputParams as unknown as IngestionSubmissionEnvelope;
-    if (!envelope || typeof envelope !== 'object') {
+    const rawParams: unknown = run.inputParams;
+    if (!isSubmissionEnvelope(rawParams)) {
       throw new BadRequestException(
         `Ingestion run '${runId}' cannot be retried because inputParams is missing or invalid`,
       );
     }
+    const envelope = rawParams;
     if (!this.queue) {
       throw new BadRequestException(
         `Ingestion run '${runId}' cannot be retried because the ingestion queue is unavailable`,
@@ -696,27 +759,26 @@ export class IngestionRunReporterService {
         );
       }
       throw new BadRequestException(
-        `Ingestion run '${runId}' with status '${String(currentRun.status)}' cannot be retried`,
+        `Ingestion run '${runId}' with status '${currentRun.status}' cannot be retried`,
       );
     }
 
-    const runRec = run as {
-      projectId?: string | null;
-      userId?: string;
-      spaceId?: string;
-      createdById?: string;
-    };
+    const runRec: Record<string, unknown> = { ...run };
+    const rawRunProjectId = getStringField(runRec, 'projectId');
+    const rawRunSpaceId = getStringField(runRec, 'spaceId') ?? run.spaceId;
+    const rawRunCreatedById =
+      getStringField(runRec, 'createdById') ?? run.createdById;
+    const rawRunUserId = getStringField(runRec, 'userId');
     const runProjectId =
-      runRec.projectId ??
-      (runRec.spaceId && runRec.spaceId !== runRec.createdById
-        ? runRec.spaceId
+      rawRunProjectId ??
+      (rawRunSpaceId && rawRunSpaceId !== rawRunCreatedById
+        ? rawRunSpaceId
         : undefined);
     const resolvedProjectId =
       projectId && projectId !== 'user' && projectId !== userIdOrSpaceId
         ? projectId
         : (runProjectId ?? undefined);
-    const resolvedUserId =
-      runRec.userId || runRec.createdById || userIdOrSpaceId;
+    const resolvedUserId = rawRunUserId || rawRunCreatedById || userIdOrSpaceId;
     const queueTargetScope =
       resolvedProjectId || resolvedUserId || effectiveSpaceId;
 

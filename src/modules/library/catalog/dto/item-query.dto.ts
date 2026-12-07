@@ -14,14 +14,48 @@ import {
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
-function transformOptionalBoolean(value: unknown): boolean | undefined {
-  if (value === 'true' || value === true || value === '1' || value === 1)
-    return true;
-  if (value === 'false' || value === false || value === '0' || value === 0)
-    return false;
-  return undefined;
+export function transformOptionalBoolean(
+  value: unknown,
+  defaultValue?: boolean,
+): boolean | undefined {
+  if (value === undefined || value === null || value === '')
+    return defaultValue;
+  if (typeof value === 'boolean') return value;
+  if (value === 1) return true;
+  if (value === 0) return false;
+  if (typeof value === 'string') {
+    const str = value.trim().toLowerCase();
+    if (str === 'true' || str === '1') return true;
+    if (str === 'false' || str === '0') return false;
+  }
+  return defaultValue;
 }
+
+const parseBoolParam = ({
+  obj,
+  key,
+  value,
+}: {
+  obj?: unknown;
+  key?: string;
+  value: unknown;
+}) =>
+  transformOptionalBoolean(
+    isRecord(obj) && key && key in obj ? obj[key] : value,
+  );
+
+const parseCsvStrings = ({ value }: { value: unknown }) => {
+  if (Array.isArray(value))
+    return value.map((s) => String(s).trim()).filter(Boolean);
+  if (typeof value === 'string')
+    return value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  return undefined;
+};
 
 export class CursorPaginationQueryDto {
   @IsOptional()
@@ -49,31 +83,13 @@ export class CursorPaginationQueryDto {
   tagId?: string;
 
   @IsOptional()
-  @Transform(({ value }) => {
-    if (Array.isArray(value))
-      return value.map((s) => String(s).trim()).filter(Boolean);
-    if (typeof value === 'string')
-      return value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    return undefined;
-  })
+  @Transform(parseCsvStrings)
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
 
   @IsOptional()
-  @Transform(({ value }) => {
-    if (Array.isArray(value))
-      return value.map((s) => String(s).trim()).filter(Boolean);
-    if (typeof value === 'string')
-      return value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    return undefined;
-  })
+  @Transform(parseCsvStrings)
   @IsArray()
   @IsString({ each: true })
   ids?: string[];
@@ -168,42 +184,42 @@ export class CursorPaginationQueryDto {
   readStatus?: string;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   hasFile?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   hasPdf?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   hasNotes?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   isStarred?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   onlyFlagged?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   isRead?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   isRetracted?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   unfiled?: boolean;
 
@@ -216,27 +232,18 @@ export class CursorPaginationQueryDto {
   collectionId?: string;
 
   @IsOptional()
-  @Transform(({ value }) => {
-    if (Array.isArray(value))
-      return value.map((s) => String(s).trim()).filter(Boolean);
-    if (typeof value === 'string')
-      return value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    return undefined;
-  })
+  @Transform(parseCsvStrings)
   @IsArray()
   @IsString({ each: true })
   collectionIds?: string[];
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   includeSubcollections?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => transformOptionalBoolean(value))
+  @Transform(parseBoolParam)
   @IsBoolean()
   recursive?: boolean;
 

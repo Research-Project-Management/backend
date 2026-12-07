@@ -8,16 +8,14 @@ import {
   Param,
   Query,
   UseGuards,
-  BadRequestException,
-  NotFoundException,
   Put,
-  HttpCode,
-  HttpStatus,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
-import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { SavedSearchesService } from '@/modules/library/catalog/services/saved-searches.service';
 import {
@@ -26,7 +24,6 @@ import {
   PreviewSavedSearchDto,
   ExecuteSavedSearchQueryDto,
 } from '@/modules/library/catalog/dto/saved-searches.dto';
-
 
 @ApiTags('Library Saved Searches (Smart Collections)')
 @ApiBearerAuth('JWT-auth')
@@ -140,23 +137,10 @@ export class SavedSearchesController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const dto = query || {};
+    const dto = query ?? new ExecuteSavedSearchQueryDto();
     const projectId = normalizeProjectSpaceId(
-      paramProjectId || queryProjectId || dto?.spaceId,
+      paramProjectId || queryProjectId || dto.spaceId,
     );
     return this.savedSearchesService.execute(userId, id, dto, projectId);
-  }
-
-  @Get([':id/items', ':id/results'])
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
-  @ApiOperation({ summary: 'Execute saved search (items/results alias)' })
-  async executeItems(
-    @CurrentUser('id') userId: string,
-    @Param('id') id: string,
-    @Query() query?: ExecuteSavedSearchQueryDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
-  ) {
-    return this.execute(userId, id, query, queryProjectId, paramProjectId);
   }
 }

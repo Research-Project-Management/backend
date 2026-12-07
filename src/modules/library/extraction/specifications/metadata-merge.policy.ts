@@ -20,6 +20,14 @@ import {
   disambiguateCitationKey,
   resolveOrCreateAutomaticTagsInClient as resolveOrCreateTags,
   isRejectedCitedIdentifier,
+  getBooleanField,
+  getProp,
+  getRecordField,
+  getStringField,
+  isRecord,
+  toJsonObject,
+  toSafeString,
+  toStringArray,
 } from '@/modules/library/core';
 import type {
   ExtractionSyncAttachmentInput,
@@ -63,8 +71,8 @@ function canExtractionOverwriteItemType(
   fieldProvenance: Record<string, unknown>,
 ): boolean {
   if (lockedSet.has('itemType')) return false;
-  const existingEngine = String(
-    meta.engineUsed || meta.sourceProvider || meta.source || '',
+  const existingEngine = toSafeString(
+    meta.engineUsed || meta.sourceProvider || meta.source,
   ).trim();
   const hasAuthoritativeJournalItemType = Boolean(
     item?.itemType === 'journalArticle' &&
@@ -90,9 +98,7 @@ export function buildExtractedMetadataSyncPlan(
   attachment: ExtractionSyncAttachmentInput,
   doc: ExtractionSyncDocumentInput,
 ) {
-  const attachmentType = String(attachment.attachmentType || '')
-    .trim()
-    .toLowerCase();
+  const attachmentType = (attachment.attachmentType || '').trim().toLowerCase();
   if (attachmentType === 'supplementary') {
     return {
       itemPatch: {} as Prisma.LibraryItemUpdateInput,
@@ -109,7 +115,7 @@ export function buildExtractedMetadataSyncPlan(
     };
   }
 
-  const currentTitle = String(attachment.item?.title || '').trim();
+  const currentTitle = (attachment.item?.title || '').trim();
   const cleanedExtractedTitle = doc.metadata?.title
     ? sanitizeItemTitle(doc.metadata.title) || doc.metadata.title.trim()
     : undefined;
@@ -132,13 +138,10 @@ export function buildExtractedMetadataSyncPlan(
       attachment.item ?? existingMeta,
       fieldKey,
     );
-  const isCurrentFilenameTitle = Boolean(
+  const isCurrentFilenameTitle =
     existingMeta.isFilenameTitle === true ||
-    (attachment.item as Record<string, unknown> | undefined)
-      ?.isFilenameTitle === true ||
-    (existingFieldProv.title as Record<string, unknown> | undefined)
-      ?.isFilenameTitle === true,
-  );
+    attachment.item?.isFilenameTitle === true ||
+    getBooleanField(existingFieldProv.title, 'isFilenameTitle') === true;
   const shouldUpdateTitle = Boolean(
     cleanedExtractedTitle &&
     (isPlaceholderItemTitle(currentTitle) || isCurrentFilenameTitle),
@@ -212,8 +215,10 @@ export function buildExtractedMetadataSyncPlan(
     lockedSet,
     existingFieldProv,
   );
-  const existingDoi = String(
-    attachment.item?.doi || existingMeta.doi || '',
+  const existingDoi = (
+    attachment.item?.doi ||
+    getStringField(existingMeta, 'doi') ||
+    ''
   ).trim();
   const hasNonArxivPublisherDoi = Boolean(
     existingDoi && !/^10\.48550\/arxiv\./i.test(existingDoi),
@@ -253,7 +258,7 @@ export function buildExtractedMetadataSyncPlan(
   const effectiveItemType =
     shouldInferItemType && inferredItemType
       ? inferredItemType
-      : String(attachment.item?.itemType || 'journalArticle');
+      : attachment.item?.itemType || 'journalArticle';
 
   if (shouldInferItemType && inferredItemType) {
     metaPatch.itemType = inferredItemType;
@@ -275,7 +280,7 @@ export function buildExtractedMetadataSyncPlan(
     }
   }
 
-  const existingItemRecord = (attachment.item ?? {}) as Record<string, unknown>;
+  const existingItemRecord: Record<string, unknown> = attachment.item ?? {};
   const existingItemMeta = asMetaRecord(existingItemRecord.metadata);
 
   const idNormalizers = {
@@ -415,7 +420,9 @@ export function buildExtractedMetadataSyncPlan(
     };
   };
 
-  const existingCitKey = String(existingItemRecord.citationKey || '').trim();
+  const existingCitKey = (
+    getStringField(existingItemRecord, 'citationKey') || ''
+  ).trim();
   const needsCitationKeyRegen =
     !isLocked('citationKey') &&
     (!existingCitKey || /^anon/i.test(existingCitKey));
@@ -423,14 +430,14 @@ export function buildExtractedMetadataSyncPlan(
     ? cleanedExtractedTitle
     : currentTitle;
   const resolvedYear =
-    (attachment.item?.year as number | undefined) || doc.metadata?.year;
+    (typeof attachment.item?.year === 'number'
+      ? attachment.item.year
+      : undefined) || doc.metadata?.year;
   const firstCreatorCandidate = creatorsToSync[0];
-  const candidate = firstCreatorCandidate as
-    Record<string, unknown> | undefined;
-  const firstCreatorRaw = candidate
-    ? (typeof candidate.lastName === 'string' && candidate.lastName) ||
-      (typeof candidate.fullName === 'string' && candidate.fullName) ||
-      (typeof candidate.name === 'string' && candidate.name) ||
+  const firstCreatorRaw = firstCreatorCandidate
+    ? getStringField(firstCreatorCandidate, 'lastName') ||
+      getStringField(firstCreatorCandidate, 'fullName') ||
+      getStringField(firstCreatorCandidate, 'name') ||
       ''
     : '';
   const regeneratedCitKey =
@@ -556,25 +563,19 @@ export function buildExtractedMetadataSyncPlan(
       ? { doi: cleanExtractedDoi }
       : {}),
     ...(!isLocked('arxivId') && !attachment.item?.arxivId && cleanArxiv
-      ? { arxivId: String(cleanArxiv) }
+      ? { arxivId: cleanArxiv }
       : {}),
     ...(!isLocked('pmid') && !attachment.item?.pmid && cleanPmid
-      ? { pmid: String(cleanPmid) }
+      ? { pmid: cleanPmid }
       : {}),
-    ...(!isLocked('pmcid') &&
-    !(attachment.item as { pmcid?: string | null })?.pmcid &&
-    cleanPmcid
-      ? { pmcid: String(cleanPmcid) }
+    ...(!isLocked('pmcid') && !attachment.item?.pmcid && cleanPmcid
+      ? { pmcid: cleanPmcid }
       : {}),
-    ...(!isLocked('isbn') &&
-    !(attachment.item as { isbn?: string | null })?.isbn &&
-    cleanIsbn
-      ? { isbn: String(cleanIsbn) }
+    ...(!isLocked('isbn') && !attachment.item?.isbn && cleanIsbn
+      ? { isbn: cleanIsbn }
       : {}),
-    ...(!isLocked('issn') &&
-    !(attachment.item as { issn?: string | null })?.issn &&
-    cleanIssn
-      ? { issn: String(cleanIssn) }
+    ...(!isLocked('issn') && !attachment.item?.issn && cleanIssn
+      ? { issn: cleanIssn }
       : {}),
     ...(!isLocked('abstract') &&
     !isLocked('abstractNote') &&
@@ -597,10 +598,10 @@ export function buildExtractedMetadataSyncPlan(
       : {}),
     ...(hasBackfilledFields
       ? {
-          metadata: {
+          metadata: toJsonObject({
             ...existingItemMetaWithoutTags,
             ...metaPatch,
-          } as unknown as Prisma.InputJsonValue,
+          }),
         }
       : {}),
   };
@@ -622,8 +623,7 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
   resolveCitationKey?: (candidateKey: string) => Promise<string | null>;
 }): Promise<{
   sanitizedData: Prisma.LibraryItemUpdateInput;
-  mergedMetadata:
-    Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput | undefined;
+  mergedMetadata: Prisma.InputJsonValue | Prisma.JsonNullValueInput | undefined;
 }> {
   const { data, freshItem, resolveCitationKey } = params;
   const sanitizedData: Prisma.LibraryItemUpdateInput = { ...data };
@@ -641,11 +641,9 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
     freshLockedSet,
     freshFieldProv,
   );
-  const isFreshFilenameTitle = Boolean(
+  const isFreshFilenameTitle =
     freshestMeta.isFilenameTitle === true ||
-    (freshFieldProv.title as Record<string, unknown> | undefined)
-      ?.isFilenameTitle === true,
-  );
+    getBooleanField(freshFieldProv.title, 'isFilenameTitle') === true;
 
   if (freshItem) {
     const freshRejected = freshestMeta.rejectedCitedDoi;
@@ -666,7 +664,7 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
       delete sanitizedData.doi;
     }
     for (const idCol of ['arxivId', 'pmid', 'pmcid', 'isbn', 'issn'] as const) {
-      const incomingIdVal = (sanitizedData as Record<string, unknown>)[idCol];
+      const incomingIdVal = sanitizedData[idCol];
       if (
         incomingIdVal !== undefined &&
         (freshItem[idCol] ||
@@ -674,7 +672,7 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
           freshLockedSet.has(idCol) ||
           isRejectedCitedIdentifier(incomingIdVal, freshRejected))
       ) {
-        delete (sanitizedData as Record<string, unknown>)[idCol];
+        delete sanitizedData[idCol];
       }
     }
     if (
@@ -700,7 +698,7 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
     if (sanitizedData.itemType !== undefined && cannotOverwriteItemType) {
       delete sanitizedData.itemType;
     }
-    const freshCitKey = String(freshItem.citationKey || '').trim();
+    const freshCitKey = (freshItem.citationKey || '').trim();
     if (sanitizedData.citationKey !== undefined) {
       if (
         freshLockedSet.has('citationKey') ||
@@ -721,24 +719,15 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
   }
 
   let mergedMetadata = sanitizedData.metadata;
-  if (
-    sanitizedData.metadata &&
-    typeof sanitizedData.metadata === 'object' &&
-    !Array.isArray(sanitizedData.metadata)
-  ) {
+  if (isRecord(sanitizedData.metadata)) {
     const isFreshMetaTitlePlaceholder =
       isPlaceholderItemTitle(freshestMeta.title) ||
       isPlaceholderItemTitle(freshItem?.title) ||
       isFreshFilenameTitle;
-    const incomingMeta = {
-      ...(sanitizedData.metadata as Record<string, unknown>),
+    const incomingMeta: Record<string, unknown> = {
+      ...sanitizedData.metadata,
     };
-    const incomingFieldProv =
-      incomingMeta.fieldProvenance &&
-      typeof incomingMeta.fieldProvenance === 'object' &&
-      !Array.isArray(incomingMeta.fieldProvenance)
-        ? (incomingMeta.fieldProvenance as Record<string, unknown>)
-        : undefined;
+    const incomingFieldProv = getRecordField(incomingMeta, 'fieldProvenance');
     delete incomingMeta.fieldProvenance;
 
     const acceptedKeys = new Set<string>([
@@ -750,7 +739,7 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
     if (sanitizedData.title !== undefined) acceptedKeys.add('title');
     if (sanitizedData.itemType !== undefined) acceptedKeys.add('itemType');
 
-    const freshCitKey = String(freshItem?.citationKey || '').trim();
+    const freshCitKey = (freshItem?.citationKey || '').trim();
     if (
       freshLockedSet.has('citationKey') ||
       (freshCitKey && !/^anon/i.test(freshCitKey))
@@ -764,8 +753,8 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
         freshCitKey.toLowerCase() !== disambiguatedCitKey.toLowerCase()
       ) {
         const prevMerged = Array.isArray(freshestMeta.mergedCitationKeys)
-          ? (freshestMeta.mergedCitationKeys as unknown[])
-              .map((k) => String(k).trim())
+          ? toStringArray(freshestMeta.mergedCitationKeys)
+              .map((k) => k.trim())
               .filter(Boolean)
           : [];
         if (
@@ -778,7 +767,7 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
     }
 
     const hasNonEmptyCol = (val: unknown): boolean =>
-      val !== undefined && val !== null && String(val).trim() !== '';
+      val !== undefined && val !== null && toSafeString(val).trim() !== '';
     const hasFreshAbstract =
       hasNonEmptyCol(freshItem?.abstract) ||
       hasNonEmptyCol(freshestMeta.abstract) ||
@@ -792,7 +781,6 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
       hasNonEmptyCol(freshItem?.publicationTitle) ||
       hasNonEmptyCol(freshestMeta.publicationTitle) ||
       hasNonEmptyCol(freshestMeta.journal);
-    const freshItemRec = (freshItem || {}) as Record<string, unknown>;
     const hasFreshDoi =
       hasNonEmptyCol(freshItem?.doi) || hasNonEmptyCol(freshestMeta.doi);
 
@@ -801,27 +789,24 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
         (freshestMeta[k] !== undefined &&
           freshestMeta[k] !== null &&
           freshestMeta[k] !== '' &&
-          !(
-            Array.isArray(freshestMeta[k]) &&
-            (freshestMeta[k] as unknown[]).length === 0
-          )) ||
+          !(Array.isArray(freshestMeta[k]) && freshestMeta[k].length === 0)) ||
         ((k === 'abstract' || k === 'abstractNote') && hasFreshAbstract) ||
         ((k === 'year' || k === 'date' || k === 'publicationDate') &&
           hasFreshYearOrDate) ||
         ((k === 'publicationTitle' || k === 'journal') && hasFreshPubTitle) ||
         (k === 'doi' && hasFreshDoi) ||
         (['arxivId', 'pmid', 'pmcid', 'isbn', 'issn'].includes(k) &&
-          hasNonEmptyCol(freshItemRec[k]));
+          hasNonEmptyCol(getProp(freshItem, k)));
 
       const isAllowedTitleOverride =
         (k === 'title' && isFreshMetaTitlePlaceholder) ||
         (k === 'isFilenameTitle' &&
           isFreshMetaTitlePlaceholder &&
           !freshLockedSet.has('title'));
+      const freshestCitKeyStr = toSafeString(freshestMeta.citationKey);
       const isAllowedAnonCitationKeyOverride =
         k === 'citationKey' &&
-        (!freshestMeta.citationKey ||
-          /^anon/i.test(String(freshestMeta.citationKey)));
+        (!freshestCitKeyStr || /^anon/i.test(freshestCitKeyStr));
       const isRejectedIdMeta =
         [
           'doi',
@@ -872,10 +857,10 @@ export async function sanitizeExtractedItemUpdateAgainstFreshState(params: {
       incomingMeta.fieldProvenance = mergedProv;
     }
 
-    mergedMetadata = {
+    mergedMetadata = toJsonObject({
       ...freshestMeta,
       ...incomingMeta,
-    } as Prisma.InputJsonValue;
+    });
   }
 
   return { sanitizedData, mergedMetadata };

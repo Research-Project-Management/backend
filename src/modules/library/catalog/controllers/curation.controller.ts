@@ -2,16 +2,11 @@ import {
   Controller,
   Get,
   Post,
-  Put,
-  Patch,
   Delete,
   Body,
   Param,
   Query,
   UseGuards,
-  HttpCode,
-  HttpStatus,
-  ParseEnumPipe,
   Headers,
   NotFoundException,
   BadRequestException,
@@ -19,10 +14,11 @@ import {
   Inject,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { CollectionsService } from '@/modules/library/catalog/services/collections.service';
-import { CollectionDeleteStrategy } from '@/modules/library/catalog/types/catalog.types';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import {
   normalizeProjectSpaceId,
   INGESTION_FACADE,
@@ -43,7 +39,6 @@ import {
   ItemRelationsService,
 } from '@/modules/library/catalog/services/relations.service';
 import { ItemTypeConversionService } from '@/modules/library/catalog/services/type-conversion.service';
-
 
 @ApiTags('Library Items - Curation & Enrichment')
 @ApiBearerAuth('JWT-auth')
@@ -126,10 +121,7 @@ export class ItemCurationController {
           attachmentId,
         )
       : await this.fulltextService.getFulltext(userId, id, projectId);
-    const response = { success: true, ...fulltext } as typeof fulltext & {
-      success: boolean;
-      data: typeof fulltext;
-    };
+    const response = { success: true, ...fulltext, data: fulltext };
     Object.defineProperty(response, 'data', {
       value: fulltext,
       enumerable: false,
@@ -278,7 +270,22 @@ export class ItemCurationController {
       paramProjectId || queryProjectId || body?.spaceId,
     );
     const options = {
-      ...(body || {}),
+      ...(body?.contributorId !== undefined
+        ? { contributorId: body.contributorId }
+        : {}),
+      ...(body?.isPublic !== undefined ? { isPublic: body.isPublic } : {}),
+      ...(body?.openAccessLicense !== undefined
+        ? { openAccessLicense: body.openAccessLicense }
+        : {}),
+      ...(body?.includeAttachments !== undefined
+        ? { includeAttachments: body.includeAttachments }
+        : {}),
+      ...(body?.includeNotes !== undefined
+        ? { includeNotes: body.includeNotes }
+        : {}),
+      ...(body?.authorshipConfirmed !== undefined
+        ? { authorshipConfirmed: body.authorshipConfirmed }
+        : {}),
       ...(projectId ? { projectId } : {}),
     };
     const item =

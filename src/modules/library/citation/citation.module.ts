@@ -67,4 +67,6 @@ import { CslStyleRegistry } from './domain/citation.domain';
     QueryResolverService,
   ],
 })
-export class CitationModule {}
+export class CitationModule {
+  readonly moduleName = 'CitationModule';
+}

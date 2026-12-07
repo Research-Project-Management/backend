@@ -16,6 +16,7 @@ import {
   stripXmlAndHtmlTags,
   stripLatexBraces,
 } from './text.domain';
+import { getArrayField, getStringField, isRecord } from './type-guards.domain';
 
 /**
  * Zotero-compatible title casing ("Fix ALL CAPS" only).
@@ -432,19 +433,19 @@ export function extractNormalizedAuthorSurnames(
     for (const entry of arr) {
       if (typeof entry === 'string') {
         addRaw(entry);
-      } else if (entry && typeof entry === 'object') {
-        const obj = entry as {
-          lastName?: string;
-          family?: string;
-          fullName?: string;
-          name?: string;
-        };
-        if (typeof obj.lastName === 'string' && obj.lastName.trim()) {
-          addRaw(obj.lastName);
-        } else if (typeof obj.family === 'string' && obj.family.trim()) {
-          addRaw(obj.family);
+      } else if (isRecord(entry)) {
+        const lastName = getStringField(entry, 'lastName');
+        const family = getStringField(entry, 'family');
+        if (lastName && lastName.trim()) {
+          addRaw(lastName);
+        } else if (family && family.trim()) {
+          addRaw(family);
         } else {
-          addRaw(String(obj.fullName || obj.name || ''));
+          addRaw(
+            getStringField(entry, 'fullName') ||
+              getStringField(entry, 'name') ||
+              '',
+          );
         }
       }
     }
@@ -452,14 +453,11 @@ export function extractNormalizedAuthorSurnames(
 
   if (Array.isArray(authorsOrCreators)) {
     processArray(authorsOrCreators);
-  } else if (authorsOrCreators && typeof authorsOrCreators === 'object') {
-    const rec = authorsOrCreators as Record<string, unknown>;
+  } else if (isRecord(authorsOrCreators)) {
     for (const listKey of ['creators', 'contributors', 'authors'] as const) {
-      if (
-        Array.isArray(rec[listKey]) &&
-        (rec[listKey] as unknown[]).length > 0
-      ) {
-        processArray(rec[listKey] as unknown[]);
+      const list = getArrayField(authorsOrCreators, listKey);
+      if (list && list.length > 0) {
+        processArray(list);
         if (out.size > 0) break;
       }
     }

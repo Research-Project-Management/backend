@@ -257,4 +257,6 @@ const ingestionWorkerProviders = shouldRunWorkerConsumers()
     SeedRetractionsCommand,
   ],
 })
-export class IngestionModule {}
+export class IngestionModule {
+  readonly moduleName = 'IngestionModule';
+}

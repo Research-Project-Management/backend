@@ -3,7 +3,13 @@ import { OnEvent } from '@nestjs/event-emitter';
 import {
   LIBRARY_EVENT_TYPES,
   DomainEventEnvelope,
+  asRecord,
   extractFileIdFromUrl,
+  getArrayField,
+  getBooleanField,
+  getProp,
+  getRecordField,
+  getStringField,
 } from '@/modules/library/core';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { IFilesPort } from '@/modules/files/types/files.type';
@@ -29,50 +35,30 @@ export class ItemLifecycleSubscriber {
 
   @OnEvent(LIBRARY_EVENT_TYPES.ITEM_PURGED, { async: true })
   async handleItemPurged(event: unknown): Promise<void> {
-    const payload = event as
-      | {
-          id?: string;
-          aggregateId?: string;
-          spaceId?: string;
-          projectId?: string;
-          userId?: string;
-          filePaths?: string[];
-          cascadedInTx?: boolean;
-          storageDeletedInTx?: boolean;
-          payload?: {
-            id?: string;
-            itemId?: string;
-            itemIds?: string[];
-            spaceId?: string;
-            projectId?: string;
-            userId?: string;
-            filePaths?: string[];
-            cascadedInTx?: boolean;
-            storageDeletedInTx?: boolean;
-          };
-        }
-      | null
-      | undefined;
+    const payload = asRecord(event);
+    const innerPayload = getRecordField(payload, 'payload');
     if (
-      (payload?.cascadedInTx || payload?.payload?.cascadedInTx) &&
-      (payload?.storageDeletedInTx || payload?.payload?.storageDeletedInTx)
+      (getBooleanField(payload, 'cascadedInTx') ||
+        getBooleanField(innerPayload, 'cascadedInTx')) &&
+      (getBooleanField(payload, 'storageDeletedInTx') ||
+        getBooleanField(innerPayload, 'storageDeletedInTx'))
     ) {
       return;
     }
     const itemId =
-      payload?.id ||
-      payload?.aggregateId ||
-      payload?.payload?.id ||
-      payload?.payload?.itemId;
+      getStringField(payload, 'id') ||
+      getStringField(payload, 'aggregateId') ||
+      getStringField(innerPayload, 'id') ||
+      getStringField(innerPayload, 'itemId');
     if (!itemId) return;
 
     const rawFilePaths =
-      payload?.payload?.filePaths ?? payload?.filePaths ?? [];
-    const payloadFilePaths = Array.isArray(rawFilePaths)
-      ? rawFilePaths.filter(
-          (fp): fp is string => typeof fp === 'string' && fp.trim().length > 0,
-        )
-      : [];
+      getArrayField(innerPayload, 'filePaths') ??
+      getArrayField(payload, 'filePaths') ??
+      [];
+    const payloadFilePaths = rawFilePaths.filter(
+      (fp): fp is string => typeof fp === 'string' && fp.trim().length > 0,
+    );
 
     this.logger.log(
       `[ExtractionSubscriber] Purging attachments and annotations for purged item ${itemId}`,
@@ -81,39 +67,34 @@ export class ItemLifecycleSubscriber {
     try {
       const candidateFileIdsToDelete = new Set<string>(payloadFilePaths);
       let resolvedSpaceId =
-        payload?.spaceId ??
-        payload?.payload?.spaceId ??
-        payload?.projectId ??
-        payload?.payload?.projectId ??
-        payload?.userId ??
-        payload?.payload?.userId;
+        getStringField(payload, 'spaceId') ??
+        getStringField(innerPayload, 'spaceId') ??
+        getStringField(payload, 'projectId') ??
+        getStringField(innerPayload, 'projectId') ??
+        getStringField(payload, 'userId') ??
+        getStringField(innerPayload, 'userId');
       if (this.filesPort?.deleteFile && this.attachmentsRepo?.findMany) {
         const attachments = await this.attachmentsRepo.findMany(
           { itemId },
           { revisions: true, item: { select: { spaceId: true } } },
         );
         for (const attachment of attachments || []) {
-          const attItemSpaceId = (
-            attachment as { item?: { spaceId?: string } | null }
-          )?.item?.spaceId;
+          const attItemSpaceId = getStringField(
+            getRecordField(attachment, 'item'),
+            'spaceId',
+          );
           if (!resolvedSpaceId && attItemSpaceId) {
             resolvedSpaceId = attItemSpaceId;
           }
           const attFileId =
             attachment.fileId || extractFileIdFromUrl(attachment.url);
           if (attFileId) candidateFileIdsToDelete.add(attFileId);
-          const revisions = (
-            attachment as {
-              revisions?: Array<{
-                fileId?: string | null;
-                url?: string | null;
-              }>;
-            }
-          ).revisions;
-          if (Array.isArray(revisions)) {
+          const revisions = getArrayField(attachment, 'revisions');
+          if (revisions) {
             for (const rev of revisions) {
               const revFileId =
-                rev.fileId || extractFileIdFromUrl(rev.url ?? undefined);
+                getStringField(rev, 'fileId') ||
+                extractFileIdFromUrl(getStringField(rev, 'url'));
               if (revFileId) candidateFileIdsToDelete.add(revFileId);
             }
           }
@@ -162,17 +143,16 @@ export class ItemLifecycleSubscriber {
           payload?: { itemId?: string; cascadedInTx?: boolean };
         },
   ): Promise<void> {
-    const rawPayload = (
-      event as
-        { payload?: { itemId?: string; cascadedInTx?: boolean } } | undefined
-    )?.payload;
+    const rawPayload = getRecordField(event, 'payload');
     if (
-      (event as { cascadedInTx?: boolean } | undefined)?.cascadedInTx ||
-      rawPayload?.cascadedInTx
+      getBooleanField(event, 'cascadedInTx') ||
+      getBooleanField(rawPayload, 'cascadedInTx')
     ) {
       return;
     }
-    const itemId = event?.aggregateId || rawPayload?.itemId;
+    const itemId =
+      getStringField(event, 'aggregateId') ||
+      getStringField(rawPayload, 'itemId');
     if (!itemId) return;
 
     this.logger.log(
@@ -210,23 +190,26 @@ export class ItemLifecycleSubscriber {
           payload?: { itemId?: string; id?: string; cascadedInTx?: boolean };
         },
   ): Promise<void> {
-    const rawPayload = event && 'payload' in event ? event.payload : undefined;
+    const rawPayload = getRecordField(event, 'payload');
     if (
-      (event as { cascadedInTx?: boolean } | undefined)?.cascadedInTx ||
-      (rawPayload as { cascadedInTx?: boolean } | undefined)?.cascadedInTx
+      getBooleanField(event, 'cascadedInTx') ||
+      getBooleanField(rawPayload, 'cascadedInTx')
     ) {
       return;
     }
     const itemId =
-      event?.aggregateId ||
-      (rawPayload as { itemId?: string; id?: string } | undefined)?.itemId ||
-      (rawPayload as { itemId?: string; id?: string } | undefined)?.id;
+      getStringField(event, 'aggregateId') ||
+      getStringField(rawPayload, 'itemId') ||
+      getStringField(rawPayload, 'id');
     if (!itemId) return;
 
-    const deletedAtRaw = (
-      rawPayload as { deletedAt?: string | Date } | undefined
-    )?.deletedAt;
-    const itemDeletedAt = deletedAtRaw ? new Date(deletedAtRaw) : undefined;
+    const deletedAtRaw = getProp(rawPayload, 'deletedAt');
+    const itemDeletedAt =
+      deletedAtRaw instanceof Date
+        ? deletedAtRaw
+        : typeof deletedAtRaw === 'string'
+          ? new Date(deletedAtRaw)
+          : undefined;
 
     this.logger.log(
       `[ExtractionSubscriber] Verifying attachment counts for restored item ${itemId}`,

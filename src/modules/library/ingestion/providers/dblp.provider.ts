@@ -15,6 +15,10 @@ import {
   getUserAgent,
   normalizePageRange,
 } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { BaseMetadataProvider } from './base-metadata.provider';
 
 /**
@@ -66,33 +70,20 @@ export class DblpProvider extends BaseMetadataProvider {
       Accept: 'application/json, text/json',
     };
 
-    const payload = await this.fetchJsonWithResilience<Record<string, unknown>>(
-      url,
-      signal,
-      headers,
-      {
-        contextLabel: `query: ${searchQuery}`,
-        swallowNetworkError: true,
-      },
-    );
+    const payload = await this.fetchJsonWithResilience(url, signal, headers, {
+      contextLabel: `query: ${searchQuery}`,
+      swallowNetworkError: true,
+    });
     if (!payload) return null;
 
-    const hits = (
-      payload as {
-        result?: {
-          hits?: {
-            hit?:
-              | Array<{ info?: Record<string, unknown> }>
-              | { info?: Record<string, unknown> };
-          };
-        };
-      }
-    )?.result?.hits?.hit;
+    const resultObj = isRecord(payload.result) ? payload.result : undefined;
+    const hitsObj = isRecord(resultObj?.hits) ? resultObj.hits : undefined;
+    const hits = hitsObj?.hit;
     if (!hits) return null;
 
     const hitList = Array.isArray(hits) ? hits : [hits];
     const hitInfos = hitList
-      .map((h) => h?.info)
+      .map((h) => (isRecord(h) && isRecord(h.info) ? h.info : undefined))
       .filter((info): info is Record<string, unknown> =>
         Boolean(info && info.title),
       );
@@ -114,7 +105,7 @@ export class DblpProvider extends BaseMetadataProvider {
           const raw =
             typeof info.title === 'string'
               ? info.title
-              : (info.title as { text?: string })?.text || '';
+              : getStringField(info.title, 'text') || '';
           return raw.replace(/\.$/, '').trim();
         },
         undefined,
@@ -122,14 +113,14 @@ export class DblpProvider extends BaseMetadataProvider {
           authorHint: request.authorHint,
           yearHint: request.yearHint,
           getAuthors: (info) => {
-            const rawAuthors = (info.authors as { author?: unknown })?.author;
+            const rawAuthors = isRecord(info.authors)
+              ? info.authors.author
+              : undefined;
             if (!rawAuthors) return [];
             const list = Array.isArray(rawAuthors) ? rawAuthors : [rawAuthors];
             return list
               .map((a) =>
-                typeof a === 'string'
-                  ? a
-                  : (a as { text?: string })?.text || '',
+                typeof a === 'string' ? a : getStringField(a, 'text') || '',
               )
               .filter(Boolean);
           },
@@ -159,17 +150,17 @@ export class DblpProvider extends BaseMetadataProvider {
     const rawTitle =
       typeof info.title === 'string'
         ? info.title
-        : (info.title as { text?: string })?.text || '';
+        : getStringField(info.title, 'text') || '';
     const cleanTitle = (cleanBibliographicText(rawTitle) || '')
       .replace(/\.$/, '')
       .trim();
 
     // 2. Authors
-    const rawAuthors = (info.authors as { author?: unknown })?.author;
+    const rawAuthors = isRecord(info.authors) ? info.authors.author : undefined;
     const authorNames: string[] = [];
     if (Array.isArray(rawAuthors)) {
       for (const a of rawAuthors) {
-        const name = typeof a === 'string' ? a : (a as { text?: string })?.text;
+        const name = typeof a === 'string' ? a : getStringField(a, 'text');
         if (name && typeof name === 'string')
           authorNames.push(name.replace(/\s+\d+$/, '')); // Strip DBLP disambiguation digits (e.g. "John Smith 0001")
       }
@@ -177,7 +168,7 @@ export class DblpProvider extends BaseMetadataProvider {
       const name =
         typeof rawAuthors === 'string'
           ? rawAuthors
-          : (rawAuthors as { text?: string })?.text;
+          : getStringField(rawAuthors, 'text');
       if (name && typeof name === 'string')
         authorNames.push(name.replace(/\s+\d+$/, ''));
     }

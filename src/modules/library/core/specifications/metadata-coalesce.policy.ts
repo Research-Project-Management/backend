@@ -1,6 +1,7 @@
 import { Prisma, TagType } from '@prisma/client';
 import { isUuid } from '../domain/title.domain';
 import { normalizeTags } from '../domain/tag.domain';
+import { getErrorCode } from '../domain/type-guards.domain';
 import { resolveSpaceId } from './specification.domain';
 
 export async function resolveOrCreateAutomaticTagsInClient(
@@ -19,13 +20,13 @@ export async function resolveOrCreateAutomaticTagsInClient(
     tagTypeMap?: Map<string, TagType>;
     existingItemTags?: ReadonlyArray<{
       tagId?: string;
-      type?: TagType | string | number;
+      type?: string | number;
       name?: string;
-      tag?: { id?: string; name?: string; type?: TagType | string | number };
+      tag?: { id?: string; name?: string; type?: string | number };
     }>;
   },
 ): Promise<Array<{ id: string; type: TagType }>> {
-  const normalizedTagNames = normalizeTags(rawTagList as never, {
+  const normalizedTagNames = normalizeTags(rawTagList, {
     allowManualAcademicTerms: options?.allowManualAcademicTerms ?? false,
   }).slice(0, 500);
   if (normalizedTagNames.length === 0) return [];
@@ -43,7 +44,7 @@ export async function resolveOrCreateAutomaticTagsInClient(
   const existingItemTagTypeMap = new Map<string, TagType>();
   const preloadedTagMap = new Map<
     string,
-    { id: string; name: string; type?: TagType }
+    { id: string; name: string; normalizedName?: string; type?: TagType }
   >();
   if (Array.isArray(options?.existingItemTags)) {
     for (const eit of options.existingItemTags) {
@@ -82,7 +83,10 @@ export async function resolveOrCreateAutomaticTagsInClient(
     unresolvedLowerNames.length === 0
       ? Array.from(preloadedTagMap.values())
       : (await db.libraryTag.findMany({
-          where: { ...scopeWhere, normalizedName: { in: unresolvedLowerNames } },
+          where: {
+            ...scopeWhere,
+            normalizedName: { in: unresolvedLowerNames },
+          },
           select: { id: true, name: true, normalizedName: true, type: true },
         })) || [];
   const existingLowerNames = new Set(
@@ -140,7 +144,7 @@ export async function resolveOrCreateAutomaticTagsInClient(
           });
         } catch (err: unknown) {
           // Only ignore Prisma P2002 unique-constraint race; propagate real DB errors.
-          if ((err as { code?: string } | null)?.code !== 'P2002') {
+          if (getErrorCode(err) !== 'P2002') {
             throw err;
           }
         }
@@ -158,12 +162,7 @@ export async function resolveOrCreateAutomaticTagsInClient(
         })) || preExistingTags
       : preExistingTags;
   const dedupedByLower = new Map<string, { id: string; type: TagType }>();
-  for (const t of allMatchingTags as Array<{
-    id: string;
-    name?: string;
-    normalizedName?: string;
-    type?: TagType;
-  }>) {
+  for (const t of allMatchingTags) {
     const key =
       typeof t.normalizedName === 'string' && t.normalizedName
         ? t.normalizedName.trim().toLowerCase()

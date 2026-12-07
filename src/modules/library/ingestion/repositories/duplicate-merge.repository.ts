@@ -32,7 +32,47 @@ import {
   computeMergedTopLevelAndPrimaryMeta,
 } from '@/modules/library/ingestion/specifications/duplicate-merge.domain';
 
+import {
+  isRecord,
+  toSafeString,
+  toStringArray,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from './retraction.repository';
+
 export type { ContributorShape };
+
+function toContributorInputArray(
+  val: unknown,
+): Array<ContributorShape | string> | undefined {
+  if (!Array.isArray(val)) return undefined;
+  return val.flatMap((el): Array<ContributorShape | string> => {
+    if (typeof el === 'string') return [el];
+    if (!isRecord(el)) return [];
+    return [
+      {
+        ...(typeof el.id === 'string' ? { id: el.id } : {}),
+        ...(typeof el.creatorType === 'string'
+          ? { creatorType: el.creatorType }
+          : {}),
+        ...(typeof el.fieldMode === 'number'
+          ? { fieldMode: el.fieldMode }
+          : {}),
+        ...(typeof el.firstName === 'string'
+          ? { firstName: el.firstName }
+          : {}),
+        ...(typeof el.lastName === 'string' ? { lastName: el.lastName } : {}),
+        ...(typeof el.fullName === 'string' ? { fullName: el.fullName } : {}),
+        ...(typeof el.shortName === 'string' || el.shortName === null
+          ? { shortName: el.shortName }
+          : {}),
+        ...(typeof el.name === 'string' ? { name: el.name } : {}),
+        ...(typeof el.orderIndex === 'number'
+          ? { orderIndex: el.orderIndex }
+          : {}),
+      },
+    ];
+  });
+}
 export {
   IDENTIFIER_META_KEYS,
   RETRACTION_SURVIVAL_KEYS,
@@ -145,7 +185,7 @@ export async function invalidateMergedItemsCache(params: {
 async function syncMergedContributors(
   tx: Prisma.TransactionClient,
   primaryId: string,
-  chosenContributors: ContributorShape[] | string[] | undefined,
+  chosenContributors: Array<ContributorShape | string> | undefined,
   duplicates: Array<{ contributors?: unknown; metadata?: unknown }>,
   primary?: Record<string, unknown> & {
     contributors?: unknown;
@@ -186,9 +226,7 @@ async function syncMergedContributors(
           await tx.contributor.createMany({ data });
           syncContributorsToMeta(primaryMeta, data);
           if (primaryMeta) {
-            const existingLocked = Array.isArray(primaryMeta.lockedFields)
-              ? (primaryMeta.lockedFields as string[])
-              : [];
+            const existingLocked = toStringArray(primaryMeta.lockedFields);
             primaryMeta.lockedFields = Array.from(
               new Set([...existingLocked, 'creators', 'authors']),
             );
@@ -252,44 +290,19 @@ export async function syncMergedIdentifiersInTx(params: {
     primaryDoi,
     explicitlyClearedFields,
   } = params;
-  const identTx = tx as unknown as {
-    itemIdentifier?: {
-      findMany?: (args: { where: { itemId: { in: string[] } } }) => Promise<
-        Array<{
-          itemId: string;
-          type: string;
-          value: string;
-          canonicalUri?: string | null;
-        }>
-      >;
-      upsert?: (args: {
-        where: { itemId_type: { itemId: string; type: string } };
-        update: { value: string; canonicalUri: string };
-        create: {
-          itemId: string;
-          type: string;
-          value: string;
-          canonicalUri: string;
-        };
-      }) => Promise<unknown>;
-      deleteMany?: (args: {
-        where: Record<string, unknown>;
-      }) => Promise<unknown>;
-    };
-  };
-
   const clearedCanonicalTypes = computeClearedCanonicalIdentifierTypes(
     topLevelData,
     primaryMeta,
     explicitlyClearedFields,
   );
-  if (!identTx.itemIdentifier) return;
+  if (!tx.itemIdentifier) return;
 
-  const existingIdRecords = identTx.itemIdentifier.findMany
-    ? await identTx.itemIdentifier.findMany({
-        where: { itemId: { in: [primaryId, ...uniqueDupIds] } },
-      })
-    : [];
+  const existingIdRecords =
+    typeof tx.itemIdentifier.findMany === 'function'
+      ? await tx.itemIdentifier.findMany({
+          where: { itemId: { in: [primaryId, ...uniqueDupIds] } },
+        })
+      : [];
 
   const desiredByType = computeDesiredMergedIdentifierRecords({
     primaryId,
@@ -300,15 +313,15 @@ export async function syncMergedIdentifiersInTx(params: {
     primaryDoi,
   });
 
-  if (identTx.itemIdentifier.deleteMany) {
+  if (typeof tx.itemIdentifier.deleteMany === 'function') {
     await Promise.all([
       uniqueDupIds.length > 0
-        ? identTx.itemIdentifier.deleteMany({
+        ? tx.itemIdentifier.deleteMany({
             where: { itemId: { in: uniqueDupIds } },
           })
         : Promise.resolve(),
       clearedCanonicalTypes.size > 0
-        ? identTx.itemIdentifier.deleteMany({
+        ? tx.itemIdentifier.deleteMany({
             where: {
               itemId: primaryId,
               type: { in: Array.from(clearedCanonicalTypes) },
@@ -317,10 +330,10 @@ export async function syncMergedIdentifiersInTx(params: {
         : Promise.resolve(),
     ]);
   }
-  if (identTx.itemIdentifier.upsert) {
+  if (typeof tx.itemIdentifier.upsert === 'function') {
     await Promise.all(
       Array.from(desiredByType.values(), (idObj) =>
-        identTx.itemIdentifier!.upsert!({
+        tx.itemIdentifier.upsert({
           where: { itemId_type: { itemId: primaryId, type: idObj.type } },
           update: { value: idObj.value, canonicalUri: idObj.canonicalUri },
           create: { itemId: primaryId, ...idObj },
@@ -412,9 +425,7 @@ export async function consolidateUserPublications(
     for (const p of existingPrimaryPubs) {
       if (!p.itemId || p.itemId === primaryId) {
         primaryPubByUser.set(p.userId, p);
-        initialPrimaryPubs.push({
-          ...(p as unknown as Record<string, unknown>),
-        });
+        initialPrimaryPubs.push({ ...p });
       }
     }
   } else if (typeof tx.userPublication?.findUnique === 'function') {
@@ -424,9 +435,7 @@ export async function consolidateUserPublications(
       });
       if (existing) {
         primaryPubByUser.set(uid, existing);
-        initialPrimaryPubs.push({
-          ...(existing as unknown as Record<string, unknown>),
-        });
+        initialPrimaryPubs.push({ ...existing });
       }
     }
   }
@@ -480,9 +489,7 @@ export async function consolidateUserPublications(
   }
 
   return {
-    dupPublications: dupPublications as unknown as Array<
-      Record<string, unknown>
-    >,
+    dupPublications: dupPublications.map((p) => ({ ...p })),
     primaryPublications: initialPrimaryPubs,
   };
 }
@@ -508,14 +515,13 @@ export async function applyMergedUpdatesAndClearDuplicateCitationKeyCollision(pa
     topLevelData.citationKey.trim()
   ) {
     const targetCitKey = topLevelData.citationKey.trim().toLowerCase();
-    const collidingDupIds = duplicates
-      .filter(
-        (dup) =>
-          typeof dup.citationKey === 'string' &&
-          dup.citationKey.trim().toLowerCase() === targetCitKey &&
-          typeof dup.id === 'string',
-      )
-      .map((dup) => dup.id as string);
+    const collidingDupIds = duplicates.flatMap((dup) =>
+      typeof dup.citationKey === 'string' &&
+      dup.citationKey.trim().toLowerCase() === targetCitKey &&
+      typeof dup.id === 'string'
+        ? [dup.id]
+        : [],
+    );
     if (collidingDupIds.length > 0) {
       if (typeof tx.libraryItem?.updateMany === 'function') {
         await tx.libraryItem.updateMany({
@@ -667,28 +673,20 @@ async function backfillMetadataAndCreatorsStep(
     backfillFields,
   } = ctx;
 
-  const extraIsObject =
-    primaryMeta.extra !== null &&
-    typeof primaryMeta.extra === 'object' &&
-    !Array.isArray(primaryMeta.extra);
-  const extraObj: Record<string, unknown> | undefined = extraIsObject
-    ? { ...(primaryMeta.extra as Record<string, unknown>) }
+  const extraObj: Record<string, unknown> | undefined = isRecord(
+    primaryMeta.extra,
+  )
+    ? { ...primaryMeta.extra }
     : undefined;
 
   const existingAliases: string[] = [
-    ...(Array.isArray(primaryMeta.mergedCitationKeys)
-      ? (primaryMeta.mergedCitationKeys as string[])
-      : []),
-    ...(extraObj && Array.isArray(extraObj.mergedCitationKeys)
-      ? (extraObj.mergedCitationKeys as string[])
-      : []),
+    ...toStringArray(primaryMeta.mergedCitationKeys),
+    ...(extraObj ? toStringArray(extraObj.mergedCitationKeys) : []),
   ];
   const dupCitationKeys = duplicates
     .flatMap((d) => {
       const dMeta = asMetaObject(d.metadata);
-      const dAliases = Array.isArray(dMeta.mergedCitationKeys)
-        ? (dMeta.mergedCitationKeys as string[])
-        : [];
+      const dAliases = toStringArray(dMeta.mergedCitationKeys);
       return [d.citationKey, ...dAliases];
     })
     .filter((k): k is string =>
@@ -700,9 +698,11 @@ async function backfillMetadataAndCreatorsStep(
   primaryMeta.mergedCitationKeys = mergedAliases;
   if (extraObj) extraObj.mergedCitationKeys = mergedAliases;
 
-  const chosenContributors = (rawSelections.contributors ??
-    rawSelections.authors ??
-    rawSelections.creators) as ContributorShape[] | string[] | undefined;
+  const chosenContributors = toContributorInputArray(
+    rawSelections.contributors ??
+      rawSelections.authors ??
+      rawSelections.creators,
+  );
 
   const syncedContributors = await syncMergedContributors(
     tx,
@@ -719,8 +719,8 @@ async function backfillMetadataAndCreatorsStep(
     ctx.syncedContributors = syncedContributors;
     const derivedAuthor = deriveFirstAuthor({
       contributors: syncedContributors,
-      itemType: String(
-        scalarSelections.itemType || primary.itemType || primary.type || '',
+      itemType: toSafeString(
+        scalarSelections.itemType || primary.itemType || primary.type,
       ),
     });
     if (derivedAuthor) backfillFields.firstAuthor = derivedAuthor;
@@ -764,10 +764,13 @@ function applyRetractionSurvivalStep(ctx: DuplicateMergeStepContext): void {
       }
     }
 
-    const dupCheckedAt = (dup as { retractionCheckedAt?: Date | string | null })
-      .retractionCheckedAt;
+    const dupCheckedAt =
+      dup.retractionCheckedAt instanceof Date ||
+      typeof dup.retractionCheckedAt === 'string'
+        ? dup.retractionCheckedAt
+        : undefined;
     if (
-      (dup as { isRetracted?: boolean }).isRetracted ||
+      Boolean(dup.isRetracted) ||
       dupMeta.isRetracted ||
       dupMeta.retraction ||
       dupMeta.retractionNature ||
@@ -783,7 +786,7 @@ function applyRetractionSurvivalStep(ctx: DuplicateMergeStepContext): void {
         primaryMeta.retractionCheckedAt =
           dupCheckedAt instanceof Date
             ? dupCheckedAt.toISOString()
-            : String(dupCheckedAt);
+            : dupCheckedAt;
       }
     } else if (
       !primaryMeta.retractionCheckedAt &&
@@ -793,21 +796,23 @@ function applyRetractionSurvivalStep(ctx: DuplicateMergeStepContext): void {
         dupMeta.retractionCheckedAt ??
         (dupCheckedAt instanceof Date
           ? dupCheckedAt.toISOString()
-          : String(dupCheckedAt));
+          : dupCheckedAt);
     }
   }
-  const primaryCheckedAt = (
-    primary as { retractionCheckedAt?: Date | string | null }
-  ).retractionCheckedAt;
+  const primaryCheckedAt =
+    primary.retractionCheckedAt instanceof Date ||
+    typeof primary.retractionCheckedAt === 'string'
+      ? primary.retractionCheckedAt
+      : undefined;
   if (!primaryMeta.retractionCheckedAt && primaryCheckedAt) {
     primaryMeta.retractionCheckedAt =
       primaryCheckedAt instanceof Date
         ? primaryCheckedAt.toISOString()
-        : String(primaryCheckedAt);
+        : primaryCheckedAt;
   }
 
   const currentHistory = Array.isArray(primaryMeta.mergeHistory)
-    ? (primaryMeta.mergeHistory as unknown[])
+    ? primaryMeta.mergeHistory
     : [];
   primaryMeta.mergeHistory = [
     ...currentHistory,
@@ -978,7 +983,7 @@ export async function updateAndReloadMergedPrimaryInTx(params: {
     where: { id: primaryId },
     data: {
       ...topLevelData,
-      metadata: primaryMeta as Prisma.InputJsonValue,
+      metadata: toInputJsonValue(primaryMeta),
       version: { increment: 1 },
     },
   });
@@ -1023,20 +1028,28 @@ export async function softDeleteDuplicatesAndRecordOutboxInTx(params: {
 
   const softDeletedDuplicates = await Promise.all(
     orderedDuplicates.map((dup) => {
-      const baseMeta =
-        dup.metadata &&
-        typeof dup.metadata === 'object' &&
-        !Array.isArray(dup.metadata)
-          ? (dup.metadata as Record<string, unknown>)
-          : {};
-      const dupMeta = {
+      const baseMeta = isRecord(dup.metadata) ? dup.metadata : {};
+      const dupMeta = toInputJsonValue({
         ...baseMeta,
         mergedIntoId: primaryId,
         mergedAt: now.toISOString(),
-      };
+      });
+      const validDeletedById =
+        userId &&
+        userId !== 'system' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          userId,
+        )
+          ? userId
+          : undefined;
       return tx.libraryItem.update({
         where: { id: dup.id },
-        data: { deletedAt: now, metadata: dupMeta, version: { increment: 1 } },
+        data: {
+          deletedAt: now,
+          ...(validDeletedById ? { deletedById: validDeletedById } : {}),
+          metadata: dupMeta,
+          version: { increment: 1 },
+        },
       });
     }),
   );

@@ -19,7 +19,9 @@ import {
 import { ItemsMapper } from '@/modules/library/core';
 import {
   SavedSearchConditionGroup,
-  ExecuteSavedSearchOptions,
+  toExecuteSavedSearchSortBy,
+  toExecuteSavedSearchSortOrder,
+  isSavedSearchConditionGroupRecord,
 } from '@/modules/library/catalog/types/catalog.types';
 import {
   LIBRARY_EVENT_TYPES,
@@ -31,6 +33,10 @@ import {
   SingleFlightCoalescer,
 } from '@/modules/library/core';
 import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config';
+import {
+  asRecord,
+  getStringField,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 @Injectable()
 export class SavedSearchesService {
@@ -124,7 +130,7 @@ export class SavedSearchesService {
       let ranPostCommitHook = false;
       const created = await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const createdRecord = await this.repo.create(
             userId,
             dto,
@@ -201,13 +207,9 @@ export class SavedSearchesService {
 
     const allReferencedColIds = new Set<string>();
     for (const saved of uninitializedSearches) {
-      if (
-        saved.conditions &&
-        typeof saved.conditions === 'object' &&
-        !Array.isArray(saved.conditions)
-      ) {
+      if (isSavedSearchConditionGroupRecord(saved.conditions)) {
         for (const cid of this.evaluator.extractReferencedCollectionIds(
-          saved.conditions as SavedSearchConditionGroup,
+          saved.conditions,
         )) {
           allReferencedColIds.add(cid);
         }
@@ -227,11 +229,7 @@ export class SavedSearchesService {
 
     await Promise.all(
       uninitializedSearches.map(async (saved) => {
-        if (
-          !saved.conditions ||
-          typeof saved.conditions !== 'object' ||
-          Array.isArray(saved.conditions)
-        ) {
+        if (!isSavedSearchConditionGroupRecord(saved.conditions)) {
           return;
         }
         try {
@@ -240,7 +238,7 @@ export class SavedSearchesService {
           );
           const where = await this.compileConditions(
             userId,
-            saved.conditions as SavedSearchConditionGroup,
+            saved.conditions,
             effectiveProj,
             sharedDescendantMap,
           );
@@ -290,7 +288,7 @@ export class SavedSearchesService {
   ) {
     const existing = await this.findById(userId, id, projectId);
     const existingProjectId =
-      (existing as { projectId?: string | null }).projectId ??
+      getStringField(asRecord(existing), 'projectId') ??
       (existing.spaceId !== existing.createdById
         ? existing.spaceId
         : undefined);
@@ -335,7 +333,7 @@ export class SavedSearchesService {
       let ranPostCommitHook = false;
       const updated = await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           await this.repo.update(
             userId,
             id,
@@ -402,7 +400,7 @@ export class SavedSearchesService {
   ) {
     const existing = await this.findById(userId, id, projectId);
     const existingProjectId =
-      (existing as { projectId?: string | null }).projectId ??
+      getStringField(asRecord(existing), 'projectId') ??
       (existing.spaceId !== existing.createdById
         ? existing.spaceId
         : undefined);
@@ -414,7 +412,7 @@ export class SavedSearchesService {
       let ranPostCommitHook = false;
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           await this.repo.softDelete(
             userId,
             id,
@@ -487,7 +485,7 @@ export class SavedSearchesService {
         where,
         {
           limit: 5,
-          sortBy: dto.sortBy as ExecuteSavedSearchOptions['sortBy'],
+          sortBy: toExecuteSavedSearchSortBy(dto.sortBy),
           sortOrder: dto.sortOrder,
           userId,
         },
@@ -499,10 +497,8 @@ export class SavedSearchesService {
       count,
       sampleItems: sampleResult.items.map(
         (item) =>
-          ItemsMapper.mapFlattenedState(
-            item as unknown as Record<string, unknown>,
-            userId,
-          ) ?? ItemsMapper.toDomain(item),
+          ItemsMapper.mapFlattenedState(asRecord(item), userId) ??
+          ItemsMapper.toDomain(item),
       ),
     };
   }
@@ -517,11 +513,15 @@ export class SavedSearchesService {
       projectId || dto.spaceId,
     );
     const savedSearch = await this.findById(userId, id, effectiveProjectId);
-    const conditions =
-      savedSearch.conditions as unknown as SavedSearchConditionGroup;
+    if (!isSavedSearchConditionGroupRecord(savedSearch.conditions)) {
+      throw new BadRequestException(
+        'Saved search conditions must be a valid condition group object',
+      );
+    }
+    const conditions = savedSearch.conditions;
 
     const savedSearchProjectId =
-      (savedSearch as { projectId?: string | null }).projectId ??
+      getStringField(asRecord(savedSearch), 'projectId') ??
       (savedSearch.spaceId !== savedSearch.createdById
         ? savedSearch.spaceId
         : undefined);
@@ -537,10 +537,10 @@ export class SavedSearchesService {
     let rawSortBy = dto.sortBy || savedSearch.sortBy || 'dateAdded';
     if (rawSortBy === 'createdAt') rawSortBy = 'dateAdded';
     if (rawSortBy === 'authors') rawSortBy = 'creator';
-    const sortBy = rawSortBy as ExecuteSavedSearchOptions['sortBy'];
-    const sortOrder = (dto.sortOrder ||
-      savedSearch.sortOrder ||
-      'desc') as ExecuteSavedSearchOptions['sortOrder'];
+    const sortBy = toExecuteSavedSearchSortBy(rawSortBy);
+    const sortOrder = toExecuteSavedSearchSortOrder(
+      dto.sortOrder || savedSearch.sortOrder,
+    );
 
     const [count, results] = await Promise.all([
       this.repo.countMatchingItems(where),
@@ -570,10 +570,8 @@ export class SavedSearchesService {
       savedSearch,
       items: results.items.map(
         (item) =>
-          ItemsMapper.mapFlattenedState(
-            item as unknown as Record<string, unknown>,
-            userId,
-          ) ?? ItemsMapper.toDomain(item),
+          ItemsMapper.mapFlattenedState(asRecord(item), userId) ??
+          ItemsMapper.toDomain(item),
       ),
       meta: {
         totalCount: count,

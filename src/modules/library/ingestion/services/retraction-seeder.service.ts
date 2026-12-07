@@ -18,6 +18,10 @@ import {
   RETRACTION_SERVICE_PORT,
   IRetractionCheckPort,
 } from '@/modules/library/ingestion/types/ingestion.types';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { MetadataResolverService } from '@/modules/library/ingestion/services/metadata-resolver.service';
 
 interface RetractionSeedResult {
@@ -384,23 +388,36 @@ export class RetractionItemEventsSubscriber {
     event: ReconcileExtractedCandidatePayload | Record<string, unknown>,
   ): Promise<void> {
     if (!this.metadataResolver) return;
-    const rawPayload = (event as Record<string, unknown>)?.payload ?? event;
-    const effectivePayload = (
-      rawPayload && typeof rawPayload === 'object' ? rawPayload : event
-    ) as Record<string, unknown>;
-    const itemId = (effectivePayload.itemId ||
-      (event as Record<string, unknown>)?.aggregateId) as string | undefined;
-    const userId = (effectivePayload.userId ||
-      (event as Record<string, unknown>)?.userId ||
-      (event as { scope?: { userId?: string } })?.scope?.userId) as
-      string | undefined;
+    const eventRec: Record<string, unknown> = { ...event };
+    const rawPayload = eventRec.payload ?? eventRec;
+    const effectivePayload: Record<string, unknown> = isRecord(rawPayload)
+      ? rawPayload
+      : eventRec;
+    const itemId =
+      getStringField(effectivePayload, 'itemId') ||
+      getStringField(eventRec, 'aggregateId');
+    const scopeRec = isRecord(eventRec.scope) ? eventRec.scope : undefined;
+    const userId =
+      getStringField(effectivePayload, 'userId') ||
+      getStringField(eventRec, 'userId') ||
+      (scopeRec ? getStringField(scopeRec, 'userId') : undefined);
     if (!itemId || !userId) return;
 
     try {
+      const extractedMetaRec = isRecord(effectivePayload.extractedMetadata)
+        ? effectivePayload.extractedMetadata
+        : isRecord(effectivePayload.candidate)
+          ? effectivePayload.candidate
+          : {};
       const reconcilePayload: ReconcileExtractedCandidatePayload = {
-        ...(effectivePayload as unknown as ReconcileExtractedCandidatePayload),
         itemId,
         userId,
+        projectId:
+          typeof effectivePayload.projectId === 'string'
+            ? effectivePayload.projectId
+            : undefined,
+        attachmentId: getStringField(effectivePayload, 'attachmentId'),
+        extractedMetadata: { ...extractedMetaRec },
       };
       await this.metadataResolver.reconcileExtractedCandidate(reconcilePayload);
     } catch (err: unknown) {

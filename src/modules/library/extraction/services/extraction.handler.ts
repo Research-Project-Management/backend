@@ -24,6 +24,10 @@ import {
   ExtractionProcessException,
   AttachmentStorageException,
   executeStandardLibraryCacheInvalidation,
+  getArrayField,
+  getNumberField,
+  getStringField,
+  isRecord,
 } from '@/modules/library/core';
 import { DistributedLockService, RedisCacheService } from '@/core';
 import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config';
@@ -128,7 +132,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       );
     }
 
-    const payload = (event.payload as Record<string, unknown>) || {};
+    const payload = isRecord(event.payload) ? event.payload : {};
     const attachmentId =
       (typeof payload.attachmentId === 'string'
         ? payload.attachmentId
@@ -394,10 +398,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       const isFinal = !isAborted && currentAttempts >= this.maxAttempts;
       const nextStatus = isFinal ? 'FAILED_FINAL' : 'FAILED_RETRYABLE';
       const message = err instanceof Error ? err.message : String(err);
-      const sanitizedError = String(message || 'Extraction error').slice(
-        0,
-        500,
-      );
+      const sanitizedError = (message || 'Extraction error').slice(0, 500);
 
       await this.extractionRepo.markFailed(
         attachment.id,
@@ -690,15 +691,12 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       projectId: effectiveProjectId,
       attachmentId: attachment.id,
     };
-    const existingMetaObj =
-      attachment.item?.metadata &&
-      typeof attachment.item?.metadata === 'object' &&
-      !Array.isArray(attachment.item.metadata)
-        ? (attachment.item.metadata as Record<string, unknown>)
-        : {};
-    const itemRecord = (attachment.item || {}) as Record<string, unknown>;
+    const existingMetaObj = isRecord(attachment.item?.metadata)
+      ? attachment.item.metadata
+      : {};
+    const itemRecord = isRecord(attachment.item) ? attachment.item : {};
     const isSupplementary =
-      String((attachment as Record<string, unknown>).attachmentType || '')
+      (getStringField(attachment, 'attachmentType') || '')
         .trim()
         .toLowerCase() === 'supplementary';
     const rejectedCitedId = existingMetaObj.rejectedCitedDoi;
@@ -786,8 +784,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
             abstract: doc?.metadata?.abstract,
             year: doc?.metadata?.year,
             publicationTitle:
-              (doc?.metadata as Record<string, unknown> | null)
-                ?.publicationTitle || doc?.metadata?.journal,
+              doc?.metadata?.publicationTitle || doc?.metadata?.journal,
             authors: doc?.metadata?.authors,
             creators: doc?.metadata?.creators,
           },
@@ -810,29 +807,22 @@ export class ExtractionHandler implements OutboxDispatchHandler {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Event listener error during ${eventName}: ${msg}`);
+      const payloadAttachmentId = getStringField(payload, 'attachmentId');
+      const rawPayloadPages = getArrayField(payload, 'pages');
       if (
         this.searchFacade?.indexAttachmentPages &&
-        typeof payload === 'object' &&
-        payload &&
-        'attachmentId' in payload &&
-        'pages' in payload &&
-        Array.isArray((payload as { pages?: unknown }).pages)
+        payloadAttachmentId &&
+        rawPayloadPages
       ) {
+        const typedPages = rawPayloadPages.map((p, idx) => ({
+          pageIndex: getNumberField(p, 'pageIndex') ?? idx,
+          pageNumber: getNumberField(p, 'pageNumber') ?? idx + 1,
+          textContent: getStringField(p, 'textContent') ?? '',
+          charOffset: getNumberField(p, 'charOffset') ?? 0,
+        }));
         await this.searchFacade
-          .indexAttachmentPages(
-            (payload as { attachmentId: string }).attachmentId,
-            (
-              payload as {
-                pages: Array<{
-                  pageIndex: number;
-                  pageNumber: number;
-                  textContent: string;
-                  charOffset: number;
-                }>;
-              }
-            ).pages,
-          )
-          .catch(() => {});
+          .indexAttachmentPages(payloadAttachmentId, typedPages)
+          .catch(() => undefined);
       }
     }
   }

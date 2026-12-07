@@ -1,10 +1,15 @@
 import { Logger } from '@nestjs/common';
 import { getDocumentProxy } from 'unpdf';
 import {
+  callOptionalMethod,
   cleanAuthorName,
   splitAuthorString,
   splitConcatenatedAuthors,
   cleanAbstractText,
+  getArrayField,
+  getBooleanField,
+  getProp,
+  getStringField,
   normalizeTitleCase,
   isInstitutionName,
   RegexExtractor,
@@ -42,29 +47,29 @@ interface PositionedTextLine {
  *   - The largest font size in the top 50% of Page 1 is the Title.
  *   - Lines immediately following the Title and preceding the Abstract belong to Authors.
  */
-export class LayoutExtractor {
-  private static readonly logger = new Logger(LayoutExtractor.name);
+const layoutLogger = new Logger('LayoutExtractor');
 
+export const LayoutExtractor = {
   /**
    * Normalizes a header/footer candidate line by replacing page numbers and dates
    * with canonical placeholders so running headers ("Journal Name - Page 1" vs "Journal Name - Page 2")
    * match across pages (Zotero recognizePDF.js parity).
    */
-  public static normalizeHeaderFooterSignature(line: string): string {
+  normalizeHeaderFooterSignature(line: string): string {
     return line
       .trim()
       .toLowerCase()
       .replace(/\bpage\s+\d+(\s+of\s+\d+)?\b/gi, 'page #')
       .replace(/\b\d+\b/g, '#')
       .replace(/\s+/g, ' ');
-  }
+  },
 
   /**
    * Detects running header and footer signatures repeated at the top or bottom
    * of 2 or more front-matter pages.
    * Guards against synthetic unit-test mocks where identical full pages are returned.
    */
-  public static extractRunningHeaderFooterSignatures(
+  extractRunningHeaderFooterSignatures(
     pageTexts: readonly string[],
   ): Set<string> {
     const signatures = new Set<string>();
@@ -98,7 +103,7 @@ export class LayoutExtractor {
 
       for (const edgeLine of [...topSlice, ...bottomSlice]) {
         if (edgeLine.length > 120) continue;
-        const sig = this.normalizeHeaderFooterSignature(edgeLine);
+        const sig = LayoutExtractor.normalizeHeaderFooterSignature(edgeLine);
         if (sig.length >= 4 && !seenInPage.has(sig)) {
           seenInPage.add(sig);
           edgeCounts.set(sig, (edgeCounts.get(sig) || 0) + 1);
@@ -113,15 +118,17 @@ export class LayoutExtractor {
     }
 
     return signatures;
-  }
+  },
 
   /**
    * Strips repeated running headers/footers from front-matter page texts.
    */
-  public static stripRunningHeadersAndFootersFromText(
-    pageTexts: readonly string[],
-  ): { cleanedText: string; signatures: Set<string> } {
-    const signatures = this.extractRunningHeaderFooterSignatures(pageTexts);
+  stripRunningHeadersAndFootersFromText(pageTexts: readonly string[]): {
+    cleanedText: string;
+    signatures: Set<string>;
+  } {
+    const signatures =
+      LayoutExtractor.extractRunningHeaderFooterSignatures(pageTexts);
     if (signatures.size === 0) {
       return {
         cleanedText: pageTexts.join('\n\n'),
@@ -137,7 +144,9 @@ export class LayoutExtractor {
           if (!trimmed) return true;
           const isEdgeLine = idx < 3 || idx >= lines.length - 3;
           if (!isEdgeLine) return true;
-          return !signatures.has(this.normalizeHeaderFooterSignature(trimmed));
+          return !signatures.has(
+            LayoutExtractor.normalizeHeaderFooterSignature(trimmed),
+          );
         })
         .join('\n');
     });
@@ -146,9 +155,9 @@ export class LayoutExtractor {
       cleanedText: cleanedPages.join('\n\n'),
       signatures,
     };
-  }
+  },
 
-  public static async extract(
+  async extract(
     buffer: Buffer,
     pdfDocument?: Awaited<ReturnType<typeof getDocumentProxy>>,
     runningHeaderFooters?: ReadonlySet<string>,
@@ -173,9 +182,7 @@ export class LayoutExtractor {
       let pageWidthHint: number | undefined;
       try {
         textContent = await page.getTextContent();
-        if (
-          typeof (page as { getViewport?: unknown }).getViewport === 'function'
-        ) {
+        if (typeof getProp(page, 'getViewport') === 'function') {
           try {
             const vp = page.getViewport({ scale: 1 });
             if (vp && typeof vp.width === 'number' && vp.width > 100) {
@@ -193,34 +200,47 @@ export class LayoutExtractor {
         }
       }
 
-      const rawItems = textContent.items as LayoutTextItem[];
-      return this.extractFromRawItems(
+      const rawTcItems = Array.isArray(textContent?.items)
+        ? textContent.items
+        : [];
+      const rawItems: LayoutTextItem[] = rawTcItems.map((it) => {
+        const rawTransform = getArrayField(it, 'transform');
+        const transform = rawTransform
+          ? rawTransform.filter((v): v is number => typeof v === 'number')
+          : undefined;
+        return {
+          str: getStringField(it, 'str'),
+          transform,
+          hasEOL: getBooleanField(it, 'hasEOL'),
+        };
+      });
+      return LayoutExtractor.extractFromRawItems(
         rawItems,
         runningHeaderFooters,
         pageWidthHint,
       );
     } catch (err: unknown) {
-      this.logger.debug(
+      layoutLogger.debug(
         `LayoutExtractor failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return {};
     } finally {
       if (ownsDoc && doc) {
-        const disposableDoc = doc as {
-          cleanup?: () => Promise<void> | void;
-          destroy?: () => Promise<void> | void;
-        };
-        await Promise.resolve(disposableDoc.cleanup?.()).catch(() => {});
-        await Promise.resolve(disposableDoc.destroy?.()).catch(() => {});
+        await Promise.resolve(callOptionalMethod(doc, 'cleanup')).catch(
+          () => undefined,
+        );
+        await Promise.resolve(callOptionalMethod(doc, 'destroy')).catch(
+          () => undefined,
+        );
       }
     }
-  }
+  },
 
   /**
    * Core geometric clustering engine operating on positioned text items
    * (either native PDF.js text items or adapted OCR bounding-box lines/words).
    */
-  public static extractFromRawItems(
+  extractFromRawItems(
     rawItems: readonly LayoutTextItem[],
     runningHeaderFooters?: ReadonlySet<string>,
     pageWidthHint?: number,
@@ -409,7 +429,7 @@ export class LayoutExtractor {
         runningHeaderFooters.size > 0 &&
         (idx < 3 || idx >= lines.length - 3)
       ) {
-        const sig = this.normalizeHeaderFooterSignature(l.text);
+        const sig = LayoutExtractor.normalizeHeaderFooterSignature(l.text);
         if (runningHeaderFooters.has(sig)) {
           return false;
         }
@@ -546,13 +566,13 @@ export class LayoutExtractor {
       abstract: abstractText,
       maxFontSize,
     };
-  }
+  },
 
   /**
    * Deterministic plain-text line-structure fallback (< 0.5ms) when a PDF
    * stream yields plain text without coordinate transform matrices.
    */
-  public static extractFromPlainText(text: string): LayoutExtractedFields {
+  extractFromPlainText(text: string): LayoutExtractedFields {
     if (!text || text.trim().length < 20) return {};
 
     const cleanInput = text.slice(0, 3500).trim();
@@ -682,5 +702,5 @@ export class LayoutExtractor {
     }
 
     return result;
-  }
-}
+  },
+};
