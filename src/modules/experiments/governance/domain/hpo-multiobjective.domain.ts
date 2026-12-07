@@ -2,6 +2,7 @@
 // Pure Domain: Multi-Objective HPO (ParEGO / Augmented Tchebycheff MOTPE)
 // ============================================================================
 
+import { createSeededPrng } from '../../core/domain/prng.domain';
 import type {
   MetricDirection,
   RunSummary,
@@ -43,15 +44,7 @@ export function parseSecondaryObjectives(
   return out;
 }
 
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const mulberry32 = createSeededPrng;
 
 /**
  * Samples a deterministic simplex weight vector per trial (Knowles 2006 ParEGO),

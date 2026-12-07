@@ -1,3 +1,8 @@
+import {
+  sampleCorrelation,
+  sampleRankCorrelation,
+  sampleVariance,
+} from 'simple-statistics';
 import type {
   MetricMap,
   ParamMap,
@@ -289,8 +294,9 @@ const IGNORED_IMPORTANCE_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Computes Pearson linear correlation r in [-1, 1] between each numeric
- * hyperparameter and the target objective metric across sweep trials.
+ * Computes hyperparameter importance via `simple-statistics` Spearman rank
+ * correlation (capturing nonlinear / log-scale monotonic sensitivity such as `lr`)
+ * alongside Pearson linear correlation.
  */
 export function computeParameterImportance(
   runs: readonly RunSummary[],
@@ -317,7 +323,8 @@ export function computeParameterImportance(
 
   const results: ParameterImportanceItem[] = [];
   for (const key of candidateKeys) {
-    const pairs: Array<{ x: number; y: number }> = [];
+    const xs: number[] = [];
+    const ys: number[] = [];
     for (const run of validRuns) {
       const x = run.hyperparameters[key];
       const y = run.summaryMetrics[objectiveKey];
@@ -327,29 +334,30 @@ export function computeParameterImportance(
         typeof y === 'number' &&
         Number.isFinite(y)
       ) {
-        pairs.push({ x, y });
+        xs.push(x);
+        ys.push(y);
       }
     }
-    if (pairs.length < 2) continue;
+    if (xs.length < 2) continue;
+    if (sampleVariance(xs) <= 1e-15 || sampleVariance(ys) <= 1e-15) continue;
 
-    const n = pairs.length;
-    const meanX = pairs.reduce((acc, p) => acc + p.x, 0) / n;
-    const meanY = pairs.reduce((acc, p) => acc + p.y, 0) / n;
-
-    let cov = 0;
-    let varX = 0;
-    let varY = 0;
-    for (const p of pairs) {
-      const dx = p.x - meanX;
-      const dy = p.y - meanY;
-      cov += dx * dy;
-      varX += dx * dx;
-      varY += dy * dy;
+    const pearson = Math.max(-1, Math.min(1, sampleCorrelation(xs, ys)));
+    let rho = Number.NaN;
+    try {
+      rho = sampleRankCorrelation(xs, ys);
+    } catch (_err) {
+      // Fallback to Pearson when all ranks tie
     }
+    const spearman = Number.isFinite(rho)
+      ? Math.max(-1, Math.min(1, rho))
+      : pearson;
 
-    if (varX <= 1e-15 || varY <= 1e-15) continue;
-    const r = Math.max(-1, Math.min(1, cov / Math.sqrt(varX * varY)));
-    results.push({ key, correlation: Number(r.toFixed(4)) });
+    const effectiveCorr =
+      Math.abs(spearman) >= Math.abs(pearson) ? spearman : pearson;
+    results.push({
+      key,
+      correlation: Number(effectiveCorr.toFixed(4)),
+    });
   }
 
   return results.sort(
