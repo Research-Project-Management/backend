@@ -470,6 +470,9 @@ export class ActivityService {
       const fileIds = uniqueTargets
         .filter((t) => t.entityType === 'file')
         .map((t) => t.entityId);
+      const experimentIds = uniqueTargets
+        .filter((t) => t.entityType === 'experiment')
+        .map((t) => t.entityId);
       const allProjectIds = Array.from(
         new Set([
           ...uniqueTargets
@@ -488,6 +491,7 @@ export class ActivityService {
           pageIds,
           fileIds,
           allProjectIds,
+          experimentIds,
         );
       items = mapRecentTargetsToResponses(uniqueTargets, titleMap, projectMap);
     }

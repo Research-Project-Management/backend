@@ -44,6 +44,12 @@ export function buildMessageSnippet(
     return snippet;
   }
   const firstAtt = asAttachmentLike(attachments[0]);
+  if (
+    firstAtt?.type === 'experiment_run' ||
+    firstAtt?.mimeType === 'application/x-flux-experiment-run'
+  ) {
+    return `[Experiment: ${firstAtt.name || 'Run'}]`;
+  }
   return messageType === MessageType.image
     ? '[Image]'
     : `[File: ${firstAtt?.name || 'Attachment'}]`;
