@@ -27,9 +27,6 @@
   "src/modules/ai/knowledge/processors/knowledge.processor.ts": {
     "07feee9faddb957c": 1
   },
-  "src/modules/experiments/experiments.facade.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
   "src/modules/files/services/thumbnail.service.ts": {
     "c17a2c57b5baf0e8": 1
   },
@@ -76,12 +73,6 @@
   "src/modules/library/core/services/ssrf-guard.service.ts": {
     "07feee9faddb957c": 1
   },
-  "src/modules/library/core/specifications/metadata-coalesce.policy.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/library/extraction/controllers/telemetry.controller.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
   "src/modules/library/extraction/providers/layout.extractor.ts": {
     "07feee9faddb957c": 1,
     "c17a2c57b5baf0e8": 1
@@ -116,14 +107,8 @@
   "src/modules/library/extraction/services/web-snapshot.service.ts": {
     "07feee9faddb957c": 1
   },
-  "src/modules/library/ingestion/domain/metadata-validation.policy.ts": {
-    "07feee9faddb957c": 1
-  },
   "src/modules/library/ingestion/parsers/publisher-dom.extractor.ts": {
     "07feee9faddb957c": 1,
-    "c17a2c57b5baf0e8": 2
-  },
-  "src/modules/library/ingestion/providers/pubmed.provider.ts": {
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/library/ingestion/services/domain-rate-limiter.service.ts": {
@@ -131,9 +116,6 @@
   },
   "src/modules/library/ingestion/services/feed-retrieval.service.ts": {
     "07feee9faddb957c": 1
-  },
-  "src/modules/library/ingestion/services/metadata-executor.service.ts": {
-    "c17a2c57b5baf0e8": 1
   },
   "src/modules/library/ingestion/services/pipeline-batch.service.ts": {
     "c17a2c57b5baf0e8": 1
@@ -151,12 +133,6 @@
     "c17a2c57b5baf0e8": 2
   },
   "src/modules/library/ingestion/services/web-fetch-ladder.service.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/library/ingestion/stages/commit.stage.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/library/ingestion/stages/identify-file.resolver.ts": {
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/library/search/repositories/search-sql.repository.ts": {
@@ -198,9 +174,6 @@
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/pages/page/services/scaffold.service.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/pages/spelling/domain/spelling.engine.ts": {
     "c17a2c57b5baf0e8": 1
   },
   "src/modules/project/work-item/core/core.repository.ts": {

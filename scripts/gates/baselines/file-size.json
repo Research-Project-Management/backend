@@ -308,9 +308,6 @@
   "src/modules/library/sync/services/outbox.worker.ts": {
     "over-600-loc": 1
   },
-  "src/modules/project/chat/services/chat.service.ts": {
-    "over-600-loc": 1
-  },
   "src/modules/project/work-item/attachment/attachment.service.ts": {
     "over-600-loc": 1
   },
