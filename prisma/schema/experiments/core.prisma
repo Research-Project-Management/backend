@@ -91,8 +91,15 @@ model ExperimentRun {
   envLockText     String?   @map("env_lock_text") @db.Text
   cliCommand      String?   @map("cli_command") @db.Text
   exitReason      String?   @map("exit_reason") @db.VarChar(64)
-  lastHeartbeatAt DateTime? @map("last_heartbeat_at") @db.Timestamptz(6)
-  notes           String?   @db.Text
+  lastHeartbeatAt  DateTime? @map("last_heartbeat_at") @db.Timestamptz(6)
+  notes            String?   @db.Text
+  distributedGroup String?   @map("distributed_group") @db.VarChar(128)
+  worldSize        Int?      @map("world_size")
+  nodeRank         Int?      @map("node_rank")
+  benchmarkName    String?   @map("benchmark_name") @db.VarChar(128)
+  isFrozen         Boolean   @default(false) @map("is_frozen")
+  frozenAt         DateTime? @map("frozen_at") @db.Timestamptz(6)
+  frozenReason     String?   @map("frozen_reason") @db.VarChar(255)
 
   isStarred       Boolean   @default(false) @map("is_starred")
   isBaseline      Boolean   @default(false) @map("is_baseline")
@@ -106,6 +113,8 @@ model ExperimentRun {
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   metrics      ExperimentMetric[]
+  metricChunks ExperimentMetricChunk[]
+  evaluations  ExperimentEvaluation[]
   logs         ExperimentLog[]
   artifacts    ExperimentRunArtifact[]
   capsules     ExperimentCapsule[]
@@ -113,8 +122,53 @@ model ExperimentRun {
 
   @@index([spaceId, deletedAt, createdAt(sort: Desc)], map: "idx_experiment_runs_space_active")
   @@index([experimentId, status], map: "idx_experiment_runs_exp_status")
+  @@index([experimentId, distributedGroup], map: "idx_experiment_runs_ddp_group")
   @@index([sweepId], map: "idx_experiment_runs_sweep_id")
   @@map("experiment_runs")
+}
+
+model ExperimentMetricChunk {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  runId      String        @map("run_id") @db.Uuid
+  run        ExperimentRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_exp_metric_chunks_run_id")
+  key        String        @db.VarChar(128)
+  chunkIndex Int           @map("chunk_index")
+  pointCount Int           @map("point_count")
+  minStep    Int           @map("min_step")
+  maxStep    Int           @map("max_step")
+  firstStep  Int           @map("first_step")
+  firstVal   Float         @map("first_val")
+  lastStep   Int           @map("last_step")
+  lastVal    Float         @map("last_val")
+  minStepAt  Int           @map("min_step_at")
+  minVal     Float         @map("min_val")
+  maxStepAt  Int           @map("max_step_at")
+  maxVal     Float         @map("max_val")
+  steps      Int[]         @default([])
+  values     Float[]       @default([])
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([runId, key, chunkIndex], map: "uq_exp_metric_chunks_run_key_idx")
+  @@index([runId, key, minStep], map: "idx_exp_metric_chunks_run_key_step")
+  @@map("experiment_metric_chunks")
+}
+
+model ExperimentEvaluation {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  spaceId    String        @map("space_id") @db.Uuid
+  space      Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_exp_evaluations_space_id")
+  runId      String        @map("run_id") @db.Uuid
+  run        ExperimentRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_exp_evaluations_run_id")
+  kind       String        @db.VarChar(32)
+  key        String        @db.VarChar(128)
+  step       Int           @default(0)
+  payload    Json          @default("{}") @db.JsonB
+  recordedAt DateTime      @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@index([runId, kind, key, step], map: "idx_exp_evaluations_run_kind_step")
+  @@index([spaceId, kind], map: "idx_exp_evaluations_space_kind")
+  @@map("experiment_evaluations")
 }
 
 model ExperimentMetric {

@@ -43,6 +43,17 @@ export const ARTIFACT_STAGES = ['staging', 'production', 'archived'] as const;
 export type ArtifactStage = (typeof ARTIFACT_STAGES)[number];
 
 export const ARTIFACT_ROLES = ['input', 'output'] as const;
+
+export const EVALUATION_KINDS = [
+  'confusion_matrix',
+  'pr_curve',
+  'roc_curve',
+  'calibration',
+  'histogram',
+  'media_step',
+  'eval_samples',
+] as const;
+export type EvaluationKind = (typeof EVALUATION_KINDS)[number];
 export type ArtifactRole = (typeof ARTIFACT_ROLES)[number];
 
 export const SWEEP_METHODS = ['grid', 'random', 'bayesian', 'manual'] as const;
@@ -76,7 +87,13 @@ export type ScalarValue = string | number | boolean | null;
 export type ParamMap = Readonly<Record<string, ScalarValue>>;
 export type MetricMap = Readonly<Record<string, number>>;
 
-export type RunSortField = 'createdAt' | 'updatedAt' | 'durationMs' | 'name';
+export type RunSortField =
+  | 'createdAt'
+  | 'updatedAt'
+  | 'durationMs'
+  | 'name'
+  | `metric:${string}`
+  | `param:${string}`;
 export type SortDirection = 'asc' | 'desc';
 
 export interface ListRunsQuery {
@@ -87,6 +104,10 @@ export interface ListRunsQuery {
   device?: string;
   tag?: string;
   search?: string;
+  filterExpr?: string;
+  distributedGroup?: string;
+  collapseDdp?: boolean;
+  benchmarkName?: string;
   isStalled?: boolean;
   onlyStarred?: boolean;
   onlyBenchmarks?: boolean;

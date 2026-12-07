@@ -47,14 +47,16 @@ model Space {
   fileBlobRefs FileBlobRef[]
 
   // Experiments Domain Relations
-  experiments         Experiment[]
-  experimentRuns      ExperimentRun[]
-  experimentArtifacts ExperimentArtifact[]
-  experimentProtocols ExperimentProtocol[]
-  experimentSweeps    ExperimentSweep[]
+  experiments               Experiment[]
+  experimentRuns            ExperimentRun[]
+  experimentArtifacts       ExperimentArtifact[]
+  experimentProtocols       ExperimentProtocol[]
+  experimentSweeps          ExperimentSweep[]
   experimentCapsules        ExperimentCapsule[]
   experimentTokens          ExperimentToken[]
   experimentManuscriptSyncs ExperimentManuscriptSync[]
+  experimentEvaluations     ExperimentEvaluation[]
+  experimentAuditLogs       ExperimentAuditLog[]
 
   // AI & Intelligence Domain Relations
   aiChats AiChat[]

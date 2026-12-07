@@ -207,10 +207,32 @@ export class CreateCapsuleDto {
   @IsOptional()
   @IsString()
   envLockText?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  freezeSourceRun?: boolean;
 }
 
 export class IssueTokenDto {
   @IsString()
   @MaxLength(128)
   name!: string;
+}
+
+export class AttestCapsuleDto {
+  @IsObject()
+  observedMetrics!: Record<string, unknown>;
+
+  @IsOptional()
+  @IsBoolean()
+  checksumsPassed?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  tolerance?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  verifierHost?: string;
 }

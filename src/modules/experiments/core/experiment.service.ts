@@ -4,6 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { type ILibraryFacade, LIBRARY_FACADE } from '@/modules/library';
 import {
   ACM_DOMAIN_SPECS,
@@ -19,14 +20,16 @@ export class ExperimentService {
     @Optional()
     @Inject(LIBRARY_FACADE)
     private readonly libraryFacade?: ILibraryFacade,
+    @Optional()
+    private readonly events?: EventEmitter2,
   ) {}
 
   listDomainSpecs() {
     return Object.values(ACM_DOMAIN_SPECS);
   }
 
-  list(spaceId: string, includeDeleted = false) {
-    return this.repo.listBySpace(spaceId, includeDeleted);
+  list(spaceId: string, includeDeleted = false, paperRefId?: string) {
+    return this.repo.listBySpace(spaceId, includeDeleted, paperRefId);
   }
 
   async getById(spaceId: string, id: string) {
@@ -35,7 +38,7 @@ export class ExperimentService {
     return exp;
   }
 
-  create(input: {
+  async create(input: {
     spaceId: string;
     userId: string;
     code: string;
@@ -47,7 +50,7 @@ export class ExperimentService {
     paperRefId?: string;
     protocolId?: string;
   }) {
-    return this.repo.create({
+    const created = await this.repo.create({
       spaceId: input.spaceId,
       createdById: input.userId,
       code: normalizeExperimentCode(input.code),
@@ -59,6 +62,15 @@ export class ExperimentService {
       paperRefId: input.paperRefId ?? null,
       protocolId: input.protocolId ?? null,
     });
+    this.events?.emit('experiment.created', {
+      entityId: created.id,
+      actorId: input.userId,
+      spaceId: input.spaceId,
+      verb: 'created',
+      field: 'experiment',
+      newValue: created.name,
+    });
+    return created;
   }
 
   async update(

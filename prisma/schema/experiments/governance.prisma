@@ -65,15 +65,37 @@ model ExperimentCapsule {
   pythonVersion String?       @map("python_version") @db.VarChar(32)
   cudaVersion   String?       @map("cuda_version") @db.VarChar(32)
   reproCommand  String?       @map("repro_command") @db.Text
-  gitDiffPatch  String?       @map("git_diff_patch") @db.Text
-  envLockText   String?       @map("env_lock_text") @db.Text
-  manifest      Json          @default("{}") @db.JsonB
-  createdById   String        @map("created_by_id") @db.Uuid
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  gitDiffPatch       String?       @map("git_diff_patch") @db.Text
+  envLockText        String?       @map("env_lock_text") @db.Text
+  manifest           Json          @default("{}") @db.JsonB
+  verificationStatus String        @default("unverified") @map("verification_status") @db.VarChar(24)
+  verifiedAt         DateTime?     @map("verified_at") @db.Timestamptz(6)
+  attestationHash    String?       @map("attestation_hash") @db.VarChar(128)
+  attestationReport  Json          @default("{}") @map("attestation_report") @db.JsonB
+  createdById        String        @map("created_by_id") @db.Uuid
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([spaceId, runId], map: "idx_experiment_capsules_space_run")
   @@map("experiment_capsules")
+}
+
+model ExperimentAuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  spaceId    String   @map("space_id") @db.Uuid
+  space      Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_exp_audit_logs_space_id")
+  entityType String   @map("entity_type") @db.VarChar(32)
+  entityId   String   @map("entity_id") @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(64)
+  prevHash   String   @default("GENESIS") @map("prev_hash") @db.VarChar(64)
+  entryHash  String   @map("entry_hash") @db.VarChar(64)
+  details    Json     @default("{}") @db.JsonB
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([spaceId, entityType, entityId, createdAt], map: "idx_exp_audit_logs_entity")
+  @@index([spaceId, createdAt(sort: Desc)], map: "idx_exp_audit_logs_space_time")
+  @@map("experiment_audit_logs")
 }
 
 model ExperimentToken {

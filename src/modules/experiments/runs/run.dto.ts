@@ -103,6 +103,26 @@ export class CreateRunDto {
   @IsOptional()
   @IsBoolean()
   isSota?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  distributedGroup?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  worldSize?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  nodeRank?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  benchmarkName?: string;
 }
 
 export class UpdateRunDto {
@@ -189,6 +209,26 @@ export class UpdateRunDto {
   @IsOptional()
   @IsBoolean()
   isSota?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  distributedGroup?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  worldSize?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  nodeRank?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  benchmarkName?: string | null;
 }
 
 export class MetricPointDto {

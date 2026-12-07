@@ -22,9 +22,11 @@ import {
   exportRunsToLatex,
   type LatexExportOptions,
 } from './domain/latex-export.domain';
+import { exportRunsToLatexMacros } from './domain/latex-macros.domain';
 import { downsampleLttb } from './domain/lttb.domain';
 import { evaluateManuscriptSyncDrift } from './domain/manuscript-drift.domain';
 import { RunRepository } from './run.repository';
+import { RunService } from './run.service';
 
 function toRunSummary(row: {
   id: string;
@@ -64,6 +66,8 @@ export class AnalyticsService {
     private readonly pageService?: PageService,
     @Optional()
     private readonly structureService?: StructureService,
+    @Optional()
+    private readonly runService?: RunService,
   ) {}
 
   async compare(
@@ -196,8 +200,9 @@ export class AnalyticsService {
     metricKey: string,
     maxPoints = 300,
   ) {
-    const raw =
-      typeof this.runRepo.listMetricsForRunsM4 === 'function'
+    const raw = this.runService
+      ? await this.runService.listPointsForRuns(runIds, [metricKey], maxPoints)
+      : typeof this.runRepo.listMetricsForRunsM4 === 'function'
         ? await this.runRepo.listMetricsForRunsM4(
             runIds,
             [metricKey],
@@ -392,13 +397,22 @@ export class AnalyticsService {
         ? (optsObj.metricDirections as Record<string, MetricDirection>)
         : undefined;
 
-      const artifactType =
-        (rec as { artifactType?: string }).artifactType === 'figure'
-          ? ('figure' as const)
-          : ('table' as const);
+      const rawType = (rec as { artifactType?: string }).artifactType;
+      const artifactType: 'table' | 'figure' | 'macros' =
+        rawType === 'figure'
+          ? 'figure'
+          : rawType === 'macros'
+            ? 'macros'
+            : 'table';
 
       let regeneratedContentHash: string;
-      if (artifactType === 'figure') {
+      if (artifactType === 'macros') {
+        const regeneratedMacros = exportRunsToLatexMacros(activeSummaries, {
+          metricKeys: rec.metricKeys,
+          metricDirections,
+        });
+        regeneratedContentHash = sha256Hex(regeneratedMacros);
+      } else if (artifactType === 'figure') {
         const metricKey = rec.metricKeys[0] ?? 'loss';
         const maxPoints =
           typeof optsObj.maxPoints === 'number' ? optsObj.maxPoints : 300;

@@ -72,6 +72,41 @@ export class GovernanceRepository {
     });
   }
 
+  /**
+   * Acquires an exclusive PostgreSQL row lock (`SELECT ... FOR UPDATE`) on the
+   * sweep before reading existing trials and inserting the new trial run,
+   * eliminating duplicate trials and `maxTrials` race conditions under parallel GPU `/ask`.
+   */
+  async allocateSweepTrialAtomically<TResult>(
+    spaceId: string,
+    sweepId: string,
+    allocator: (
+      sweep: NonNullable<
+        Awaited<ReturnType<GovernanceRepository['findSweepById']>>
+      >,
+      tx: Prisma.TransactionClient,
+    ) => Promise<TResult>,
+  ): Promise<TResult | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM experiment_sweeps
+        WHERE id = ${sweepId}::uuid AND space_id = ${spaceId}::uuid
+        FOR UPDATE
+      `;
+      if (locked.length === 0) return null;
+
+      const sweep = await tx.experimentSweep.findFirst({
+        where: { id: sweepId, spaceId },
+        include: {
+          runs: { where: { deletedAt: null }, orderBy: { createdAt: 'asc' } },
+        },
+      });
+      if (!sweep) return null;
+      return allocator(sweep, tx);
+    });
+  }
+
   createSweep(data: Prisma.ExperimentSweepUncheckedCreateInput) {
     return this.prisma.experimentSweep.create({ data });
   }
@@ -106,6 +141,17 @@ export class GovernanceRepository {
 
   createCapsule(data: Prisma.ExperimentCapsuleUncheckedCreateInput) {
     return this.prisma.experimentCapsule.create({ data });
+  }
+
+  updateCapsule(
+    spaceId: string,
+    id: string,
+    data: Prisma.ExperimentCapsuleUncheckedUpdateInput,
+  ) {
+    return this.prisma.experimentCapsule.updateMany({
+      where: { id, spaceId },
+      data,
+    });
   }
 
   deleteCapsule(spaceId: string, id: string) {

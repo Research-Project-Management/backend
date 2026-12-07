@@ -4,6 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Prisma, RunStatus } from '@prisma/client';
 import { RealtimeFacade } from '@/modules/realtime/realtime.facade';
 import { parseMetricMap, parseParamMap } from '../core/types/experiments.type';
@@ -15,60 +16,17 @@ import {
   normalizeRunTags,
   resolveRunLifecycle,
 } from './domain/run.domain';
+import { MetricChunksRepository } from './metric-chunks.service';
+import { RunFacetsRepository } from './run-facets.repository';
+import { RunQueryRepository } from './run-query.service';
 import {
   type ListLogsQuery,
   type ListRunsQuery,
   RunRepository,
 } from './run.repository';
-import { RunFacetsRepository } from './run-facets.repository';
+import type { CreateRunInput, UpdateRunInput } from './run-inputs.type';
 
-export interface CreateRunInput {
-  spaceId: string;
-  userId: string;
-  experimentId: string;
-  sweepId?: string;
-  protocolId?: string;
-  name: string;
-  status?: RunStatus;
-  device?: string;
-  gitBranch?: string;
-  gitCommit?: string;
-  durationMs?: number;
-  hyperparameters?: Record<string, unknown>;
-  summaryMetrics?: Record<string, unknown>;
-  systemMetadata?: Record<string, unknown>;
-  tags?: readonly string[];
-  gitDiffPatch?: string;
-  envLockText?: string;
-  cliCommand?: string;
-  notes?: string;
-  isStarred?: boolean;
-  isBaseline?: boolean;
-  isSota?: boolean;
-}
-
-export interface UpdateRunInput {
-  name?: string;
-  sweepId?: string | null;
-  protocolId?: string | null;
-  status?: RunStatus;
-  device?: string | null;
-  gitBranch?: string | null;
-  gitCommit?: string | null;
-  durationMs?: number | null;
-  hyperparameters?: Record<string, unknown>;
-  summaryMetrics?: Record<string, unknown>;
-  systemMetadata?: Record<string, unknown>;
-  tags?: readonly string[];
-  gitDiffPatch?: string | null;
-  envLockText?: string | null;
-  cliCommand?: string | null;
-  exitReason?: string | null;
-  notes?: string | null;
-  isStarred?: boolean;
-  isBaseline?: boolean;
-  isSota?: boolean;
-}
+export type { CreateRunInput, UpdateRunInput };
 
 function enrichRunHealth<
   T extends {
@@ -87,6 +45,17 @@ function enrichRunHealth<
   };
 }
 
+function assertRunNotFrozen(
+  run: { isFrozen?: boolean; name?: string },
+  attemptedMutation: string,
+) {
+  if (run.isFrozen) {
+    throw new BadRequestException(
+      `Run "${run.name ?? 'target'}" is camera-ready frozen and prohibits ${attemptedMutation}`,
+    );
+  }
+}
+
 @Injectable()
 export class RunService {
   private readonly lastEmitByKey = new Map<string, number>();
@@ -97,6 +66,12 @@ export class RunService {
     private readonly realtime?: RealtimeFacade,
     @Optional()
     private readonly facetsRepo?: RunFacetsRepository,
+    @Optional()
+    private readonly runQueryRepo?: RunQueryRepository,
+    @Optional()
+    private readonly metricChunksRepo?: MetricChunksRepository,
+    @Optional()
+    private readonly events?: EventEmitter2,
   ) {}
 
   private emitRealtime(
@@ -121,6 +96,22 @@ export class RunService {
   }
 
   async list(query: ListRunsQuery) {
+    if (
+      this.runQueryRepo &&
+      typeof this.repo.findOrderedWithRelations === 'function' &&
+      this.runQueryRepo.needsAdvancedSql(query)
+    ) {
+      const matched = await this.runQueryRepo.findMatchingRunIds(query);
+      const items = await this.repo.findOrderedWithRelations(
+        query.spaceId,
+        matched.ids,
+      );
+      return {
+        items: items.map(enrichRunHealth),
+        total: matched.total,
+      };
+    }
+
     const res = await this.repo.list(query);
     return {
       items: res.items.map(enrichRunHealth),
@@ -204,8 +195,20 @@ export class RunService {
       isStarred: Boolean(input.isStarred),
       isBaseline: Boolean(input.isBaseline),
       isSota: Boolean(input.isSota),
+      distributedGroup: input.distributedGroup?.trim() || null,
+      worldSize: input.worldSize ?? null,
+      nodeRank: input.nodeRank ?? null,
+      benchmarkName: input.benchmarkName?.trim() || null,
     });
     this.emitRealtime(input.spaceId, 'run', created.id);
+    this.events?.emit('experiment.run_created', {
+      entityId: created.id,
+      actorId: input.userId,
+      spaceId: input.spaceId,
+      verb: 'logged_run',
+      field: 'run',
+      newValue: created.name,
+    });
     return enrichRunHealth(created);
   }
 
@@ -226,6 +229,9 @@ export class RunService {
       tags: Array.isArray(source.tags) ? source.tags : [],
       cliCommand: source.cliCommand ?? undefined,
       notes: source.notes ?? undefined,
+      benchmarkName:
+        (source as { benchmarkName?: string | null }).benchmarkName ??
+        undefined,
     });
   }
 
@@ -237,8 +243,48 @@ export class RunService {
     return { alive: true, timestamp: new Date().toISOString() };
   }
 
+  async freezeRun(spaceId: string, id: string, reason?: string) {
+    const existing = await this.getById(spaceId, id);
+    if ((existing as { isFrozen?: boolean }).isFrozen) {
+      return existing;
+    }
+    await this.repo.update(spaceId, id, {
+      isFrozen: true,
+      frozenAt: new Date(),
+      frozenReason:
+        reason?.trim() ||
+        'Locked for camera-ready reproducibility verification',
+    });
+    const updated = await this.getById(spaceId, id);
+    this.emitRealtime(spaceId, 'run', id);
+    this.events?.emit('experiment.run_frozen', {
+      entityId: id,
+      actorId: existing.createdById,
+      spaceId,
+      verb: 'froze_run',
+      field: 'run',
+      newValue: existing.name,
+    });
+    return updated;
+  }
+
   async update(spaceId: string, id: string, input: UpdateRunInput) {
     const existing = await this.getById(spaceId, id);
+    const mutatesScientificRecord =
+      input.hyperparameters !== undefined ||
+      input.summaryMetrics !== undefined ||
+      input.status !== undefined ||
+      input.gitCommit !== undefined ||
+      input.gitDiffPatch !== undefined ||
+      input.envLockText !== undefined;
+
+    if (mutatesScientificRecord) {
+      assertRunNotFrozen(
+        existing as { isFrozen?: boolean; name?: string },
+        'modifying recorded metrics, hyperparameters, or provenance',
+      );
+    }
+
     if (
       input.status &&
       !canTransitionRunStatus(existing.status, input.status)
@@ -315,6 +361,14 @@ export class RunService {
         ? { isBaseline: input.isBaseline }
         : {}),
       ...(input.isSota !== undefined ? { isSota: input.isSota } : {}),
+      ...(input.distributedGroup !== undefined
+        ? { distributedGroup: input.distributedGroup }
+        : {}),
+      ...(input.worldSize !== undefined ? { worldSize: input.worldSize } : {}),
+      ...(input.nodeRank !== undefined ? { nodeRank: input.nodeRank } : {}),
+      ...(input.benchmarkName !== undefined
+        ? { benchmarkName: input.benchmarkName }
+        : {}),
       lastHeartbeatAt: new Date(),
     });
 
@@ -324,7 +378,11 @@ export class RunService {
   }
 
   async softDelete(spaceId: string, id: string) {
-    await this.getById(spaceId, id);
+    const existing = await this.getById(spaceId, id);
+    assertRunNotFrozen(
+      existing as { isFrozen?: boolean; name?: string },
+      'deleting a frozen publication run',
+    );
     await this.repo.update(spaceId, id, { deletedAt: new Date() });
     return { deleted: true };
   }
@@ -350,16 +408,27 @@ export class RunService {
     runId: string,
     points: ReadonlyArray<{ key: string; step: number; value: number }>,
   ) {
-    await this.getById(spaceId, runId);
-    const valid = points.filter((p) => Number.isFinite(p.value));
-    const res = await this.repo.appendMetrics(
-      valid.map((p) => ({ runId, key: p.key, step: p.step, value: p.value })),
+    const existing = await this.getById(spaceId, runId);
+    assertRunNotFrozen(
+      existing as { isFrozen?: boolean; name?: string },
+      'appending new metric points',
     );
+    const valid = points.filter((p) => Number.isFinite(p.value));
+    const res = this.metricChunksRepo
+      ? await this.metricChunksRepo.appendChunkedMetrics(runId, valid)
+      : await this.repo.appendMetrics(
+          valid.map((p) => ({
+            runId,
+            key: p.key,
+            step: p.step,
+            value: p.value,
+          })),
+        );
     if (typeof this.repo.touchHeartbeat === 'function') {
       await this.repo.touchHeartbeat(runId);
     }
     if (valid.length > 0) this.emitRealtime(spaceId, 'metrics', runId);
-    return res;
+    return { count: res.count };
   }
 
   async listMetrics(
@@ -369,11 +438,45 @@ export class RunService {
     maxPoints = 500,
   ) {
     await this.getById(spaceId, runId);
+    const chunkRows = this.metricChunksRepo
+      ? await this.metricChunksRepo.listChunkedMetricsM4(runId, key, maxPoints)
+      : null;
+
+    if (chunkRows && chunkRows.length > 0) {
+      return downsampleByMetricKey(chunkRows, maxPoints);
+    }
+
     const rows =
       typeof this.repo.listMetricsM4 === 'function'
         ? await this.repo.listMetricsM4(runId, key, maxPoints)
         : await this.repo.listMetrics(runId, key);
     return downsampleByMetricKey(rows, maxPoints);
+  }
+
+  async listPointsForRuns(
+    runIds: readonly string[],
+    keys?: readonly string[],
+    maxPoints = 400,
+  ) {
+    if (this.metricChunksRepo) {
+      const chunkRes = await this.metricChunksRepo.listChunkedMetricsForRunsM4(
+        runIds,
+        keys,
+        maxPoints,
+      );
+      const missingIds = runIds.filter((id) => !chunkRes.coveredRunIds.has(id));
+      const legacyPoints =
+        missingIds.length > 0
+          ? typeof this.repo.listMetricsForRunsM4 === 'function'
+            ? await this.repo.listMetricsForRunsM4(missingIds, keys, maxPoints)
+            : await this.repo.listMetricsForRuns(missingIds, keys)
+          : [];
+      return [...chunkRes.points, ...legacyPoints];
+    }
+
+    return typeof this.repo.listMetricsForRunsM4 === 'function'
+      ? this.repo.listMetricsForRunsM4(runIds, keys, maxPoints)
+      : this.repo.listMetricsForRuns(runIds, keys);
   }
 
   async getMetricsMatrix(
@@ -384,10 +487,7 @@ export class RunService {
   ) {
     const validRuns = await this.repo.findByIds(spaceId, runIds);
     const validIds = validRuns.map((r) => r.id);
-    const points =
-      typeof this.repo.listMetricsForRunsM4 === 'function'
-        ? await this.repo.listMetricsForRunsM4(validIds, keys, maxPoints)
-        : await this.repo.listMetricsForRuns(validIds, keys);
+    const points = await this.listPointsForRuns(validIds, keys, maxPoints);
     return buildRunMetricsMatrix(validIds, points, maxPoints);
   }
 
@@ -396,7 +496,11 @@ export class RunService {
     runId: string,
     entries: ReadonlyArray<{ level?: string; message: string }>,
   ) {
-    await this.getById(spaceId, runId);
+    const existing = await this.getById(spaceId, runId);
+    assertRunNotFrozen(
+      existing as { isFrozen?: boolean; name?: string },
+      'appending new logs',
+    );
     const startSeq = await this.repo.getNextLogSeq(runId);
     const res = await this.repo.appendLogs(
       entries.map((entry, idx) => ({

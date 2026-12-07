@@ -1,10 +1,5 @@
 import * as crypto from 'node:crypto';
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   asExperimentId,
   asRunId,
@@ -30,17 +25,16 @@ import {
   evaluateAshaPruner,
   parsePrunerConfig,
   parseSearchSpace,
-  suggestNextSweepTrial,
 } from './domain/hpo.domain';
-import {
-  parseSecondaryObjectives,
-  scalarizeMultiObjectiveRuns,
-} from './domain/hpo-multiobjective.domain';
+import { parseSecondaryObjectives } from './domain/hpo-multiobjective.domain';
+import { evaluateCapsuleAttestation } from './domain/rocrate-attestation.domain';
+import { ExperimentAuditRepository } from './audit-chain.service';
 import {
   buildCapsuleManifestFromRun,
   buildCapsulePreviewFileMap,
   buildCapsuleZipPayload,
   isJsonRecord as isRecord,
+  serializeAttestationReport,
   serializeCapsuleManifest,
   serializeProtocolSteps,
   serializePrunerConfig,
@@ -48,6 +42,10 @@ import {
   serializeSecondaryObjectives,
 } from './governance-json.service';
 import { GovernanceRepository } from './governance.repository';
+import {
+  type AllocateSweepTrialInput,
+  executeAskSweepTrial,
+} from './sweep-trial-allocator.service';
 
 @Injectable()
 export class GovernanceService {
@@ -56,6 +54,8 @@ export class GovernanceService {
     private readonly runRepo: RunRepository,
     @Optional()
     private readonly runService?: RunService,
+    @Optional()
+    private readonly auditRepo?: ExperimentAuditRepository,
   ) {}
 
   listProtocols(spaceId: string) {
@@ -156,111 +156,15 @@ export class GovernanceService {
     return this.repo.findSweepById(spaceId, id);
   }
 
-  async askSweepTrial(input: {
-    spaceId: string;
-    userId: string;
-    sweepId: string;
-    runName?: string;
-    device?: string;
-    gitBranch?: string;
-    gitCommit?: string;
-    tags?: readonly string[];
-  }) {
-    const sweep = await this.repo.findSweepById(input.spaceId, input.sweepId);
-    if (!sweep) throw new NotFoundException(`Sweep ${input.sweepId} not found`);
-    if (sweep.status !== 'active') {
-      throw new BadRequestException(`Sweep ${sweep.name} is ${sweep.status}`);
-    }
-    if (
-      typeof sweep.maxTrials === 'number' &&
-      sweep.runs.length >= sweep.maxTrials
-    ) {
-      await this.repo.updateSweep(input.spaceId, sweep.id, {
-        status: 'completed',
-      });
-      throw new BadRequestException(
-        `Sweep reached maxTrials limit (${sweep.maxTrials})`,
-      );
-    }
-
-    const searchSpace = parseSearchSpace(sweep.searchSpace);
-    if (Object.keys(searchSpace).length === 0) {
-      throw new BadRequestException(
-        'Sweep does not define a hyperparameter searchSpace',
-      );
-    }
-
-    const completedSummaries = sweep.runs
-      .filter((row) => row.status === 'completed')
-      .map((row) => ({
-        id: asRunId(row.id),
-        experimentId: asExperimentId(row.experimentId),
-        name: row.name,
-        status: row.status,
-        isBaseline: row.isBaseline,
-        isSota: row.isSota,
-        hyperparameters: parseParamMap(row.hyperparameters),
-        summaryMetrics: parseMetricMap(row.summaryMetrics),
-      }));
-
-    const trialNumber = sweep.runs.length + 1;
-    const secondary = parseSecondaryObjectives(
-      (sweep as { secondaryObjectives?: unknown }).secondaryObjectives,
+  async askSweepTrial(input: AllocateSweepTrialInput) {
+    return executeAskSweepTrial(
+      {
+        repo: this.repo,
+        runRepo: this.runRepo,
+        runService: this.runService,
+      },
+      input,
     );
-    const motpe = scalarizeMultiObjectiveRuns({
-      completedRuns: completedSummaries,
-      primaryKey: sweep.objectiveKey,
-      primaryDirection: sweep.objectiveDirection,
-      secondaryObjectives: secondary,
-      trialIndex: sweep.runs.length,
-    });
-    const suggested = suggestNextSweepTrial({
-      searchSpace,
-      completedRuns: motpe.runs,
-      totalTrialCount: sweep.runs.length,
-      method: sweep.method,
-      objectiveKey: motpe.objectiveKey,
-      direction: motpe.direction,
-    });
-
-    const runName =
-      input.runName?.trim() ||
-      `${slugifyCapsuleName(sweep.name)}-trial-${String(trialNumber).padStart(3, '0')}`;
-
-    const createdRun = this.runService
-      ? await this.runService.create({
-          spaceId: input.spaceId,
-          userId: input.userId,
-          experimentId: sweep.experimentId,
-          sweepId: sweep.id,
-          name: runName,
-          status: 'running',
-          device: input.device,
-          gitBranch: input.gitBranch,
-          gitCommit: input.gitCommit,
-          hyperparameters: suggested,
-          tags: input.tags,
-        })
-      : await this.runRepo.create({
-          spaceId: input.spaceId,
-          createdById: input.userId,
-          experimentId: sweep.experimentId,
-          sweepId: sweep.id,
-          name: runName,
-          status: 'running',
-          hyperparameters: { ...suggested },
-        });
-
-    return {
-      trialNumber,
-      sweepId: sweep.id,
-      runId: createdRun.id,
-      runName: createdRun.name,
-      objectiveKey: sweep.objectiveKey,
-      objectiveDirection: sweep.objectiveDirection,
-      hyperparameters: suggested,
-      prunerConfig: parsePrunerConfig(sweep.prunerConfig),
-    };
   }
 
   async evaluateAshaForRun(params: {
@@ -285,9 +189,13 @@ export class GovernanceService {
       .filter((rid) => rid !== params.runId);
     if (peerIds.length === 0) return null;
 
-    const peerRows = await this.runRepo.listMetricsForRuns(peerIds, [
-      sweep.objectiveKey,
-    ]);
+    const peerRows = this.runService
+      ? await this.runService.listPointsForRuns(
+          peerIds,
+          [sweep.objectiveKey],
+          1000,
+        )
+      : await this.runRepo.listMetricsForRuns(peerIds, [sweep.objectiveKey]);
     // For each peer run, pick the earliest value recorded at or after the rung
     const byPeer = new Map<string, { step: number; value: number }>();
     for (const row of peerRows) {
@@ -432,6 +340,7 @@ export class GovernanceService {
     reproCommand?: string;
     gitDiffPatch?: string;
     envLockText?: string;
+    freezeSourceRun?: boolean;
   }) {
     const run = await this.runRepo.findById(input.spaceId, input.runId);
     if (!run) throw new NotFoundException(`Run ${input.runId} not found`);
@@ -469,7 +378,7 @@ export class GovernanceService {
       },
     });
 
-    return this.repo.createCapsule({
+    const created = await this.repo.createCapsule({
       spaceId: input.spaceId,
       createdById: input.userId,
       runId: run.id,
@@ -484,6 +393,117 @@ export class GovernanceService {
       envLockText: resolvedEnvLock,
       manifest: serializeCapsuleManifest(manifest),
     });
+
+    if (
+      input.freezeSourceRun &&
+      this.runService &&
+      typeof this.runService.freezeRun === 'function'
+    ) {
+      await this.runService.freezeRun(
+        input.spaceId,
+        run.id,
+        `Packaged into reproducibility capsule "${created.name}"`,
+      );
+    }
+
+    if (this.auditRepo) {
+      await this.auditRepo.appendChainedEntry({
+        spaceId: input.spaceId,
+        entityType: 'capsule',
+        entityId: created.id,
+        actorId: input.userId,
+        action: input.freezeSourceRun
+          ? 'capsule.created_and_run_frozen'
+          : 'capsule.created',
+        details: { runId: run.id, capsuleName: created.name },
+      });
+    }
+
+    return created;
+  }
+
+  async attestCapsule(input: {
+    spaceId: string;
+    userId: string;
+    capsuleId: string;
+    observedMetrics: Record<string, unknown>;
+    checksumsPassed?: boolean;
+    tolerance?: number;
+    verifierHost?: string;
+  }) {
+    const capsule = await this.repo.findCapsuleById(
+      input.spaceId,
+      input.capsuleId,
+    );
+    if (!capsule) {
+      throw new NotFoundException(`Capsule ${input.capsuleId} not found`);
+    }
+
+    const manifestObj = isRecord(capsule.manifest) ? capsule.manifest : {};
+    const runObj = isRecord(manifestObj.run) ? manifestObj.run : {};
+    const claimedRaw =
+      (isRecord(manifestObj.metrics) ? manifestObj.metrics : null) ??
+      (isRecord(runObj.summaryMetrics) ? runObj.summaryMetrics : null) ??
+      {};
+
+    const claimedMetrics = parseMetricMap(claimedRaw);
+    const observedMetrics = parseMetricMap(input.observedMetrics);
+    const now = new Date();
+
+    const evalResult = evaluateCapsuleAttestation({
+      capsuleId: capsule.id,
+      claimedMetrics,
+      observedMetrics,
+      checksumsPassed: input.checksumsPassed,
+      tolerance: input.tolerance,
+      verifiedAtIso: now.toISOString(),
+    });
+
+    const report = {
+      ...evalResult,
+      verifierHost: input.verifierHost ?? null,
+      verifiedAt: now.toISOString(),
+    };
+
+    if (typeof this.repo.updateCapsule === 'function') {
+      await this.repo.updateCapsule(input.spaceId, capsule.id, {
+        verificationStatus: evalResult.status,
+        verifiedAt: now,
+        attestationHash: evalResult.attestationHash,
+        attestationReport: serializeAttestationReport(report),
+      });
+    }
+
+    if (this.auditRepo) {
+      await this.auditRepo.appendChainedEntry({
+        spaceId: input.spaceId,
+        entityType: 'capsule',
+        entityId: capsule.id,
+        actorId: input.userId,
+        action: `capsule.attested.${evalResult.status}`,
+        details: {
+          attestationHash: evalResult.attestationHash,
+          maxRelativeDrift: evalResult.maxRelativeDrift,
+        },
+      });
+    }
+
+    return {
+      capsuleId: capsule.id,
+      ...report,
+    };
+  }
+
+  async listAuditLogs(spaceId: string, entityId?: string, limit?: number) {
+    if (!this.auditRepo) {
+      return {
+        items: [],
+        chainValid: true,
+        brokenAtIndex: null,
+        totalEntries: 0,
+      };
+    }
+    return this.auditRepo.listAndVerifySpaceChain({ spaceId, entityId, limit });
   }
 
   async deleteCapsule(spaceId: string, id: string) {

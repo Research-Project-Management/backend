@@ -17,6 +17,7 @@ import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from '../core/access.service';
 import {
   AskSweepSuggestionDto,
+  AttestCapsuleDto,
   CreateCapsuleDto,
   CreateProtocolDto,
   CreateSweepDto,
@@ -251,6 +252,48 @@ export class GovernanceController {
       'write',
     );
     return this.governance.createCapsule({ ...dto, spaceId: resolved, userId });
+  }
+
+  @Post('capsules/:id/attest')
+  async attestCapsule(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Param('id') id: string,
+    @Body() dto: AttestCapsuleDto,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'write',
+    );
+    return this.governance.attestCapsule({
+      spaceId: resolved,
+      userId,
+      capsuleId: id,
+      observedMetrics: dto.observedMetrics,
+      checksumsPassed: dto.checksumsPassed,
+      tolerance: dto.tolerance,
+      verifierHost: dto.verifierHost,
+    });
+  }
+
+  @Get('audit-logs')
+  async listAuditLogs(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+    @Query('entityId') entityId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const resolved = await this.access.resolveSpaceAccess(
+      userId,
+      spaceId,
+      'read',
+    );
+    return this.governance.listAuditLogs(
+      resolved,
+      entityId?.trim() || undefined,
+      limit ? Number(limit) : undefined,
+    );
   }
 
   @Delete('capsules/:id')

@@ -103,6 +103,40 @@ export class RunRepository {
     return { items, total };
   }
 
+  async findOrderedWithRelations(
+    spaceId: string,
+    orderedIds: readonly string[],
+  ) {
+    if (orderedIds.length === 0) return [];
+    const rows = await this.prisma.experimentRun.findMany({
+      where: { spaceId, id: { in: [...orderedIds] } },
+      include: {
+        experiment: { select: { id: true, code: true, name: true } },
+        artifacts: {
+          select: {
+            role: true,
+            artifact: {
+              select: { id: true, name: true, version: true, kind: true },
+            },
+          },
+        },
+        _count: {
+          select: {
+            artifacts: true,
+            logs: true,
+            metrics: true,
+            metricChunks: true,
+            evaluations: true,
+          },
+        },
+      },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return orderedIds
+      .map((id) => byId.get(id))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }
+
   findById(spaceId: string, id: string) {
     return this.prisma.experimentRun.findFirst({
       where: { id, spaceId },

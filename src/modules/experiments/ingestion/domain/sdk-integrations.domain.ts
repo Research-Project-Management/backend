@@ -1,6 +1,6 @@
 // ============================================================================
-// Pure Domain: Ecosystem SDK Integrations (Optuna, HuggingFace, Matplotlib) & TS SDK
-// Offloads HPO & scientific plotting onto standard client libraries instead of self-hosting
+// Pure Domain: Ecosystem SDK Integrations (Optuna, HuggingFace, PyTorch Lightning,
+// Matplotlib) & TypeScript SDK with Multimodal Evaluation Helpers
 // ============================================================================
 
 export const PYTHON_ECOSYSTEM_INTEGRATIONS_SOURCE = `
@@ -43,8 +43,7 @@ class FluxOptunaCallback:
             tags=self.tags,
             token=self.token,
             base_url=self.base_url,
-            capture_git_diff=False,
-            capture_pip_freeze=False,
+            auto_provenance=False,
         )
         run.finish(status=status, summary_metrics=summary)
 
@@ -65,6 +64,39 @@ class FluxHFTrainerCallback:
 
     def on_train_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> None:
         self.run.flush()
+
+
+class FluxLightningLogger:
+    """Drop-in PyTorch Lightning Logger adapter with DDP Rank-0 safety."""
+
+    def __init__(self, run: FluxRun) -> None:
+        self.run = run
+
+    @property
+    def name(self) -> str:
+        return self.run.name
+
+    @property
+    def version(self) -> str:
+        return self.run.id
+
+    def log_hyperparams(self, params: dict[str, Any] | Any) -> None:
+        raw = vars(params) if not isinstance(params, dict) and hasattr(params, "__dict__") else dict(params or {})
+        clean = {str(k): v for k, v in raw.items() if isinstance(v, (str, int, float, bool)) or v is None}
+        if clean and not getattr(self.run, "is_noop", False):
+            self.run.transport.request_json("POST", f"/runs/{self.run.id}/batch", {"hyperparameters": clean})
+
+    def log_metrics(self, metrics: dict[str, float], step: int | None = None) -> None:
+        numeric = {str(k): float(v) for k, v in metrics.items() if isinstance(v, (int, float))}
+        if numeric:
+            self.run.log(numeric, step=int(step or 0))
+
+    def save(self) -> None:
+        self.run.flush()
+
+    def finalize(self, status: str) -> None:
+        mapped = "completed" if status == "success" else ("failed" if status == "failed" else "completed")
+        self.run.finish(status=mapped)
 
 
 def log_matplotlib_figure(
@@ -88,7 +120,8 @@ export function buildTypeScriptFluxSdkSource(
   defaultApiBaseUrl = 'http://localhost:3001',
 ): string {
   return `// Flux Experiments Zero-Dependency Resilient TypeScript SDK (flux_exp.ts)
-// Supports Node.js 20+, Bun, Deno & Edge runtimes with retry queue, pre-flight CAS SHA-256 & Ask-and-Tell HPO.
+// Supports Node.js 20+, Bun, Deno & Edge runtimes with retry queue, pre-flight CAS SHA-256,
+// Multimodal Evaluation Diagnostics, & Ask-and-Tell HPO.
 
 export interface FluxClientOptions {
   token: string;
@@ -100,6 +133,20 @@ export interface MetricPoint {
   key: string;
   step: number;
   value: number;
+}
+
+export interface EvaluationEntry {
+  kind:
+    | 'confusion_matrix'
+    | 'pr_curve'
+    | 'roc_curve'
+    | 'calibration'
+    | 'histogram'
+    | 'media_step'
+    | 'eval_samples';
+  key: string;
+  step?: number;
+  payload: Record<string, unknown>;
 }
 
 export class FluxExperimentClient {
@@ -143,6 +190,10 @@ export class FluxExperimentClient {
     device?: string;
     gitBranch?: string;
     gitCommit?: string;
+    distributedGroup?: string;
+    worldSize?: number;
+    nodeRank?: number;
+    benchmarkName?: string;
     hyperparameters?: Record<string, string | number | boolean | null>;
     tags?: string[];
   }) {
@@ -162,6 +213,7 @@ export class FluxExperimentClient {
     payload: {
       metrics?: MetricPoint[];
       logs?: Array<{ level?: string; message: string }>;
+      evaluations?: EvaluationEntry[];
       summaryMetrics?: Record<string, number>;
     },
   ) {
@@ -169,6 +221,14 @@ export class FluxExperimentClient {
       'POST',
       \`/runs/\${runId}/batch\`,
       payload,
+    );
+  }
+
+  logEvaluations(runId: string, entries: EvaluationEntry[]) {
+    return this.request<{ count: number }>(
+      'POST',
+      \`/runs/\${runId}/evaluations\`,
+      { entries },
     );
   }
 

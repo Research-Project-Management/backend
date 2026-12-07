@@ -65,11 +65,18 @@ export function parseSearchSpace(raw: unknown): SweepSearchSpace {
 
   for (const [key, specRaw] of Object.entries(raw)) {
     if (!isRecord(specRaw) || typeof specRaw.type !== 'string') continue;
-    if (specRaw.type === 'float') {
+    if (
+      specRaw.type === 'float' ||
+      specRaw.type === 'uniform' ||
+      specRaw.type === 'log_uniform'
+    ) {
       const min = Number(specRaw.min);
       const max = Number(specRaw.max);
       if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) continue;
-      const log = Boolean(specRaw.log) && min > 0 && max > 0;
+      const log =
+        (Boolean(specRaw.log) || specRaw.type === 'log_uniform') &&
+        min > 0 &&
+        max > 0;
       result[key] = { type: 'float', min, max, log };
     } else if (specRaw.type === 'int') {
       const min = Math.round(Number(specRaw.min));
@@ -263,12 +270,50 @@ function suggestGridTrial(
 }
 
 /**
+ * Constant Liar (Ginsbourger et al., 2010) pending-trial repulsion for parallel HPO:
+ * assigns pessimistic fantasy objective values to in-flight `running` trials so TPE
+ * places pending hyperparameter coordinates inside the bad density g(x), repelling
+ * concurrent GPU workers away from identical regions.
+ */
+export function injectConstantLiarPendingTrials(params: {
+  readonly completedRuns: readonly RunSummary[];
+  readonly pendingRuns: readonly RunSummary[];
+  readonly objectiveKey: string;
+  readonly direction: MetricDirection;
+}): RunSummary[] {
+  if (params.pendingRuns.length === 0) return [...params.completedRuns];
+  const validScores = params.completedRuns
+    .map((r) => r.summaryMetrics[params.objectiveKey])
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
+  if (validScores.length === 0) {
+    return [...params.completedRuns];
+  }
+
+  const liarValue =
+    params.direction === 'minimize'
+      ? Math.max(...validScores)
+      : Math.min(...validScores);
+
+  const fantasies: RunSummary[] = params.pendingRuns.map((run) => ({
+    ...run,
+    summaryMetrics: {
+      ...run.summaryMetrics,
+      [params.objectiveKey]: liarValue,
+    },
+  }));
+
+  return [...params.completedRuns, ...fantasies];
+}
+
+/**
  * Suggests the next hyperparameter configuration using Grid, Halton Quasi-Random,
  * or Bayesian Tree-structured Parzen Estimator (TPE).
  */
 export function suggestNextSweepTrial(params: {
   searchSpace: SweepSearchSpace;
   completedRuns: readonly RunSummary[];
+  pendingRuns?: readonly RunSummary[];
   totalTrialCount: number;
   method: SweepMethod;
   objectiveKey: string;
@@ -284,7 +329,17 @@ export function suggestNextSweepTrial(params: {
     return suggestGridTrial(keys, params.searchSpace, trialIndex);
   }
 
-  const scored = params.completedRuns
+  const effectiveRuns =
+    params.pendingRuns && params.pendingRuns.length > 0
+      ? injectConstantLiarPendingTrials({
+          completedRuns: params.completedRuns,
+          pendingRuns: params.pendingRuns,
+          objectiveKey: params.objectiveKey,
+          direction: params.direction,
+        })
+      : params.completedRuns;
+
+  const scored = effectiveRuns
     .map((run) => ({
       run,
       score: run.summaryMetrics[params.objectiveKey],
@@ -294,8 +349,13 @@ export function suggestNextSweepTrial(params: {
         typeof item.score === 'number' && Number.isFinite(item.score),
     );
 
+  const realCompletedCount = params.completedRuns.filter((r) => {
+    const val = r.summaryMetrics[params.objectiveKey];
+    return typeof val === 'number' && Number.isFinite(val);
+  }).length;
+
   const startupCap = params.nStartupTrials ?? 6;
-  if (params.method !== 'bayesian' || scored.length < startupCap) {
+  if (params.method !== 'bayesian' || realCompletedCount < startupCap) {
     const out: Record<string, ScalarValue> = {};
     for (let d = 0; d < keys.length; d += 1) {
       const prime = HALTON_PRIMES[d % HALTON_PRIMES.length];

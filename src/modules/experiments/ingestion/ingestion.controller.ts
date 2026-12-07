@@ -16,6 +16,8 @@ import {
   extractMultipartSingleFile,
   MAX_DIRECT_UPLOAD_BYTES,
 } from '@/modules/files/controllers/http.helper';
+import { AttestCapsuleDto } from '../governance/governance.dto';
+import { AppendEvaluationsDto } from '../runs/evaluations.dto';
 import { AppendLogsDto, AppendMetricsDto, CreateRunDto } from '../runs/run.dto';
 import {
   AskSweepTrialDto,
@@ -84,6 +86,15 @@ export class IngestionController {
     return this.ingestion.pushLogs(token, runId, dto.entries);
   }
 
+  @Post('runs/:runId/evaluations')
+  pushEvaluations(
+    @Headers('x-experiment-token') token: string | undefined,
+    @Param('runId') runId: string,
+    @Body() dto: AppendEvaluationsDto,
+  ) {
+    return this.ingestion.pushEvaluations(token, runId, dto.entries);
+  }
+
   @Post('runs/:runId/batch')
   pushBatch(
     @Headers('x-experiment-token') token: string | undefined,
@@ -109,6 +120,15 @@ export class IngestionController {
     @Body() dto: AskSweepTrialDto,
   ) {
     return this.ingestion.askSweepTrial(token, sweepId, dto);
+  }
+
+  @Post('capsules/:capsuleId/attest')
+  attestCapsule(
+    @Headers('x-experiment-token') token: string | undefined,
+    @Param('capsuleId') capsuleId: string,
+    @Body() dto: AttestCapsuleDto,
+  ) {
+    return this.ingestion.attestCapsule(token, capsuleId, dto);
   }
 
   @Post('artifacts/presign')
