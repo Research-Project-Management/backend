@@ -1,5 +1,6 @@
 import type {
   CallLogAttachment,
+  CallParticipantProfile,
   DomainCallMode,
   DomainCallStatus,
   DomainCallType,
@@ -104,4 +105,15 @@ export function buildCallLogAttachment(
     type: 'call',
     ...input,
   };
+}
+
+export function upsertCallParticipant(
+  list: CallParticipantProfile[],
+  profile: CallParticipantProfile,
+): CallParticipantProfile[] {
+  const idx = list.findIndex((p) => p.userId === profile.userId);
+  if (idx === -1) return [...list, profile];
+  const next = [...list];
+  next[idx] = profile;
+  return next;
 }

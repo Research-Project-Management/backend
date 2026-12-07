@@ -17,30 +17,22 @@ import {
   formatCallLogContent,
   isTerminalCallStatus,
   resolveCallMode,
+  upsertCallParticipant,
 } from '../domain/call-state.domain';
 import type {
   ActiveCallState,
   CallParticipantProfile,
+  CallTransitionOutcome as DomainCallTransitionOutcome,
   DomainCallStatus,
   DomainCallType,
   DomainConversationType,
+  InitiateCallOutcome as DomainInitiateCallOutcome,
 } from '../domain/call.types';
 import { CallPersistenceService } from './call-persistence.service';
 import { CallStateStoreService } from './call-state-store.service';
 
-export interface InitiateCallOutcome {
-  outcome: 'ringing' | 'joined_huddle' | 'busy';
-  state: ActiveCallState;
-  memberIds: string[];
-  callLogMessage?: CachedMessage;
-}
-
-export interface CallTransitionOutcome {
-  state: ActiveCallState;
-  ended: boolean;
-  memberIds: string[];
-  callLogMessage?: CachedMessage;
-}
+export type InitiateCallOutcome = DomainInitiateCallOutcome<CachedMessage>;
+export type CallTransitionOutcome = DomainCallTransitionOutcome<CachedMessage>;
 
 @Injectable()
 export class CallService {
@@ -205,7 +197,7 @@ export class CallService {
       ...state,
       status: 'active',
       answeredAt: now.toISOString(),
-      participants: this.upsertParticipant(state.participants, profile),
+      participants: upsertCallParticipant(state.participants, profile),
     };
 
     return this.persistActiveParticipantOutcome(updated, userId, callId);
@@ -272,7 +264,7 @@ export class CallService {
 
     const updated: ActiveCallState = {
       ...state,
-      participants: this.upsertParticipant(state.participants, profile),
+      participants: upsertCallParticipant(state.participants, profile),
     };
 
     return this.persistActiveParticipantOutcome(updated, userId, callId);
@@ -571,7 +563,6 @@ export class CallService {
       durationSeconds,
       endReason,
     });
-
     try {
       return await this.chatService.sendMessage(
         state.conversationId,
@@ -583,10 +574,9 @@ export class CallService {
         },
       );
     } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(
-        `Failed to post call log message for ${state.callId}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `Failed to post call log message for ${state.callId}: ${msg}`,
       );
       return undefined;
     }
@@ -598,16 +588,5 @@ export class CallService {
       throw new NotFoundException('Call session not found or already ended');
     }
     return state;
-  }
-
-  private upsertParticipant(
-    list: CallParticipantProfile[],
-    profile: CallParticipantProfile,
-  ): CallParticipantProfile[] {
-    const idx = list.findIndex((p) => p.userId === profile.userId);
-    if (idx === -1) return [...list, profile];
-    const next = [...list];
-    next[idx] = profile;
-    return next;
   }
 }

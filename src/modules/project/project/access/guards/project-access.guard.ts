@@ -106,7 +106,7 @@ export class ProjectAccessGuard implements CanActivate {
       (requiredPermissions && requiredPermissions.length > 0);
 
     if (!hasAccessPolicy) {
-      const mode = this.accessConfigService?.enforcementMode || 'report';
+      const mode = this.accessConfigService?.enforcementMode || 'enforce';
       if (mode === 'enforce') {
         this.logger.warn(
           `Deny-by-default blocked access to undeclared route: ${request.method} ${request.url} by user ${userId}`,

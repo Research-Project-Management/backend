@@ -16,12 +16,11 @@ export class FsDictionaryLoader implements DictionaryLoader {
       dir = parent;
     }
     for (const candidate of candidates) {
-      try {
-        await fs.access(path.join(candidate, 'index.aff'));
-        return candidate;
-      } catch (_err) {
-        // Candidate directory does not contain this dictionary package; try next.
-      }
+      const found = await fs
+        .access(path.join(candidate, 'index.aff'))
+        .then(() => candidate)
+        .catch(() => null);
+      if (found) return found;
     }
     throw new Error(`Hunspell dictionary package '${packageName}' not found`);
   }
