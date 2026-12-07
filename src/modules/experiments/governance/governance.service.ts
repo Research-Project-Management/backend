@@ -1,4 +1,3 @@
-import * as crypto from 'node:crypto';
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   asExperimentId,
@@ -33,6 +32,8 @@ import {
   buildCapsuleManifestFromRun,
   buildCapsulePreviewFileMap,
   buildCapsuleZipPayload,
+  extractClaimedCapsuleMetrics,
+  generateExperimentTokenMaterial,
   isJsonRecord as isRecord,
   serializeAttestationReport,
   serializeCapsuleManifest,
@@ -439,14 +440,7 @@ export class GovernanceService {
       throw new NotFoundException(`Capsule ${input.capsuleId} not found`);
     }
 
-    const manifestObj = isRecord(capsule.manifest) ? capsule.manifest : {};
-    const runObj = isRecord(manifestObj.run) ? manifestObj.run : {};
-    const claimedRaw =
-      (isRecord(manifestObj.metrics) ? manifestObj.metrics : null) ??
-      (isRecord(runObj.summaryMetrics) ? runObj.summaryMetrics : null) ??
-      {};
-
-    const claimedMetrics = parseMetricMap(claimedRaw);
+    const claimedMetrics = extractClaimedCapsuleMetrics(capsule.manifest);
     const observedMetrics = parseMetricMap(input.observedMetrics);
     const now = new Date();
 
@@ -522,12 +516,7 @@ export class GovernanceService {
     name: string,
     expiresAt?: Date,
   ) {
-    const rawSecret = `flx_exp_${crypto.randomBytes(24).toString('hex')}`;
-    const prefix = rawSecret.slice(0, 16);
-    const tokenHash = crypto
-      .createHash('sha256')
-      .update(rawSecret)
-      .digest('hex');
+    const { rawSecret, prefix, tokenHash } = generateExperimentTokenMaterial();
 
     const record = await this.repo.createToken({
       spaceId,
