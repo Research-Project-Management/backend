@@ -367,15 +367,33 @@ export class MultipartUploadFlow {
           ? stat.mimeType
           : session.mimeType;
 
+      const targetSpaceId = resolveTargetSpaceId(
+        session.spaceId,
+        session.userId,
+      );
       const registered = await this.h.finalizeStagingObject({
         storageKey: session.s3Key,
-        spaceId: resolveTargetSpaceId(session.spaceId, session.userId),
+        spaceId: targetSpaceId,
         sizeBytes: actualSizeBytes,
         mimeType: actualMime,
         validationFilename: session.filename,
         contentHashHex: session.expectedHashHex ?? undefined,
         checksumVerified: false,
       });
+
+      if (targetSpaceId && typeof this.h.blobRepo.attachRef === 'function') {
+        try {
+          await this.h.blobRepo.attachRef({
+            blobId: registered.blob.id,
+            spaceId: targetSpaceId,
+            ownerType: 'space_upload',
+            ownerId: `${targetSpaceId}:${registered.blob.id}`,
+            sizeBytes: actualSizeBytes,
+          });
+        } catch (_err) {
+          // Non-fatal fallback when attachRef mock or ref ledger is unavailable
+        }
+      }
 
       const completedSession = await this.h.sessionRepo.markCompletedWithBlob(
         session.id,

@@ -179,7 +179,84 @@ export class FilesFacade implements IFilesPort {
     }
   }
 
+  private async assertBlobOwnedByCallerOrSpace(input: {
+    fileId: string;
+    userId?: string;
+    spaceId?: string;
+  }): Promise<void> {
+    const cleanSpaceId = cleanUuid(input.spaceId);
+    const cleanUserId = cleanUuid(input.userId);
+
+    if (
+      cleanSpaceId &&
+      typeof this.blobRepo.hasSpaceAccessToBlob === 'function'
+    ) {
+      const hasSpaceAccess = await this.blobRepo.hasSpaceAccessToBlob(
+        input.fileId,
+        cleanSpaceId,
+      );
+      if (hasSpaceAccess) {
+        return;
+      }
+      if (
+        cleanUserId &&
+        cleanUserId !== cleanSpaceId &&
+        typeof this.blobRepo.hasUserAccessToBlob === 'function'
+      ) {
+        const hasUserAccess = await this.blobRepo.hasUserAccessToBlob(
+          cleanUserId,
+          input.fileId,
+        );
+        if (hasUserAccess) {
+          return;
+        }
+      }
+      throw new ForbiddenException(
+        'You do not have access to this file in the requested space',
+      );
+    }
+
+    if (
+      cleanUserId &&
+      typeof this.blobRepo.hasUserAccessToBlob === 'function'
+    ) {
+      const hasUserAccess = await this.blobRepo.hasUserAccessToBlob(
+        cleanUserId,
+        input.fileId,
+      );
+      if (!hasUserAccess) {
+        throw new ForbiddenException('You do not have access to this file');
+      }
+    }
+  }
+
+  async verifyBlobOwnership(input: {
+    fileId: string;
+    userId?: string;
+    spaceId?: string | null;
+  }): Promise<boolean> {
+    if (!isValidUuid(input.fileId)) {
+      return false;
+    }
+    const blob = await this.blobRepo.findById(input.fileId);
+    if (!blob || blob.status === BlobStatus.DELETED) {
+      return false;
+    }
+    try {
+      await this.assertBlobOwnedByCallerOrSpace({
+        fileId: input.fileId,
+        userId: input.userId,
+        spaceId: input.spaceId ?? undefined,
+      });
+      return true;
+    } catch (_err) {
+      // Translate ForbiddenException into boolean false for ownership probes
+      return false;
+    }
+  }
+
   async readOwnedFile(input: ReadFilesInput): Promise<ReadFilesOutput> {
+    await this.assertBlobOwnedByCallerOrSpace(input);
     const { blob, stream } = await this.blobService.openStream(input.fileId);
     const buffer = await streamToBuffer(stream as AsyncIterable<Buffer>);
     return {
@@ -196,8 +273,11 @@ export class FilesFacade implements IFilesPort {
   async getOwnedFileStream(
     input: ReadFilesInput & { range?: { start: number; end?: number } },
   ) {
+    await this.assertBlobOwnedByCallerOrSpace(input);
     const blob = await this.blobRepo.findById(input.fileId);
-    if (!blob) throw new NotFoundException('Physical storage blob not found');
+    if (!blob || blob.status === BlobStatus.DELETED) {
+      throw new NotFoundException('Physical storage blob not found');
+    }
 
     const totalSize = Number(blob.sizeBytes);
     const range = input.range
