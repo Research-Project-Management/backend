@@ -133,6 +133,33 @@ export class ActivityListener {
     }
   }
 
+  @OnEvent('experiment.*', { async: true })
+  async handleExperimentEvents(payload: {
+    entityId?: string;
+    actorId?: string;
+    spaceId?: string;
+    projectId?: string;
+    verb?: string;
+    field?: string;
+    newValue?: string;
+  }) {
+    if (!payload?.entityId || !payload?.actorId) return;
+    const rawSpace = payload.projectId || payload.spaceId;
+    const resolvedProjectId =
+      rawSpace && rawSpace !== payload.actorId ? rawSpace : undefined;
+    const activityEvent = new DomainActivityEvent({
+      entityType: 'experiment',
+      entityId: payload.entityId,
+      verb: payload.verb || 'updated',
+      actorId: payload.actorId,
+      spaceId: payload.spaceId,
+      projectId: resolvedProjectId,
+      field: payload.field,
+      newValue: payload.newValue,
+    });
+    await this.handleGenericActivity(activityEvent);
+  }
+
   @OnEvent('state.*', { async: true })
   async handleStateEvents(event: DomainActivityEvent | WorkItemEventPayload) {
     if (event instanceof DomainActivityEvent) {

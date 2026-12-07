@@ -18,6 +18,8 @@ const EMPTY_ASSETS: ResearchAssetsMetrics = {
   openReviewComments: 0,
   libraryItemsCount: 0,
   annotationsCount: 0,
+  experimentRunsCount: 0,
+  verifiedCapsulesCount: 0,
 };
 
 function roundOneDecimal(value: number): number {
@@ -142,14 +144,19 @@ export function computeProjectSummary(
       if (isOverdue || isBlocked) {
         const daysOverdue =
           isOverdue && item.dueDate
-            ? Math.max(1, Math.ceil((nowMs - item.dueDate.getTime()) / MS_PER_DAY))
+            ? Math.max(
+                1,
+                Math.ceil((nowMs - item.dueDate.getTime()) / MS_PER_DAY),
+              )
             : null;
         attentionCandidates.push({
           id: item.id,
           identifier: item.identifier,
           title: item.title,
           reason: isOverdue ? 'overdue' : 'blocked',
-          dueDate: item.dueDate ? item.dueDate.toISOString().slice(0, 10) : null,
+          dueDate: item.dueDate
+            ? item.dueDate.toISOString().slice(0, 10)
+            : null,
           daysOverdue,
           assigneeName: item.primaryAssigneeName,
         });
@@ -194,7 +201,9 @@ export function computeProjectSummary(
     milestoneItems.push({
       id: ms.id,
       title: ms.name,
-      targetDate: ms.targetDate ? ms.targetDate.toISOString().slice(0, 10) : null,
+      targetDate: ms.targetDate
+        ? ms.targetDate.toISOString().slice(0, 10)
+        : null,
       daysRemaining,
       totalItems: acc.total,
       completedItems: acc.completed,

@@ -26,6 +26,8 @@ export interface ResearchAssetsMetrics {
   readonly openReviewComments: number;
   readonly libraryItemsCount: number;
   readonly annotationsCount: number;
+  readonly experimentRunsCount?: number;
+  readonly verifiedCapsulesCount?: number;
 }
 
 export interface AttentionWorkItem {

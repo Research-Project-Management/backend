@@ -53,6 +53,8 @@ export class AnalyticsRepository {
         openReviewComments: 0,
         libraryItemsCount: 0,
         annotationsCount: 0,
+        experimentRunsCount: 0,
+        verifiedCapsulesCount: 0,
       };
     }
 
@@ -62,6 +64,8 @@ export class AnalyticsRepository {
       openReviewComments,
       libraryItemsCount,
       annotationsCount,
+      experimentRunsCount,
+      verifiedCapsulesCount,
     ] = await Promise.all([
       this.prisma.page.count({
         where: { spaceId: { in: ids }, deletedAt: null },
@@ -82,6 +86,12 @@ export class AnalyticsRepository {
           attachment: { item: { spaceId: { in: ids }, deletedAt: null } },
         },
       }),
+      this.prisma.experimentRun.count({
+        where: { spaceId: { in: ids }, deletedAt: null },
+      }),
+      this.prisma.experimentCapsule.count({
+        where: { spaceId: { in: ids }, verificationStatus: 'verified' },
+      }),
     ]);
 
     return {
@@ -89,6 +99,8 @@ export class AnalyticsRepository {
       openReviewComments,
       libraryItemsCount,
       annotationsCount,
+      experimentRunsCount,
+      verifiedCapsulesCount,
     };
   }
 

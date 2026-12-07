@@ -57,7 +57,7 @@ export class AnalyticsService {
   }
 
   async getSummary(projectId: string): Promise<ProjectAnalyticsSummary> {
-    const cacheKey = `flux:analytics:proj:${projectId}:summary:v2`;
+    const cacheKey = `flux:analytics:proj:${projectId}:summary:v3`;
     return this.getOrCompute(cacheKey, async () => {
       const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
       const [workItems, milestones, relations, assets] = await Promise.all([

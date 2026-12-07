@@ -217,6 +217,7 @@ export class ActivityRepository {
     pageIds: string[],
     fileIds: string[] = [],
     projectIds: string[] = [],
+    experimentIds: string[] = [],
   ): Promise<{
     titleMap: Map<string, string>;
     projectMap: Map<
@@ -229,8 +230,17 @@ export class ActivityRepository {
     const validPageIds = pageIds.filter((id) => isUUID(id));
     const validFileIds = fileIds.filter((id) => isUUID(id));
     const validProjectIds = projectIds.filter((id) => isUUID(id));
+    const validExperimentIds = experimentIds.filter((id) => isUUID(id));
 
-    const [workItems, papers, pages, files, projects] = await Promise.all([
+    const [
+      workItems,
+      papers,
+      pages,
+      files,
+      projects,
+      experiments,
+      experimentRuns,
+    ] = await Promise.all([
       validWorkItemIds.length
         ? this.prisma.workItem.findMany({
             where: { id: { in: validWorkItemIds }, deletedAt: null },
@@ -265,6 +275,18 @@ export class ActivityRepository {
             select: { id: true, name: true, identifier: true },
           })
         : [],
+      validExperimentIds.length
+        ? this.prisma.experiment.findMany({
+            where: { id: { in: validExperimentIds }, deletedAt: null },
+            select: { id: true, code: true, name: true },
+          })
+        : [],
+      validExperimentIds.length
+        ? this.prisma.experimentRun.findMany({
+            where: { id: { in: validExperimentIds }, deletedAt: null },
+            select: { id: true, name: true },
+          })
+        : [],
     ]);
 
     const titleMap = new Map<string, string>();
@@ -280,6 +302,12 @@ export class ActivityRepository {
     );
     files.forEach((f) => titleMap.set(`file:${f.id}`, f.filename));
     projects.forEach((prj) => titleMap.set(`project:${prj.id}`, prj.name));
+    experiments.forEach((exp) =>
+      titleMap.set(`experiment:${exp.id}`, `${exp.code} · ${exp.name}`),
+    );
+    experimentRuns.forEach((run) =>
+      titleMap.set(`experiment:${run.id}`, run.name),
+    );
 
     const projectMap = new Map<
       string,
