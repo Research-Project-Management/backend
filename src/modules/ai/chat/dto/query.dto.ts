@@ -119,6 +119,16 @@ export class ClientTurnContextDto {
   @IsString({ each: true })
   @IsOptional()
   target_urls?: string[];
+
+  @NormalizeNull()
+  @IsString()
+  @IsOptional()
+  active_module?: string;
+
+  @NormalizeNull()
+  @Allow()
+  @IsOptional()
+  experiments?: Record<string, unknown>;
 }
 
 export class QueryMessageDto {
