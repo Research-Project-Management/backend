@@ -78,10 +78,7 @@ export class AccessRepository {
     const isUuid = isValidUuid(aliasOrId);
     const project = await this.prisma.project.findFirst({
       where: {
-        OR: [
-          ...(isUuid ? [{ id: aliasOrId }] : []),
-          { identifier: aliasOrId },
-        ],
+        OR: [...(isUuid ? [{ id: aliasOrId }] : []), { identifier: aliasOrId }],
         deletedAt: null,
         AND: [
           {
@@ -284,6 +281,11 @@ export class AccessRepository {
               institution: true,
             },
           },
+          settings: {
+            select: {
+              preferences: true,
+            },
+          },
         },
       })
       .catch(() => null);
@@ -291,11 +293,51 @@ export class AccessRepository {
     const name = user.profile?.name?.trim() || undefined;
     const email = user.email?.trim() || undefined;
     const institution = user.profile?.institution?.trim() || undefined;
-    if (!name && !email && !institution) return null;
+
+    const isPlainObj = (val: unknown): val is Record<string, unknown> =>
+      Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+    const rawPrefs: unknown = user.settings?.preferences;
+    const onboarding =
+      isPlainObj(rawPrefs) && isPlainObj(rawPrefs.onboarding)
+        ? rawPrefs.onboarding
+        : undefined;
+
+    const rawRole =
+      typeof onboarding?.customRole === 'string' && onboarding.customRole.trim()
+        ? onboarding.customRole.trim()
+        : typeof onboarding?.role === 'string' && onboarding.role.trim()
+          ? onboarding.role.trim()
+          : undefined;
+    const researchFields = Array.isArray(onboarding?.researchFields)
+      ? onboarding.researchFields.filter(
+          (f): f is string => typeof f === 'string' && f.trim().length > 0,
+        )
+      : undefined;
+    const preferredCitationStyle =
+      typeof onboarding?.citationStyle === 'string' &&
+      onboarding.citationStyle.trim()
+        ? onboarding.citationStyle.trim()
+        : undefined;
+
+    if (
+      !name &&
+      !email &&
+      !institution &&
+      !rawRole &&
+      (!researchFields || researchFields.length === 0) &&
+      !preferredCitationStyle
+    ) {
+      return null;
+    }
     return {
       ...(name ? { name } : {}),
       ...(email ? { email } : {}),
       ...(institution ? { institution } : {}),
+      ...(rawRole ? { academicRole: rawRole } : {}),
+      ...(researchFields && researchFields.length > 0
+        ? { researchFields }
+        : {}),
+      ...(preferredCitationStyle ? { preferredCitationStyle } : {}),
     };
   }
 }

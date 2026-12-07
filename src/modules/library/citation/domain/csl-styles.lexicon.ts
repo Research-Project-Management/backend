@@ -270,6 +270,10 @@ export const POPULAR_STYLES: ReadonlyArray<CslStyleMetadata> = [
 
 export const REMOTE_STYLE_SLUG_ALIASES: Readonly<Record<string, string>> = {
   'apa-7th': 'apa',
+  acm: 'association-for-computing-machinery',
+  springer_lncs: 'springer-lecture-notes-in-computer-science',
+  'springer-lncs': 'springer-lecture-notes-in-computer-science',
+  lncs: 'springer-lecture-notes-in-computer-science',
   mla: 'modern-language-association',
   'mla-9th': 'modern-language-association',
   chicago: 'chicago-author-date',
