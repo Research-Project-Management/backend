@@ -1,7 +1,9 @@
+import * as crypto from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { strToU8, zipSync } from 'fflate';
 import {
   asRunId,
+  type MetricMap,
   parseMetricMap,
   parseParamMap,
   type ProtocolStep,
@@ -18,6 +20,27 @@ import type { SecondaryObjectiveSpec } from './domain/hpo-multiobjective.domain'
 
 export function isJsonRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function extractClaimedCapsuleMetrics(manifest: unknown): MetricMap {
+  const manifestObj = isJsonRecord(manifest) ? manifest : {};
+  const runObj = isJsonRecord(manifestObj.run) ? manifestObj.run : {};
+  const claimedRaw =
+    (isJsonRecord(manifestObj.metrics) ? manifestObj.metrics : null) ??
+    (isJsonRecord(runObj.summaryMetrics) ? runObj.summaryMetrics : null) ??
+    {};
+  return parseMetricMap(claimedRaw);
+}
+
+export function generateExperimentTokenMaterial(): {
+  rawSecret: string;
+  prefix: string;
+  tokenHash: string;
+} {
+  const rawSecret = `flx_exp_${crypto.randomBytes(24).toString('hex')}`;
+  const prefix = rawSecret.slice(0, 16);
+  const tokenHash = crypto.createHash('sha256').update(rawSecret).digest('hex');
+  return { rawSecret, prefix, tokenHash };
 }
 
 export function serializeAttestationReport(report: {

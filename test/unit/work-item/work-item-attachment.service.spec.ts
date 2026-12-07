@@ -37,6 +37,9 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
         findUnique: mockWorkItemFindUnique,
         findFirst: mockWorkItemFindFirst,
       },
+      projectMember: {
+        findUnique: jest.fn().mockResolvedValue({ role: 'owner' }),
+      },
     });
 
     mockFilesPort = fromPartial<jest.Mocked<IFilesPort>>({
@@ -115,7 +118,10 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
         };
       } as never,
     });
-    const paramUploaded = await service.uploadMultipart(paramReq, 'user-param-1');
+    const paramUploaded = await service.uploadMultipart(
+      paramReq,
+      'user-param-1',
+    );
     expect(paramUploaded.file?.name).toBe('figure.png');
     expect(mockFilesPort.uploadFile).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -125,7 +131,11 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
     );
 
     // Missing storage provider throws
-    const noStorageService = new AttachmentService(mockRepo, mockPrisma, undefined);
+    const noStorageService = new AttachmentService(
+      mockRepo,
+      mockPrisma,
+      undefined,
+    );
     await expect(
       noStorageService.uploadMultipart(paramReq, 'user-uuid-2'),
     ).rejects.toThrow('Storage provider is not available');
