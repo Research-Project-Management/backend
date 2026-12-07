@@ -417,6 +417,11 @@ export interface IFilesPort {
   deleteObject(key: string): Promise<void>;
 
   // ── 3. CAS Reference & Quota Ledger ──
+  verifyBlobOwnership?(input: {
+    fileId: string;
+    userId?: string;
+    spaceId?: string | null;
+  }): Promise<boolean>;
   findBlobById(blobId: string): Promise<StorageBlobRecord | null>;
   findBlobByHash(contentHashHex: string): Promise<StorageBlobRecord | null>;
   acquireBlob(blobId: string): Promise<StorageBlobRecord | null>;

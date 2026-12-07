@@ -217,6 +217,16 @@ export class BlobRepository {
         SELECT 1 FROM attachments att
         JOIN library_items li ON li.id = att.item_id
         WHERE att.file_id = ${blobId}::uuid AND li.space_id = ${spaceId}::uuid AND att.deleted_at IS NULL AND li.deleted_at IS NULL
+        UNION ALL
+        SELECT 1 FROM file_uploads fu
+        WHERE fu.result_blob_id = ${blobId}::uuid AND fu.space_id = ${spaceId}::uuid
+        UNION ALL
+        SELECT 1 FROM file_blobs b
+        WHERE b.id = ${blobId}::uuid
+          AND (
+            b.storage_key LIKE ('uploads/staging/' || ${spaceId}::text || '/%')
+            OR b.storage_key LIKE ('uploads/' || ${spaceId}::text || '/%')
+          )
       ) AS exists_in_space
     `;
     return Boolean(rows[0]?.exists_in_space);
@@ -305,6 +315,17 @@ export class BlobRepository {
         WHERE att.file_id = ${blobId}::uuid
           AND att.deleted_at IS NULL
           AND li.deleted_at IS NULL
+        UNION ALL
+        SELECT 1 FROM file_uploads fu
+        JOIN accessible_spaces sp ON sp.id = fu.space_id
+        WHERE fu.result_blob_id = ${blobId}::uuid
+        UNION ALL
+        SELECT 1 FROM file_blobs b
+        WHERE b.id = ${blobId}::uuid
+          AND (
+            b.storage_key LIKE ('uploads/staging/' || ${userId}::text || '/%')
+            OR b.storage_key LIKE ('uploads/' || ${userId}::text || '/%')
+          )
       ) AS allowed
     `;
 

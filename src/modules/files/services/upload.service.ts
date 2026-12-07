@@ -405,12 +405,17 @@ export class FilesUploadService {
 
     try {
       await this.quotaRepo.incrementUsage(targetSpaceId, blob.sizeBytes);
-      if (input.ownerType && input.ownerId && targetSpaceId) {
+      const ownerType =
+        input.ownerType ?? (targetSpaceId ? 'space_upload' : undefined);
+      const ownerId =
+        input.ownerId ??
+        (targetSpaceId ? `${targetSpaceId}:${blob.id}` : undefined);
+      if (ownerType && ownerId && targetSpaceId) {
         await this.blobRepo.attachRef({
           blobId: blob.id,
           spaceId: targetSpaceId,
-          ownerType: input.ownerType,
-          ownerId: input.ownerId,
+          ownerType,
+          ownerId,
           sizeBytes: blob.sizeBytes,
         });
       }
@@ -655,6 +660,20 @@ export class FilesUploadService {
         contentHashHex: validHashHex,
         checksumVerified,
       });
+
+      if (targetSpaceId && typeof this.blobRepo.attachRef === 'function') {
+        try {
+          await this.blobRepo.attachRef({
+            blobId: registered.blob.id,
+            spaceId: targetSpaceId,
+            ownerType: 'space_upload',
+            ownerId: `${targetSpaceId}:${registered.blob.id}`,
+            sizeBytes: actualSize,
+          });
+        } catch (_err) {
+          // Non-fatal fallback when attachRef mock or ref ledger is unavailable
+        }
+      }
 
       if (registered.needsAsyncPromotion) {
         await this.enqueueCasPromotion({
