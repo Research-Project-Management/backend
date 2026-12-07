@@ -113,10 +113,10 @@ describe('App & Core Endpoints (E2E)', () => {
       expect(body.error).toHaveProperty('message');
     });
 
-    it('POST /api/auth/register with empty body should fail validation (HTTP 400)', async () => {
+    it('POST /api/v1/auth/register with empty body should fail validation (HTTP 400)', async () => {
       const response = await app.inject({
         method: 'POST',
-        url: '/api/auth/register',
+        url: '/api/v1/auth/register',
         payload: {},
       });
 

@@ -108,10 +108,7 @@ export class AuthService {
   async clearFailedLogins(email: string): Promise<void> {
     const failKey = IDENTITY_REDIS_KEYS.loginFails(email);
     const lockKey = IDENTITY_REDIS_KEYS.accountLockout(email);
-    await Promise.all([
-      this.redis.del(failKey),
-      this.redis.del(lockKey),
-    ]);
+    await Promise.all([this.redis.del(failKey), this.redis.del(lockKey)]);
   }
 
   async lockAccount(
@@ -347,13 +344,25 @@ export class AuthService {
 
   // ─── OAuth Provider Logic ──────────────────────────────────────────────────
 
-  async getGoogleAuthUrl(): Promise<string> {
-    const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
+  private resolveOAuthCallbackUrl(provider: 'google' | 'github'): string {
+    const overrideKey =
+      provider === 'google' ? 'GOOGLE_CALLBACK_URL' : 'GITHUB_CALLBACK_URL';
+    const configuredOverride = this.configService
+      .get<string>(overrideKey)
+      ?.trim();
+    if (configuredOverride) {
+      return configuredOverride;
+    }
     const apiUrl = resolvePublicUrl(
       'API_URL',
       this.configService.get<string>('API_URL'),
     );
-    const redirectUri = `${apiUrl}/auth/google/callback`;
+    return `${apiUrl}/api/v1/auth/${provider}/callback`;
+  }
+
+  async getGoogleAuthUrl(): Promise<string> {
+    const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
+    const redirectUri = this.resolveOAuthCallbackUrl('google');
     const state = await this.createOAuthState();
 
     return (
@@ -397,11 +406,7 @@ export class AuthService {
       const clientSecret = this.configService.get<string>(
         'GOOGLE_CLIENT_SECRET',
       );
-      const apiUrl = resolvePublicUrl(
-        'API_URL',
-        this.configService.get<string>('API_URL'),
-      );
-      const redirectUri = `${apiUrl}/auth/google/callback`;
+      const redirectUri = this.resolveOAuthCallbackUrl('google');
 
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
@@ -464,11 +469,7 @@ export class AuthService {
 
   async getGithubAuthUrl(): Promise<string> {
     const clientId = this.configService.get<string>('GITHUB_CLIENT_ID');
-    const apiUrl = resolvePublicUrl(
-      'API_URL',
-      this.configService.get<string>('API_URL'),
-    );
-    const redirectUri = `${apiUrl}/auth/github/callback`;
+    const redirectUri = this.resolveOAuthCallbackUrl('github');
     const state = await this.createOAuthState();
 
     return (
@@ -511,11 +512,7 @@ export class AuthService {
       const clientSecret = this.configService.get<string>(
         'GITHUB_CLIENT_SECRET',
       );
-      const apiUrl = resolvePublicUrl(
-        'API_URL',
-        this.configService.get<string>('API_URL'),
-      );
-      const redirectUri = `${apiUrl}/auth/github/callback`;
+      const redirectUri = this.resolveOAuthCallbackUrl('github');
 
       const tokenRes = await fetch(
         'https://github.com/login/oauth/access_token',
@@ -911,13 +908,20 @@ export class AuthService {
     if (!user || !user.password) {
       // Execute constant-time dummy comparison to prevent user enumeration timing attacks
       await bcrypt.compare(dto.password, AuthService.DUMMY_BCRYPT_HASH);
-      await this.handleFailedLogin(normalizedEmail, 'user_not_found_or_no_password');
+      await this.handleFailedLogin(
+        normalizedEmail,
+        'user_not_found_or_no_password',
+      );
       throw new UnauthorizedException('Invalid email or password');
     }
 
     const isMatch = await bcrypt.compare(dto.password, user.password);
     if (!isMatch) {
-      await this.handleFailedLogin(normalizedEmail, 'password_mismatch', user.id);
+      await this.handleFailedLogin(
+        normalizedEmail,
+        'password_mismatch',
+        user.id,
+      );
       throw new UnauthorizedException('Invalid email or password');
     }
 
