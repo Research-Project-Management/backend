@@ -223,10 +223,12 @@ describe('Pages Export & Import Seam', () => {
 
       // Hydrator ancestor mkdirp pruning & duplicate path deduplication
       const mkdirp = jest.fn().mockResolvedValue(undefined);
-      const createDoc = jest.fn(async (_proj: string, dto: { path: string }) => ({
-        _id: `doc-${dto.path}`,
-        version: 1,
-      }));
+      const createDoc = jest.fn(
+        async (_proj: string, dto: { path: string }) => ({
+          id: `doc-${dto.path}`,
+          version: 1,
+        }),
+      );
       const hydrator = new PageArchiveHydratorAdapter(
         {
           getAllNodes: jest.fn().mockResolvedValue([]),
@@ -309,7 +311,9 @@ describe('Pages Export & Import Seam', () => {
 
     it('blocks HTTP 302 SSRF redirect to loopback in ImportService.importFromUrl', async () => {
       const importSvc = new ImportService(
-        { hydrateProjectEntries: jest.fn() } as unknown as PageArchiveHydratorAdapter,
+        {
+          hydrateProjectEntries: jest.fn(),
+        } as unknown as PageArchiveHydratorAdapter,
         new ZipAdapter(),
       );
       const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
@@ -337,7 +341,10 @@ describe('Pages Export & Import Seam', () => {
           getAllNodes: jest.fn().mockResolvedValue([]),
           mkdirp: jest.fn().mockResolvedValue(undefined),
           createNode: jest.fn(
-            async (_sid: string, dto: { docId?: string; fileId?: string; path: string }) => ({
+            async (
+              _sid: string,
+              dto: { docId?: string; fileId?: string; path: string },
+            ) => ({
               id: `node-${dto.path}`,
               docId: dto.docId,
               fileId: dto.fileId,
@@ -362,7 +369,7 @@ describe('Pages Export & Import Seam', () => {
         {
           createDoc: jest.fn(
             async (_spaceId: string, dto: { id?: string; path: string }) => ({
-              _id: dto.id || `doc-${dto.path}`,
+              id: dto.id || `doc-${dto.path}`,
               version: 1,
             }),
           ),
@@ -424,13 +431,6 @@ describe('Pages Export & Import Seam', () => {
         } as unknown as PageArchiveAggregatorAdapter,
         zip,
       );
-      const exportSpaceDoc = jest.fn().mockResolvedValue({
-        filename: 'main.md',
-        mimeType: 'text/markdown',
-        content: '# Hi',
-        isBase64: false,
-        sizeBytes: 4,
-      });
       const importFromUrl = jest.fn().mockResolvedValue({
         filename: 'paper.tex',
         sizeBytes: 42,
@@ -440,23 +440,8 @@ describe('Pages Export & Import Seam', () => {
       const controller = new ExportImportController(
         exportSvc,
         { importFromUrl } as never,
-        { exportSpaceDocument: exportSpaceDoc } as never,
+        {} as never,
       );
-
-      await controller.exportProjectByFormat(
-        USER_ID,
-        'md',
-        undefined,
-        undefined,
-        USER_ID,
-        { resolvedPageId: RESOLVED_PAGE_ID } as never,
-      );
-      expect(exportSpaceDoc).toHaveBeenCalledWith({
-        spaceId: USER_ID,
-        pageId: RESOLVED_PAGE_ID,
-        format: 'md',
-        includeChildren: undefined,
-      });
 
       await controller.importFromUrl(
         'personal',

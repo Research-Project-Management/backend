@@ -178,38 +178,6 @@ export class ExportImportController {
     return res.send(fullBuffer);
   }
 
-  @Get('spaces/:spaceId/export/:format')
-  @RequireRole(Role.REVIEWER)
-  @ApiOperation({
-    summary:
-      'Export manuscript document in the specified format (tex, md, html, docx)',
-  })
-  public async exportProjectByFormat(
-    @Param('spaceId') routeSpaceId: string,
-    @Param('format') format: string,
-    @Query('pageId') queryPageId?: string,
-    @Query('includeChildren') includeChildren?: string,
-    @ResolvedSpace() authorizedSpace?: string | { id?: string },
-    @Req() req?: FastifyRequest,
-  ) {
-    const explicitPageId = resolveExplicitPageId(queryPageId, req);
-    const { spaceId, pageId } = resolvePageControllerCoordinates(
-      { spaceId: routeSpaceId },
-      authorizedSpace,
-      explicitPageId,
-      req,
-    );
-    const resolvedPageId =
-      explicitPageId || (pageId && isUuid(pageId) ? pageId : undefined);
-
-    return this.convertService.exportSpaceDocument({
-      spaceId,
-      pageId: resolvedPageId,
-      format,
-      includeChildren,
-    });
-  }
-
   @Post('spaces/:spaceId/import/zip')
   @UseGuards(UserRateLimitGuard)
   @RequireRole(Role.CONTRIBUTOR)

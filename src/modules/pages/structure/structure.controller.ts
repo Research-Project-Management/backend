@@ -21,12 +21,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   ProjectAccessGuard,
@@ -35,13 +30,7 @@ import {
   ResolvedSpace,
 } from '@/modules/project/project/access';
 import { StructureService } from './structure.service';
-import {
-  CreateNodeDto,
-  MoveNodeDto,
-  RenameNodeDto,
-  ReorderNodeDto,
-  TreeNodeDto,
-} from './dto/node.dto';
+import { CreateNodeDto, MoveNodeDto, RenameNodeDto } from './dto/node.dto';
 import { NodeNotFoundError, StructureError } from './domain/structure.errors';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 
@@ -98,28 +87,6 @@ export class StructureController {
     } catch (err) {
       this.handleError(err);
     }
-  }
-
-  @Get('tree')
-  @ApiOperation({
-    summary: 'Get hierarchical recursive file tree for IDE sidebar',
-  })
-  @ApiResponse({ status: 200, type: [TreeNodeDto] })
-  async getFileTree(
-    @Param('spaceId') spaceId?: string,
-    @Param('pageId') paramPageId?: string,
-    @Param('docId') paramDocId?: string,
-    @Query('pageId') queryPageId?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Req() req?: FastifyRequest,
-  ) {
-    return this.execute(
-      { spaceId, pageId: paramPageId, docId: paramDocId },
-      resolvedSpace,
-      (targetId, pageId) => this.structureService.getFileTree(targetId, pageId),
-      queryPageId,
-      req,
-    );
   }
 
   @Get('symbols')
@@ -384,31 +351,6 @@ export class StructureController {
     );
   }
 
-  @Get('root-doc')
-  @ApiOperation({ summary: 'Get current root compilation document (main.tex)' })
-  async getRootDoc(
-    @Param('spaceId') spaceId?: string,
-    @Param('pageId') paramPageId?: string,
-    @Param('docId') paramDocId?: string,
-    @Query('pageId') queryPageId?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Req() req?: FastifyRequest,
-  ) {
-    return this.execute(
-      { spaceId, pageId: paramPageId, docId: paramDocId },
-      resolvedSpace,
-      async (targetId, pageId) => {
-        const rootDoc = await this.structureService.getRootDoc(
-          targetId,
-          pageId,
-        );
-        return rootDoc ? rootDoc.toJSON() : null;
-      },
-      queryPageId,
-      req,
-    );
-  }
-
   @Post('root-doc/:nodeId')
   @RequireRole(Role.CONTRIBUTOR)
   @ApiOperation({ summary: 'Explicitly set the master LaTeX entrypoint' })
@@ -430,35 +372,6 @@ export class StructureController {
           nodeId,
         );
         return rootDoc.toJSON();
-      },
-      queryPageId,
-      req,
-    );
-  }
-
-  @Post('nodes/:nodeId/reorder')
-  @RequireRole(Role.CONTRIBUTOR)
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Update sort order index for display' })
-  async reorderNode(
-    @Param('nodeId') nodeId: string,
-    @Body() dto: ReorderNodeDto,
-    @Param('spaceId') spaceId?: string,
-    @Param('pageId') paramPageId?: string,
-    @Param('docId') paramDocId?: string,
-    @Query('pageId') queryPageId?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Req() req?: FastifyRequest,
-  ) {
-    return this.execute(
-      { spaceId, pageId: paramPageId, docId: paramDocId },
-      resolvedSpace,
-      async (targetId) => {
-        await this.structureService.reorderNode(
-          targetId,
-          nodeId,
-          dto.sortOrder,
-        );
       },
       queryPageId,
       req,

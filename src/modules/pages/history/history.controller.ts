@@ -42,11 +42,7 @@ import { SnapshotService } from './services/snapshot.service';
 import { DiffService } from './services/diff.service';
 import { LabelService } from './services/label.service';
 import { RestoreService } from './services/restore.service';
-import {
-  CreateSnapshotDto,
-  SnapshotDetailDto,
-  VersionListItemDto,
-} from './dto/snapshot.dto';
+import { SnapshotDetailDto, VersionListItemDto } from './dto/snapshot.dto';
 import { LabelVersionDto, VersionLabelDto } from './dto/label.dto';
 import {
   RestoreVersionDto,
@@ -106,33 +102,6 @@ export class HistoryController {
     return await this.snapshots.listVersions(coords.spaceId, coords.pageId);
   }
 
-  @Post('snapshots')
-  @RequireRole(Role.CONTRIBUTOR)
-  @ApiOperation({
-    summary: 'Manually capture an immutable snapshot of current files',
-  })
-  @ApiResponse({ status: 201, type: SnapshotDetailDto })
-  async createSnapshot(
-    @Param('spaceId') routeSpaceId: string,
-    @Body() dto: CreateSnapshotDto,
-    @Query('pageId') pageId?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Req() req?: AuthenticatedRequest,
-  ): Promise<SnapshotDetailDto> {
-    const coords = this.resolveCoordinates(
-      routeSpaceId,
-      resolvedSpace,
-      pageId ?? dto.pageId,
-      req,
-    );
-    return await this.snapshots.createSnapshot(
-      coords.spaceId,
-      dto,
-      this.resolveUserId(req),
-      coords.pageId,
-    );
-  }
-
   @Get('versions/:version')
   @ApiOperation({
     summary: 'Get full file tree and content snapshot for a specific version',
@@ -160,7 +129,8 @@ export class HistoryController {
 
   @Get('diff')
   @ApiOperation({
-    summary: 'Compute Myers line diffs and word highlights between two versions',
+    summary:
+      'Compute Myers line diffs and word highlights between two versions',
   })
   @ApiResponse({ status: 200, type: DiffResponseDto })
   async compareVersions(
@@ -291,45 +261,6 @@ export class HistoryController {
       this.resolveUserId(req),
       coords.pageId,
     );
-  }
-
-  @Get('labels')
-  @ApiOperation({ summary: 'List all named milestone labels in history' })
-  @ApiResponse({ status: 200, type: [VersionLabelDto] })
-  async listLabels(
-    @Param('spaceId') routeSpaceId: string,
-    @Query('pageId') pageId?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Req() req?: AuthenticatedRequest,
-  ): Promise<VersionLabelDto[]> {
-    const coords = this.resolveCoordinates(
-      routeSpaceId,
-      resolvedSpace,
-      pageId,
-      req,
-    );
-    return await this.labels.listLabels(coords.spaceId, coords.pageId);
-  }
-
-  @Get('blobs/:contentHash')
-  @UseGuards(UserRateLimitGuard)
-  @UserRateLimit('files-download')
-  @ApiOperation({
-    summary: 'Fetch a content-addressable historical file blob by SHA-256 hash',
-  })
-  async getBlob(
-    @Param('spaceId') routeSpaceId: string,
-    @Param('contentHash') contentHash: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Req() req?: AuthenticatedRequest,
-  ) {
-    const { spaceId } = this.resolveCoordinates(
-      routeSpaceId,
-      resolvedSpace,
-      undefined,
-      req,
-    );
-    return await this.snapshots.getBlob(spaceId, contentHash);
   }
 
   @Post('flush')
