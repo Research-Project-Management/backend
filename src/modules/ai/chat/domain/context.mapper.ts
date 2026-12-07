@@ -14,7 +14,10 @@ import type {
   QueryDto,
   ResumeDto,
 } from '../dto/query.dto';
-import { sanitizeMessageContent, sanitizeMessageRole } from '../mappers/session.mapper';
+import {
+  sanitizeMessageContent,
+  sanitizeMessageRole,
+} from '../mappers/session.mapper';
 import { isSafeExternalUrl } from './url.validator';
 
 export { isSafeExternalUrl, isSafeExternalUrl as isSafeByokBaseUrl };
@@ -76,8 +79,7 @@ function cleanImageAttachments(
     if (out.length >= MAX_TURN_IMAGES) break;
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
-    const rawUrl =
-      typeof rec.data_url === 'string' ? rec.data_url.trim() : '';
+    const rawUrl = typeof rec.data_url === 'string' ? rec.data_url.trim() : '';
     if (!rawUrl || rawUrl.length > 4_000_000) continue;
     if (!SAFE_IMAGE_DATA_URL_RE.test(rawUrl) && !isSafeExternalUrl(rawUrl)) {
       continue;
@@ -131,6 +133,38 @@ export function extractClientTurnOptions(
   if (targetUrls) out.target_urls = targetUrls;
   const images = cleanImageAttachments(raw.images);
   if (images) out.images = images;
+  if (typeof raw.active_module === 'string' && raw.active_module.trim()) {
+    out.active_module = raw.active_module.trim().slice(0, 64);
+  }
+  if (
+    raw.experiments &&
+    typeof raw.experiments === 'object' &&
+    !Array.isArray(raw.experiments)
+  ) {
+    const exp = raw.experiments as Record<string, unknown>;
+    const sanitizedExp: Record<string, unknown> = {};
+    if (typeof exp.active_view === 'string' && exp.active_view.trim()) {
+      sanitizedExp.active_view = exp.active_view.trim().slice(0, 64);
+    }
+    if (
+      typeof exp.selected_group_id === 'string' &&
+      exp.selected_group_id.trim()
+    ) {
+      sanitizedExp.selected_group_id = exp.selected_group_id
+        .trim()
+        .slice(0, 64);
+    }
+    if (typeof exp.active_run_id === 'string' && exp.active_run_id.trim()) {
+      sanitizedExp.active_run_id = exp.active_run_id.trim().slice(0, 64);
+    }
+    const selectedRunIds = cleanStringList(exp.selected_run_ids);
+    if (selectedRunIds) {
+      sanitizedExp.selected_run_ids = selectedRunIds.slice(0, 30);
+    }
+    if (Object.keys(sanitizedExp).length > 0) {
+      out.experiments = sanitizedExp;
+    }
+  }
   return out;
 }
 
@@ -187,6 +221,8 @@ export function normalizeIntentHint(
   }
   if (
     hint === 'project' ||
+    hint === 'experiments' ||
+    hint === 'experiment' ||
     hint === 'work_item' ||
     hint === 'work_item_agent' ||
     hint === 'workspace_agent'
@@ -282,7 +318,8 @@ export function buildEngineChatRequest(params: {
     ...clientTurnOptions,
     user_id: params.userId,
     scope_type:
-      clientTurnOptions.scope_type ?? (params.projectId ? 'project' : 'personal'),
+      clientTurnOptions.scope_type ??
+      (params.projectId ? 'project' : 'personal'),
   };
   if (params.enrichedSources && params.enrichedSources.length > 0) {
     context.attached_sources = params.enrichedSources;
