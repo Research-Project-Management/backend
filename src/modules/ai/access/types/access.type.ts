@@ -25,6 +25,9 @@ export interface UserProfileContext {
   name?: string;
   email?: string;
   institution?: string;
+  academicRole?: string;
+  researchFields?: string[];
+  preferredCitationStyle?: string;
 }
 
 export interface DocumentAccessScope {

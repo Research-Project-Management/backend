@@ -364,20 +364,35 @@ export class UserRepository {
       where: { userId },
     });
 
+    const isPlainJsonObject = (
+      val: unknown,
+    ): val is Record<string, Prisma.InputJsonValue> =>
+      Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+
     const mergePreferences = (
       base: Prisma.JsonValue | null | undefined,
       patch: Prisma.InputJsonValue | undefined,
     ): Prisma.InputJsonValue | undefined => {
       if (patch === undefined) return undefined;
-      const baseObj =
-        base && typeof base === 'object' && !Array.isArray(base)
-          ? (base as Record<string, Prisma.InputJsonValue>)
-          : {};
-      if (patch && typeof patch === 'object' && !Array.isArray(patch)) {
-        return {
-          ...baseObj,
-          ...(patch as Record<string, Prisma.InputJsonValue>),
-        };
+      const rawBase: unknown = base;
+      const rawPatch: unknown = patch;
+      const emptyObj: Record<string, Prisma.InputJsonValue> = {};
+      const baseObj: Record<string, Prisma.InputJsonValue> = isPlainJsonObject(
+        rawBase,
+      )
+        ? rawBase
+        : emptyObj;
+      if (isPlainJsonObject(rawPatch)) {
+        const merged: Record<string, Prisma.InputJsonValue> = { ...baseObj };
+        for (const [key, patchVal] of Object.entries(rawPatch)) {
+          const existingVal: unknown = baseObj[key];
+          const nextVal: unknown = patchVal;
+          merged[key] =
+            isPlainJsonObject(existingVal) && isPlainJsonObject(nextVal)
+              ? { ...existingVal, ...nextVal }
+              : patchVal;
+        }
+        return merged;
       }
       return patch;
     };
