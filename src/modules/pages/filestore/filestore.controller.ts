@@ -32,7 +32,10 @@ import { UserRateLimit, UserRateLimitGuard } from '@/core';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
 import { PageBinaryAssetResponseDto } from './dto/file-response.dto';
-import { FileNotFoundException, InvalidByteRangeException } from './domain/filestore.errors';
+import {
+  FileNotFoundException,
+  InvalidByteRangeException,
+} from './domain/filestore.errors';
 import { FilestoreService } from './filestore.service';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 
@@ -212,71 +215,6 @@ export class FilestoreController {
     }
   }
 
-  @Get()
-  public async listFiles(
-    @Param('spaceId') routeSpaceId?: string,
-    @Param('pageId') paramPageId?: string,
-    @Query('pageId') queryPageId?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Req() req?: FastifyRequest,
-  ): Promise<PageBinaryAssetResponseDto[]> {
-    const { spaceId, pageId } = this.resolveCoordinates(
-      { spaceId: routeSpaceId, pageId: paramPageId },
-      resolvedSpace,
-      queryPageId,
-      req,
-    );
-    const files = await this.filestoreService.listFiles(spaceId, false, pageId);
-    return files.map((f) => PageBinaryAssetResponseDto.fromEntity(f));
-  }
-
-  @Get('raw')
-  public async streamFileByPath(
-    @Param('spaceId') routeSpaceId: string | undefined,
-    @Query('path') queryPath: string | undefined,
-    @Query('name') queryName: string | undefined,
-    @Headers('range') rangeHeader: string | undefined,
-    @Res() res: FastifyReply,
-    @Query('pageId') queryPageId?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Param('pageId') paramPageId?: string,
-    @Req() req?: FastifyRequest,
-  ): Promise<void> {
-    const rawPath = queryPath || queryName;
-    if (!rawPath) {
-      throw new BadRequestException(
-        'Query parameter "path" or "name" is required.',
-      );
-    }
-    const { spaceId, pageId } = this.resolveCoordinates(
-      { spaceId: routeSpaceId, pageId: paramPageId },
-      resolvedSpace,
-      queryPageId,
-      req,
-    );
-    const file = await this.filestoreService.findFileByPathFlexible(
-      spaceId,
-      rawPath,
-      pageId,
-    );
-    if (!file) {
-      throw new NotFoundException(
-        `File asset "${rawPath}" not found in space ${spaceId}.`,
-      );
-    }
-
-    return this.streamFile(
-      spaceId,
-      file.id,
-      rangeHeader,
-      res,
-      resolvedSpace,
-      paramPageId || pageId,
-      req,
-      queryPageId,
-    );
-  }
-
   @Get(':fileId')
   public async streamFile(
     @Param('spaceId') routeSpaceId: string | undefined,
@@ -351,42 +289,6 @@ export class FilestoreController {
         req,
       );
       await this.filestoreService.deleteFile(spaceId, fileId, false, pageId);
-    } catch (err) {
-      if (err instanceof FileNotFoundException) {
-        throw new NotFoundException(err.message);
-      }
-      throw err;
-    }
-  }
-
-  @Get(':fileId/signed-url')
-  public async getSignedUrl(
-    @Param('spaceId') routeSpaceId: string | undefined,
-    @Param('fileId') fileId: string,
-    @Query('expiresIn') expiresIn?: string,
-    @ResolvedSpace() resolvedSpace?: string | { id?: string },
-    @Param('pageId') paramPageId?: string,
-    @Req() req?: FastifyRequest,
-    @Query('pageId') queryPageId?: string,
-  ): Promise<{ signedUrl: string | null }> {
-    try {
-      const { spaceId, pageId } = this.resolveCoordinates(
-        { spaceId: routeSpaceId, pageId: paramPageId },
-        resolvedSpace,
-        queryPageId,
-        req,
-      );
-      const parsedTtl = expiresIn ? Number.parseInt(expiresIn, 10) : 3600;
-      const ttl = Number.isFinite(parsedTtl)
-        ? Math.min(Math.max(parsedTtl, 60), 604800)
-        : 3600;
-      const signedUrl = await this.filestoreService.getSignedUrl(
-        spaceId,
-        fileId,
-        ttl,
-        pageId,
-      );
-      return { signedUrl };
     } catch (err) {
       if (err instanceof FileNotFoundException) {
         throw new NotFoundException(err.message);

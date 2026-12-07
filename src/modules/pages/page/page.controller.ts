@@ -282,40 +282,6 @@ export class PageController {
 
   // ── Page Labels ─────────────────────────────────────────────────────────────
 
-  @Get('spaces/:spaceId/docs/:pageId/labels')
-  @ApiOperation({ summary: 'List labels assigned to a page' })
-  async getPageLabels(
-    @Param('spaceId') spaceId: string,
-    @Param('pageId') pageId: string,
-    @ResolvedSpace() authorizedSpaceId?: string | null,
-  ) {
-    const effectiveSpaceId =
-      authorizedSpaceId && isUuid(authorizedSpaceId)
-        ? authorizedSpaceId
-        : spaceId;
-    return this.pageService.getPageLabels(effectiveSpaceId, pageId);
-  }
-
-  @Post('spaces/:spaceId/docs/:pageId/labels')
-  @RequireRole(Role.CONTRIBUTOR)
-  @ApiOperation({ summary: 'Assign labels to a page' })
-  async assignPageLabels(
-    @Param('spaceId') spaceId: string,
-    @Param('pageId') pageId: string,
-    @Body() body: AssignPageLabelsDto,
-    @ResolvedSpace() authorizedSpaceId?: string | null,
-  ) {
-    const effectiveSpaceId =
-      authorizedSpaceId && isUuid(authorizedSpaceId)
-        ? authorizedSpaceId
-        : spaceId;
-    return this.pageService.assignPageLabels(
-      effectiveSpaceId,
-      pageId,
-      body?.labelIds,
-    );
-  }
-
   @Put('spaces/:spaceId/docs/:pageId/labels')
   @RequireRole(Role.CONTRIBUTOR)
   @ApiOperation({ summary: 'Replace labels assigned to a page' })
@@ -334,21 +300,5 @@ export class PageController {
       pageId,
       body?.labelIds,
     );
-  }
-
-  @Delete('spaces/:spaceId/docs/:pageId/labels/:labelId')
-  @RequireRole(Role.CONTRIBUTOR)
-  @ApiOperation({ summary: 'Remove a label from a page' })
-  async removePageLabel(
-    @Param('spaceId') spaceId: string,
-    @Param('pageId') pageId: string,
-    @Param('labelId') labelId: string,
-    @ResolvedSpace() authorizedSpaceId?: string | null,
-  ) {
-    const effectiveSpaceId =
-      authorizedSpaceId && isUuid(authorizedSpaceId)
-        ? authorizedSpaceId
-        : spaceId;
-    return this.pageService.removePageLabel(effectiveSpaceId, pageId, labelId);
   }
 }
