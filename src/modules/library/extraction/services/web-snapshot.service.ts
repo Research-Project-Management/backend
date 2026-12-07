@@ -7,9 +7,6 @@ import {
 } from '@nestjs/common';
 
 import { createHash } from 'crypto';
-import { JSDOM } from 'jsdom';
-import { Readability } from '@mozilla/readability';
-import createDOMPurify from 'dompurify';
 import { isUUID } from 'class-validator';
 import { AttachmentsService } from './attachments.service';
 import { FILES_PORT } from '@/modules/files/files.constant';
@@ -242,6 +239,12 @@ export class WebSnapshotService {
     let textContent = '';
     let sanitizedBody = '<p>No content captured</p>';
 
+    const [{ JSDOM }, { Readability }, domPurifyModule] = await Promise.all([
+      import('jsdom'),
+      import('@mozilla/readability'),
+      import('dompurify'),
+    ]);
+    const createDOMPurify = domPurifyModule.default;
     const dom = new JSDOM(rawHtml, { url: canonicalUrl });
     try {
       const DOMPurify = createDOMPurify(dom.window);
