@@ -12,7 +12,7 @@ import { constants as zlibConstants } from 'node:zlib';
 export function isSensitiveAuthRoute(rawUrl?: string): boolean {
   if (!rawUrl) return false;
   const path = rawUrl.split('?')[0].split('#')[0];
-  const normalized = path.replace(/^\/api(?=\/)/, '');
+  const normalized = path.replace(/^\/api(?:\/v1)?(?=\/)/, '');
   return (
     normalized.startsWith('/auth/login') ||
     normalized.startsWith('/auth/register') ||
