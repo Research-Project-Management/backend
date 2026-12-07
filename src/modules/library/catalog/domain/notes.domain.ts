@@ -118,6 +118,15 @@ interface HtmlPurifier {
   sanitize(raw: string, config?: Record<string, unknown>): string;
 }
 
+function isHtmlPurifier(v: unknown): v is HtmlPurifier {
+  return (
+    (typeof v === 'object' || typeof v === 'function') &&
+    v !== null &&
+    'sanitize' in v &&
+    typeof v.sanitize === 'function'
+  );
+}
+
 let domPurifyInstance: HtmlPurifier | null = null;
 
 function getPurifyInstance(): HtmlPurifier {
@@ -128,7 +137,10 @@ function getPurifyInstance(): HtmlPurifier {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const createDOMPurify = require('dompurify');
     const window = new JSDOM('').window;
-    domPurifyInstance = createDOMPurify(window) as HtmlPurifier;
+    const rawPurifier: unknown = createDOMPurify(window);
+    domPurifyInstance = isHtmlPurifier(rawPurifier)
+      ? rawPurifier
+      : { sanitize: (raw: string) => stripNoteHtml(raw) };
   } catch {
     // Fail closed: if DOMPurify cannot be initialised, strip ALL markup instead of
     // falling back to a bypassable regex sanitizer.
@@ -191,7 +203,7 @@ export function sanitizeNoteContent(content?: string | null): string {
         'height',
       ],
       ALLOWED_URI_REGEXP:
-        /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|flux|zotero):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+        /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|flux|zotero):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
       ALLOW_DATA_ATTR: false,
     })
     .replace(/^(\s*)(?:&gt;)+/gm, (match, ws: string) => {

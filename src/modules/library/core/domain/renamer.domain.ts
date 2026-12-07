@@ -1,5 +1,6 @@
 import { isInstitutionName } from './author.domain';
 import { decodeHtmlEntities } from '@/modules/library/core/domain/text.domain';
+import { isRecord } from './type-guards.domain';
 
 /**
  * Attachment File Renamer Utility (Zotero 7 Official Standard)
@@ -15,6 +16,7 @@ import { decodeHtmlEntities } from '@/modules/library/core/domain/text.domain';
 
 interface RenamerContributor {
   creatorType?: string | null;
+  role?: string | null;
   fieldMode?: number | string | null;
   firstName?: string | null;
   lastName?: string | null;
@@ -52,9 +54,7 @@ const INSTITUTIONAL_NAME_REGEX =
 /**
  * Extracts author token variations from a list of contributors.
  */
-function extractAuthorTokens(
-  contributors?: RenamerContributor[] | null,
-): {
+function extractAuthorTokens(contributors?: RenamerContributor[] | null): {
   authors: string;
   firstAuthor: string;
   allAuthors: string;
@@ -131,12 +131,7 @@ function extractYearToken(item: RenamerItemMetadata): string {
   if (item.year && item.year > 0) {
     return String(item.year);
   }
-  const metaObj =
-    item.metadata &&
-    typeof item.metadata === 'object' &&
-    !Array.isArray(item.metadata)
-      ? (item.metadata as Record<string, unknown>)
-      : undefined;
+  const metaObj = isRecord(item.metadata) ? item.metadata : undefined;
   const rawDate =
     item.publicationDate ||
     item.date ||
@@ -207,12 +202,7 @@ export function formatAttachmentFilename(
   const effectivePattern =
     pattern && pattern.trim() ? pattern.trim() : DEFAULT_RENAME_PATTERN;
 
-  const metaObj =
-    item.metadata &&
-    typeof item.metadata === 'object' &&
-    !Array.isArray(item.metadata)
-      ? (item.metadata as Record<string, unknown>)
-      : undefined;
+  const metaObj = isRecord(item.metadata) ? item.metadata : undefined;
 
   const { authors, firstAuthor, allAuthors, lastNames } = extractAuthorTokens(
     item.contributors,
@@ -615,8 +605,8 @@ export function extractPlainTextFromTipTap(doc: unknown): string {
   const blocks: string[] = [];
 
   const renderInline = (node: unknown): string => {
-    if (!node || typeof node !== 'object') return '';
-    const n = node as Record<string, unknown>;
+    if (!isRecord(node)) return '';
+    const n = node;
     if (n.type === 'text' && typeof n.text === 'string') {
       return n.text;
     }
@@ -630,8 +620,8 @@ export function extractPlainTextFromTipTap(doc: unknown): string {
   };
 
   const walkBlock = (node: unknown): void => {
-    if (!node || typeof node !== 'object') return;
-    const n = node as Record<string, unknown>;
+    if (!isRecord(node)) return;
+    const n = node;
     const type = typeof n.type === 'string' ? n.type : '';
 
     if (type === 'doc') {

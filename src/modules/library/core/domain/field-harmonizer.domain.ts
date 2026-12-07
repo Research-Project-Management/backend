@@ -3,6 +3,7 @@ import {
   BASE_FIELD_MAPPINGS,
   SCHEMA_V42_DATA,
 } from '../types/schema.constants';
+import { isRecord } from './type-guards.domain';
 
 const VALID_CREATOR_MAP_CACHE = new Map<string, Map<string, string>>();
 let GLOBAL_CREATOR_MAP_CACHE: Map<string, string> | null = null;
@@ -424,13 +425,11 @@ export function harmonizeBibliographicFields<T extends Record<string, unknown>>(
       ? { ...maybeOptions, itemType: optionsOrItemType }
       : optionsOrItemType;
 
-  const clone: Record<string, unknown> = { ...input };
-  const existingExtraFields =
-    clone.extraFields &&
-    typeof clone.extraFields === 'object' &&
-    !Array.isArray(clone.extraFields)
-      ? { ...(clone.extraFields as Record<string, unknown>) }
-      : undefined;
+  const clonedInput = { ...input };
+  const clone: Record<string, unknown> = clonedInput;
+  const existingExtraFields = isRecord(clone.extraFields)
+    ? { ...clone.extraFields }
+    : undefined;
   if (existingExtraFields) clone.extraFields = existingExtraFields;
 
   const sources: Array<Record<string, unknown> | null | undefined> = [];
@@ -497,7 +496,7 @@ export function harmonizeBibliographicFields<T extends Record<string, unknown>>(
     }
   }
 
-  return clone as T & Record<string, unknown>;
+  return clonedInput;
 }
 
 /**
@@ -599,12 +598,9 @@ export function synchronizeVenueBaseFields<T extends Record<string, unknown>>(
   const typeMap = getEffectiveBaseFieldMap(resolvedType);
   const mappedPublicationTarget =
     typeMap.publicationTitle || 'publicationTitle';
-  const extraObj =
-    target.extraFields &&
-    typeof target.extraFields === 'object' &&
-    !Array.isArray(target.extraFields)
-      ? (target.extraFields as Record<string, unknown>)
-      : undefined;
+  const extraObj = isRecord(target.extraFields)
+    ? target.extraFields
+    : undefined;
 
   const primaryVenue = pickFirstTrimmedString(
     options?.primaryVenue,

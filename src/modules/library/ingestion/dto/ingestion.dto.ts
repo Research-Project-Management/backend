@@ -140,14 +140,22 @@ export class UnifiedIngestionDto {
 // Curation DTOs
 // ============================================================================
 
+function isSubmissionKind(val: string): val is SubmissionKind {
+  return (
+    val === 'IDENTIFIER' ||
+    val === 'RECORD' ||
+    val === 'URL' ||
+    val === 'FILE' ||
+    val === 'CONNECTOR'
+  );
+}
+
 export class IngestionSubmissionDto {
   @Transform(({ value, obj }) => {
     if (value && typeof value === 'string') {
       const upper = value.toUpperCase();
-      if (
-        ['IDENTIFIER', 'RECORD', 'URL', 'FILE', 'CONNECTOR'].includes(upper)
-      ) {
-        return upper as SubmissionKind;
+      if (isSubmissionKind(upper)) {
+        return upper;
       }
     }
     const src = String(obj?.source || '').toLowerCase();

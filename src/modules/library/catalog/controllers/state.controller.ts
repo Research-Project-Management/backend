@@ -3,38 +3,26 @@ import {
   Get,
   Param,
   Query,
-  Req,
   UseGuards,
   Post,
   Body,
-  NotFoundException,
-  Header,
   Put,
   Patch,
   HttpCode,
   HttpStatus,
-  Optional,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { JwtAuthGuard, CurrentUser, Public } from '@/modules/identity/auth';
+import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectRoleGuard,
   ProjectRoles,
   ProjectAccessGuard,
 } from '@/modules/project/project/access';
-import { normalizeProjectSpaceId, isUuid } from '@/modules/library/core';
-import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
-import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';
-import { LibraryBootstrapService } from '@/modules/library/catalog/services/bootstrap.service';
-import { ReaderBootstrapService } from '@/modules/library/catalog/services/reader-bootstrap.service';
-import { TypesService } from '@/modules/library/catalog/services/types.service';
-import { SchemaValidatorService } from '@/modules/library/catalog/services/schema-validator.service';
+import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { StateService } from '@/modules/library/catalog/services/state.service';
 import {
   UpdateStateDto,
   GetBatchStatesDto,
 } from '@/modules/library/catalog/dto/state.dto';
-
 
 @ApiTags('Library Reading State')
 @ApiBearerAuth('JWT-auth')
@@ -89,7 +77,7 @@ export class StateController {
     );
   }
 
-  @Post(['mark-read', 'read'])
+  @Post('mark-read')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark item as read' })
@@ -106,12 +94,7 @@ export class StateController {
 
 @ApiTags('Library Reading State')
 @ApiBearerAuth('JWT-auth')
-@Controller([
-  'api/v1/library/state',
-  'api/v1/spaces/:spaceId/library/state',
-  'api/v1/library/items/state',
-  'api/v1/spaces/:spaceId/library/items/state',
-])
+@Controller('api/v1/spaces/:spaceId/library/state')
 @UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class StateBatchController {
   constructor(protected readonly stateService: StateService) {}

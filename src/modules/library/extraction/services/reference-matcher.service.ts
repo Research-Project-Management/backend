@@ -5,7 +5,7 @@ import {
   normalizeArxivId,
 } from '@/modules/library/core/domain/identifier.domain';
 import { normalizeTitle } from '@/modules/library/core/domain/title.domain';
-import { sortLockKeys } from '@/modules/library/core';
+import { isRecord, sortLockKeys } from '@/modules/library/core';
 import type {
   ExtractedReferenceCandidate,
   ReferenceMatchResult,
@@ -80,12 +80,7 @@ export class ReferenceMatcherService {
     for (const paper of scopePapers) {
       if (!paper.id || paper.id === sourceItemId) continue;
 
-      const metaObj =
-        paper.metadata &&
-        typeof paper.metadata === 'object' &&
-        !Array.isArray(paper.metadata)
-          ? (paper.metadata as Record<string, unknown>)
-          : {};
+      const metaObj = isRecord(paper.metadata) ? paper.metadata : {};
 
       const rawDoi =
         paper.doi ||

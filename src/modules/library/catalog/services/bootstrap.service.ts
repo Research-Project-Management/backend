@@ -15,6 +15,10 @@ import { ItemQueryService } from '@/modules/library/catalog/services/item-query.
 import { CollectionsService } from '@/modules/library/catalog/services/collections.service';
 import { TagsService } from '@/modules/library/catalog/services/tags.service';
 import { TypesService } from '@/modules/library/catalog/services/types.service';
+import {
+  asRecord,
+  getStringField,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 interface LibraryBootstrapOptions {
   projectId?: string;
@@ -35,7 +39,8 @@ interface LibraryBootstrapOptions {
   tagId?: string;
   tag?: string;
   search?: string;
-  searchMode?: 'title_creator_year' | 'fields_tags' | 'everything' | string;
+  searchMode?:
+    'title_creator_year' | 'fields_tags' | 'everything' | (string & {});
   limit?: number;
   cursor?: string;
   page?: number;
@@ -101,9 +106,9 @@ export class LibraryBootstrapService {
       : Math.max(1, Math.floor(ttl * (0.9 + Math.random() * 0.2)));
   }
 
-  private getFeedSubscriptionsCached(userId: string) {
-    const cacheKey = LIBRARY_REDIS_KEYS.feedSubscriptions(userId);
-    const loadFeeds = () => this.queryRepo.findUserFeedSubscriptions(userId);
+  private getFeedSubscriptionsCached(spaceId: string) {
+    const cacheKey = LIBRARY_REDIS_KEYS.feedSubscriptions(spaceId);
+    const loadFeeds = () => this.queryRepo.findUserFeedSubscriptions(spaceId);
     return this.singleFlight.execute(cacheKey, () =>
       this.cache
         ? this.cache.wrap(cacheKey, loadFeeds, this.applyJitter(300))
@@ -121,9 +126,10 @@ export class LibraryBootstrapService {
     },
   ) {
     const validProjectId = normalizeProjectSpaceId(
-      (options as { spaceId?: string }).spaceId ?? options.projectId,
+      getStringField(asRecord(options), 'spaceId') ?? options.projectId,
       userId,
     );
+    const effectiveSpaceId = validProjectId ?? userId;
     const shouldIncludeItems = options.includeItems !== false;
     const syncScope = validProjectId
       ? { projectId: validProjectId }
@@ -168,9 +174,9 @@ export class LibraryBootstrapService {
         this.libraryTx?.getLatestSequence
           ? this.withBranchDeadline(this.libraryTx.getLatestSequence(syncScope))
           : Promise.resolve(0n),
-        validProjectId
-          ? Promise.resolve([])
-          : this.withBranchDeadline(this.getFeedSubscriptionsCached(userId)),
+        this.withBranchDeadline(
+          this.getFeedSubscriptionsCached(effectiveSpaceId),
+        ),
         shouldIncludeItems
           ? this.itemQueryService.listItems(userId, {
               ...options,
@@ -189,7 +195,7 @@ export class LibraryBootstrapService {
       if (this.libraryTx?.getLatestSequence && latestSeq === undefined) {
         degradedBranches.push('syncVersion');
       }
-      if (!validProjectId && feedSubscriptions === undefined) {
+      if (feedSubscriptions === undefined) {
         degradedBranches.push('feedSubscriptions');
       }
 

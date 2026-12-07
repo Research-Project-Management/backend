@@ -62,7 +62,9 @@ export class CitationFacade implements ICitationFacade {
 
   async exportLibrary(
     userId: string,
-    options: ExportLibraryDto = { format: 'bibtex' },
+    options: ExportLibraryDto = Object.assign(new ExportLibraryDto(), {
+      format: 'bibtex' as const,
+    }),
   ): Promise<ExportResult> {
     return this.exportsService.exportLibrary(userId, options);
   }

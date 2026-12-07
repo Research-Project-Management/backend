@@ -28,9 +28,28 @@ import {
 } from '@/modules/library/core';
 import { ItemCacheCoordinator } from './item-cache.service';
 import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config';
-import { DocumentFulltextResponse } from '@/modules/library/catalog/dto/items.dto';
+import {
+  DocumentFulltextResponse,
+  DocumentSectionDto,
+  DocumentFigureDto,
+  DocumentTableDto,
+  DocumentFormulaDto,
+  DocumentReferenceDto,
+} from '@/modules/library/catalog/dto/items.dto';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { IFilesPort } from '@/modules/files/types/files.type';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
+
+const isDocumentSectionRecord = (v: unknown): v is DocumentSectionDto =>
+  isRecord(v);
+const isDocumentFigureRecord = (v: unknown): v is DocumentFigureDto =>
+  isRecord(v);
+const isDocumentTableRecord = (v: unknown): v is DocumentTableDto =>
+  isRecord(v);
+const isDocumentFormulaRecord = (v: unknown): v is DocumentFormulaDto =>
+  isRecord(v);
+const isDocumentReferenceRecord = (v: unknown): v is DocumentReferenceDto =>
+  isRecord(v);
 
 @Injectable()
 export class ItemRelationsService {
@@ -203,7 +222,7 @@ export class ItemRelationsService {
     if (this.libraryTx) {
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           await Promise.all(
             resolvedTargets.map(async ({ targetItem, relation }) => {
               const persisted = await this.command.putRelation(
@@ -314,7 +333,7 @@ export class ItemRelationsService {
     if (this.libraryTx) {
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           await this.command.removeRelation(sourceItemId, targetItemId, tx);
           await helpers.appendChange(eventScope, {
             entityType: 'Item',
@@ -465,13 +484,9 @@ export class ItemFulltextService {
         matchedRecord && matchedRecord.sourceProvider !== 'pdf_metadata';
 
       let result: DocumentFulltextResponse;
-      if (
-        isFulltextProvider &&
-        matchedRecord?.rawPayload &&
-        typeof matchedRecord.rawPayload === 'object'
-      ) {
+      if (isFulltextProvider && isRecord(matchedRecord?.rawPayload)) {
         const payload = await hydrateOffloadedMetadataPayload(
-          matchedRecord.rawPayload as Record<string, unknown>,
+          matchedRecord.rawPayload,
           this.filesPort,
           {
             userId: item.userId,
@@ -493,31 +508,26 @@ export class ItemFulltextService {
               : undefined) ||
             item.abstract ||
             undefined,
-          sections: (Array.isArray(payload.sections)
-            ? payload.sections
-            : []) as DocumentFulltextResponse['sections'],
-          figures: (Array.isArray(payload.figures)
-            ? payload.figures
-            : []) as DocumentFulltextResponse['figures'],
-          tables: (Array.isArray(payload.tables)
-            ? payload.tables
-            : []) as DocumentFulltextResponse['tables'],
-          formulas: (Array.isArray(payload.formulas)
-            ? payload.formulas
-            : []) as DocumentFulltextResponse['formulas'],
-          references: (Array.isArray(payload.references)
-            ? payload.references
-            : []) as DocumentFulltextResponse['references'],
+          sections: Array.isArray(payload.sections)
+            ? payload.sections.filter(isDocumentSectionRecord)
+            : [],
+          figures: Array.isArray(payload.figures)
+            ? payload.figures.filter(isDocumentFigureRecord)
+            : [],
+          tables: Array.isArray(payload.tables)
+            ? payload.tables.filter(isDocumentTableRecord)
+            : [],
+          formulas: Array.isArray(payload.formulas)
+            ? payload.formulas.filter(isDocumentFormulaRecord)
+            : [],
+          references: Array.isArray(payload.references)
+            ? payload.references.flatMap((entry) =>
+                isDocumentReferenceRecord(entry) ? [entry] : [],
+              )
+            : [],
           ...(Array.isArray(payload.pages)
             ? {
-                pages: (
-                  payload.pages as Array<{
-                    pageNumber?: number;
-                    pageIndex?: number;
-                    text?: string;
-                    textContent?: string;
-                  }>
-                ).map((p, idx) => ({
+                pages: payload.pages.filter(isRecord).map((p, idx) => ({
                   pageNumber:
                     typeof p.pageNumber === 'number'
                       ? p.pageNumber
@@ -543,12 +553,9 @@ export class ItemFulltextService {
             ? { pageCount: payload.pageCount }
             : {}),
         };
-      } else if (
-        matchedRecord?.rawPayload &&
-        typeof matchedRecord.rawPayload === 'object'
-      ) {
+      } else if (isRecord(matchedRecord?.rawPayload)) {
         // 2. Fallback to header/metadata extraction record ('pdf_metadata') if available
-        const payload = matchedRecord.rawPayload as Record<string, unknown>;
+        const payload = matchedRecord.rawPayload;
         result = {
           title:
             (typeof payload.title === 'string' ? payload.title : undefined) ||
@@ -563,9 +570,11 @@ export class ItemFulltextService {
           figures: [],
           tables: [],
           formulas: [],
-          references: (Array.isArray(payload.references)
-            ? payload.references
-            : []) as DocumentFulltextResponse['references'],
+          references: Array.isArray(payload.references)
+            ? payload.references.flatMap((entry) =>
+                isDocumentReferenceRecord(entry) ? [entry] : [],
+              )
+            : [],
         };
       } else {
         // 3. Return clean empty structure instead of 404 so Reader renders gracefully

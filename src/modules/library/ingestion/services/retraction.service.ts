@@ -16,7 +16,12 @@ import {
   normalizeProjectSpaceId,
 } from '@/modules/library/core';
 import { invalidateIngestionItemCache } from '@/modules/library/ingestion/repositories/duplicate-merge.repository';
-import { RetractionRepository } from '@/modules/library/ingestion/repositories/retraction.repository';
+import {
+  RetractionRepository,
+  isRetractionNature,
+  parseRetractionDetails,
+} from '@/modules/library/ingestion/repositories/retraction.repository';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { RetractionScannerProvider } from '@/modules/library/ingestion/providers/retraction-scanner.provider';
 import {
   RetractionDatabaseService,
@@ -29,8 +34,6 @@ import {
 import {
   RetractionCheckResult,
   RetractionStats,
-  RetractionDetails,
-  RetractionNature,
 } from '@/modules/library/ingestion/types/ingestion.types';
 import { libraryConfig } from '@/modules/library/core/config/library.config';
 import { RetractionSeederService } from '@/modules/library/ingestion/services/retraction-seeder.service';
@@ -527,18 +530,13 @@ export class RetractionService {
       throw new NotFoundException(`Item ${itemId} not found`);
     }
 
-    const meta =
-      item.metadata &&
-      typeof item.metadata === 'object' &&
-      !Array.isArray(item.metadata)
-        ? (item.metadata as Record<string, unknown>)
-        : {};
+    const meta = isRecord(item.metadata) ? item.metadata : {};
     if (meta.isRetracted && meta.retractionNature === 'manual') {
       return {
         itemId,
         isRetracted: true,
         nature: 'manual',
-        details: (meta.retractionDetails as RetractionDetails) || undefined,
+        details: parseRetractionDetails(meta.retractionDetails) ?? undefined,
         checkedAt:
           typeof meta.retractionCheckedAt === 'string'
             ? new Date(meta.retractionCheckedAt)
@@ -618,14 +616,10 @@ export class RetractionService {
       itemId,
       isRetracted: Boolean(meta.isRetracted),
       status: 'unknown',
-      nature:
-        typeof meta.retractionNature === 'string'
-          ? (meta.retractionNature as RetractionNature)
-          : undefined,
-      details:
-        meta.retractionDetails && typeof meta.retractionDetails === 'object'
-          ? (meta.retractionDetails as RetractionDetails)
-          : undefined,
+      nature: isRetractionNature(meta.retractionNature)
+        ? meta.retractionNature
+        : undefined,
+      details: parseRetractionDetails(meta.retractionDetails) ?? undefined,
       checkedAt:
         typeof meta.retractionCheckedAt === 'string' ||
         typeof meta.retractionCheckedAt === 'number'

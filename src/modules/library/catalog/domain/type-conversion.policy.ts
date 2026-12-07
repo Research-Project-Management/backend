@@ -21,6 +21,11 @@ import {
   ItemFieldDefinition,
   CreatorTypeDefinition,
 } from '@/modules/library/core/types/schema.types';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 interface TypeConversionRuleContext {
   sourceType: string;
@@ -388,8 +393,8 @@ export function getItemFieldValueWithTombstones(
   if (!item) return undefined;
   if (item[key] !== undefined && item[key] !== null && item[key] !== '')
     return item[key];
-  if (item.extraFields && typeof item.extraFields === 'object') {
-    const extra = item.extraFields as Record<string, unknown>;
+  if (isRecord(item.extraFields)) {
+    const extra = item.extraFields;
     if (extra[key] !== undefined && extra[key] !== null && extra[key] !== '')
       return extra[key];
   }
@@ -397,8 +402,8 @@ export function getItemFieldValueWithTombstones(
   if (alias) {
     if (item[alias] !== undefined && item[alias] !== null && item[alias] !== '')
       return item[alias];
-    if (item.extraFields && typeof item.extraFields === 'object') {
-      const ef = item.extraFields as Record<string, unknown>;
+    if (isRecord(item.extraFields)) {
+      const ef = item.extraFields;
       if (ef[alias] !== undefined && ef[alias] !== null && ef[alias] !== '')
         return ef[alias];
     }
@@ -413,10 +418,8 @@ export function getItemFieldValueWithTombstones(
     )
       return v;
   }
-  if (item.extraFields && typeof item.extraFields === 'object') {
-    for (const [k, v] of Object.entries(
-      item.extraFields as Record<string, unknown>,
-    )) {
+  if (isRecord(item.extraFields)) {
+    for (const [k, v] of Object.entries(item.extraFields)) {
       if (
         k.toLowerCase() === lowerKey &&
         v !== undefined &&
@@ -432,9 +435,8 @@ export function getItemFieldValueWithTombstones(
   ]);
   let unmappedVal: unknown, unmappedSuffix: string | undefined;
   for (const container of [item.extraFields, item.metadata]) {
-    if (!container || typeof container !== 'object' || Array.isArray(container))
-      continue;
-    for (const [k, v] of Object.entries(container as Record<string, unknown>)) {
+    if (!isRecord(container)) continue;
+    for (const [k, v] of Object.entries(container)) {
       if (v === undefined || v === null || v === '') continue;
       const m = k.match(/^__unmapped_[^_]+_(.+)$/i);
       if (m && m[1] && candidateSuffixes.has(m[1].toLowerCase())) {
@@ -542,10 +544,16 @@ export function previewItemTypeConversion(
   options: { retainUnmappedInExtra?: boolean } = {},
   schemaPort: ITypeConversionSchemaPort = DEFAULT_TYPE_CONVERSION_SCHEMA_PORT,
 ): TypeConversionPreview {
-  const item = ItemsMapper.toDomain(rawItem) as Record<string, unknown>;
-  const sourceType = (item.itemType || item.type || 'journalArticle') as string;
+  const item = asRecord(ItemsMapper.toDomain(rawItem));
+  const sourceType =
+    getStringField(item, 'itemType') ||
+    getStringField(item, 'type') ||
+    'journalArticle';
 
   if (sourceType === targetType) {
+    const sameTypeCreators = Array.isArray(item.creators)
+      ? item.creators.filter(isRecord)
+      : [];
     return {
       sourceType,
       targetType,
@@ -557,16 +565,15 @@ export function previewItemTypeConversion(
       newAvailableFields: [],
       schemaUnsupportedFields: [],
       schemaUnsupportedFieldLabels: [],
-      creatorChanges: (
-        (Array.isArray(item.creators) ? item.creators : []) as Array<
-          Record<string, unknown>
-        >
-      ).map((c) => ({
-        creator: c,
-        fromRole: (c.creatorType as string) || 'author',
-        toRole: (c.creatorType as string) || 'author',
-        reason: 'preserved' as const,
-      })),
+      creatorChanges: sameTypeCreators.map((c) => {
+        const role = getStringField(c, 'creatorType') || 'author';
+        return {
+          creator: c,
+          fromRole: role,
+          toRole: role,
+          reason: 'preserved' as const,
+        };
+      }),
       projectedItem: { ...item },
       unmappedRetained: {},
       hasLoss: false,
@@ -648,7 +655,7 @@ export function previewItemTypeConversion(
   }
 
   const newExtraFields: Record<string, unknown> = {
-    ...((item.extraFields as Record<string, unknown> | undefined) || {}),
+    ...(isRecord(item.extraFields) ? item.extraFields : {}),
   };
   delete newExtraFields.itemType;
   delete newExtraFields.type;
@@ -672,11 +679,7 @@ export function previewItemTypeConversion(
       recoveredExtraLineNorms.add(k.toLowerCase().replace(/[\s_-]+/g, ''));
       const lbl = targetLabelMap.get(k) || sourceLabelMap.get(k);
       if (lbl)
-        recoveredExtraLineNorms.add(
-          String(lbl)
-            .toLowerCase()
-            .replace(/[\s_-]+/g, ''),
-        );
+        recoveredExtraLineNorms.add(lbl.toLowerCase().replace(/[\s_-]+/g, ''));
       const alias = FIELD_ALIASES[k] || REVERSE_FIELD_ALIASES[k];
       if (alias) {
         lowerSet.add(alias.toLowerCase());
@@ -686,9 +689,7 @@ export function previewItemTypeConversion(
         const aliasLbl = targetLabelMap.get(alias) || sourceLabelMap.get(alias);
         if (aliasLbl)
           recoveredExtraLineNorms.add(
-            String(aliasLbl)
-              .toLowerCase()
-              .replace(/[\s_-]+/g, ''),
+            aliasLbl.toLowerCase().replace(/[\s_-]+/g, ''),
           );
       }
     }
@@ -708,9 +709,7 @@ export function previewItemTypeConversion(
             .find(Boolean);
         if (lbl)
           recoveredExtraLineNorms.add(
-            String(lbl)
-              .toLowerCase()
-              .replace(/[\s_-]+/g, ''),
+            lbl.toLowerCase().replace(/[\s_-]+/g, ''),
           );
       }
     }
@@ -771,7 +770,7 @@ export function previewItemTypeConversion(
           }
           droppedFields.push({
             field: sField,
-            label: String(sourceLabelMap.get(sField) || sField),
+            label: sourceLabelMap.get(sField) || sField,
             value: val,
           });
           unmappedRetained[sField] = val;
@@ -782,13 +781,9 @@ export function previewItemTypeConversion(
     }
   }
 
-  if (
-    projectedItem.metadata &&
-    typeof projectedItem.metadata === 'object' &&
-    !Array.isArray(projectedItem.metadata)
-  ) {
+  if (isRecord(projectedItem.metadata)) {
     const cleanedMeta: Record<string, unknown> = {
-      ...(projectedItem.metadata as Record<string, unknown>),
+      ...projectedItem.metadata,
     };
     for (const dropped of droppedFields) {
       delete cleanedMeta[dropped.field];
@@ -879,17 +874,17 @@ export function previewItemTypeConversion(
   ]);
   const creatorChanges: CreatorRoleChange[] = [];
 
-  const rawSourceCreators = (
+  const rawCreatorSourceList: unknown[] =
     Array.isArray(item.creators) && item.creators.length > 0
       ? item.creators
       : Array.isArray(item.contributors)
         ? item.contributors
-        : []
-  ) as Array<Record<string, unknown>>;
+        : [];
+  const rawSourceCreators = rawCreatorSourceList.filter(isRecord);
 
   const projectedCreators = rawSourceCreators.map((c, index) => {
     const fromRole =
-      (c.creatorType as string) || (c.role as string) || 'author';
+      getStringField(c, 'creatorType') || getStringField(c, 'role') || 'author';
     let toRole: string = fromRole;
     let reason: 'preserved' | 'primary-fallback' | 'secondary-fallback' =
       'preserved';
@@ -957,8 +952,8 @@ export function previewItemTypeConversion(
     droppedFields,
     newAvailableFields,
     schemaUnsupportedFields: schemaUnsupportedFieldDefs.map((sf) => sf.key),
-    schemaUnsupportedFieldLabels: schemaUnsupportedFieldDefs.map((sf) =>
-      String(sf.label || sf.key),
+    schemaUnsupportedFieldLabels: schemaUnsupportedFieldDefs.map(
+      (sf) => sf.label || sf.key,
     ),
     creatorChanges,
     projectedItem,
@@ -990,7 +985,7 @@ export function buildTypeConversionUpdatePayload(
 
   const projected = preview.projectedItem;
   const dynamicExtraFields: Record<string, unknown> = {
-    ...((projected.extraFields as Record<string, unknown> | undefined) || {}),
+    ...(isRecord(projected.extraFields) ? projected.extraFields : {}),
   };
   delete dynamicExtraFields.itemType;
   delete dynamicExtraFields.type;
@@ -1054,19 +1049,11 @@ export function buildTypeConversionUpdatePayload(
     }
   }
 
-  const existingRec = existing as unknown as Record<string, unknown>;
-  const existingMetaRec =
-    existing.metadata &&
-    typeof existing.metadata === 'object' &&
-    !Array.isArray(existing.metadata)
-      ? (existing.metadata as Record<string, unknown>)
-      : {};
-  const existingExtraRec =
-    existing.extraFields &&
-    typeof existing.extraFields === 'object' &&
-    !Array.isArray(existing.extraFields)
-      ? existing.extraFields
-      : {};
+  const existingRec = asRecord(existing);
+  const existingMetaRec = isRecord(existing.metadata) ? existing.metadata : {};
+  const existingExtraRec = isRecord(existing.extraFields)
+    ? existing.extraFields
+    : {};
 
   if (options?.retainUnmappedInExtra === false) {
     for (const container of [

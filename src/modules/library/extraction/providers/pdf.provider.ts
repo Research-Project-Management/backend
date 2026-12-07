@@ -2,7 +2,14 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { getDocumentProxy, getMeta } from 'unpdf';
 import { DocumentSection } from '@/modules/library/core/types/bibliographic.types';
 import {
+  callOptionalMethod,
   cleanAbstractText,
+  getBooleanField,
+  getNumberField,
+  getProp,
+  getRecordField,
+  getStringField,
+  isRecord,
   libraryConfig,
   ExtractedPdfMetadata,
   ExtractedPdfDocument,
@@ -63,7 +70,6 @@ export class PdfProvider {
     try {
       // 2. Local-first In-Process Fast-Path: TrustedExtractionFacade (< 15ms)
       let trustedResult: PdfMetadataExtractionResult | undefined;
-      const localStart = performance.now();
 
       if (this.trustedExtractor && !options?.skipTrustedExtraction) {
         try {
@@ -78,8 +84,6 @@ export class PdfProvider {
           );
         }
       }
-
-      const _localDurationMs = performance.now() - localStart;
 
       let combinedText = '';
       const unpdfExtractedMetadata: ExtractedPdfMetadata = {};
@@ -175,11 +179,16 @@ export class PdfProvider {
         }> => {
           const page = await document.getPage(pageNumber);
           try {
-            const content = (await page.getTextContent()) as {
-              items: Array<{ str?: string; hasEOL?: boolean }>;
-            };
-            const pageText = content.items
-              .map((it) => (it.str || '') + (it.hasEOL ? '\n' : ' '))
+            const content = await page.getTextContent();
+            const rawContentItems = Array.isArray(content?.items)
+              ? content.items
+              : [];
+            const pageText = rawContentItems
+              .map(
+                (it) =>
+                  (getStringField(it, 'str') || '') +
+                  (getBooleanField(it, 'hasEOL') ? '\n' : ' '),
+              )
               .join('');
 
             return {
@@ -308,13 +317,28 @@ export class PdfProvider {
       }
 
       const tMeta = trustedResult?.metadata;
-      const pick = <K extends keyof ExtractedPdfMetadata>(
-        field: K,
-      ): ExtractedPdfMetadata[K] =>
-        (tMeta?.[field] ||
-          textExtractedMetadata[field] ||
-          unpdfExtractedMetadata[field] ||
-          headerExtractedMetadata[field]) as ExtractedPdfMetadata[K];
+      const pickStr = (
+        field:
+          | 'doi'
+          | 'isbn'
+          | 'issn'
+          | 'pmid'
+          | 'publisher'
+          | 'place'
+          | 'journal'
+          | 'bookTitle'
+          | 'conferenceName'
+          | 'volume'
+          | 'issue'
+          | 'pages'
+          | 'arxivId'
+          | 'primaryCategory'
+          | 'publicationDate',
+      ): string | undefined =>
+        getStringField(tMeta, field) ||
+        textExtractedMetadata[field] ||
+        unpdfExtractedMetadata[field] ||
+        headerExtractedMetadata[field];
 
       const validTitle = (cand?: string, minLen = 0): string | undefined =>
         cand &&
@@ -325,21 +349,21 @@ export class PdfProvider {
           : undefined;
 
       const metadata: ExtractedPdfMetadata = {
-        doi: pick('doi'),
-        isbn: pick('isbn'),
-        issn: pick('issn'),
-        pmid: pick('pmid'),
-        publisher: pick('publisher'),
-        place: pick('place'),
-        journal: pick('journal'),
-        bookTitle: pick('bookTitle'),
-        conferenceName: pick('conferenceName'),
-        volume: pick('volume'),
-        issue: pick('issue'),
-        pages: pick('pages'),
+        doi: pickStr('doi'),
+        isbn: pickStr('isbn'),
+        issn: pickStr('issn'),
+        pmid: pickStr('pmid'),
+        publisher: pickStr('publisher'),
+        place: pickStr('place'),
+        journal: pickStr('journal'),
+        bookTitle: pickStr('bookTitle'),
+        conferenceName: pickStr('conferenceName'),
+        volume: pickStr('volume'),
+        issue: pickStr('issue'),
+        pages: pickStr('pages'),
         numberOfPages: unpdfExtractedMetadata.numberOfPages,
-        arxivId: pick('arxivId'),
-        primaryCategory: pick('primaryCategory'),
+        arxivId: pickStr('arxivId'),
+        primaryCategory: pickStr('primaryCategory'),
         title:
           validTitle(tMeta?.title) ||
           validTitle(unpdfExtractedMetadata.title, 8) ||
@@ -356,24 +380,21 @@ export class PdfProvider {
                 ? unpdfExtractedMetadata.authors
                 : headerExtractedMetadata.authors,
         creators: tMeta?.creators
-          ? (
-              tMeta.creators as Array<{
-                orderIndex?: number;
-                creatorType?: string;
-                fullName?: string;
-                firstName?: string;
-                lastName?: string;
-              }>
-            ).map((c, idx: number) => ({
-              orderIndex: c.orderIndex ?? idx,
-              creatorType: c.creatorType || 'author',
-              fullName:
-                c.fullName ||
-                `${c.firstName || ''} ${c.lastName || ''}`.trim() ||
-                'Unknown Author',
-              firstName: c.firstName || undefined,
-              lastName: c.lastName || undefined,
-            }))
+          ? tMeta.creators.map((c, idx: number) => {
+              const firstName = getStringField(c, 'firstName');
+              const lastName = getStringField(c, 'lastName');
+              const fullName = getStringField(c, 'fullName');
+              return {
+                orderIndex: getNumberField(c, 'orderIndex') ?? idx,
+                creatorType: getStringField(c, 'creatorType') || 'author',
+                fullName:
+                  fullName ||
+                  `${firstName || ''} ${lastName || ''}`.trim() ||
+                  'Unknown Author',
+                firstName: firstName || undefined,
+                lastName: lastName || undefined,
+              };
+            })
           : tMeta?.authors && tMeta.authors.length > 0
             ? tMeta.authors.map((a: string, idx: number) => ({
                 orderIndex: idx,
@@ -381,8 +402,12 @@ export class PdfProvider {
                 fullName: a,
               }))
             : undefined,
-        year: pick('year'),
-        publicationDate: pick('publicationDate'),
+        year:
+          (typeof tMeta?.year === 'number' ? tMeta.year : undefined) ||
+          textExtractedMetadata.year ||
+          unpdfExtractedMetadata.year ||
+          headerExtractedMetadata.year,
+        publicationDate: pickStr('publicationDate'),
         abstract:
           tMeta?.abstract ||
           cleanAbstractText(headerExtractedMetadata.abstract) ||
@@ -401,63 +426,66 @@ export class PdfProvider {
         engineUsed: trustedResult?.provenance?.engineUsed,
       };
 
-      const trustedProvObj = trustedResult?.provenance as
-        | {
-            fieldProvenance?: Record<
-              string,
-              { source: string; confidence: number; extractedAt?: string }
-            >;
-            rawMatches?: {
-              fieldProvenance?: Record<
-                string,
-                { source: string; confidence: number; extractedAt?: string }
-              >;
-            };
-          }
-        | undefined;
       const mergedFieldProvenance: Record<
         string,
         { source: string; confidence: number; extractedAt?: string }
-      > = {
-        ...(trustedProvObj?.fieldProvenance ??
-          trustedProvObj?.rawMatches?.fieldProvenance ??
-          {}),
-      };
+      > = {};
+      if (trustedResult?.provenance?.fieldProvenance) {
+        Object.assign(
+          mergedFieldProvenance,
+          trustedResult.provenance.fieldProvenance,
+        );
+      } else {
+        const rawFieldProv = getRecordField(
+          trustedResult?.provenance?.rawMatches,
+          'fieldProvenance',
+        );
+        if (rawFieldProv) {
+          for (const [fKey, fVal] of Object.entries(rawFieldProv)) {
+            if (isRecord(fVal)) {
+              const src = getStringField(fVal, 'source');
+              const conf = getNumberField(fVal, 'confidence');
+              const extAt = getStringField(fVal, 'extractedAt');
+              if (src && conf !== undefined) {
+                mergedFieldProvenance[fKey] = {
+                  source: src,
+                  confidence: conf,
+                  ...(extAt ? { extractedAt: extAt } : {}),
+                };
+              }
+            }
+          }
+        }
+      }
       const nowIso = new Date().toISOString();
-      for (const key of Object.keys(metadata) as Array<
-        keyof ExtractedPdfMetadata
-      >) {
+      for (const [key, val] of Object.entries(metadata)) {
         if (
           key === 'rawText' ||
           key === 'isSelfSufficient' ||
           key === 'qualityScore' ||
           key === 'engineUsed' ||
           key === 'numberOfPages' ||
-          metadata[key] === undefined
+          val === undefined
         ) {
           continue;
         }
         if (mergedFieldProvenance[key]) continue;
-        if (trustedResult?.metadata?.[key] !== undefined) {
+        if (getProp(trustedResult?.metadata, key) !== undefined) {
           mergedFieldProvenance[key] = {
-            source: trustedResult.provenance?.engineUsed || 'REGEX',
+            source: trustedResult?.provenance?.engineUsed || 'REGEX',
             confidence: 0.85,
             extractedAt: nowIso,
           };
         } else if (
-          (unpdfExtractedMetadata as Record<string, unknown>)[key] !==
-            undefined ||
-          (headerExtractedMetadata as Record<string, unknown>)[key] !==
-            undefined
+          getProp(unpdfExtractedMetadata, key) !== undefined ||
+          getProp(headerExtractedMetadata, key) !== undefined
         ) {
           mergedFieldProvenance[key] = {
             source: 'XMP',
             confidence: 0.9,
             extractedAt: nowIso,
           };
-        } else if (
-          (textExtractedMetadata as Record<string, unknown>)[key] !== undefined
-        ) {
+        } else if (getProp(textExtractedMetadata, key) !== undefined) {
           mergedFieldProvenance[key] = {
             source: 'REGEX',
             confidence: 0.85,
@@ -472,14 +500,7 @@ export class PdfProvider {
           extractedAt: nowIso,
         };
       }
-      (
-        metadata as ExtractedPdfMetadata & {
-          fieldProvenance?: Record<
-            string,
-            { source: string; confidence: number; extractedAt?: string }
-          >;
-        }
-      ).fieldProvenance = mergedFieldProvenance;
+      metadata.fieldProvenance = mergedFieldProvenance;
 
       const extractedReferences =
         !options?.headerOnly && combinedText
@@ -506,12 +527,12 @@ export class PdfProvider {
         proxy?: Awaited<ReturnType<typeof getDocumentProxy>>,
       ) => {
         if (!proxy) return;
-        const disposable = proxy as {
-          cleanup?: () => Promise<void> | void;
-          destroy?: () => Promise<void> | void;
-        };
-        await Promise.resolve(disposable.cleanup?.()).catch(() => {});
-        await Promise.resolve(disposable.destroy?.()).catch(() => {});
+        await Promise.resolve(callOptionalMethod(proxy, 'cleanup')).catch(
+          () => undefined,
+        );
+        await Promise.resolve(callOptionalMethod(proxy, 'destroy')).catch(
+          () => undefined,
+        );
       };
       await Promise.all([
         disposeProxy(fallbackDocumentProxy),

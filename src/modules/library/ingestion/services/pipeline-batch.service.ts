@@ -10,7 +10,12 @@ import { IngestionSubmissionEnvelope } from '@/modules/library/ingestion/types/i
 import { MetadataCandidate } from '@/modules/library/ingestion/types/metadata.types';
 import { IngestionRunAggregate } from '@/modules/library/ingestion/domain/ingestion-run.domain';
 import { IngestionSagaSession } from './ingestion-saga.service';
-import { IngestionStatus, Prisma } from '@prisma/client';
+import { IngestionStatus } from '@prisma/client';
+import { toInputJsonValue } from '@/modules/library/ingestion/repositories/retraction.repository';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { mapPayloadToSource } from '@/modules/library/ingestion/domain/enrichment-patch.mapper';
 import {
   CATALOG_FACADE,
@@ -31,13 +36,12 @@ function extractSurname(raw: unknown): string {
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '');
   }
-  if (typeof raw === 'object') {
-    const rec = raw as Record<string, unknown>;
+  if (isRecord(raw)) {
     const candidate =
-      (typeof rec.lastName === 'string' && rec.lastName.trim()) ||
-      (typeof rec.family === 'string' && rec.family.trim()) ||
-      (typeof rec.fullName === 'string' && rec.fullName.trim()) ||
-      (typeof rec.name === 'string' && rec.name.trim()) ||
+      (typeof raw.lastName === 'string' && raw.lastName.trim()) ||
+      (typeof raw.family === 'string' && raw.family.trim()) ||
+      (typeof raw.fullName === 'string' && raw.fullName.trim()) ||
+      (typeof raw.name === 'string' && raw.name.trim()) ||
       '';
     return extractSurname(candidate);
   }
@@ -123,49 +127,39 @@ export class PipelineBatchExecutor {
     >();
     try {
       const existingRun = await this.repo.findRunById(spaceId, runId);
-      const existingLog = existingRun?.executionLog as
-        | {
-            committedKeys?: Record<
-              string,
-              { itemId?: string; status?: 'SUCCEEDED' | 'DUPLICATE' }
-            >;
-            items?: Array<{
-              title?: string;
-              status?: 'SUCCEEDED' | 'DUPLICATE' | 'FAILED';
-              itemId?: string;
-              candidateKey?: string;
-            }>;
-          }
-        | null
-        | undefined;
-      if (
-        existingLog?.committedKeys &&
-        typeof existingLog.committedKeys === 'object'
-      ) {
+      const existingLog = isRecord(existingRun?.executionLog)
+        ? existingRun.executionLog
+        : undefined;
+      if (existingLog && isRecord(existingLog.committedKeys)) {
         for (const [key, entry] of Object.entries(existingLog.committedKeys)) {
+          if (!key || !isRecord(entry)) continue;
+          const entryItemId = getStringField(entry, 'itemId');
+          const entryStatus = getStringField(entry, 'status');
           if (
-            key &&
-            entry?.itemId &&
-            (entry.status === 'SUCCEEDED' || entry.status === 'DUPLICATE')
+            entryItemId &&
+            (entryStatus === 'SUCCEEDED' || entryStatus === 'DUPLICATE')
           ) {
             committedRecordKeys.set(key, {
-              itemId: entry.itemId,
-              status: entry.status,
+              itemId: entryItemId,
+              status: entryStatus,
             });
           }
         }
       }
-      if (Array.isArray(existingLog?.items)) {
+      if (existingLog && Array.isArray(existingLog.items)) {
         for (const prev of existingLog.items) {
+          if (!isRecord(prev)) continue;
+          const prevItemId = getStringField(prev, 'itemId');
+          const prevStatus = getStringField(prev, 'status');
           if (
-            prev?.itemId &&
-            (prev.status === 'SUCCEEDED' || prev.status === 'DUPLICATE')
+            prevItemId &&
+            (prevStatus === 'SUCCEEDED' || prevStatus === 'DUPLICATE')
           ) {
-            const key = prev.candidateKey || '';
+            const key = getStringField(prev, 'candidateKey') || '';
             if (key) {
               committedRecordKeys.set(key, {
-                itemId: prev.itemId,
-                status: prev.status,
+                itemId: prevItemId,
+                status: prevStatus,
               });
             }
           }
@@ -586,7 +580,7 @@ export class PipelineBatchExecutor {
                   'All records in batch failed',
               }
             : {}),
-          executionLog: {
+          executionLog: toInputJsonValue({
             total,
             processed,
             succeeded,
@@ -596,7 +590,7 @@ export class PipelineBatchExecutor {
             status: isAllFailed ? 'FAILED_FINAL' : 'COMPLETED',
             committedKeys: Object.fromEntries(committedRecordKeys),
             items: progressItems.slice(-50),
-          } as unknown as Prisma.InputJsonValue,
+          }),
         });
 
         aggregate.recordProgress(succeeded, failed);

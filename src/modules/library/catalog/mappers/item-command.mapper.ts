@@ -37,7 +37,6 @@ import {
   prepareContributorsToCreate,
   applyManualEditProvenanceLocks,
   ResolvedTag,
-  ImportSourceItem,
   IGNORED_SYSTEM_KEYS,
 } from './creator-tag.mapper';
 import {
@@ -45,12 +44,46 @@ import {
   buildDeduplicatedIdentifiers,
   buildCollectionItemsUpdatePatch,
   syncMetadataIdentifierAliases,
-  IDENTIFIER_URI_BUILDERS,
-  calculateIdentifierChanges,
-  buildMyPublicationMetadata,
   applyMetadataProvenanceAndTelemetry,
   cleanExtraFromClearedIds,
 } from '../specifications/identifier-change.domain';
+import {
+  asRecord,
+  getNumberField,
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from './prisma-json.mapper';
+
+export function extractExplicitIdentifiers(
+  rec: Record<string, unknown>,
+):
+  | Array<{ type: string; value: string; canonicalUri?: string | null }>
+  | undefined {
+  if (!Array.isArray(rec.identifiers)) return undefined;
+  const out: Array<{
+    type: string;
+    value: string;
+    canonicalUri?: string | null;
+  }> = [];
+  for (const item of rec.identifiers) {
+    if (!isRecord(item)) continue;
+    const type = getStringField(item, 'type');
+    const value = getStringField(item, 'value');
+    if (type !== undefined && value !== undefined) {
+      out.push({
+        type,
+        value,
+        canonicalUri:
+          item.canonicalUri === null
+            ? null
+            : getStringField(item, 'canonicalUri'),
+      });
+    }
+  }
+  return out;
+}
 
 interface CanonicalCommandFields {
   itemType: string;
@@ -247,10 +280,19 @@ export function resolveCanonicalCommandFields(
           'dateEnacted',
           'issueDate',
         ];
+  const toStrOrNumOrNull = (
+    val: unknown,
+  ): string | number | null | undefined =>
+    val === undefined || val === null
+      ? val
+      : typeof val === 'string' || typeof val === 'number'
+        ? val
+        : toSafeString(val);
+
   const rawPubDate = toNullableStr(firstDefined(dateCandidates));
   const parsedYearMatch =
     rawPubDate !== undefined && rawPubDate !== null
-      ? String(rawPubDate).match(/(?:^|[^\d])(1\d{3}|20\d{2})(?:[^\d]|$)/)
+      ? rawPubDate.match(/(?:^|[^\d])(1\d{3}|20\d{2})(?:[^\d]|$)/)
       : null;
   const extractedYear = parsedYearMatch
     ? parseInt(parsedYearMatch[1], 10)
@@ -263,32 +305,31 @@ export function resolveCanonicalCommandFields(
         : [baseMap.place, 'eventPlace', 'country', 'place'],
     ),
   );
-  const rawVolume = firstDefined([
-    baseMap.volume,
-    'reporterVolume',
-    'codeNumber',
-    'volume',
-  ]) as string | number | null | undefined;
-  const rawIssue = firstDefined([
-    baseMap.issue,
-    baseMap.number,
-    'docketNumber',
-    'publicLawNumber',
-    'patentNumber',
-    'reportNumber',
-    'issue',
-    'number',
-  ]) as string | number | null | undefined;
-  const rawPages = firstDefined([baseMap.pages, 'firstPage', 'pages']) as
-    string | number | null | undefined;
+  const rawVolume = toStrOrNumOrNull(
+    firstDefined([baseMap.volume, 'reporterVolume', 'codeNumber', 'volume']),
+  );
+  const rawIssue = toStrOrNumOrNull(
+    firstDefined([
+      baseMap.issue,
+      baseMap.number,
+      'docketNumber',
+      'publicLawNumber',
+      'patentNumber',
+      'reportNumber',
+      'issue',
+      'number',
+    ]),
+  );
+  const rawPages = toStrOrNumOrNull(
+    firstDefined([baseMap.pages, 'firstPage', 'pages']),
+  );
   const rawAbstract = toNullableStr(firstDefined(['abstract', 'abstractNote']));
   const rawJournalAbbr = toNullableStr(
     firstDefined(['journalAbbr', 'journalAbbreviation']),
   );
   const rawRights = toNullableStr(firstDefined(['rights', 'license']));
   const rawLicense = toNullableStr(firstDefined(['license', 'rights']));
-  const rawEdition = firstDefined(['edition']) as
-    string | number | null | undefined;
+  const rawEdition = toStrOrNumOrNull(firstDefined(['edition']));
   const rawAccessDate = toNullableStr(firstDefined(['accessDate']));
   const rawUrl = toNullableStr(firstDefined(['url', 'URL']));
 
@@ -322,9 +363,8 @@ export function resolveCanonicalCommandFields(
   const rawGenericTypeVal = getVal('type');
   const hasExplicitGenericType =
     rawGenericTypeVal !== undefined &&
-    String(rawGenericTypeVal ?? '')
-      .trim()
-      .toLowerCase() !== targetItemType.toLowerCase();
+    toSafeString(rawGenericTypeVal).trim().toLowerCase() !==
+      targetItemType.toLowerCase();
   const rawTypeInput = hasExplicitGenericType
     ? rawGenericTypeVal
     : rawMappedTypeInput;
@@ -565,9 +605,7 @@ export function buildMetadataPartial(params: {
     setIfDefined('abstractNote', canonical.rawAbstract ?? '');
   } else if (canonical.rawAbstract !== undefined) {
     const trimmedAbstract =
-      canonical.rawAbstract === null
-        ? ''
-        : String(canonical.rawAbstract).trim();
+      canonical.rawAbstract === null ? '' : canonical.rawAbstract.trim();
     result.abstractNote =
       trimmedAbstract === ''
         ? null
@@ -622,11 +660,15 @@ export function buildMetadataPartial(params: {
   };
   const hasEffectiveExtraPatch =
     Object.keys(extraPatchWithTombstones).length > 0;
-  const demotedExtraLines = Array.isArray(dataRecord.demotedExtraLines)
-    ? (dataRecord.demotedExtraLines as string[])
-    : Array.isArray(dataRecord.__demotedExtraLines)
-      ? (dataRecord.__demotedExtraLines as string[])
+  const demotedLinesKey = '__demotedExtraLines';
+  const rawDemotedExtraLines = Array.isArray(dataRecord.demotedExtraLines)
+    ? dataRecord.demotedExtraLines
+    : Array.isArray(dataRecord[demotedLinesKey])
+      ? dataRecord[demotedLinesKey]
       : undefined;
+  const demotedExtraLines = rawDemotedExtraLines?.filter(
+    (line): line is string => typeof line === 'string',
+  );
 
   if (isCreate) {
     result.extra =
@@ -723,7 +765,7 @@ export function buildMetadataPartial(params: {
         if (
           dataRecord[camelKey] === undefined &&
           dataExtra[camelKey] === undefined &&
-          String(result[camelKey] ?? '') === oldVal
+          toSafeString(result[camelKey]) === oldVal
         ) {
           delete result[camelKey];
         }
@@ -769,7 +811,7 @@ export function buildMetadataPartial(params: {
       ? isCreate
         ? ''
         : null
-      : String(rawTsVal).trim();
+      : toSafeString(rawTsVal).trim();
     result[tsKey] = nextVal;
     for (const bKey of coupledKeys) {
       if (getRawField(bKey) === undefined) result[bKey] = nextVal;
@@ -786,7 +828,7 @@ export function buildMetadataPartial(params: {
         ? isCreate
           ? ''
           : null
-        : String(rawBaseVal).trim();
+        : toSafeString(rawBaseVal).trim();
     }
   }
 
@@ -797,31 +839,38 @@ export function buildMetadataPartial(params: {
         ? null
         : [];
   } else if (Array.isArray(data.creators) || Array.isArray(data.contributors)) {
-    const rawList = (
-      Array.isArray(data.creators) ? data.creators : data.contributors
-    ) as Array<Record<string, unknown>>;
-    const editorNames = rawList
+    const rawCreatorList: unknown[] = Array.isArray(data.creators)
+      ? data.creators
+      : Array.isArray(data.contributors)
+        ? data.contributors
+        : [];
+    const editorNames = rawCreatorList
+      .filter(isRecord)
       .filter(
         (c) =>
-          c &&
-          String(c.creatorType || c.role || '')
+          toSafeString(c.creatorType || c.role)
             .trim()
             .toLowerCase() === 'editor',
       )
-      .map((c) =>
-        String(
-          c.fullName ||
-            c.name ||
-            [c.firstName, c.lastName].filter(Boolean).join(' ') ||
-            '',
-        ).trim(),
-      )
+      .map((c) => {
+        const firstLast = [
+          toSafeString(c.firstName).trim(),
+          toSafeString(c.lastName).trim(),
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return (
+          toSafeString(c.fullName).trim() ||
+          toSafeString(c.name).trim() ||
+          firstLast
+        );
+      })
       .filter(Boolean);
     result.editors = editorNames.length > 0 ? editorNames : null;
   }
 
   if (data.isRetracted !== undefined) {
-    result.isRetracted = Boolean(data.isRetracted);
+    result.isRetracted = data.isRetracted;
     result.retractionNature = data.retractionNature ?? null;
     result.retractionDetails = data.retractionDetails ?? null;
     result.retractionCheckedAt =
@@ -853,9 +902,11 @@ export function buildMetadataPartial(params: {
   delete result.zoteroTags;
   delete result.itemTags;
   if (params.rawTags !== undefined) {
+    const sysUpdateKey = '__isSystemUpdate';
+    const updateSourceKey = '__updateSource';
     const isSystemUpdate =
-      Boolean(dataRecord.__isSystemUpdate) ||
-      typeof dataRecord.__updateSource === 'string';
+      Boolean(dataRecord[sysUpdateKey]) ||
+      typeof dataRecord[updateSourceKey] === 'string';
     const cleanMetaTags = normalizeTags(params.rawTags, {
       allowManualAcademicTerms: !isSystemUpdate,
     });
@@ -874,13 +925,15 @@ interface PreResolvedCreateRelations {
 export function extractUniqueCreateCollectionIds(
   data: CreateItemData,
 ): string[] {
+  const dataRec = asRecord(data);
+  const rawCollections = Array.isArray(dataRec.collections)
+    ? dataRec.collections.filter((id): id is string => typeof id === 'string')
+    : [];
   return Array.from(
     new Set(
       [
         ...(Array.isArray(data.collectionIds) ? data.collectionIds : []),
-        ...(Array.isArray((data as { collections?: unknown }).collections)
-          ? (data as unknown as { collections: string[] }).collections
-          : []),
+        ...rawCollections,
         ...(data.collectionId ? [data.collectionId] : []),
       ].filter(
         (id): id is string => typeof id === 'string' && id.trim().length > 0,
@@ -993,7 +1046,7 @@ export function buildCommandCreateInput(
   const resolvedPubTitle = (canonical.rawPubTitle ?? '').trim();
   const resolvedCreateYear: number | null =
     data.year !== undefined && data.year !== null
-      ? Number(data.year)
+      ? data.year
       : canonical.extractedYear;
 
   const metadataPayload = buildMetadataPartial({
@@ -1027,15 +1080,7 @@ export function buildCommandCreateInput(
 
   const identifiersToCreate = buildDeduplicatedIdentifiers(
     ids,
-    (
-      data as {
-        identifiers?: ReadonlyArray<{
-          type: string;
-          value: string;
-          canonicalUri?: string | null;
-        }>;
-      }
-    ).identifiers,
+    extractExplicitIdentifiers(dataRecord),
   );
 
   const rawCitationKey = (canonical.rawCitationKey ?? '').trim() || null;
@@ -1045,12 +1090,10 @@ export function buildCommandCreateInput(
       : rawCitationKey;
 
   const resolvedCreatedById =
-    data.uploadedById && isUuid(data.uploadedById)
-      ? data.uploadedById
-      : userId;
+    data.uploadedById && isUuid(data.uploadedById) ? data.uploadedById : userId;
   const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
 
-  const createData = {
+  const createData: Prisma.LibraryItemUncheckedCreateInput = {
     spaceId,
     createdById: resolvedCreatedById,
     title: resolvedCreateTitle,
@@ -1066,7 +1109,7 @@ export function buildCommandCreateInput(
     abstract: canonical.rawAbstract || null,
     url: (canonical.rawUrl ?? '').trim() || null,
     citationKey: effectiveCitationKey,
-    metadata: metadataPayload as Prisma.InputJsonValue,
+    metadata: toInputJsonValue(metadataPayload),
     hasFile,
     attachmentCount: attachmentsToCreate.length,
     noteCount: notes.length,
@@ -1107,7 +1150,7 @@ export function buildCommandCreateInput(
     ...(identifiersToCreate.length > 0
       ? { identifiers: { create: identifiersToCreate } }
       : {}),
-  } as unknown as Prisma.LibraryItemUncheckedCreateInput;
+  };
 
   return { createData, resolvedFileId, identifiersToCreate, rawCitationKey };
 }
@@ -1133,14 +1176,21 @@ export function buildCommandUpdateInput(
     data = { ...data, authors: [dataRecord.author.trim()] };
   }
 
+  const existingRec = asRecord(existing);
+  const getExistingNullableStr = (key: string): string | null | undefined =>
+    existingRec[key] === null ? null : getStringField(existingRec, key);
+
   const ids = normalizeItemIdentifiers(data, { preserveOnInvalid: true });
-  const targetItemType = (data.itemType ??
+  const targetItemType =
+    data.itemType ??
     data.type ??
-    existing.itemType ??
-    existing.type ??
-    'journalArticle') as string;
+    getStringField(existingRec, 'itemType') ??
+    getStringField(existingRec, 'type') ??
+    'journalArticle';
   const rawItemTags = Array.isArray(dataRecord.itemTags)
-    ? (dataRecord.itemTags as TagInput[])
+    ? dataRecord.itemTags.filter(
+        (t): t is TagInput => typeof t === 'string' || isRecord(t),
+      )
     : undefined;
   const baseRawTags = data.tags || data.keywords || data.labels;
   const rawTags =
@@ -1152,28 +1202,23 @@ export function buildCommandUpdateInput(
       : (baseRawTags ?? rawItemTags);
 
   let existingMeta: Record<string, unknown> = {};
-  if (
-    existing.metadata &&
-    typeof existing.metadata === 'object' &&
-    !Array.isArray(existing.metadata)
-  ) {
-    existingMeta = existing.metadata as Record<string, unknown>;
+  if (isRecord(existingRec.metadata)) {
+    existingMeta = existingRec.metadata;
   } else if (
-    typeof existing.metadata === 'string' &&
-    existing.metadata.trim().startsWith('{')
+    typeof existingRec.metadata === 'string' &&
+    existingRec.metadata.trim().startsWith('{')
   ) {
     try {
-      const parsed: unknown = JSON.parse(existing.metadata);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-        existingMeta = parsed as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(existingRec.metadata);
+      if (isRecord(parsed)) existingMeta = parsed;
     } catch {
       existingMeta = {};
     }
   }
 
   const existingRawExtra =
-    typeof existing.extra === 'string' && existing.extra.trim()
-      ? existing.extra.trim()
+    typeof existingRec.extra === 'string' && existingRec.extra.trim()
+      ? existingRec.extra.trim()
       : typeof existingMeta.extra === 'string'
         ? existingMeta.extra.trim()
         : '';
@@ -1184,17 +1229,14 @@ export function buildCommandUpdateInput(
       ? canonical.rawAbstract === null || canonical.rawAbstract.trim() === ''
         ? null
         : (cleanAbstractText(canonical.rawAbstract) ?? canonical.rawAbstract)
-      : existing.abstract;
+      : getExistingNullableStr('abstract');
 
-  const existingNoteList = existing.notesList || existing.notes;
-  const existingProjectId =
-    typeof (existing as Record<string, unknown>).projectId === 'string'
-      ? ((existing as Record<string, unknown>).projectId as string)
-      : null;
+  const existingNoteList = existingRec.notesList || existingRec.notes;
+  const existingProjectId = getStringField(existingRec, 'projectId') ?? null;
   const newNotesToCreate = prepareNotesToCreate(
     data.notes,
     userId,
-    data.userId || (existing.uploadedById as string | undefined) || userId,
+    data.userId || getStringField(existingRec, 'uploadedById') || userId,
     existingNoteList,
     existingProjectId,
   );
@@ -1221,31 +1263,29 @@ export function buildCommandUpdateInput(
     existingProjectId,
   });
 
-  const existingContributorsList = (
-    Array.isArray(existing.contributors)
-      ? existing.contributors
-      : Array.isArray(existing.creators)
-        ? existing.creators
-        : undefined
-  ) as Array<Record<string, unknown>> | undefined;
+  const existingContributorsRaw: unknown[] | undefined = Array.isArray(
+    existingRec.contributors,
+  )
+    ? existingRec.contributors
+    : Array.isArray(existingRec.creators)
+      ? existingRec.creators
+      : undefined;
+  const existingContributorsList = existingContributorsRaw?.filter(isRecord);
 
   applyManualEditProvenanceLocks({
     existingMeta,
     dataRecord,
     dataExtra: {
       ...(canonical.effectiveExtraFields || {}),
-      ...(data.extraFields &&
-      typeof data.extraFields === 'object' &&
-      !Array.isArray(data.extraFields)
-        ? data.extraFields
-        : {}),
+      ...(isRecord(data.extraFields) ? data.extraFields : {}),
     },
     updatedMetadata,
   });
 
-  const existingItemType = (existing.itemType ??
-    existing.type ??
-    'journalArticle') as string;
+  const existingItemType =
+    getStringField(existingRec, 'itemType') ??
+    getStringField(existingRec, 'type') ??
+    'journalArticle';
   if (existingItemType !== targetItemType) {
     const oldBaseMap = getEffectiveBaseFieldMap(existingItemType);
     const newBaseMap = canonical.baseMap;
@@ -1281,7 +1321,7 @@ export function buildCommandUpdateInput(
     existingContributorsList.some(
       (c) =>
         !validTargetCreatorMap.has(
-          String(c.creatorType || c.role || 'author')
+          toSafeString(c.creatorType || c.role || 'author')
             .trim()
             .toLowerCase(),
         ),
@@ -1300,7 +1340,7 @@ export function buildCommandUpdateInput(
     ? {
         ...data,
         creators: existingContributorsList.map((c) => {
-          const currentRole = String(
+          const currentRole = toSafeString(
             c.creatorType || c.role || 'author',
           ).trim();
           const currentLower = currentRole.toLowerCase();
@@ -1326,12 +1366,31 @@ export function buildCommandUpdateInput(
   const collectionItemsPatch = buildCollectionItemsUpdatePatch(data);
 
   const resolvedUpdatedById = userId && isUuid(userId) ? userId : undefined;
+  const existingTitle = getStringField(existingRec, 'title') ?? '';
+  const existingYear =
+    existingRec.year === null ? null : getNumberField(existingRec, 'year');
+  const rawDataYearVal = dataRecord.year;
+  const resolvedUpdateYear: number | null | undefined =
+    data.year !== undefined &&
+    !(
+      canonical.rawPubDate !== undefined &&
+      canonical.extractedYear !== null &&
+      Number(data.year) === Number(existingRec.year)
+    )
+      ? data.year === null ||
+        (typeof rawDataYearVal === 'string' && rawDataYearVal.trim() === '')
+        ? null
+        : data.year
+      : canonical.rawPubDate !== undefined
+        ? canonical.extractedYear
+        : existingYear;
+
   const updateData: Prisma.LibraryItemUpdateInput = {
     ...(resolvedUpdatedById ? { updatedById: resolvedUpdatedById } : {}),
     title:
       canonical.rawTitle !== undefined
-        ? sanitizeItemTitle(canonical.rawTitle) || (existing.title as string)
-        : (existing.title as string),
+        ? sanitizeItemTitle(canonical.rawTitle) || existingTitle
+        : existingTitle,
     itemType: targetItemType,
     ...(canonical.rawPubTitle !== undefined
       ? {
@@ -1342,39 +1401,39 @@ export function buildCommandUpdateInput(
               : canonical.rawPubTitle.trim(),
         }
       : {}),
-    year: (data.year !== undefined &&
-    !(
-      canonical.rawPubDate !== undefined &&
-      canonical.extractedYear !== null &&
-      Number(data.year) === Number(existing.year)
-    )
-      ? data.year === null || String(data.year).trim() === ''
-        ? null
-        : Number(data.year)
-      : canonical.rawPubDate !== undefined
-        ? canonical.extractedYear
-        : existing.year) as number | null | undefined,
-    doi: (ids.doi !== undefined ? ids.doi || null : existing.doi) as
-      string | null | undefined,
-    isbn: (ids.isbn !== undefined ? ids.isbn || null : existing.isbn) as
-      string | null | undefined,
-    issn: (ids.issn !== undefined ? ids.issn || null : existing.issn) as
-      string | null | undefined,
-    pmid: (ids.pmid !== undefined ? ids.pmid || null : existing.pmid) as
-      string | null | undefined,
-    pmcid: (ids.pmcid !== undefined ? ids.pmcid || null : existing.pmcid) as
-      string | null | undefined,
-    arxivId: (ids.arxivId !== undefined
-      ? ids.arxivId || null
-      : existing.arxivId) as string | null | undefined,
-    abstract: cleanAbstract as string | null | undefined,
-    url: (canonical.rawUrl !== undefined
-      ? canonical.rawUrl?.trim() || null
-      : existing.url) as string | null | undefined,
-    citationKey: (canonical.suppliedCitationKey !== undefined
-      ? canonical.suppliedCitationKey
-      : existing.citationKey) as string | null | undefined,
-    metadata: updatedMetadata as Prisma.InputJsonValue,
+    year: resolvedUpdateYear,
+    doi:
+      ids.doi !== undefined ? ids.doi || null : getExistingNullableStr('doi'),
+    isbn:
+      ids.isbn !== undefined
+        ? ids.isbn || null
+        : getExistingNullableStr('isbn'),
+    issn:
+      ids.issn !== undefined
+        ? ids.issn || null
+        : getExistingNullableStr('issn'),
+    pmid:
+      ids.pmid !== undefined
+        ? ids.pmid || null
+        : getExistingNullableStr('pmid'),
+    pmcid:
+      ids.pmcid !== undefined
+        ? ids.pmcid || null
+        : getExistingNullableStr('pmcid'),
+    arxivId:
+      ids.arxivId !== undefined
+        ? ids.arxivId || null
+        : getExistingNullableStr('arxivId'),
+    abstract: cleanAbstract,
+    url:
+      canonical.rawUrl !== undefined
+        ? canonical.rawUrl?.trim() || null
+        : getExistingNullableStr('url'),
+    citationKey:
+      canonical.suppliedCitationKey !== undefined
+        ? canonical.suppliedCitationKey
+        : getExistingNullableStr('citationKey'),
+    metadata: toInputJsonValue(updatedMetadata),
     ...(contributorsToUpdate !== null
       ? {
           firstAuthor: deriveFirstAuthor({

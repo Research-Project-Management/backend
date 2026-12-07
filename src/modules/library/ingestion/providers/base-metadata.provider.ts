@@ -17,6 +17,10 @@ import {
   titleSimilarity,
   extractNormalizedAuthorSurnames,
 } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 type ProviderQueryInput =
   QueryType | MetadataRequest | { type?: QueryType; queryType?: QueryType };
 
@@ -72,14 +76,13 @@ export function buildProviderResult(
   const effectiveIsOpenAccess = isOpenAccess ?? Boolean(effectiveOpenAccessUrl);
 
   const provenance: Provenance = {
-    ...(metadata.provenance ?? {}),
+    ...(isRecord(metadata.provenance) ? metadata.provenance : {}),
     provider,
     originProvider: provider,
     resolvedAt,
     canonicalId:
       canonicalId ??
-      (metadata.provenance as { canonicalId?: string } | undefined)
-        ?.canonicalId ??
+      getStringField(metadata.provenance, 'canonicalId') ??
       `${provider.toLowerCase()}:${effectiveIdentifier}`,
     ...(effectiveCanonicalUrl ? { canonicalUrl: effectiveCanonicalUrl } : {}),
     confidenceScore,
@@ -231,7 +234,7 @@ export abstract class BaseMetadataProvider implements MetadataProvider {
     if (typeof input === 'string') {
       return this.supportedTypes.includes(input);
     }
-    const type = input?.queryType ?? (input as { type?: QueryType })?.type;
+    const type = input?.queryType ?? ('type' in input ? input.type : undefined);
     return type ? this.supportedTypes.includes(type) : false;
   }
 
@@ -280,7 +283,7 @@ export abstract class BaseMetadataProvider implements MetadataProvider {
     return undefined;
   }
 
-  protected async fetchJsonWithResilience<T = Record<string, unknown>>(
+  protected async fetchJsonWithResilience(
     url: string,
     signal?: AbortSignal,
     headers?: Record<string, string>,
@@ -288,7 +291,7 @@ export abstract class BaseMetadataProvider implements MetadataProvider {
       contextLabel?: string;
       swallowNetworkError?: boolean;
     },
-  ): Promise<T | null> {
+  ): Promise<Record<string, unknown> | null> {
     let response: Response;
     try {
       response = await this.executeHttpFetch(url, signal, headers);
@@ -319,8 +322,9 @@ export abstract class BaseMetadataProvider implements MetadataProvider {
     }
 
     try {
-      return (await response.json()) as T;
-    } catch {
+      const parsed: unknown = await response.json();
+      return isRecord(parsed) ? parsed : null;
+    } catch (_err) {
       throw new ProviderFetchError(
         `Failed to parse ${this.id} JSON for ${options?.contextLabel ?? url}`,
         undefined,

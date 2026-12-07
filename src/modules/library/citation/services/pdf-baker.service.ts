@@ -7,8 +7,23 @@ import {
   StandardFonts,
 } from 'pdf-lib';
 import { BurnableAnnotation } from '@/modules/library/citation/types/citation.types';
+import {
+  getArrayField,
+  getNumberField,
+  isRecord,
+} from '@/modules/library/core';
 
 export type { BurnableAnnotation };
+
+function isFourNumberTuple(
+  value: unknown,
+): value is [number, number, number, number] {
+  return (
+    Array.isArray(value) &&
+    value.length === 4 &&
+    value.every((c) => typeof c === 'number')
+  );
+}
 
 @Injectable()
 export class PdfBakerService {
@@ -76,12 +91,8 @@ export class PdfBakerService {
     const parseEntry = (
       entry: unknown,
     ): { x: number; y: number; width: number; height: number } | null => {
-      if (
-        Array.isArray(entry) &&
-        entry.length === 4 &&
-        entry.every((c) => typeof c === 'number')
-      ) {
-        const [x1, y1, x2, y2] = entry as [number, number, number, number];
+      if (isFourNumberTuple(entry)) {
+        const [x1, y1, x2, y2] = entry;
         const minX = Math.min(x1, x2);
         const maxX = Math.max(x1, x2);
         const minY = Math.min(y1, y2);
@@ -89,15 +100,15 @@ export class PdfBakerService {
         return toPdfRect(minX, minY, maxX - minX, maxY - minY);
       }
 
-      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-        const r = entry as Record<string, unknown>;
-        const rx = Number(r.x ?? r.x1 ?? NaN);
-        const ry = Number(r.y ?? r.y1 ?? NaN);
+      if (isRecord(entry)) {
+        const rx = Number(entry.x ?? entry.x1 ?? NaN);
+        const ry = Number(entry.y ?? entry.y1 ?? NaN);
         const rw = Number(
-          r.width ?? (r.x2 !== undefined ? Number(r.x2) - rx : NaN),
+          entry.width ?? (entry.x2 !== undefined ? Number(entry.x2) - rx : NaN),
         );
         const rh = Number(
-          r.height ?? (r.y2 !== undefined ? Number(r.y2) - ry : NaN),
+          entry.height ??
+            (entry.y2 !== undefined ? Number(entry.y2) - ry : NaN),
         );
         return toPdfRect(rx, ry, rw, rh);
       }
@@ -113,10 +124,7 @@ export class PdfBakerService {
     }> = [];
 
     if (Array.isArray(rawCoords)) {
-      if (
-        rawCoords.length === 4 &&
-        rawCoords.every((c) => typeof c === 'number')
-      ) {
+      if (isFourNumberTuple(rawCoords)) {
         const parsed = parseEntry(rawCoords);
         if (parsed) rectList.push(parsed);
       } else {
@@ -128,10 +136,10 @@ export class PdfBakerService {
       return rectList;
     }
 
-    if (typeof rawCoords === 'object') {
-      const obj = rawCoords as { rects?: unknown[] };
-      if (Array.isArray(obj.rects)) {
-        for (const item of obj.rects) {
+    if (isRecord(rawCoords)) {
+      const rects = getArrayField(rawCoords, 'rects');
+      if (rects) {
+        for (const item of rects) {
           const parsed = parseEntry(item);
           if (parsed) rectList.push(parsed);
         }
@@ -214,37 +222,28 @@ export class PdfBakerService {
       const inkPathsList: number[][] = [];
       if (annotType === 'ink' && Array.isArray(ann.rectCoords)) {
         for (const rawEntry of ann.rectCoords) {
-          if (
-            rawEntry &&
-            typeof rawEntry === 'object' &&
-            !Array.isArray(rawEntry) &&
-            Array.isArray((rawEntry as { paths?: unknown }).paths)
-          ) {
-            const entryObj = rawEntry as {
-              x1?: number;
-              y1?: number;
-              x2?: number;
-              y2?: number;
-              width?: number;
-              height?: number;
-              paths: unknown[];
-            };
-            const rx1 = typeof entryObj.x1 === 'number' ? entryObj.x1 : 0;
-            const ry1 = typeof entryObj.y1 === 'number' ? entryObj.y1 : 0;
+          const rawPaths = getArrayField(rawEntry, 'paths');
+          if (isRecord(rawEntry) && rawPaths) {
+            const rx1 = getNumberField(rawEntry, 'x1') ?? 0;
+            const ry1 = getNumberField(rawEntry, 'y1') ?? 0;
+            const entryWidth = getNumberField(rawEntry, 'width');
+            const entryX2 = getNumberField(rawEntry, 'x2');
+            const entryHeight = getNumberField(rawEntry, 'height');
+            const entryY2 = getNumberField(rawEntry, 'y2');
             const rw =
-              typeof entryObj.width === 'number' && entryObj.width > 0
-                ? entryObj.width
-                : typeof entryObj.x2 === 'number'
-                  ? Math.max(0.01, entryObj.x2 - rx1)
+              entryWidth !== undefined && entryWidth > 0
+                ? entryWidth
+                : entryX2 !== undefined
+                  ? Math.max(0.01, entryX2 - rx1)
                   : 1;
             const rh =
-              typeof entryObj.height === 'number' && entryObj.height > 0
-                ? entryObj.height
-                : typeof entryObj.y2 === 'number'
-                  ? Math.max(0.01, entryObj.y2 - ry1)
+              entryHeight !== undefined && entryHeight > 0
+                ? entryHeight
+                : entryY2 !== undefined
+                  ? Math.max(0.01, entryY2 - ry1)
                   : 1;
 
-            for (const stroke of entryObj.paths) {
+            for (const stroke of rawPaths) {
               const pagePoints: Array<{ x: number; y: number }> = [];
 
               if (typeof stroke === 'string') {

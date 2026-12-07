@@ -7,7 +7,6 @@ import {
   disambiguateCitationKey,
   normalizeTags,
   resolveOrCreateAutomaticTagsInClient,
-  sortLockKeys,
 } from '@/modules/library/core';
 import {
   CreateItemData,
@@ -29,6 +28,14 @@ import {
   extractUniqueCreateCollectionIds,
   resolveCreateDefaultTagType,
 } from '@/modules/library/catalog/mappers/item-command.mapper';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from '../mappers/prisma-json.mapper';
+
+type LooseTagTypeValue = TagType | (string & {}) | number;
 
 export async function resolveOrCreateTags(
   client: Prisma.TransactionClient | PrismaService,
@@ -38,9 +45,9 @@ export async function resolveOrCreateTags(
   projectId?: string | null,
   existingItemTags?: ReadonlyArray<{
     tagId?: string;
-    type?: TagType | string | number;
+    type?: LooseTagTypeValue;
     name?: string;
-    tag?: { id?: string; name?: string; type?: TagType | string | number };
+    tag?: { id?: string; name?: string; type?: LooseTagTypeValue };
   }>,
 ): Promise<ResolvedTag[]> {
   return resolveOrCreateAutomaticTagsInClient(
@@ -66,9 +73,9 @@ export async function syncTagsForCatalogItem(
   projectId?: string | null,
   existingItemTags?: ReadonlyArray<{
     tagId?: string;
-    type?: TagType | string | number;
+    type?: LooseTagTypeValue;
     name?: string;
-    tag?: { id?: string; name?: string; type?: TagType | string | number };
+    tag?: { id?: string; name?: string; type?: LooseTagTypeValue };
   }>,
 ): Promise<void> {
   const normalizedTagsList = normalizeTags(rawTags, {
@@ -140,10 +147,24 @@ export async function syncTagsForCatalogItem(
   });
 }
 
+interface ItemIdentifierUpsertShape {
+  where: { itemId_type: { itemId: string; type: string } };
+  create: {
+    itemId: string;
+    type: string;
+    value: string;
+    canonicalUri: string | null;
+  };
+  update: {
+    value: string;
+    canonicalUri: string | null;
+  };
+}
+
 export async function syncCreatedIdentifiers(
   client: {
     itemIdentifier?: {
-      upsert?: (...args: never[]) => Promise<unknown>;
+      upsert?: (args: ItemIdentifierUpsertShape) => Promise<unknown>;
       createMany?: (...args: never[]) => Promise<unknown>;
     };
   },
@@ -154,14 +175,18 @@ export async function syncCreatedIdentifiers(
     canonicalUri?: string | null;
   }>,
 ): Promise<void> {
-  if (!client.itemIdentifier || identifiers.length === 0) return;
+  const itemIdentifierDelegate = client.itemIdentifier;
+  if (
+    !itemIdentifierDelegate ||
+    typeof itemIdentifierDelegate.upsert !== 'function' ||
+    identifiers.length === 0
+  ) {
+    return;
+  }
   const validIdentifiers = identifiers.filter((ident) => Boolean(ident.value));
-  const upsertFn = client.itemIdentifier.upsert as
-    ((args: Record<string, unknown>) => Promise<unknown>) | undefined;
-  if (!upsertFn) return;
   await Promise.all(
     validIdentifiers.map((ident) =>
-      upsertFn({
+      itemIdentifierDelegate.upsert!({
         where: { itemId_type: { itemId, type: ident.type } },
         create: {
           itemId,
@@ -181,8 +206,10 @@ export async function syncCreatedIdentifiers(
 export async function syncUpdatedIdentifiers(
   client: {
     itemIdentifier?: {
-      deleteMany?: (...args: never[]) => Promise<unknown>;
-      upsert?: (...args: never[]) => Promise<unknown>;
+      deleteMany?: (args: {
+        where: { itemId: string; type: string };
+      }) => Promise<unknown>;
+      upsert?: (args: ItemIdentifierUpsertShape) => Promise<unknown>;
     };
   },
   itemId: string,
@@ -199,11 +226,8 @@ export async function syncUpdatedIdentifiers(
     canonicalUri?: string | null;
   }> | null,
 ): Promise<void> {
-  if (!client.itemIdentifier) return;
-  const deleteManyFn = client.itemIdentifier.deleteMany as
-    ((args: Record<string, unknown>) => Promise<unknown>) | undefined;
-  const upsertFn = client.itemIdentifier.upsert as
-    ((args: Record<string, unknown>) => Promise<unknown>) | undefined;
+  const itemIdentifierDelegate = client.itemIdentifier;
+  if (!itemIdentifierDelegate) return;
   const changes = calculateIdentifierChanges(
     cleanIds,
     existing,
@@ -212,22 +236,28 @@ export async function syncUpdatedIdentifiers(
   await Promise.all(
     changes.map(async (change) => {
       if (!change.value) {
-        await deleteManyFn?.({ where: { itemId, type: change.type } });
+        if (typeof itemIdentifierDelegate.deleteMany === 'function') {
+          await itemIdentifierDelegate.deleteMany({
+            where: { itemId, type: change.type },
+          });
+        }
         return;
       }
-      await upsertFn?.({
-        where: { itemId_type: { itemId, type: change.type } },
-        create: {
-          itemId,
-          type: change.type,
-          value: change.value,
-          canonicalUri: change.canonicalUri || null,
-        },
-        update: {
-          value: change.value,
-          canonicalUri: change.canonicalUri || null,
-        },
-      });
+      if (typeof itemIdentifierDelegate.upsert === 'function') {
+        await itemIdentifierDelegate.upsert({
+          where: { itemId_type: { itemId, type: change.type } },
+          create: {
+            itemId,
+            type: change.type,
+            value: change.value,
+            canonicalUri: change.canonicalUri || null,
+          },
+          update: {
+            value: change.value,
+            canonicalUri: change.canonicalUri || null,
+          },
+        });
+      }
     }),
   );
 }
@@ -240,8 +270,7 @@ export async function sanitizeUpdateCollectionIds(params: {
   data: UpdateItemData;
 }): Promise<UpdateItemData> {
   const { client, userId, validProjectId, existingProjectId, data } = params;
-  const rawCollections = (data as { collections?: string[] | null })
-    .collections;
+  const rawCollections = asRecord(data).collections;
   if (
     data.collectionIds === undefined &&
     rawCollections === undefined &&
@@ -342,9 +371,7 @@ export async function putItemRelationInClient(
         ? tgtRec.projectId === srcRec.projectId
         : !tgtRec.projectId && tgtRec.userId === srcRec.userId;
   if (!sameScope) return undefined;
-  const rawType = String(relation.relationType ?? '')
-    .trim()
-    .toLowerCase();
+  const rawType = (relation.relationType ?? '').trim().toLowerCase();
   const validRelationTypes = new Set<string>([
     'cites',
     'cited_by',
@@ -365,7 +392,8 @@ export async function putItemRelationInClient(
     );
   }
   const relationType: RelationType = rawType
-    ? (rawType as RelationType)
+    ? (Object.values(RelationType).find((rt) => rt === rawType) ??
+      RelationType.related)
     : RelationType.related;
   const description = relation.description || '';
   return client.itemRelation.upsert({
@@ -501,17 +529,14 @@ export async function setMyPublicationInClient(
   }
   const isSharedProjectItem = Boolean(
     validProjectId ||
-    (existing as { projectId?: string | null }).projectId ||
+    getStringField(asRecord(existing), 'projectId') ||
     (existing.spaceId && existing.spaceId !== userId) ||
     options?.stripSharedPublicationFlag,
   );
   if (isSharedProjectItem) {
-    const existingMetaObj =
-      typeof existing.metadata === 'object' &&
-      existing.metadata !== null &&
-      !Array.isArray(existing.metadata)
-        ? (existing.metadata as Record<string, unknown>)
-        : {};
+    const existingMetaObj = isRecord(existing.metadata)
+      ? existing.metadata
+      : {};
     const hasStaleSharedPubKeys = [
       'isMyPublication',
       'myPublicationDetails',
@@ -540,7 +565,7 @@ export async function setMyPublicationInClient(
     return client.libraryItem.update({
       where: { id },
       data: {
-        metadata: strippedMeta as Prisma.InputJsonValue,
+        metadata: toInputJsonValue(strippedMeta),
       },
       include: buildCommandMutationInclude(userId),
     });
@@ -553,7 +578,7 @@ export async function setMyPublicationInClient(
   return client.libraryItem.update({
     where: { id },
     data: {
-      metadata: metadataObj as Prisma.InputJsonValue,
+      metadata: toInputJsonValue(metadataObj),
       version: { increment: 1 },
     },
     include: buildCommandMutationInclude(userId),
@@ -620,57 +645,78 @@ export async function resolveCreateItemRelations(
   return built;
 }
 
+interface SpaceLabelFindManyDelegate {
+  findMany(args: Record<string, unknown>): Promise<unknown>;
+}
+
+interface SpaceLabelUpsertDelegate {
+  findFirst(args: Record<string, unknown>): Promise<unknown>;
+  create(args: Record<string, unknown>): Promise<unknown>;
+}
+
+function hasSpaceLabelFindMany(
+  client: unknown,
+): client is { spaceLabel: SpaceLabelFindManyDelegate } {
+  return (
+    isRecord(client) &&
+    isRecord(client.spaceLabel) &&
+    typeof client.spaceLabel.findMany === 'function'
+  );
+}
+
+function hasSpaceLabelUpsert(
+  client: unknown,
+): client is { spaceLabel: SpaceLabelUpsertDelegate } {
+  return (
+    isRecord(client) &&
+    isRecord(client.spaceLabel) &&
+    typeof client.spaceLabel.findFirst === 'function' &&
+    typeof client.spaceLabel.create === 'function'
+  );
+}
+
 export async function syncSpaceLabelsToLibraryTags(
   client: Prisma.TransactionClient | PrismaService,
   spaceId: string,
   userId: string,
 ): Promise<void> {
-  const db = client as unknown as {
-    spaceLabel?: {
-      findMany: (args: unknown) => Promise<
-        Array<{
-          name: string;
-          color?: string | null;
-          createdById?: string | null;
-        }>
-      >;
-    };
-    libraryTag?: {
-      createMany?: (args: unknown) => Promise<unknown>;
-      upsert?: (args: unknown) => Promise<unknown>;
-    };
-  };
-  if (
-    !db.spaceLabel?.findMany ||
-    (!db.libraryTag?.createMany && !db.libraryTag?.upsert)
-  ) {
+  const canCreateMany = typeof client.libraryTag?.createMany === 'function';
+  const canUpsert = typeof client.libraryTag?.upsert === 'function';
+  if (!hasSpaceLabelFindMany(client) || (!canCreateMany && !canUpsert)) {
     return;
   }
   try {
-    const spaceLabels = await db.spaceLabel.findMany({
+    const rawSpaceLabels = await client.spaceLabel.findMany({
       where: { spaceId, type: 'library' },
       select: { name: true, color: true, createdById: true },
     });
-    if (spaceLabels.length === 0) return;
+    if (!Array.isArray(rawSpaceLabels) || rawSpaceLabels.length === 0) return;
 
-    const tagPayloads = spaceLabels.map((sl) => ({
-      spaceId,
-      createdById: sl.createdById || userId,
-      name: sl.name,
-      normalizedName: sl.name.trim().toLowerCase(),
-      color: sl.color || '#3b82f6',
-      type: TagType.manual,
-    }));
+    const tagPayloads = rawSpaceLabels
+      .filter(isRecord)
+      .map((sl) => {
+        const labelName = getStringField(sl, 'name') ?? '';
+        return {
+          spaceId,
+          createdById: getStringField(sl, 'createdById') || userId,
+          name: labelName,
+          normalizedName: labelName.trim().toLowerCase(),
+          color: getStringField(sl, 'color') || '#3b82f6',
+          type: TagType.manual,
+        };
+      })
+      .filter((t) => Boolean(t.name.trim()));
+    if (tagPayloads.length === 0) return;
 
-    if (db.libraryTag.createMany) {
-      await db.libraryTag.createMany({
+    if (canCreateMany) {
+      await client.libraryTag.createMany({
         data: tagPayloads,
         skipDuplicates: true,
       });
-    } else if (db.libraryTag.upsert) {
+    } else if (canUpsert) {
       await Promise.all(
         tagPayloads.map((tag) =>
-          db.libraryTag!.upsert!({
+          client.libraryTag.upsert({
             where: {
               spaceId_normalizedName: {
                 spaceId,
@@ -695,15 +741,9 @@ export async function syncLibraryTagToSpaceLabel(
   name: string,
   color?: string | null,
 ): Promise<void> {
-  const db = client as unknown as {
-    spaceLabel?: {
-      findFirst: (args: unknown) => Promise<{ id: string } | null>;
-      create: (args: unknown) => Promise<unknown>;
-    };
-  };
-  if (!db.spaceLabel?.create) return;
+  if (!hasSpaceLabelUpsert(client)) return;
   try {
-    const existing = await db.spaceLabel.findFirst({
+    const existing = await client.spaceLabel.findFirst({
       where: {
         spaceId,
         type: 'library',
@@ -711,7 +751,7 @@ export async function syncLibraryTagToSpaceLabel(
       },
     });
     if (!existing) {
-      await db.spaceLabel.create({
+      await client.spaceLabel.create({
         data: {
           spaceId,
           createdById: userId,

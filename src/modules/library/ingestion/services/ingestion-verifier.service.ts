@@ -7,12 +7,6 @@ import {
   VerificationResult,
 } from '@/modules/library/ingestion/types/metadata.types';
 import {
-  IngestionSubmissionEnvelope,
-  IngestionAcceptedResult,
-  DuplicateClusterResult,
-  RetractionCheckResult,
-} from '@/modules/library/ingestion/types/ingestion.types';
-import {
   calculateMetadataQualityScore,
   diagnoseBibliographicQualityIssues,
   QUALITY_RULE_BIT,
@@ -23,10 +17,8 @@ import {
   parseCreatorString,
   CATALOG_FACADE,
   ICatalogFacade,
-  IngestionRunSnapshot,
   INGESTION_FACADE,
   IIngestionFacade,
-  ReconcileExtractedCandidatePayload,
   SingleFlightCoalescer,
   BulkheadSemaphore,
   normalizeProjectSpaceId,
@@ -35,9 +27,6 @@ import {
   BOT_CHALLENGE_TITLE_RE,
   BOT_CHALLENGE_HTML_RE,
 } from '@/modules/library/core/domain/text.lexicon';
-import { IngestionService } from './ingestion.service';
-import { DuplicateDetectorService } from './duplicate-detector.service';
-import { RetractionService } from './retraction.service';
 
 export { INGESTION_FACADE };
 export type { IIngestionFacade };
@@ -506,7 +495,7 @@ export class QualityService {
     }> = [];
 
     for (const it of items) {
-      const itRec = it as unknown as Record<string, unknown>;
+      const itRec: Record<string, unknown> = { ...it };
       const { evaluation, issues, isHealthy } =
         diagnoseBibliographicQualityIssues(itRec);
 

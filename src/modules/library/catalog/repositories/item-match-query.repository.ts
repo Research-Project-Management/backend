@@ -7,6 +7,10 @@ import {
   buildExactMatchOrClauses,
   evaluateExactMatchCandidates,
 } from '@/modules/library/catalog/specifications/match-specifications.domain';
+import {
+  asRecord,
+  getStringField,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 export type PrismaClientOrTx = Prisma.TransactionClient | PrismaService;
 
@@ -350,13 +354,11 @@ export class ItemMatchQueryRepository {
         appliedSpecCount > 1 || Boolean(matchInput.cleanIsbn) ? 10 : 1;
       let matches: CandidateRow[] = [];
       if (typeof activeClient.libraryItem.findMany === 'function') {
-        const rows = (await activeClient.libraryItem
-          .findMany({
-            where: whereSpec,
-            select: selectSpec,
-            take: takeLimit,
-          })
-          .catch(() => null)) as CandidateRow[] | null;
+        const rows = (await activeClient.libraryItem.findMany({
+          where: whereSpec,
+          select: selectSpec,
+          take: takeLimit,
+        })) as CandidateRow[] | null;
         if (Array.isArray(rows)) {
           matches = rows;
         }
@@ -400,11 +402,12 @@ export class ItemMatchQueryRepository {
       return { exactMatch: null, candidateItems: [] };
     }
 
-    const hasValidYear =
+    const targetYear =
       criteria.year !== undefined &&
       criteria.year !== null &&
-      Number.isFinite(Number(criteria.year));
-    const targetYear = hasValidYear ? Number(criteria.year) : undefined;
+      Number.isFinite(criteria.year)
+        ? criteria.year
+        : undefined;
 
     const items = await activeClient.libraryItem.findMany({
       where: {
@@ -517,16 +520,16 @@ export class ItemMatchQueryRepository {
         continue;
       }
       if (anchorItem) {
+        const anchorRec = asRecord(anchorItem);
+        const peerRec = asRecord(peerItem);
         const anchorSpaceId =
           anchorItem.spaceId ??
-          (anchorItem as { projectId?: string | null; userId?: string })
-            .projectId ??
-          (anchorItem as { userId?: string }).userId;
+          getStringField(anchorRec, 'projectId') ??
+          getStringField(anchorRec, 'userId');
         const peerSpaceId =
           peerItem.spaceId ??
-          (peerItem as { projectId?: string | null; userId?: string })
-            .projectId ??
-          (peerItem as { userId?: string }).userId;
+          getStringField(peerRec, 'projectId') ??
+          getStringField(peerRec, 'userId');
         const sameScope = anchorSpaceId === peerSpaceId;
         if (!sameScope) continue;
       }

@@ -1,4 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { Cite } from '@citation-js/core';
+import '@citation-js/plugin-bibtex';
+import '@citation-js/plugin-ris';
 import {
   BIBTEX_CSL_TYPE_MAP,
   BIBTEX_ITEM_TYPE_MAP,
@@ -12,6 +15,11 @@ import {
   TcvnCitationFormatterService,
   escapeCitationHtml,
 } from '@/modules/library/citation/domain/tcvn-citation.domain';
+import {
+  getArrayField,
+  getStringField,
+  toStringArray,
+} from '@/modules/library/core';
 
 export {
   BIBTEX_CSL_TYPE_MAP,
@@ -21,21 +29,6 @@ export {
   TcvnCitationFormatterService,
   escapeCitationHtml,
 };
-
-interface CiteInstance {
-  format(type: string, options?: Record<string, unknown>): string;
-}
-
-interface CiteConstructor {
-  new (data: unknown): CiteInstance;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { Cite } = require('@citation-js/core') as { Cite: CiteConstructor };
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-require('@citation-js/plugin-bibtex');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-require('@citation-js/plugin-ris');
 
 @Injectable()
 export class CslStyleFormatterService {
@@ -49,7 +42,7 @@ export class CslStyleFormatterService {
   }
 
   public sanitizeBibtexKey(rawId?: string): string {
-    const cleaned = String(rawId || '').replace(/[\s,{}\\~#%]+/g, '');
+    const cleaned = (rawId || '').replace(/[\s,{}\\~#%]+/g, '');
     return cleaned || 'ref';
   }
 
@@ -124,8 +117,7 @@ export class CslStyleFormatterService {
   }
 
   public resolveBibtexEntryType(cslItem: CslItemData): string {
-    const rawItemType =
-      typeof cslItem._itemType === 'string' ? cslItem._itemType : '';
+    const rawItemType = getStringField(cslItem, '_itemType') ?? '';
     const genre = typeof cslItem.genre === 'string' ? cslItem.genre : '';
     if (rawItemType === 'thesis' || cslItem.type === 'thesis') {
       return /\b(?:master|m\.?s\.?|m\.?a\.?|m\.?eng|m\.?sc|thạc\s*sĩ)\b/i.test(
@@ -141,8 +133,7 @@ export class CslStyleFormatterService {
   }
 
   public resolveRisType(cslItem: CslItemData): string {
-    const rawItemType =
-      typeof cslItem._itemType === 'string' ? cslItem._itemType : '';
+    const rawItemType = getStringField(cslItem, '_itemType') ?? '';
     if (rawItemType && RIS_ITEM_TYPE_MAP[rawItemType]) {
       return RIS_ITEM_TYPE_MAP[rawItemType];
     }
@@ -195,7 +186,7 @@ export class CslStyleFormatterService {
     if (cslItem.page) {
       pushIf(
         'pages',
-        String(cslItem.page).replace(
+        cslItem.page.replace(
           /^([A-Za-z0-9]+)\s*[-–—]+\s*([A-Za-z0-9]+)$/,
           '$1--$2',
         ),
@@ -238,25 +229,25 @@ export class CslStyleFormatterService {
     pushIf('urldate', this.formatIsoDateFromCsl(cslItem.accessed));
     pushIf('abstract', cslItem.abstract);
     pushIf('language', cslItem.language);
-    if (Array.isArray(cslItem._keywords) && cslItem._keywords.length > 0) {
-      pushIf('keywords', cslItem._keywords.join(', '));
+    const cslKeywords = toStringArray(getArrayField(cslItem, '_keywords'));
+    if (cslKeywords.length > 0) {
+      pushIf('keywords', cslKeywords.join(', '));
     } else if (cslItem.keyword) {
       pushIf('keywords', cslItem.keyword);
     }
     pushIf('annote', cslItem.annote);
 
+    const explicitArxivId = getStringField(cslItem, '_arxivId');
     const arxivId =
-      typeof cslItem._arxivId === 'string' && cslItem._arxivId
-        ? cslItem._arxivId
-        : typeof cslItem.note === 'string'
-          ? cslItem.note.match(/arxiv:\s*(\S+)/i)?.[1]
-          : undefined;
+      explicitArxivId ||
+      (typeof cslItem.note === 'string'
+        ? cslItem.note.match(/arxiv:\s*(\S+)/i)?.[1]
+        : undefined);
     if (arxivId) {
       pushIf('eprint', arxivId);
       pushIf('archiveprefix', 'arXiv');
-      const primaryClass = (cslItem as Record<string, unknown>)
-        ._arxivPrimaryClass;
-      if (typeof primaryClass === 'string' && primaryClass.trim()) {
+      const primaryClass = getStringField(cslItem, '_arxivPrimaryClass');
+      if (primaryClass && primaryClass.trim()) {
         pushIf('primaryclass', primaryClass.trim());
       }
     }
@@ -305,9 +296,7 @@ export class CslStyleFormatterService {
     pushTag('IS', cslItem.issue ?? cslItem.number);
 
     if (cslItem.page) {
-      const pageMatch = String(cslItem.page)
-        .trim()
-        .match(/^(\S+?)\s*[-–—]\s*(\S+)$/);
+      const pageMatch = cslItem.page.trim().match(/^(\S+?)\s*[-–—]\s*(\S+)$/);
       if (pageMatch) {
         pushTag('SP', pageMatch[1]);
         pushTag('EP', pageMatch[2]);
@@ -326,18 +315,17 @@ export class CslStyleFormatterService {
     pushTag('UR', cslItem.URL);
     pushTag('Y2', this.formatIsoDateFromCsl(cslItem.accessed));
 
-    if (Array.isArray(cslItem._keywords)) {
-      for (const kw of cslItem._keywords) {
-        if (typeof kw === 'string' && kw.trim()) {
-          pushTag(
-            'KW',
-            kw.trim(),
-            new RegExp(
-              `^KW\\s+-\\s+${kw.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
-              'm',
-            ),
-          );
-        }
+    const risKeywords = toStringArray(getArrayField(cslItem, '_keywords'));
+    for (const kw of risKeywords) {
+      if (kw.trim()) {
+        pushTag(
+          'KW',
+          kw.trim(),
+          new RegExp(
+            `^KW\\s+-\\s+${kw.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+            'm',
+          ),
+        );
       }
     }
     const annoteStr =
@@ -359,8 +347,8 @@ export class CslStyleFormatterService {
         .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       pushTag('N1', noteStr, new RegExp(`^N1\\s+-\\s+${noteFirstLine}`, 'm'));
     }
-    const arxivId =
-      typeof cslItem._arxivId === 'string' ? cslItem._arxivId.trim() : '';
+    const rawRisArxivId = getStringField(cslItem, '_arxivId');
+    const arxivId = rawRisArxivId ? rawRisArxivId.trim() : '';
     if (arxivId) {
       pushTag(
         'N1',
@@ -417,12 +405,8 @@ export class CslStyleFormatterService {
     const cslItem = cslInput;
     const targetType = this.resolveBibtexEntryType(cslItem);
     const safeKey = this.sanitizeBibtexKey(cslItem.id || 'ref');
-    const {
-      annote: _annote,
-      keyword: _keyword,
-      _keywords: __keywords,
-      ...cslForCite
-    } = cslItem;
+    const { annote: _annote, keyword: _keyword, ...cslForCite } = cslItem;
+    Reflect.deleteProperty(cslForCite, '_keywords');
     const cite = new Cite(cslForCite);
     let raw = cite.format('bibtex');
     if (raw && raw.trim().startsWith('@')) {
@@ -569,7 +553,9 @@ export class CslStyleFormatterService {
         .replace(/^(N1\s+-\s+arXiv:)\s+/gm, '$1')
         .replace(/^SP\s+-\s+(\S+?)\s*[-–—]\s*(\S+)\s*$/m, 'SP  - $1\nEP  - $2');
 
-      if (Array.isArray(cslItem._keywords) && cslItem._keywords.length > 0) {
+      const hasCslKeywords =
+        (getArrayField(cslItem, '_keywords')?.length ?? 0) > 0;
+      if (hasCslKeywords) {
         raw = raw.replace(/^KW\s+-\s+.*\r?\n?/gm, '');
       }
 
@@ -579,9 +565,7 @@ export class CslStyleFormatterService {
       )) {
         if (!checkRegex.test(raw)) {
           extraRisLines.push(
-            `${tag}  - ${String(value)
-              .replace(/\r?\n+/g, ' ')
-              .trim()}`,
+            `${tag}  - ${value.replace(/\r?\n+/g, ' ').trim()}`,
           );
         }
       }
@@ -594,9 +578,7 @@ export class CslStyleFormatterService {
       return raw.trim();
     }
 
-    const cleanTitle = String(cslItem.title || '')
-      .replace(/\r?\n+/g, ' ')
-      .trim();
+    const cleanTitle = (cslItem.title || '').replace(/\r?\n+/g, ' ').trim();
     const lines = [`TY  - ${targetRisType}`, `TI  - ${cleanTitle}`];
     for (const a of cslItem.author || []) {
       const cleanAuthor = `${a.family || a.literal || ''}, ${a.given || ''}`
@@ -614,11 +596,7 @@ export class CslStyleFormatterService {
       );
     }
     for (const { tag, value } of this.collectRisSupplementTags(cslItem)) {
-      lines.push(
-        `${tag}  - ${String(value)
-          .replace(/\r?\n+/g, ' ')
-          .trim()}`,
-      );
+      lines.push(`${tag}  - ${value.replace(/\r?\n+/g, ' ').trim()}`);
     }
     lines.push('ER  - ');
     return lines.join('\n');

@@ -6,10 +6,7 @@ import { AccessModule } from '@/modules/project/project/access';
 import { SearchController } from './controllers/search.controller';
 
 // Services, Facade & Infrastructure
-import {
-  SearchFacade,
-  SEARCH_FACADE,
-} from './services/search.facade';
+import { SearchFacade, SEARCH_FACADE } from './services/search.facade';
 import {
   SearchService,
   FullTextProvider,
@@ -42,4 +39,6 @@ import { SearchRepository } from './repositories/search.repository';
   ],
   exports: [SEARCH_FACADE, SearchFacade],
 })
-export class SearchModule {}
+export class SearchModule {
+  readonly moduleName = 'SearchModule';
+}

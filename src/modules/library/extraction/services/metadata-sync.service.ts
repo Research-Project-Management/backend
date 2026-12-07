@@ -17,6 +17,10 @@ import {
   IUnitOfWork,
   ItemsMapper,
   executeWithPostCommit,
+  getNumberField,
+  getStringField,
+  toJsonObject,
+  toJsonValue,
 } from '@/modules/library/core';
 import {
   buildExtractedMetadataSyncPlan,
@@ -222,7 +226,7 @@ export class ExtractionMetadataSynchronizer {
           this.extractionRepo.saveMetadataSourceRecord(
             attachment.itemId,
             'pdf_fulltext',
-            payloadToSave as unknown as Prisma.InputJsonValue,
+            toJsonObject(payloadToSave),
           ),
           this.extractionRepo.upsertAttachmentStructure
             ? this.extractionRepo.upsertAttachmentStructure({
@@ -234,11 +238,11 @@ export class ExtractionMetadataSynchronizer {
                     : 0,
                 qualityScore: extractionResult?.qualityScore,
                 engineUsed: extractionResult?.engineUsed,
-                sections: fulltextTree.sections as Prisma.InputJsonValue,
-                figures: fulltextTree.figures as Prisma.InputJsonValue,
-                tables: fulltextTree.tables as Prisma.InputJsonValue,
-                formulas: fulltextTree.formulas as Prisma.InputJsonValue,
-                references: fulltextTree.references as Prisma.InputJsonValue,
+                sections: toJsonValue(fulltextTree.sections) ?? [],
+                figures: toJsonValue(fulltextTree.figures) ?? [],
+                tables: toJsonValue(fulltextTree.tables) ?? [],
+                formulas: toJsonValue(fulltextTree.formulas) ?? [],
+                references: toJsonValue(fulltextTree.references) ?? [],
                 fulltextFileId: uploadedFileId ?? null,
                 fulltextByteSize: uploadedByteSize ?? null,
               })
@@ -246,7 +250,7 @@ export class ExtractionMetadataSynchronizer {
           this.extractionRepo.saveMetadataSourceRecord(
             attachment.itemId,
             'pdf_metadata',
-            {
+            toJsonObject({
               attachmentId: attachment.id,
               title: doc.metadata?.title,
               abstract: doc.metadata?.abstract,
@@ -258,7 +262,7 @@ export class ExtractionMetadataSynchronizer {
               notes: doc.metadata?.notes,
               referenceCount: doc.references?.length ?? 0,
               references: doc.references ?? [],
-            } as unknown as Prisma.InputJsonValue,
+            }),
           ),
         ]);
 
@@ -327,66 +331,52 @@ export class ExtractionMetadataSynchronizer {
           ]);
 
           if (creatorsToSync.length > 0 && existingContributorsCount === 0) {
-            const validContributors = creatorsToSync
-              .map((c, idx) => {
-                const candidate = c as {
-                  creatorType?: string;
-                  fullName?: string;
-                  name?: string;
-                  firstName?: string;
-                  lastName?: string;
-                  fieldMode?: number;
-                };
-                const itemCreatorType = candidate.creatorType || primaryRole;
-                const rawName =
-                  candidate.fullName ||
-                  candidate.name ||
-                  `${candidate.firstName || ''} ${candidate.lastName || ''}`.trim();
-                const parsed = parseCreatorString(
-                  rawName,
-                  idx,
-                  itemCreatorType,
-                );
-                const first = (
-                  candidate.firstName ||
-                  parsed.firstName ||
-                  ''
-                ).trim();
-                const last = (
-                  candidate.lastName ||
-                  parsed.lastName ||
-                  ''
-                ).trim();
-                const full =
-                  (candidate.firstName || candidate.lastName
-                    ? candidate.fullName ||
-                      candidate.name ||
-                      [first, last].filter(Boolean).join(' ')
-                    : parsed.fullName) ||
-                  rawName ||
+            const validContributors: Prisma.ContributorCreateManyInput[] = [];
+            for (let idx = 0; idx < creatorsToSync.length; idx++) {
+              const c = creatorsToSync[idx];
+              const candCreatorType = getStringField(c, 'creatorType');
+              const candFullName = getStringField(c, 'fullName');
+              const candName = getStringField(c, 'name');
+              const candFirstName = getStringField(c, 'firstName');
+              const candLastName = getStringField(c, 'lastName');
+              const candFieldMode = getNumberField(c, 'fieldMode');
+              const itemCreatorType = candCreatorType || primaryRole;
+              const rawName =
+                candFullName ||
+                candName ||
+                `${candFirstName || ''} ${candLastName || ''}`.trim();
+              const parsed = parseCreatorString(rawName, idx, itemCreatorType);
+              const first = (candFirstName || parsed.firstName || '').trim();
+              const last = (candLastName || parsed.lastName || '').trim();
+              const full =
+                (candFirstName || candLastName
+                  ? candFullName ||
+                    candName ||
+                    [first, last].filter(Boolean).join(' ')
+                  : parsed.fullName) ||
+                rawName ||
+                [first, last].filter(Boolean).join(' ') ||
+                '';
+              if (!full || isNoiseAuthorName(full)) {
+                continue;
+              }
+              validContributors.push({
+                itemId: attachment.itemId,
+                orderIndex: idx,
+                creatorType: itemCreatorType,
+                fieldMode: candFieldMode ?? parsed.fieldMode ?? 0,
+                firstName: first,
+                lastName: last,
+                fullName:
+                  full ||
                   [first, last].filter(Boolean).join(' ') ||
-                  '';
-                if (!full || isNoiseAuthorName(full)) {
-                  return null;
-                }
-                return {
-                  itemId: attachment.itemId,
-                  orderIndex: idx,
-                  creatorType: itemCreatorType,
-                  fieldMode: candidate.fieldMode ?? parsed.fieldMode ?? 0,
-                  firstName: first,
-                  lastName: last,
-                  fullName:
-                    full ||
-                    [first, last].filter(Boolean).join(' ') ||
-                    'Unknown Author',
-                };
-              })
-              .filter(Boolean);
+                  'Unknown Author',
+              });
+            }
 
             if (validContributors.length > 0) {
               await this.extractionRepo.createContributors(
-                validContributors as unknown as Prisma.ContributorCreateManyInput[],
+                validContributors,
                 tx,
                 skipVersionIncrement
                   ? { skipVersionIncrement: true }

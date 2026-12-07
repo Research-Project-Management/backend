@@ -21,7 +21,23 @@ import {
   getContactEmail,
   getUserAgent,
 } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { BaseMetadataProvider } from './base-metadata.provider';
+
+function extractPubMedDateParts(
+  val: unknown,
+): Array<string | number> | undefined {
+  if (!isRecord(val) || !Array.isArray(val['date-parts'])) return undefined;
+  const firstRow: unknown = val['date-parts'][0];
+  if (!Array.isArray(firstRow)) return undefined;
+  const parts = firstRow.filter(
+    (p): p is string | number => typeof p === 'string' || typeof p === 'number',
+  );
+  return parts.length > 0 ? parts : undefined;
+}
 
 function parseMedlineDate(raw: string): string | undefined {
   const str = raw.trim();
@@ -57,6 +73,23 @@ function parseMedlineDate(raw: string): string | undefined {
     : `${year}-${month}`;
 }
 
+async function fetchEuropePmcPayload(
+  cleanPmid: string,
+  httpClient?: HttpClient,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const epmcUrl = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=EXT_ID:${encodeURIComponent(cleanPmid)}%20AND%20SRC:MED&resultType=core&format=json`;
+  const headers = {
+    'User-Agent': getUserAgent('PubMed'),
+    Accept: 'application/json',
+  };
+  const response = httpClient
+    ? (await httpClient.request(epmcUrl, { headers, signal })).response
+    : await fetch(epmcUrl, { headers, signal });
+  if (!response.ok) return null;
+  return response.json();
+}
+
 async function enrichFromEuropePmc(
   result: ProviderResult,
   cleanPmid: string,
@@ -64,62 +97,63 @@ async function enrichFromEuropePmc(
   httpClient?: HttpClient,
   signal?: AbortSignal,
 ): Promise<void> {
+  let parsedData: unknown;
   try {
-    const epmcUrl = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=EXT_ID:${encodeURIComponent(cleanPmid)}%20AND%20SRC:MED&resultType=core&format=json`;
-    const headers = {
-      'User-Agent': getUserAgent('PubMed'),
-      Accept: 'application/json',
-    };
-    const response = httpClient
-      ? (await httpClient.request(epmcUrl, { headers, signal })).response
-      : await fetch(epmcUrl, { headers, signal });
-    if (!response.ok) return;
-    const data = (await response.json()) as {
-      resultList?: {
-        result?: Array<{
-          abstractText?: string;
-          meshHeadingList?: {
-            meshHeading?: Array<{
-              descriptorName?: string;
-              meshQualifierList?: {
-                meshQualifier?: Array<{ qualifierName?: string }>;
-              };
-            }>;
-          };
-          keywordList?: { keyword?: Array<string | null> };
-        }>;
-      };
-    };
-    const item = data?.resultList?.result?.[0];
-    if (!item) return;
-
-    for (const mh of item.meshHeadingList?.meshHeading || []) {
-      const desc = cleanBibliographicText(mh.descriptorName || '');
-      if (!desc) continue;
-      const quals = mh.meshQualifierList?.meshQualifier || [];
-      if (quals.length > 0) {
-        for (const q of quals) {
-          const qual = cleanBibliographicText(q.qualifierName || '');
-          if (qual) rawTags.push(`${desc}/${qual}`);
-        }
-      } else {
-        rawTags.push(desc);
-      }
-    }
-
-    for (const kw of item.keywordList?.keyword || []) {
-      if (typeof kw === 'string') {
-        const cleaned = cleanBibliographicText(kw);
-        if (cleaned) rawTags.push(cleaned);
-      }
-    }
-
-    if (!result.metadata.abstract && typeof item.abstractText === 'string') {
-      const cleanedAbs = cleanAbstractText(item.abstractText);
-      if (cleanedAbs) result.metadata.abstract = cleanedAbs;
-    }
-  } catch {
+    parsedData = await fetchEuropePmcPayload(cleanPmid, httpClient, signal);
+  } catch (_err) {
     // EuropePMC fallback enrichment skipped
+    return;
+  }
+  if (!parsedData) return;
+  const resultList = isRecord(parsedData) ? parsedData.resultList : undefined;
+  const resultArr =
+    isRecord(resultList) && Array.isArray(resultList.result)
+      ? resultList.result
+      : [];
+  const item = isRecord(resultArr[0]) ? resultArr[0] : undefined;
+  if (!item) return;
+
+  const meshHeadingList = isRecord(item.meshHeadingList)
+    ? item.meshHeadingList
+    : undefined;
+  const meshHeadings = Array.isArray(meshHeadingList?.meshHeading)
+    ? meshHeadingList.meshHeading.filter(isRecord)
+    : [];
+  for (const mh of meshHeadings) {
+    const desc = cleanBibliographicText(
+      getStringField(mh, 'descriptorName') || '',
+    );
+    if (!desc) continue;
+    const qualList = isRecord(mh.meshQualifierList)
+      ? mh.meshQualifierList
+      : undefined;
+    const quals = Array.isArray(qualList?.meshQualifier)
+      ? qualList.meshQualifier.filter(isRecord)
+      : [];
+    if (quals.length > 0) {
+      for (const q of quals) {
+        const qual = cleanBibliographicText(
+          getStringField(q, 'qualifierName') || '',
+        );
+        if (qual) rawTags.push(`${desc}/${qual}`);
+      }
+    } else {
+      rawTags.push(desc);
+    }
+  }
+
+  const kwList = isRecord(item.keywordList) ? item.keywordList : undefined;
+  const keywords = Array.isArray(kwList?.keyword) ? kwList.keyword : [];
+  for (const kw of keywords) {
+    if (typeof kw === 'string') {
+      const cleaned = cleanBibliographicText(kw);
+      if (cleaned) rawTags.push(cleaned);
+    }
+  }
+
+  if (!result.metadata.abstract && typeof item.abstractText === 'string') {
+    const cleanedAbs = cleanAbstractText(item.abstractText);
+    if (cleanedAbs) result.metadata.abstract = cleanedAbs;
   }
 }
 
@@ -226,8 +260,9 @@ export class PubMedProvider extends BaseMetadataProvider {
 
     let data: Record<string, unknown> | null = null;
     try {
-      data = (await response.json()) as Record<string, unknown>;
-    } catch {
+      const parsedCtxp: unknown = await response.json();
+      data = isRecord(parsedCtxp) ? parsedCtxp : null;
+    } catch (_err) {
       return null;
     }
 
@@ -278,7 +313,7 @@ export class PubMedProvider extends BaseMetadataProvider {
     let json: unknown;
     try {
       json = await response.json();
-    } catch {
+    } catch (_err) {
       throw new ProviderFetchError(
         `Failed to parse PubMed JSON for PMID: ${cleanPmid}`,
         undefined,
@@ -288,10 +323,10 @@ export class PubMedProvider extends BaseMetadataProvider {
       );
     }
 
-    const payload = json as {
-      result?: Record<string, Record<string, unknown>>;
-    } | null;
-    const item = payload?.result?.[cleanPmid];
+    const resultMap =
+      isRecord(json) && isRecord(json.result) ? json.result : undefined;
+    const rawItem = resultMap?.[cleanPmid];
+    const item = isRecord(rawItem) ? rawItem : undefined;
     if (!item || item.error) return null;
 
     return this.transformPayload(item, cleanPmid);
@@ -318,10 +353,8 @@ export class PubMedProvider extends BaseMetadataProvider {
 
     if (Array.isArray(data.author)) {
       for (let i = 0; i < data.author.length; i++) {
-        const a = data.author[i] as
-          | { family?: string; given?: string; literal?: string; name?: string }
-          | undefined;
-        if (a && typeof a === 'object') {
+        const a: unknown = data.author[i];
+        if (isRecord(a)) {
           const family = typeof a.family === 'string' ? a.family.trim() : '';
           const given = typeof a.given === 'string' ? a.given.trim() : '';
           const literal =
@@ -361,14 +394,8 @@ export class PubMedProvider extends BaseMetadataProvider {
     let year: number | null = null;
     let publicationDate: string | undefined;
     const dateParts = [
-      (
-        data.issued as
-          { 'date-parts'?: Array<Array<string | number>> } | undefined
-      )?.['date-parts']?.[0],
-      (
-        data['epub-date'] as
-          { 'date-parts'?: Array<Array<string | number>> } | undefined
-      )?.['date-parts']?.[0],
+      extractPubMedDateParts(data.issued),
+      extractPubMedDateParts(data['epub-date']),
     ].find((parts) => Array.isArray(parts) && Boolean(parts[0]));
     if (dateParts && dateParts[0] != null) {
       year = Number(dateParts[0]);
@@ -512,16 +539,10 @@ export class PubMedProvider extends BaseMetadataProvider {
     }> = [];
     if (Array.isArray(item.authors)) {
       for (const a of item.authors) {
-        if (
-          a &&
-          typeof a === 'object' &&
-          typeof (a as { name?: string }).name === 'string'
-        ) {
-          const rawName = (a as { name: string }).name.trim();
+        if (isRecord(a) && typeof a.name === 'string') {
+          const rawName = a.name.trim();
           if (!rawName) continue;
-          const authType = String(
-            (a as { authtype?: string }).authtype || '',
-          ).toLowerCase();
+          const authType = (getStringField(a, 'authtype') || '').toLowerCase();
           if (authType === 'collectivename') {
             authors.push(rawName);
             creators.push({
@@ -566,16 +587,15 @@ export class PubMedProvider extends BaseMetadataProvider {
     let pmcid: string | undefined;
     if (Array.isArray(item.articleids)) {
       for (const rawId of item.articleids) {
-        if (rawId && typeof rawId === 'object') {
-          const idObj = rawId as { idtype?: string; value?: string };
-          if (idObj.idtype === 'doi' && typeof idObj.value === 'string') {
-            doi = normalizeDoi(idObj.value);
+        if (isRecord(rawId)) {
+          if (rawId.idtype === 'doi' && typeof rawId.value === 'string') {
+            doi = normalizeDoi(rawId.value);
           }
           if (
-            (idObj.idtype === 'pmc' || idObj.idtype === 'pmcid') &&
-            typeof idObj.value === 'string'
+            (rawId.idtype === 'pmc' || rawId.idtype === 'pmcid') &&
+            typeof rawId.value === 'string'
           ) {
-            pmcid = normalizePmcid(idObj.value);
+            pmcid = normalizePmcid(rawId.value);
           }
         }
       }

@@ -768,6 +768,6 @@ export function formatAuthors(item: {
     return editors.length > 0 ? editors : list.map(fmt).filter(Boolean);
   }
   return Array.isArray(item.authors)
-    ? item.authors.map((a) => String(a).trim()).filter(Boolean)
+    ? item.authors.map((a) => a.trim()).filter(Boolean)
     : [];
 }

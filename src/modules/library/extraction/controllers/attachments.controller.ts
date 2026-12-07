@@ -14,17 +14,13 @@ import {
   Res,
   Optional,
   ParseUUIDPipe,
-  Req,
-  BadRequestException,
-  PayloadTooLargeException,
 } from '@nestjs/common';
-import { type FastifyReply, FastifyRequest } from 'fastify';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiBody } from '@nestjs/swagger';
+import { type FastifyReply } from 'fastify';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   ProjectAccessGuard,
   ProjectRoles,
-  ProjectRole,
 } from '@/modules/project/project/access';
 import {
   CreateAttachmentDto,
@@ -34,18 +30,12 @@ import {
 } from '@/modules/library/extraction/dto/attachments.dto';
 import { AttachmentsService } from '@/modules/library/extraction/services/attachments.service';
 import { WebSnapshotService } from '@/modules/library/extraction/services/web-snapshot.service';
-import {
-  normalizeProjectSpaceId,
-  EXTRACTION_FACADE,
-  IExtractionFacade,
-} from '@/modules/library/core';
-import { Inject } from '@nestjs/common';
 
 // Services
 
 /**
- * Unified Library Attachments Controller (`/api/v1/library` and `/api/v1/spaces/:spaceId/library`).
- * Enforces JwtAuthGuard and ProjectAccessGuard (which allows user-scoped routes without :projectId).
+ * Unified Space-Scoped Library Attachments Controller (`/api/v1/spaces/:spaceId/library`).
+ * Enforces JwtAuthGuard and ProjectAccessGuard.
  */
 @ApiTags('Library Attachments')
 @ApiBearerAuth('JWT-auth')
@@ -99,13 +89,13 @@ export class AttachmentController {
     );
   }
 
-  @Get(['items/:itemId/attachments/:attachmentId', 'attachments/:attachmentId'])
+  @Get('attachments/:attachmentId')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get attachment details by ID' })
   async getItemAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
-    @Param('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
+    @Query('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId')
     paramProjectId?: string,
@@ -118,7 +108,7 @@ export class AttachmentController {
     );
   }
 
-  @Post(['items/:itemId/attachments', 'attachments'])
+  @Post('items/:itemId/attachments')
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create and associate a new attachment' })
@@ -140,7 +130,16 @@ export class AttachmentController {
 
     return this.attachmentsService.createAttachment(
       {
-        ...dto,
+        filename: dto.filename,
+        url: dto.url,
+        title: dto.title,
+        mimeType: dto.mimeType,
+        size: dto.size,
+        fileHash: dto.fileHash,
+        fileId: dto.fileId,
+        linkMode: dto.linkMode,
+        attachmentType: dto.attachmentType,
+        isPrimary: dto.isPrimary,
         userId,
         itemId,
       },
@@ -183,10 +182,7 @@ export class AttachmentController {
     );
   }
 
-  @Post([
-    'attachments/:attachmentId/set-primary',
-    'items/:itemId/attachments/:attachmentId/set-primary',
-  ])
+  @Post('items/:itemId/attachments/:attachmentId/set-primary')
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set attachment as primary PDF for item' })
@@ -218,7 +214,7 @@ export class AttachmentController {
     );
   }
 
-  @Patch(['attachments/:attachmentId', 'attachments/:attachmentId/rename'])
+  @Patch('attachments/:attachmentId/rename')
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Rename attachment file' })
   async renameAttachment(

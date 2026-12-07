@@ -21,6 +21,9 @@ import {
   SingleFlightCoalescer,
   LIBRARY_OUTBOX_QUEUE,
   LIBRARY_OUTBOX_JOB,
+  getStringField,
+  toJsonValue,
+  getErrorMessage,
 } from '@/modules/library/core';
 import { ChangeLogRepository } from '@/modules/library/sync/repositories/changelog.repository';
 import {
@@ -107,7 +110,7 @@ export class TransactionService implements IUnitOfWork {
       actorId: ev.actorId ?? rawUserId,
       aggregateId: ev.aggregateId,
       eventType: ev.eventType,
-      payload: (ev.payload as Prisma.InputJsonValue) ?? {},
+      payload: toJsonValue(ev.payload) ?? {},
       dedupeKey: ev.dedupeKey ?? null,
       status: OutboxStatus.PENDING,
       retryCount: 0,
@@ -231,17 +234,13 @@ export class TransactionService implements IUnitOfWork {
             aggregateId: string,
             eventType: string,
             payload: unknown,
-            options?: { dedupeKey?: string | null },
+            publishOptions?: { dedupeKey?: string | null },
           ) => {
             const dedupeKey =
-              options?.dedupeKey ??
+              publishOptions?.dedupeKey ??
               scope.dedupeKey ??
-              (payload &&
-              typeof payload === 'object' &&
-              !Array.isArray(payload) &&
-              typeof (payload as Record<string, unknown>).dedupeKey === 'string'
-                ? ((payload as Record<string, unknown>).dedupeKey as string)
-                : null);
+              getStringField(payload, 'dedupeKey') ??
+              null;
             const eventData = this.buildOutboxEventData({
               userId: scope.userId,
               projectId: scope.projectId || null,
@@ -362,7 +361,7 @@ export class TransactionService implements IUnitOfWork {
             await cb();
           } catch (cbErr: unknown) {
             this.logger.warn(
-              `Post-commit hook failed: ${cbErr instanceof Error ? cbErr.message : String(cbErr)}`,
+              `Post-commit hook failed: ${getErrorMessage(cbErr, 'Unknown error')}`,
             );
           }
         }),
@@ -374,7 +373,7 @@ export class TransactionService implements IUnitOfWork {
         pendingOutboxEvents,
       ).catch((err: unknown) => {
         this.logger.warn(
-          `Post-commit outbox notification failed: ${err instanceof Error ? err.message : String(err)}`,
+          `Post-commit outbox notification failed: ${getErrorMessage(err, 'Unknown error')}`,
         );
       });
     }
@@ -403,7 +402,7 @@ export class TransactionService implements IUnitOfWork {
         );
         return;
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = getErrorMessage(err, 'Unknown error');
         this.logger.warn(
           `Failed to bulk-enqueue outbox event(s) to BullMQ: ${msg}. Falling back to direct worker notification.`,
         );
@@ -415,7 +414,7 @@ export class TransactionService implements IUnitOfWork {
         .notifyEvents(events.map((e) => e.id))
         .catch((err: unknown) => {
           this.logger.warn(
-            `Outbox worker notifyEvents failed: ${err instanceof Error ? err.message : String(err)}`,
+            `Outbox worker notifyEvents failed: ${getErrorMessage(err, 'Unknown error')}`,
           );
         });
     }

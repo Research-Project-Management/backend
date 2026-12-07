@@ -23,7 +23,11 @@ import { ResilienceRegistryService } from '@/modules/library/core/resilience/res
 import { OutboxWorker } from '@/modules/library/sync/services/outbox.worker';
 import { OutboxMetrics } from '@/modules/library/sync/services/outbox-metrics.service';
 import { SyncQueryDto } from '@/modules/library/sync/dto/sync.dto';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+  normalizeProjectSpaceId,
+} from '@/modules/library/core';
 
 export { SyncQueryDto };
 
@@ -50,15 +54,13 @@ function stripCrossUserItemState(
 ): unknown {
   if (
     !projectId ||
-    !data ||
-    typeof data !== 'object' ||
-    Array.isArray(data) ||
+    !isRecord(data) ||
     entityType?.toLowerCase() !== 'item' ||
     (changeUserId && changeUserId === requestingUserId)
   ) {
     return data;
   }
-  const clone = { ...(data as Record<string, unknown>) };
+  const clone: Record<string, unknown> = { ...data };
   for (const field of PERSONAL_STATE_FIELDS_IN_ITEM_PAYLOAD) {
     delete clone[field];
   }
@@ -167,9 +169,7 @@ export class SyncController {
       ? windowChanges.filter((c) => {
           const typeLower = c.entityType?.toLowerCase();
           if (typeLower === 'state' || typeLower === 'attachmentreadingstate') {
-            const cActor =
-              (c as { userId?: string | null; actorId?: string | null })
-                .userId ?? c.actorId;
+            const cActor = getStringField(c, 'userId') ?? c.actorId;
             return !cActor || cActor === userId;
           }
           return true;
@@ -189,19 +189,14 @@ export class SyncController {
       hasMore,
       nextCursor: hasMore ? highWaterMarkSeq.toString() : null,
       changes: pagedChanges.map((c) => {
-        const cRec = c as {
-          userId?: string | null;
-          projectId?: string | null;
-          actorId?: string | null;
-          spaceId?: string;
-        };
-        const effectiveUserId = cRec.userId ?? c.actorId ?? null;
+        const cUserId = getStringField(c, 'userId');
+        const cProjectId = getStringField(c, 'projectId');
+        const cSpaceId = getStringField(c, 'spaceId');
+        const effectiveUserId = cUserId ?? c.actorId ?? null;
         const effectiveProjectId =
-          cRec.projectId ??
+          cProjectId ??
           (projectId ||
-            (cRec.spaceId && cRec.spaceId !== effectiveUserId
-              ? cRec.spaceId
-              : null));
+            (cSpaceId && cSpaceId !== effectiveUserId ? cSpaceId : null));
         return {
           id: c.id,
           seq: c.seq.toString(),
@@ -282,18 +277,14 @@ export class SyncController {
       hasMore,
       nextCursor: hasMore ? highWaterMarkSeq.toString() : null,
       tombstones: pagedTombstones.map((t) => {
-        const tRec = t as {
-          userId?: string | null;
-          projectId?: string | null;
-          spaceId?: string;
-        };
-        const effectiveUserId = tRec.userId ?? t.deletedById ?? null;
+        const tUserId = getStringField(t, 'userId');
+        const tProjectId = getStringField(t, 'projectId');
+        const tSpaceId = getStringField(t, 'spaceId');
+        const effectiveUserId = tUserId ?? t.deletedById ?? null;
         const effectiveProjectId =
-          tRec.projectId ??
+          tProjectId ??
           (projectId ||
-            (tRec.spaceId && tRec.spaceId !== effectiveUserId
-              ? tRec.spaceId
-              : null));
+            (tSpaceId && tSpaceId !== effectiveUserId ? tSpaceId : null));
         return {
           id: t.id,
           seq: t.seq.toString(),

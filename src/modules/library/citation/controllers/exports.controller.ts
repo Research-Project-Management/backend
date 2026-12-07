@@ -6,15 +6,9 @@ import {
   Param,
   Query,
   UseGuards,
-  NotFoundException,
-  BadRequestException,
-  Header,
 } from '@nestjs/common';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { CitationService } from '@/modules/library/citation/services/citation.service';
 import {
-  FormatCitationDto,
-  FormatBatchCitationDto,
   ExportLibraryDto,
   ExportByKeysDto,
 } from '@/modules/library/citation/dto/citation.dto';
@@ -24,10 +18,8 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   ProjectAccessGuard,
   ProjectRoles,
-  ProjectRole,
 } from '@/modules/project/project/access';
 import { ExportsService } from '@/modules/library/citation/services/exports.service';
-
 
 @ApiTags('Library Exports')
 @ApiBearerAuth()
@@ -109,12 +101,12 @@ export class ExportsController {
       routeProjectId || projectIdQuery,
     );
     const effectiveFormat = format || 'bibtex';
-    const queryDto: ExportLibraryDto = {
+    const queryDto = Object.assign(new ExportLibraryDto(), {
       format: effectiveFormat,
       collectionId: collectionIdQuery,
       tagId,
       spaceId: effectiveProjectId,
-    };
+    });
 
     const result = await this.exportsService.exportLibrary(userId, queryDto);
 

@@ -18,6 +18,7 @@ import {
   buildParsedBibtexEntry,
   cleanBibtexField,
 } from './bibtex-entry.builder';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
 export {
   type ParsedBibtexEntry,
@@ -30,12 +31,17 @@ export {
 } from './bibtex-entry.builder';
 export type { QueryType, ClassifiedQuery };
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { Cite } = require('@citation-js/core') as {
-  Cite: new (input: string) => { data?: CslItem[] };
-};
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-require('@citation-js/plugin-bibtex');
+import * as citationCore from '@citation-js/core';
+import '@citation-js/plugin-bibtex';
+
+function runCitationJsBibtex(rawBibtex: string): CslItem[] {
+  const citeMod: unknown = citationCore;
+  if (!isRecord(citeMod) || typeof citeMod.Cite !== 'function') return [];
+  const Ctor = citeMod.Cite;
+  const instance: unknown = Reflect.construct(Ctor, [rawBibtex]);
+  if (!isRecord(instance) || !Array.isArray(instance.data)) return [];
+  return instance.data.filter((x): x is CslItem => isRecord(x));
+}
 
 /**
  * Custom and non-standard BibTeX keys that @citation-js/plugin-bibtex either drops,
@@ -152,7 +158,6 @@ function extractBibtexFields(
   const len = body.length;
 
   const keyStickyRe = /\s*([a-zA-Z0-9_:-]+)\s*=\s*/y;
-  const keySearchRe = /([a-zA-Z0-9_:-]+)\s*=\s*/g;
   const wsStickyRe = /\s+/y;
   const bareStickyRe = /([^,\n}#\s]+)/y;
   const concatStickyRe = /\s*#\s*/y;
@@ -437,25 +442,20 @@ function splitBibtexEntryBlocks(rawBibtex: string): RawBibtexBlock[] {
   return blocks;
 }
 
-class BibtexFallbackParser {
-  /**
-   * Resilient parser for non-standard BibTeX dialects
-   */
-  static parse(rawBibtex: string): ParsedBibtexEntry[] {
-    const entries: ParsedBibtexEntry[] = [];
-    const macros = extractBibtexStringMacros(rawBibtex);
-    for (const block of splitBibtexEntryBlocks(rawBibtex)) {
-      const fields = extractBibtexFields(block.body, undefined, macros);
-      entries.push(
-        buildParsedBibtexEntry(
-          block.citationKey || undefined,
-          block.rawType,
-          fields,
-        ),
-      );
-    }
-    return entries;
+function parseBibtexFallback(rawBibtex: string): ParsedBibtexEntry[] {
+  const entries: ParsedBibtexEntry[] = [];
+  const macros = extractBibtexStringMacros(rawBibtex);
+  for (const block of splitBibtexEntryBlocks(rawBibtex)) {
+    const fields = extractBibtexFields(block.body, undefined, macros);
+    entries.push(
+      buildParsedBibtexEntry(
+        block.citationKey || undefined,
+        block.rawType,
+        fields,
+      ),
+    );
   }
+  return entries;
 }
 
 @Injectable()
@@ -473,8 +473,7 @@ export class BibtexParser {
     const macros = extractBibtexStringMacros(rawBibtex);
 
     try {
-      const cite = new Cite(rawBibtex);
-      const data: CslItem[] = cite.data || [];
+      const data: CslItem[] = runCitationJsBibtex(rawBibtex);
 
       if (data.length === 0) {
         return this.fallbackParse(rawBibtex);
@@ -517,12 +516,11 @@ export class BibtexParser {
           (indexedRaw &&
           (!citationKey ||
             !indexedRaw.citationKey ||
-            indexedRaw.citationKey.toLowerCase() ===
-              String(citationKey).toLowerCase())
+            indexedRaw.citationKey.toLowerCase() === citationKey.toLowerCase())
             ? indexedRaw
             : undefined) ||
           (citationKey
-            ? rawEntriesByKey.get(String(citationKey).toLowerCase())
+            ? rawEntriesByKey.get(citationKey.toLowerCase())
             : undefined) ||
           indexedRaw;
         return buildParsedBibtexEntry(
@@ -542,7 +540,7 @@ export class BibtexParser {
   }
 
   fallbackParse(rawBibtex: string): ParsedBibtexEntry[] {
-    return BibtexFallbackParser.parse(rawBibtex);
+    return parseBibtexFallback(rawBibtex);
   }
 
   cleanBibtexField(text?: string): string {
@@ -585,10 +583,10 @@ export class DoiParser {
   }
 }
 
-export class QueryClassifier {
-  private static readonly GENERIC_URL_REGEX = /^https?:\/\/[^\s$.?#].[^\s]*$/i;
+const GENERIC_QUERY_URL_REGEX = /^https?:\/\/[^\s$.?#].[^\s]*$/i;
 
-  static classify(rawQuery: string): ClassifiedQuery {
+export const QueryClassifier = {
+  classify(rawQuery: string): ClassifiedQuery {
     if (!rawQuery || typeof rawQuery !== 'string') {
       return { raw: '', clean: '', type: 'TITLE' };
     }
@@ -626,10 +624,10 @@ export class QueryClassifier {
       return { raw: trimmed, clean: normalizedIsbn, type: 'ISBN' };
     }
 
-    if (this.GENERIC_URL_REGEX.test(candidate)) {
+    if (GENERIC_QUERY_URL_REGEX.test(candidate)) {
       return { raw: trimmed, clean: candidate, type: 'URL' };
     }
 
     return { raw: trimmed, clean: trimmed, type: 'TITLE' };
-  }
-}
+  },
+};

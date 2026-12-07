@@ -2,7 +2,6 @@ import {
   Controller,
   Get,
   Post,
-  Put,
   Patch,
   Delete,
   Param,
@@ -17,8 +16,16 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectRoleGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectRoleGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
+import {
+  asRecord,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import type { UpdateItemData } from '@/modules/library/catalog/types/catalog.types';
 import {
   CreateItemDto,
   UpdateItemDto,
@@ -153,12 +160,12 @@ export class ItemsController {
     if (!item) {
       throw new NotFoundException(`Item with ID ${id} not found`);
     }
-    const rawItem = item as typeof item & {
-      collectionItems?: Array<{ collection?: unknown }>;
-    };
-    const collectionItems = rawItem.collectionItems || [];
+    const rawItem = asRecord(item);
+    const collectionItems = Array.isArray(rawItem.collectionItems)
+      ? rawItem.collectionItems
+      : [];
     const collections = collectionItems
-      .map((ci) => ci.collection)
+      .map((ci) => (isRecord(ci) ? ci.collection : undefined))
       .filter(Boolean);
     return {
       success: true,
@@ -200,7 +207,7 @@ export class ItemsController {
     );
     return this.itemService.createItem(
       userId,
-      { ...body },
+      { ...asRecord(body), title: body.title },
       {
         projectId: effectiveProjectId,
         source: 'manual',
@@ -229,7 +236,7 @@ export class ItemsController {
       : undefined;
     const expectedVersion =
       body?.expectedVersion !== undefined
-        ? Number(body.expectedVersion)
+        ? body.expectedVersion
         : parsedHeaderVersion !== undefined && !isNaN(parsedHeaderVersion)
           ? parsedHeaderVersion
           : undefined;
@@ -239,7 +246,8 @@ export class ItemsController {
     ) {
       throw new BadRequestException('Invalid expectedVersion specified');
     }
-    const { expectedVersion: _, ...updateData } = body || {};
+    const updateData: UpdateItemData = body ? { ...asRecord(body) } : {};
+    Reflect.deleteProperty(updateData, 'expectedVersion');
     return this.itemService.updateItem(
       userId,
       id,
@@ -247,27 +255,6 @@ export class ItemsController {
       updateData,
       undefined,
       projectId,
-    );
-  }
-
-  @Put(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
-  @ApiOperation({ summary: 'Replace a library item' })
-  async replaceItem(
-    @Param('id') id: string,
-    @CurrentUser('id') userId: string,
-    @Headers('if-match') ifMatch: string | undefined,
-    @Body() body: UpdateItemDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
-  ) {
-    return this.updateItem(
-      id,
-      userId,
-      ifMatch,
-      body,
-      queryProjectId,
-      paramProjectId,
     );
   }
 
@@ -386,7 +373,7 @@ export class ItemsController {
     return this.itemService.bulkPurge(userId, body?.itemIds || [], projectId);
   }
 
-  @Post(['bulk-trash', 'bulk-delete', 'bulk/trash'])
+  @Post('bulk-trash')
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Move multiple library items to trash in batch' })
   async bulkTrashItems(

@@ -500,7 +500,7 @@ export class CreateItemDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' || typeof value === 'number'
       ? String(value)
-      : (value as string | undefined),
+      : value,
   )
   @IsString()
   @MaxLength(255)

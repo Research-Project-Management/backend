@@ -14,6 +14,7 @@ import {
   SavedSearchScopeOptions,
 } from '@/modules/library/catalog/types/catalog.types';
 import { FIELD_ALIASES } from '@/modules/library/catalog/types/catalog.types';
+import { toSafeString } from '@/modules/library/core/domain/type-guards.domain';
 
 const MAX_CONDITION_DEPTH = 5;
 const MAX_CONDITION_COUNT = 50;
@@ -770,7 +771,7 @@ function evalAnnotationCondition(
 }
 
 function extractYearNumber(raw: unknown): number {
-  const str = String(raw ?? '').trim();
+  const str = toSafeString(raw).trim();
   const match = str.match(/\b(\d{4})\b/);
   return match ? parseInt(match[1], 10) : Number(str);
 }

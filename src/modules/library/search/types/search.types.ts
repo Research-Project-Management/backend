@@ -1,6 +1,7 @@
 export interface SearchOptions {
   q?: string;
-  searchMode?: 'title_creator_year' | 'fields_tags' | 'everything' | string;
+  searchMode?:
+    'title_creator_year' | 'fields_tags' | 'everything' | (string & {});
   view?:
     | 'all'
     | 'recent'
@@ -10,7 +11,7 @@ export interface SearchOptions {
     | 'publications'
     | 'starred'
     | 'retracted'
-    | string;
+    | (string & {});
   itemType?: string | string[];
   type?: string;
   collectionId?: string;
@@ -44,7 +45,7 @@ export interface SearchOptions {
     | 'publication'
     | 'publicationTitle'
     | 'citationKey'
-    | string;
+    | (string & {});
   sortOrder?: 'asc' | 'desc';
   orderBy?: string;
   orderDirection?: 'asc' | 'desc';

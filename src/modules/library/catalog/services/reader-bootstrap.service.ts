@@ -8,6 +8,11 @@ import { ItemFulltextService } from '@/modules/library/catalog/services/relation
 import { ReaderWriteBehindService } from '@/modules/library/catalog/services/reader-write-behind.service';
 import { ItemDetail } from '@/modules/library/core/types/bibliographic.types';
 import { normalizeRectCoordsToBoxes } from '@/modules/library/core/domain/annotation-coords.domain';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
+
+function isItemDetailRecord(v: Record<string, unknown>): v is ItemDetail {
+  return typeof v === 'object' && v !== null;
+}
 
 interface ReaderBootstrapOptions {
   projectId?: string;
@@ -122,13 +127,12 @@ export class ReaderBootstrapService {
 
       const itemRec: Record<string, unknown> = { ...rawItem };
       const rawAttachments = Array.isArray(itemRec.attachments)
-        ? (itemRec.attachments as Array<Record<string, unknown>>)
+        ? itemRec.attachments.filter(isRecord)
         : [];
 
-      const primaryFileObj =
-        itemRec.primaryFile && typeof itemRec.primaryFile === 'object'
-          ? (itemRec.primaryFile as Record<string, unknown>)
-          : null;
+      const primaryFileObj = isRecord(itemRec.primaryFile)
+        ? itemRec.primaryFile
+        : null;
       const primaryAttachmentId =
         typeof primaryFileObj?.attachmentId === 'string'
           ? primaryFileObj.attachmentId
@@ -162,27 +166,24 @@ export class ReaderBootstrapService {
         null;
 
       // Only normalize annotations for the active attachment: O(|Ann_active|) instead of O(sum |Ann_a|).
-      let selectedAttachment: Record<string, unknown> | null = null;
+      const resolvedAttachment: Record<string, unknown> | null =
+        selectedRawAttachment
+          ? {
+              ...selectedRawAttachment,
+              annotations: (Array.isArray(selectedRawAttachment.annotations)
+                ? selectedRawAttachment.annotations.filter(isRecord)
+                : []
+              ).map((ann) => this.normalizeReaderAnnotation(ann)),
+            }
+          : null;
       const normalizedAttachments: Array<Record<string, unknown>> =
-        rawAttachments.map((att) => {
-          if (!att || typeof att !== 'object') return att;
-          if (att !== selectedRawAttachment) return att;
-          const rawAnns = Array.isArray(att.annotations)
-            ? (att.annotations as Array<Record<string, unknown>>)
-            : [];
-          const normalized = {
-            ...att,
-            annotations: rawAnns.map((ann) =>
-              this.normalizeReaderAnnotation(ann),
-            ),
-          };
-          selectedAttachment = normalized;
-          return normalized;
-        });
+        rawAttachments.map((att) =>
+          att === selectedRawAttachment && resolvedAttachment
+            ? resolvedAttachment
+            : att,
+        );
       itemRec.attachments = normalizedAttachments;
 
-      const resolvedAttachment =
-        selectedAttachment as Record<string, unknown> | null;
       const activeAttachmentId =
         typeof resolvedAttachment?.id === 'string'
           ? resolvedAttachment.id
@@ -191,7 +192,7 @@ export class ReaderBootstrapService {
             : primaryAttachmentId;
 
       const annotations = Array.isArray(resolvedAttachment?.annotations)
-        ? (resolvedAttachment.annotations as Array<Record<string, unknown>>)
+        ? resolvedAttachment.annotations.filter(isRecord)
         : [];
 
       const resolvedCurrentPage =
@@ -234,10 +235,10 @@ export class ReaderBootstrapService {
       itemRec.readingState = readingState;
 
       const relations = Array.isArray(itemRec.relations)
-        ? (itemRec.relations as Array<Record<string, unknown>>)
+        ? itemRec.relations.filter(isRecord)
         : [];
       const notes = Array.isArray(itemRec.notes)
-        ? (itemRec.notes as Array<Record<string, unknown>>)
+        ? itemRec.notes.filter(isRecord)
         : [];
 
       const degradedBranches: string[] = [];
@@ -248,13 +249,18 @@ export class ReaderBootstrapService {
         degradedBranches.push('permissions');
       }
 
+      if (!isItemDetailRecord(itemRec)) {
+        return null;
+      }
+      const resolvedItem: ItemDetail = itemRec;
+
       return {
         scope: validProjectId ? ('project' as const) : ('user' as const),
         spaceId: validProjectId ?? userId,
         ...(degradedBranches.length > 0
           ? { degraded: true, degradedBranches }
           : {}),
-        item: itemRec as unknown as ItemDetail,
+        item: resolvedItem,
         activeAttachmentId: activeAttachmentId ?? null,
         annotations,
         fulltext: fulltextResult ?? null,

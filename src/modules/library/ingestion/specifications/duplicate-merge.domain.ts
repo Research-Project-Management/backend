@@ -28,6 +28,67 @@ import {
   ALLOWED_MERGE_METADATA_FIELDS,
   PrismaMergeAuditTrail,
 } from '@/modules/library/ingestion/types/ingestion.types';
+import {
+  getArrayField,
+  getStringField,
+  isRecord,
+  toSafeString,
+  toStringArray,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+function toContributorOrStringList(
+  arr: unknown,
+): Array<ContributorShape | string> {
+  if (!Array.isArray(arr)) return [];
+  const out: Array<ContributorShape | string> = [];
+  for (const el of arr) {
+    if (typeof el === 'string') {
+      out.push(el);
+    } else if (isRecord(el)) {
+      out.push({
+        ...(typeof el.id === 'string' ? { id: el.id } : {}),
+        ...(typeof el.creatorType === 'string'
+          ? { creatorType: el.creatorType }
+          : {}),
+        ...(typeof el.fieldMode === 'number'
+          ? { fieldMode: el.fieldMode }
+          : {}),
+        ...(typeof el.firstName === 'string'
+          ? { firstName: el.firstName }
+          : {}),
+        ...(typeof el.lastName === 'string' ? { lastName: el.lastName } : {}),
+        ...(typeof el.fullName === 'string' ? { fullName: el.fullName } : {}),
+        ...(typeof el.shortName === 'string' || el.shortName === null
+          ? { shortName: el.shortName }
+          : {}),
+        ...(typeof el.name === 'string' ? { name: el.name } : {}),
+        ...(typeof el.orderIndex === 'number'
+          ? { orderIndex: el.orderIndex }
+          : {}),
+      });
+    }
+  }
+  return out;
+}
+
+function toFieldProvenanceRecord(raw: unknown): FieldProvenanceRecord {
+  if (!isRecord(raw)) return {};
+  const rec: FieldProvenanceRecord = {};
+  if (typeof raw.source === 'string') rec.source = raw.source;
+  if (typeof raw.sourceProvider === 'string') {
+    rec.sourceProvider = raw.sourceProvider;
+  }
+  if (typeof raw.confidence === 'number') rec.confidence = raw.confidence;
+  if (typeof raw.verified === 'boolean') rec.verified = raw.verified;
+  if (typeof raw.isUserOverride === 'boolean') {
+    rec.isUserOverride = raw.isUserOverride;
+  }
+  if (typeof raw.isFilenameTitle === 'boolean') {
+    rec.isFilenameTitle = raw.isFilenameTitle;
+  }
+  if (typeof raw.updatedAt === 'string') rec.updatedAt = raw.updatedAt;
+  return rec;
+}
 
 export interface ContributorShape {
   id?: string;
@@ -152,35 +213,24 @@ export function buildMergeAuditTrail(params: {
   const preservedCitationKeys = Array.from(
     new Set(
       [
-        (finalPrimary as { citationKey?: string | null }).citationKey ??
-          primary.citationKey,
-        ...(Array.isArray(primaryMeta.mergedCitationKeys)
-          ? (primaryMeta.mergedCitationKeys as string[])
-          : []),
+        getStringField(finalPrimary, 'citationKey') ?? primary.citationKey,
+        ...toStringArray(primaryMeta.mergedCitationKeys),
       ].filter((k): k is string => typeof k === 'string' && k.length > 0),
     ),
   );
-  const rels = finalPrimary as {
-    attachments?: unknown[];
-    notesList?: unknown[];
-    itemTags?: unknown[];
-    collectionItems?: unknown[];
-  };
+  const relAttachments = getArrayField(finalPrimary, 'attachments');
+  const relNotes = getArrayField(finalPrimary, 'notesList');
+  const relTags = getArrayField(finalPrimary, 'itemTags');
+  const relCols = getArrayField(finalPrimary, 'collectionItems');
   return {
     masterItemId: primary.id,
     mergedDuplicateIds: uniqueDupIds,
     matchReasons,
     preservedCitationKeys,
-    consolidatedAttachments: Array.isArray(rels.attachments)
-      ? rels.attachments.length
-      : 0,
-    consolidatedNotes: Array.isArray(rels.notesList)
-      ? rels.notesList.length
-      : 0,
-    consolidatedTags: Array.isArray(rels.itemTags) ? rels.itemTags.length : 0,
-    consolidatedCollections: Array.isArray(rels.collectionItems)
-      ? rels.collectionItems.length
-      : 0,
+    consolidatedAttachments: relAttachments ? relAttachments.length : 0,
+    consolidatedNotes: relNotes ? relNotes.length : 0,
+    consolidatedTags: relTags ? relTags.length : 0,
+    consolidatedCollections: relCols ? relCols.length : 0,
     backfilledFields: Object.keys(backfillFields),
     timestamp: now.toISOString(),
   };
@@ -416,12 +466,12 @@ export function extractItemContributors(item?: {
 }): Array<ContributorShape | string> {
   if (!item) return [];
   if (Array.isArray(item.contributors) && item.contributors.length > 0)
-    return item.contributors as ContributorShape[];
+    return toContributorOrStringList(item.contributors);
   const meta = asMetaObject(item.metadata);
   if (Array.isArray(meta.creators) && meta.creators.length > 0)
-    return meta.creators as ContributorShape[];
+    return toContributorOrStringList(meta.creators);
   if (Array.isArray(meta.authors) && meta.authors.length > 0)
-    return meta.authors as Array<ContributorShape | string>;
+    return toContributorOrStringList(meta.authors);
   return [];
 }
 
@@ -769,7 +819,7 @@ export function applyMetadataAndProvenanceBackfill(params: {
     const isPrimaryPlaceholderTitle =
       field === 'title' &&
       !primaryLockedSet.has('title') &&
-      (isPlaceholderItemTitle(String(primary.title || '')) ||
+      (isPlaceholderItemTitle(toSafeString(primary.title)) ||
         primaryMeta.isFilenameTitle === true ||
         primaryProvenance.title?.isFilenameTitle === true);
     const isPrimaryPreprintVenue =
@@ -794,7 +844,7 @@ export function applyMetadataAndProvenanceBackfill(params: {
         if (dupVal !== undefined) {
           if (
             field === 'title' &&
-            (isPlaceholderItemTitle(String(dupVal)) ||
+            (isPlaceholderItemTitle(toSafeString(dupVal)) ||
               dupMeta.isFilenameTitle === true)
           )
             continue;
@@ -807,21 +857,18 @@ export function applyMetadataAndProvenanceBackfill(params: {
               continue;
           }
           backfillFields[field] = dupVal;
-          const dupProvMap =
-            dupMeta.fieldProvenance &&
-            typeof dupMeta.fieldProvenance === 'object' &&
-            !Array.isArray(dupMeta.fieldProvenance)
-              ? (dupMeta.fieldProvenance as Record<string, unknown>)
-              : {};
-          if (dupProvMap[field] && typeof dupProvMap[field] === 'object') {
+          const dupProvMap = isRecord(dupMeta.fieldProvenance)
+            ? dupMeta.fieldProvenance
+            : {};
+          if (isRecord(dupProvMap[field])) {
             if (
               primaryProvenance[field] === undefined ||
               isPrimaryPlaceholderTitle ||
               isPrimaryPreprintVenue
             ) {
-              primaryProvenance[field] = {
-                ...(dupProvMap[field] as FieldProvenanceRecord),
-              };
+              primaryProvenance[field] = toFieldProvenanceRecord(
+                dupProvMap[field],
+              );
             }
           }
           break;
@@ -959,8 +1006,13 @@ export function computeMergedTopLevelAndPrimaryMeta(params: {
     scalarSelections,
     primaryMeta,
   } = params;
-  const hasNonEmpty = (v: unknown): boolean =>
-    v !== undefined && v !== null && String(v).trim() !== '';
+  const hasNonEmpty = (v: unknown): boolean => {
+    if (v === undefined || v === null) return false;
+    if (typeof v === 'string') return v.trim() !== '';
+    if (typeof v === 'number' || typeof v === 'boolean') return true;
+    if (Array.isArray(v)) return v.length > 0;
+    return true;
+  };
   const isEmptyClear = (v: unknown): boolean =>
     v === null || (typeof v === 'string' && v.trim() === '');
   const origPrimaryMeta = asMetaObject(primary.metadata);
@@ -968,13 +1020,13 @@ export function computeMergedTopLevelAndPrimaryMeta(params: {
     ...backfillFields,
     ...scalarSelections,
   };
-  const resolvedItemType = String(
-    scalarSelections.itemType ||
-      effectiveMergedItemType ||
-      primary.itemType ||
-      primary.type ||
-      'journalArticle',
-  );
+  const resolvedItemType =
+    toSafeString(
+      scalarSelections.itemType ||
+        effectiveMergedItemType ||
+        primary.itemType ||
+        primary.type,
+    ) || 'journalArticle';
   const computedFirstAuthor =
     Array.isArray(finalContributors) && finalContributors.length > 0
       ? deriveFirstAuthor({
@@ -993,23 +1045,20 @@ export function computeMergedTopLevelAndPrimaryMeta(params: {
       : {}),
   };
 
-  if (
-    primaryMeta.isRetracted === true ||
-    (primary as { isRetracted?: boolean }).isRetracted === true
-  ) {
+  if (primaryMeta.isRetracted === true || primary.isRetracted === true) {
     topLevelData.isRetracted = true;
     primaryMeta.isRetracted = true;
   }
 
   const rawCheckedAt =
-    primaryMeta.retractionCheckedAt ??
-    (primary as { retractionCheckedAt?: Date | string | null })
-      .retractionCheckedAt;
+    primaryMeta.retractionCheckedAt ?? primary.retractionCheckedAt;
   if (rawCheckedAt) {
     const parsedDate =
       rawCheckedAt instanceof Date
         ? rawCheckedAt
-        : new Date(String(rawCheckedAt));
+        : typeof rawCheckedAt === 'string' || typeof rawCheckedAt === 'number'
+          ? new Date(rawCheckedAt)
+          : new Date(NaN);
     if (!Number.isNaN(parsedDate.getTime())) {
       topLevelData.retractionCheckedAt = parsedDate;
       if (!primaryMeta.retractionCheckedAt)
@@ -1031,7 +1080,7 @@ export function computeMergedTopLevelAndPrimaryMeta(params: {
         delete primaryMeta[key];
       } else if (key === 'year') {
         const numYear =
-          typeof val === 'number' ? val : parseInt(String(val), 10);
+          typeof val === 'number' ? val : parseInt(toSafeString(val), 10);
         topLevelData.year = Number.isNaN(numYear) ? null : numYear;
       } else {
         topLevelData[key] = val;
@@ -1075,11 +1124,10 @@ export function computeMergedTopLevelAndPrimaryMeta(params: {
     delete primaryMeta.abstract;
   }
 
-  const rawOrigVenue = String(
+  const rawOrigVenue = toSafeString(
     primary.publicationTitle ||
       origPrimaryMeta.publicationTitle ||
-      origPrimaryMeta.journal ||
-      '',
+      origPrimaryMeta.journal,
   ).trim();
   const isOrigPreprintVenue = PREPRINT_SERVER_VENUE_REGEX.test(rawOrigVenue);
   const primaryHasPubTitle =
@@ -1173,9 +1221,9 @@ export function computeMergedTopLevelAndPrimaryMeta(params: {
     combinedUpdates.date === undefined &&
     combinedUpdates.publicationDate === undefined
   ) {
-    const yearStr = topLevelData.year != null ? String(topLevelData.year) : '';
-    const existingDate = String(
-      primaryMeta.date ?? primaryMeta.publicationDate ?? '',
+    const yearStr = toSafeString(topLevelData.year);
+    const existingDate = toSafeString(
+      primaryMeta.date ?? primaryMeta.publicationDate,
     ).trim();
     if (!existingDate || /^\d{4}$/.test(existingDate)) {
       primaryMeta.date = yearStr;
@@ -1195,7 +1243,7 @@ export function computeMergedTopLevelAndPrimaryMeta(params: {
         delete primaryMeta.year;
       }
     } else {
-      const chosenDate = String(rawDateInput ?? '').trim();
+      const chosenDate = toSafeString(rawDateInput).trim();
       const m = chosenDate.match(/(?:^|[^\d])(1\d{3}|20\d{2})(?:[^\d]|$)/);
       const parsedYear = m ? parseInt(m[1], 10) : undefined;
       if (!primaryHasYear || dateExplicitlySelected || dateLockedUpgrade) {

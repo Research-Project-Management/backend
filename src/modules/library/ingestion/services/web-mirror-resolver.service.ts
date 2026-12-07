@@ -4,43 +4,11 @@ import { HttpClient, cleanAbstractText } from '@/modules/library/core';
 import { CrossRefProvider } from '@/modules/library/ingestion/providers/crossref.provider';
 import { ArxivProvider } from '@/modules/library/ingestion/providers/arxiv.provider';
 import { OpenAlexProvider } from '@/modules/library/ingestion/providers/openalex.provider';
-
-interface EuropePmcAuthor {
-  fullName?: string;
-  firstName?: string;
-  lastName?: string;
-}
-
-interface EuropePmcFullTextUrl {
-  documentStyle?: string;
-  url?: string;
-}
-
-interface EuropePmcRecord {
-  title?: string;
-  abstractText?: string;
-  pubYear?: string;
-  firstPublicationDate?: string;
-  doi?: string;
-  pmid?: string;
-  pmcid?: string;
-  journalTitle?: string;
-  journalVolume?: string;
-  issue?: string;
-  pageInfo?: string;
-  journalIssn?: string;
-  journalInfo?: {
-    issue?: string;
-    volume?: string;
-    journal?: { title?: string; issn?: string };
-  };
-  bookOrReportDetails?: { publisher?: string };
-  isOpenAccess?: string;
-  authorString?: string;
-  authorList?: { author?: EuropePmcAuthor[] };
-  keywordList?: { keyword?: string[] };
-  fullTextUrlList?: { fullTextUrl?: EuropePmcFullTextUrl[] };
-}
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 type EnrichedMirrorBibliographicMetadata = MirrorBibliographicMetadata & {
   volume?: string;
@@ -55,10 +23,6 @@ type EnrichedMirrorBibliographicMetadata = MirrorBibliographicMetadata & {
   keywords?: string[];
   creators?: unknown[];
 };
-
-interface EuropePmcResponse {
-  resultList?: { result?: EuropePmcRecord[] };
-}
 
 /**
  * Open Academic Mirror Resolver Service (Ladder Step 2).
@@ -86,15 +50,21 @@ export class WebMirrorResolverService {
       typeof metadata.title === 'string' ? metadata.title.trim() : '';
     if (!title) return null;
     const authors = Array.isArray(metadata.authors)
-      ? (metadata.authors as string[]).filter(Boolean)
+      ? metadata.authors.filter(
+          (a): a is string => typeof a === 'string' && Boolean(a),
+        )
       : undefined;
     const creators = Array.isArray(metadata.creators)
       ? metadata.creators
       : undefined;
     const keywords = Array.isArray(metadata.keywords)
-      ? (metadata.keywords as string[]).filter(Boolean)
+      ? metadata.keywords.filter(
+          (k): k is string => typeof k === 'string' && Boolean(k),
+        )
       : Array.isArray(metadata.tags)
-        ? (metadata.tags as string[]).filter(Boolean)
+        ? metadata.tags.filter(
+            (t): t is string => typeof t === 'string' && Boolean(t),
+          )
         : undefined;
     const journal =
       (typeof metadata.journal === 'string' && metadata.journal) ||
@@ -185,73 +155,129 @@ export class WebMirrorResolverService {
         return null;
       }
 
-      const data = (await res.json()) as EuropePmcResponse;
-      const record = data?.resultList?.result?.[0];
-      if (!record || !record.title) {
+      const rawJson: unknown = await res.json();
+      const resultList =
+        isRecord(rawJson) && isRecord(rawJson.resultList)
+          ? rawJson.resultList
+          : undefined;
+      const firstHit: unknown =
+        resultList && Array.isArray(resultList.result)
+          ? resultList.result[0]
+          : undefined;
+      const recordTitle = isRecord(firstHit)
+        ? getStringField(firstHit, 'title')
+        : undefined;
+      if (!isRecord(firstHit) || !recordTitle) {
         if (doi) return this.resolveCrossRef(doi);
         return null;
       }
 
       const authors: string[] = [];
-      if (Array.isArray(record.authorList?.author)) {
-        for (const a of record.authorList.author) {
-          if (a.fullName) authors.push(a.fullName.trim());
-          else if (a.lastName) {
+      const authorList = isRecord(firstHit.authorList)
+        ? firstHit.authorList
+        : undefined;
+      if (authorList && Array.isArray(authorList.author)) {
+        for (const rawAuthor of authorList.author) {
+          if (!isRecord(rawAuthor)) continue;
+          const fullName = getStringField(rawAuthor, 'fullName');
+          const lastName = getStringField(rawAuthor, 'lastName');
+          const firstName = getStringField(rawAuthor, 'firstName');
+          if (fullName) authors.push(fullName.trim());
+          else if (lastName) {
             authors.push(
-              `${a.firstName ? a.firstName + ' ' : ''}${a.lastName}`.trim(),
+              `${firstName ? firstName + ' ' : ''}${lastName}`.trim(),
             );
           }
         }
-      } else if (record.authorString) {
-        authors.push(
-          ...record.authorString
-            .split(/,\s*(?:and\s+)?/)
-            .map((s: string) => s.trim())
-            .filter(Boolean),
-        );
-      }
-
-      let pdfUrl: string | undefined;
-      if (Array.isArray(record.fullTextUrlList?.fullTextUrl)) {
-        const pdfEntry = record.fullTextUrlList.fullTextUrl.find(
-          (u: EuropePmcFullTextUrl) =>
-            u.documentStyle === 'pdf' ||
-            (typeof u.url === 'string' && u.url.toLowerCase().endsWith('.pdf')),
-        );
-        if (pdfEntry?.url) {
-          pdfUrl = pdfEntry.url;
+      } else {
+        const authorString = getStringField(firstHit, 'authorString');
+        if (authorString) {
+          authors.push(
+            ...authorString
+              .split(/,\s*(?:and\s+)?/)
+              .map((s: string) => s.trim())
+              .filter(Boolean),
+          );
         }
       }
 
-      const cleanAbstract = record.abstractText
-        ? cleanAbstractText(record.abstractText.replace(/<[^>]+>/g, ' '))
+      let pdfUrl: string | undefined;
+      const fullTextUrlList = isRecord(firstHit.fullTextUrlList)
+        ? firstHit.fullTextUrlList
+        : undefined;
+      if (fullTextUrlList && Array.isArray(fullTextUrlList.fullTextUrl)) {
+        for (const rawEntry of fullTextUrlList.fullTextUrl) {
+          if (!isRecord(rawEntry)) continue;
+          const entryUrl = getStringField(rawEntry, 'url');
+          const docStyle = getStringField(rawEntry, 'documentStyle');
+          if (
+            entryUrl &&
+            (docStyle === 'pdf' || entryUrl.toLowerCase().endsWith('.pdf'))
+          ) {
+            pdfUrl = entryUrl;
+            break;
+          }
+        }
+      }
+
+      const abstractText = getStringField(firstHit, 'abstractText');
+      const cleanAbstract = abstractText
+        ? cleanAbstractText(abstractText.replace(/<[^>]+>/g, ' '))
         : undefined;
 
-      const keywords = Array.isArray(record.keywordList?.keyword)
-        ? record.keywordList.keyword.filter(Boolean)
+      const keywordList = isRecord(firstHit.keywordList)
+        ? firstHit.keywordList
+        : undefined;
+      const keywords =
+        keywordList && Array.isArray(keywordList.keyword)
+          ? keywordList.keyword.filter(
+              (k): k is string => typeof k === 'string' && Boolean(k),
+            )
+          : undefined;
+
+      const journalInfo = isRecord(firstHit.journalInfo)
+        ? firstHit.journalInfo
+        : undefined;
+      const journalRec =
+        journalInfo && isRecord(journalInfo.journal)
+          ? journalInfo.journal
+          : undefined;
+      const bookDetails = isRecord(firstHit.bookOrReportDetails)
+        ? firstHit.bookOrReportDetails
+        : undefined;
+      const pubYear = getStringField(firstHit, 'pubYear');
+      const publisher = bookDetails
+        ? getStringField(bookDetails, 'publisher')
         : undefined;
 
       const mirrorResult: EnrichedMirrorBibliographicMetadata = {
-        title: record.title.replace(/<[^>]+>/g, '').trim(),
+        title: recordTitle.replace(/<[^>]+>/g, '').trim(),
         abstract: cleanAbstract,
         authors: authors.length > 0 ? authors : undefined,
-        year: record.pubYear ? parseInt(record.pubYear, 10) : undefined,
-        publicationDate: record.firstPublicationDate || record.pubYear,
-        doi: record.doi || doi,
-        pmid: record.pmid || pmid,
-        pmcid: record.pmcid || pmcid,
+        year: pubYear ? parseInt(pubYear, 10) : undefined,
+        publicationDate:
+          getStringField(firstHit, 'firstPublicationDate') || pubYear,
+        doi: getStringField(firstHit, 'doi') || doi,
+        pmid: getStringField(firstHit, 'pmid') || pmid,
+        pmcid: getStringField(firstHit, 'pmcid') || pmcid,
         journal:
-          record.journalTitle ||
-          record.journalInfo?.journal?.title ||
-          record.bookOrReportDetails?.publisher,
-        publisher: record.bookOrReportDetails?.publisher,
-        volume: record.journalVolume || record.journalInfo?.volume,
-        issue: record.issue || record.journalInfo?.issue,
-        pages: record.pageInfo,
-        issn: record.journalIssn || record.journalInfo?.journal?.issn,
+          getStringField(firstHit, 'journalTitle') ||
+          (journalRec ? getStringField(journalRec, 'title') : undefined) ||
+          publisher,
+        publisher,
+        volume:
+          getStringField(firstHit, 'journalVolume') ||
+          (journalInfo ? getStringField(journalInfo, 'volume') : undefined),
+        issue:
+          getStringField(firstHit, 'issue') ||
+          (journalInfo ? getStringField(journalInfo, 'issue') : undefined),
+        pages: getStringField(firstHit, 'pageInfo'),
+        issn:
+          getStringField(firstHit, 'journalIssn') ||
+          (journalRec ? getStringField(journalRec, 'issn') : undefined),
         keywords: keywords && keywords.length > 0 ? keywords : undefined,
         itemType: 'journalArticle',
-        isOpenAccess: record.isOpenAccess === 'Y',
+        isOpenAccess: getStringField(firstHit, 'isOpenAccess') === 'Y',
         pdfUrl,
         sourceMirror: 'EuropePMC',
       };
@@ -350,23 +376,17 @@ export class WebMirrorResolverService {
         : await fetch(endpoint, { headers, signal });
 
       if (!res.ok) return null;
-      const data = (await res.json()) as {
-        notes?: Array<{
-          id?: string;
-          cdate?: number;
-          pdate?: number;
-          tmdate?: number;
-          content?: Record<string, unknown>;
-        }>;
-      };
-      const note = data?.notes?.[0];
-      const content = note?.content;
-      if (!content || typeof content !== 'object') return null;
+      const rawData: unknown = await res.json();
+      const firstNote: unknown =
+        isRecord(rawData) && Array.isArray(rawData.notes)
+          ? rawData.notes[0]
+          : undefined;
+      const note = isRecord(firstNote) ? firstNote : undefined;
+      const content = note && isRecord(note.content) ? note.content : undefined;
+      if (!content) return null;
 
       const unwrap = (v: unknown): unknown =>
-        v && typeof v === 'object' && !Array.isArray(v) && 'value' in v
-          ? (v as Record<string, unknown>).value
-          : v;
+        isRecord(v) && 'value' in v ? v.value : v;
 
       const rawTitle = unwrap(content.title);
       const title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
@@ -402,7 +422,11 @@ export class WebMirrorResolverService {
           ? rawVenue.trim()
           : 'OpenReview';
 
-      const timestamp = note?.pdate || note?.cdate || note?.tmdate;
+      const timestamp = note
+        ? getNumberField(note, 'pdate') ||
+          getNumberField(note, 'cdate') ||
+          getNumberField(note, 'tmdate')
+        : undefined;
       const year =
         typeof timestamp === 'number' && timestamp > 0
           ? new Date(timestamp).getUTCFullYear()

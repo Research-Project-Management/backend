@@ -1,5 +1,9 @@
 import { DomainValidationException } from '@/modules/library/core/errors/domain.exception';
 import {
+  asRecord,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import {
   IngestionSubmissionEnvelope,
   SubmissionPayload,
   IdentifierType,
@@ -20,6 +24,19 @@ const RECORD_FORMAT_ALIASES: Readonly<Record<string, RecordFormat>> = {
   CSL: 'CSL_JSON',
   JSON: 'CSL_JSON',
 };
+
+function normalizeIdentifierType(raw: string): IdentifierType {
+  const upper = raw.toUpperCase();
+  if (
+    upper === 'DOI' ||
+    upper === 'ARXIV' ||
+    upper === 'PMID' ||
+    upper === 'ISBN'
+  ) {
+    return upper;
+  }
+  return 'DOI';
+}
 
 const SUBMISSION_DTO_PAYLOAD_STRATEGIES: Readonly<
   Record<SubmissionKind, SubmissionPayloadBuilder>
@@ -46,7 +63,7 @@ const SUBMISSION_DTO_PAYLOAD_STRATEGIES: Readonly<
       '';
     return {
       kind: 'IDENTIFIER',
-      identifierType: inferredType.toUpperCase() as IdentifierType,
+      identifierType: normalizeIdentifierType(inferredType),
       value: inferredValue.trim(),
     };
   },
@@ -317,25 +334,25 @@ const COMMAND_PAYLOAD_STRATEGIES: Readonly<
  * Declarative Factory & Strategy Registry for translating submission DTOs,
  * unified ingestion DTOs, and IngestionCommands into canonical SubmissionEnvelopes.
  */
-export class SubmissionEnvelopeFactory {
-  static buildPayloadFromDto(dto: IngestionSubmissionInput): SubmissionPayload {
+export const SubmissionEnvelopeFactory = {
+  buildPayloadFromDto(dto: IngestionSubmissionInput): SubmissionPayload {
     const strategy = SUBMISSION_DTO_PAYLOAD_STRATEGIES[dto.kind];
     if (!strategy) {
       throw new DomainValidationException(
-        'Unknown ingestion kind: ' + String((dto as { kind?: unknown }).kind),
+        `Unknown ingestion kind: ${dto.kind}`,
       );
     }
     return strategy(dto);
-  }
+  },
 
-  static fromSubmissionDto(params: {
+  fromSubmissionDto(params: {
     dto: IngestionSubmissionInput;
     userId: string;
     projectId?: string;
     idempotencyKey?: string;
   }): IngestionSubmissionEnvelope {
     const { dto, userId, projectId, idempotencyKey } = params;
-    const payload = this.buildPayloadFromDto(dto);
+    const payload = SubmissionEnvelopeFactory.buildPayloadFromDto(dto);
     const effectiveCollectionIds =
       dto.collectionIds ?? (dto.collectionId ? [dto.collectionId] : undefined);
 
@@ -349,9 +366,9 @@ export class SubmissionEnvelopeFactory {
       overrides: dto.overrides,
       contractVersion: dto.contractVersion,
     };
-  }
+  },
 
-  static mapUnifiedDtoToCommand(params: {
+  mapUnifiedDtoToCommand(params: {
     dto: UnifiedIngestionInput;
     userId: string;
     projectId?: string;
@@ -385,9 +402,9 @@ export class SubmissionEnvelopeFactory {
       overrides: dto.overrides,
       idempotencyKey,
     };
-  }
+  },
 
-  static fromCommand(
+  fromCommand(
     projectId: string,
     command: IngestionCommand,
   ): IngestionSubmissionEnvelope {
@@ -396,26 +413,26 @@ export class SubmissionEnvelopeFactory {
     const strategy = COMMAND_PAYLOAD_STRATEGIES[sourceKey];
     if (!strategy) {
       throw new DomainValidationException(
-        `Unsupported ingestion source: ${String((command as { source?: unknown }).source)}`,
+        `Unsupported ingestion source: ${command.source}`,
       );
     }
 
     const payload = strategy(command);
 
     const rawOverrides =
-      'overrides' in command &&
-      command.overrides &&
-      typeof command.overrides === 'object'
-        ? (command.overrides as Record<string, unknown>)
+      'overrides' in command && isRecord(command.overrides)
+        ? asRecord(command.overrides)
         : undefined;
-    const overrideCollectionIds = Array.isArray(rawOverrides?.collectionIds)
-      ? (rawOverrides.collectionIds as string[])
+    const rawColIds = rawOverrides?.collectionIds;
+    const overrideCollectionIds = Array.isArray(rawColIds)
+      ? rawColIds.filter((x): x is string => typeof x === 'string')
       : typeof rawOverrides?.collectionId === 'string' &&
           rawOverrides.collectionId.trim()
         ? [rawOverrides.collectionId.trim()]
         : undefined;
-    const overrideTagIds = Array.isArray(rawOverrides?.tagIds)
-      ? (rawOverrides.tagIds as string[])
+    const rawTagIds = rawOverrides?.tagIds;
+    const overrideTagIds = Array.isArray(rawTagIds)
+      ? rawTagIds.filter((x): x is string => typeof x === 'string')
       : undefined;
 
     return {
@@ -429,5 +446,5 @@ export class SubmissionEnvelopeFactory {
       tagIds: overrideTagIds,
       overrides: rawOverrides,
     };
-  }
-}
+  },
+};

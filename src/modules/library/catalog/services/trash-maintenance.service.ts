@@ -163,7 +163,7 @@ export class TrashMaintenanceService
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(
         `Automated trash retention cycle encountered an error: ${message}`,
-        (err as Error)?.stack,
+        err instanceof Error ? err.stack : undefined,
       );
       return {
         purgedItems: 0,

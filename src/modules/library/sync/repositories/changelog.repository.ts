@@ -7,6 +7,7 @@ import {
   RecordTombstoneEntry,
   RecordTombstoneInput,
   normalizeProjectSpaceId,
+  toJsonValue,
 } from '@/modules/library/core';
 
 export type { AppendChangeInput, RecordTombstoneInput };
@@ -161,7 +162,7 @@ export class ChangeLogRepository {
         entityId: entry.entityId,
         action: entry.action,
         version: entry.version,
-        data: (entry.data as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+        data: toJsonValue(entry.data) ?? Prisma.JsonNull,
       },
     });
   }
@@ -217,7 +218,7 @@ export class ChangeLogRepository {
           entityId: entry.entityId,
           action: entry.action,
           version: entry.version,
-          data: (entry.data as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+          data: toJsonValue(entry.data) ?? Prisma.JsonNull,
         });
       });
     }

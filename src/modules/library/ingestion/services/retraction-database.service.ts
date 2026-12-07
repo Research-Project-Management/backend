@@ -1,15 +1,25 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { RedisCacheService } from '@/core';
 import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config';
-import { RetractionRepository } from '@/modules/library/ingestion/repositories/retraction.repository';
+import {
+  RetractionRepository,
+  isRetractionNature,
+  isRetractionSource,
+  toInputJsonValue,
+} from '@/modules/library/ingestion/repositories/retraction.repository';
 import {
   RetractionDetails,
   RetractionNature,
   RetractionSource,
 } from '@/modules/library/ingestion/types/ingestion.types';
 import { normalizeDoi, normalizePmid } from '@/modules/library/core';
+import {
+  getNumberField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { RetractionBloomFilter } from '../domain/metadata-validation.policy';
+
+const CLEAN_SENTINEL_KEY = '__clean';
 
 interface RetractionSeedItem {
   doi: string;
@@ -168,15 +178,20 @@ export class RetractionDatabaseService implements OnModuleInit {
       ]);
 
       for (const r of records) {
+        const nature: RetractionNature = isRetractionNature(r.nature)
+          ? r.nature
+          : isRetractionNature(r.noticeType)
+            ? r.noticeType
+            : 'retraction';
+        const source: RetractionSource = isRetractionSource(r.source)
+          ? r.source
+          : 'retraction_watch';
         const details: RetractionDetails = {
-          nature:
-            (r.nature as RetractionNature) ||
-            (r.noticeType as RetractionNature) ||
-            'retraction',
+          nature,
           reason: r.reason || '',
           noticeUrl: r.noticeUrl || undefined,
           date: r.retractionDate ? r.retractionDate.toISOString() : undefined,
-          source: (r.source as RetractionSource) || 'retraction_watch',
+          source,
         };
 
         if (r.doi) this.setMemoryDoi(r.doi.toLowerCase().trim(), details);
@@ -245,19 +260,36 @@ export class RetractionDatabaseService implements OnModuleInit {
     if (cleanDoi) {
       if (this.cache?.get) {
         try {
-          const redisEntry = await this.cache.get<
-            RetractionDetails | { __clean: true; expiresAt: number }
-          >(this.getRedisDoiKey(cleanDoi));
-          if (redisEntry && typeof redisEntry === 'object') {
-            if ('__clean' in redisEntry && redisEntry.__clean === true) {
-              if (redisEntry.expiresAt > Date.now()) {
-                this.setCleanDoiCache(cleanDoi, redisEntry.expiresAt);
+          const redisEntry: unknown = await this.cache.get(
+            this.getRedisDoiKey(cleanDoi),
+          );
+          if (isRecord(redisEntry)) {
+            if (redisEntry[CLEAN_SENTINEL_KEY] === true) {
+              const expiresAt = getNumberField(redisEntry, 'expiresAt') ?? 0;
+              if (expiresAt > Date.now()) {
+                this.setCleanDoiCache(cleanDoi, expiresAt);
                 return false;
               }
-            } else if ('nature' in redisEntry) {
+            } else if (
+              isRetractionNature(redisEntry.nature) &&
+              isRetractionSource(redisEntry.source)
+            ) {
+              const details: RetractionDetails = {
+                nature: redisEntry.nature,
+                source: redisEntry.source,
+                ...(typeof redisEntry.reason === 'string'
+                  ? { reason: redisEntry.reason }
+                  : {}),
+                ...(typeof redisEntry.noticeUrl === 'string'
+                  ? { noticeUrl: redisEntry.noticeUrl }
+                  : {}),
+                ...(typeof redisEntry.date === 'string'
+                  ? { date: redisEntry.date }
+                  : {}),
+              };
               this.cleanDoiCache.delete(cleanDoi);
-              this.setMemoryDoi(cleanDoi, redisEntry);
-              return redisEntry;
+              this.setMemoryDoi(cleanDoi, details);
+              return details;
             }
           }
         } catch {
@@ -330,13 +362,17 @@ export class RetractionDatabaseService implements OnModuleInit {
         }
 
         const details: RetractionDetails = {
-          nature: (record.noticeType as RetractionNature) || 'retraction',
+          nature: isRetractionNature(record.noticeType)
+            ? record.noticeType
+            : 'retraction',
           reason: record.reason || '',
           noticeUrl: record.noticeUrl || undefined,
           date: record.retractionDate
             ? record.retractionDate.toISOString()
             : undefined,
-          source: (record.source as RetractionSource) || 'retraction_watch',
+          source: isRetractionSource(record.source)
+            ? record.source
+            : 'retraction_watch',
         };
 
         // Cache in memory for subsequent 0ms hits
@@ -410,7 +446,7 @@ export class RetractionDatabaseService implements OnModuleInit {
     await this.cache
       ?.set?.(
         this.getRedisDoiKey(cleanDoi),
-        { __clean: true, expiresAt },
+        { [CLEAN_SENTINEL_KEY]: true, expiresAt },
         this.CLEAN_CACHE_TTL_SECONDS,
       )
       .catch(() => {});
@@ -468,7 +504,7 @@ export class RetractionDatabaseService implements OnModuleInit {
                 ? new Date(r.retractionDate)
                 : null,
               source: r.source || 'retraction_watch',
-              rawMetadata: r as unknown as Prisma.InputJsonValue,
+              rawMetadata: toInputJsonValue(r),
             },
             update: {
               title: r.title || null,

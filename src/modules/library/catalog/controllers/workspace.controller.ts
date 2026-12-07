@@ -5,32 +5,25 @@ import {
   Query,
   Req,
   UseGuards,
-  Post,
-  Body,
   NotFoundException,
-  Header,
-  Put,
-  Patch,
-  HttpCode,
-  HttpStatus,
   Optional,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { JwtAuthGuard, CurrentUser, Public } from '@/modules/identity/auth';
+import { IsBoolean, IsOptional } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { BypassEnvelope } from '@/core';
+import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   ProjectRoleGuard,
   ProjectRoles,
-  ProjectAccessGuard,
 } from '@/modules/project/project/access';
 import { normalizeProjectSpaceId, isUuid } from '@/modules/library/core';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
+import { transformOptionalBoolean } from '@/modules/library/catalog/dto/item-query.dto';
 import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';
 import { LibraryBootstrapService } from '@/modules/library/catalog/services/bootstrap.service';
 import { ReaderBootstrapService } from '@/modules/library/catalog/services/reader-bootstrap.service';
-import { TypesService } from '@/modules/library/catalog/services/types.service';
-import { SchemaValidatorService } from '@/modules/library/catalog/services/schema-validator.service';
-import { StateService } from '@/modules/library/catalog/services/state.service';
-
 
 export interface RequestWithAccessHint {
   role?: string;
@@ -48,6 +41,18 @@ export interface RequestWithAccessHint {
 }
 
 export class ItemsListQuery extends CursorPaginationQueryDto {}
+
+export class BootstrapQueryDto extends ItemsListQuery {
+  @IsOptional()
+  @Transform(
+    ({ obj, key, value }: { obj?: unknown; key?: string; value: unknown }) => {
+      const raw = isRecord(obj) && key && key in obj ? obj[key] : value;
+      return transformOptionalBoolean(raw, true);
+    },
+  )
+  @IsBoolean()
+  includeItems?: boolean = true;
+}
 
 export function extractRequestAccessHint(req?: RequestWithAccessHint) {
   if (!req) return undefined;
@@ -150,6 +155,7 @@ export class LibraryWorkspaceController {
   }
 
   @Get('bootstrap')
+  @BypassEnvelope()
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
     summary:
@@ -157,7 +163,7 @@ export class LibraryWorkspaceController {
   })
   async getLibraryBootstrap(
     @CurrentUser('id') userId: string,
-    @Query() query?: ItemsListQuery & { includeItems?: string | boolean },
+    @Query() query?: BootstrapQueryDto,
     @Param('spaceId') paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: RequestWithAccessHint,
@@ -165,11 +171,10 @@ export class LibraryWorkspaceController {
     const projectId = normalizeProjectSpaceId(
       paramProjectId || queryProjectId || query?.spaceId,
     );
-    const includeItems =
-      query?.includeItems !== 'false' && query?.includeItems !== false;
+    const includeItems = query?.includeItems !== false;
     const baseOptions = buildGetItemsOptions(query, projectId);
 
-    return this.bootstrapService?.getBootstrap(
+    const bootstrapResult = await this.bootstrapService?.getBootstrap(
       userId,
       {
         ...baseOptions,
@@ -177,6 +182,11 @@ export class LibraryWorkspaceController {
       },
       this.extractAccessHint(req),
     );
+    return {
+      success: true,
+      data: bootstrapResult ?? null,
+      timestamp: new Date().toISOString(),
+    };
   }
 
   @Get('items/:id/reader-bootstrap')
@@ -229,4 +239,3 @@ export class LibraryWorkspaceController {
     );
   }
 }
-

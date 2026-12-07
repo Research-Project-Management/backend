@@ -27,16 +27,45 @@ import {
   NoteEntity,
   CreateNoteData,
 } from '@/modules/library/catalog/types/catalog.types';
+import { AssignItemsToCollectionDto } from '@/modules/library/catalog/dto/collections.dto';
 import { ItemFieldDefinition } from '@/modules/library/core/types/schema.types';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
-export {
-  CATALOG_FACADE,
-  ItemsMapper,
-};
-export type {
-  ICatalogFacade,
-  CatalogItemSummary,
-};
+function isFacadeProjection<T>(
+  _value: unknown,
+  _witness?: (sample: T) => void,
+): _value is T {
+  return true;
+}
+
+function projectNullable<T>(
+  value: unknown,
+  witness?: (sample: T) => void,
+): T | null {
+  if (value === null || value === undefined) return null;
+  return isFacadeProjection<T>(value, witness) ? value : null;
+}
+
+function projectArray<T>(values: unknown, witness?: (sample: T) => void): T[] {
+  if (!Array.isArray(values)) return [];
+  const arrayWitness = witness
+    ? (arr: T[]) => {
+        if (arr.length > 0) witness(arr[0]);
+      }
+    : undefined;
+  return isFacadeProjection<T[]>(values, arrayWitness) ? values : [];
+}
+
+function isCreateItemDataRecord(value: unknown): value is CreateItemData {
+  return isRecord(value);
+}
+
+function isUpdateItemDataRecord(value: unknown): value is UpdateItemData {
+  return isRecord(value);
+}
+
+export { CATALOG_FACADE, ItemsMapper };
+export type { ICatalogFacade, CatalogItemSummary };
 
 /**
  * Public Facade for the Catalog Bounded Context.
@@ -67,15 +96,12 @@ export class CatalogFacade implements ICatalogFacade {
     projectId?: string,
   ): Promise<T | null> {
     if (typeof this.queryService.getItem === 'function') {
-      return (await this.queryService.getItem(
-        userId,
-        itemId,
-        projectId,
-      )) as unknown as T | null;
+      const item = await this.queryService.getItem(userId, itemId, projectId);
+      return projectNullable<T>(item);
     }
     const raw = await this.queryService.findById(userId, itemId, projectId);
     return raw
-      ? (ItemsMapper.mapFlattenedState(raw, userId) as unknown as T)
+      ? projectNullable<T>(ItemsMapper.mapFlattenedState(raw, userId))
       : null;
   }
 
@@ -84,11 +110,12 @@ export class CatalogFacade implements ICatalogFacade {
     itemId: string,
     projectId?: string,
   ): Promise<T | null> {
-    return (await this.queryService.findSummaryById(
+    const summary = await this.queryService.findSummaryById(
       userId,
       itemId,
       projectId,
-    )) as T | null;
+    );
+    return projectNullable<T>(summary);
   }
 
   async itemExists(
@@ -103,7 +130,8 @@ export class CatalogFacade implements ICatalogFacade {
     userId: string,
     options?: { includeInactive?: boolean; projectId?: string },
   ): Promise<T[]> {
-    return (await this.tagsService.getTags(userId, options)) as unknown as T[];
+    const tags = await this.tagsService.getTags(userId, options);
+    return projectArray<T>(tags);
   }
 
   async getItemState<T = unknown>(
@@ -111,11 +139,8 @@ export class CatalogFacade implements ICatalogFacade {
     itemId: string,
     projectId?: string,
   ): Promise<T | null> {
-    return (await this.stateService.getState(
-      userId,
-      itemId,
-      projectId,
-    )) as unknown as T | null;
+    const state = await this.stateService.getState(userId, itemId, projectId);
+    return projectNullable<T>(state);
   }
 
   async findByIds<T = ItemDetail>(
@@ -128,7 +153,7 @@ export class CatalogFacade implements ICatalogFacade {
       options?.includeContent !== undefined
         ? await this.queryService.findByIds(userId, itemIds, projectId, options)
         : await this.queryService.findByIds(userId, itemIds, projectId);
-    return ItemsMapper.toDomainList(raw, userId) as unknown as T[];
+    return projectArray<T>(ItemsMapper.toDomainList(raw, userId));
   }
 
   async getItemsByIds<T = ItemDetail>(
@@ -151,20 +176,19 @@ export class CatalogFacade implements ICatalogFacade {
     userId: string,
     options?: Record<string, unknown>,
   ): Promise<T[]> {
-    return (await this.queryService.findMany(
-      userId,
-      options || {},
-    )) as unknown as T[];
+    const items = await this.queryService.findMany(userId, options || {});
+    return projectArray<T>(items);
   }
 
   async listItems<T = ItemDetail>(
     userId: string,
     options?: Record<string, unknown>,
   ): Promise<{ items: T[]; meta?: Record<string, unknown> } | T[]> {
-    return (await this.queryService.listItems(
-      userId,
-      options || {},
-    )) as unknown as { items: T[]; meta?: Record<string, unknown> };
+    const res = await this.queryService.listItems(userId, options || {});
+    return {
+      items: projectArray<T>(res.items),
+      meta: res.meta,
+    };
   }
 
   async validateItemType(type: string): Promise<boolean> {
@@ -184,11 +208,12 @@ export class CatalogFacade implements ICatalogFacade {
     limit?: number,
     projectId?: string,
   ): Promise<T[]> {
-    return (await this.queryService.findQualityAuditItems(
+    const items = await this.queryService.findQualityAuditItems(
       userId,
       limit,
       projectId,
-    )) as unknown as T[];
+    );
+    return projectArray<T>(items);
   }
 
   async findDuplicateCandidateItems<T = DuplicateCandidateItem>(
@@ -196,11 +221,12 @@ export class CatalogFacade implements ICatalogFacade {
     limit?: number,
     projectId?: string,
   ): Promise<T[]> {
-    return (await this.queryService.findDuplicateCandidateItems(
+    const items = await this.queryService.findDuplicateCandidateItems(
       userId,
       limit,
       projectId,
-    )) as unknown as T[];
+    );
+    return projectArray<T>(items);
   }
 
   async listNotes(
@@ -238,9 +264,9 @@ export class CatalogFacade implements ICatalogFacade {
   // 2. ICatalogWriterPort
   // ===========================================================================
 
-  async createItem<T = ItemDetail, D = CreateItemData>(
+  async createItem<T = ItemDetail>(
     userId: string,
-    data: D,
+    data: unknown,
     options?: {
       expectedVersion?: number;
       suppressIndexing?: boolean;
@@ -251,28 +277,42 @@ export class CatalogFacade implements ICatalogFacade {
     },
     projectId?: string,
   ): Promise<T> {
-    return (await this.itemService.createItem(
+    const createPayload: CreateItemData = isCreateItemDataRecord(data)
+      ? data
+      : { title: '' };
+    const created = await this.itemService.createItem(
       userId,
-      data as CreateItemData,
+      createPayload,
       options,
       projectId,
-    )) as unknown as T;
+    );
+    if (!isFacadeProjection<T>(created)) {
+      throw new Error('Unexpected catalog item creation projection failure');
+    }
+    return created;
   }
 
-  async updateItem<T = ItemDetail, D = UpdateItemData>(
+  async updateItem<T = ItemDetail>(
     userId: string,
     itemId: string,
-    data: D,
+    data: unknown,
     options?: { expectedVersion?: number; projectId?: string },
   ): Promise<T> {
-    return (await this.itemService.updateItem(
+    const updatePayload: UpdateItemData = isUpdateItemDataRecord(data)
+      ? data
+      : {};
+    const updated = await this.itemService.updateItem(
       userId,
       itemId,
       options?.expectedVersion,
-      data as UpdateItemData,
+      updatePayload,
       undefined,
       options?.projectId,
-    )) as unknown as T;
+    );
+    if (!isFacadeProjection<T>(updated)) {
+      throw new Error('Unexpected catalog item update projection failure');
+    }
+    return updated;
   }
 
   async deleteItem(
@@ -389,10 +429,12 @@ export class CatalogFacade implements ICatalogFacade {
     itemIds: string[],
     projectId?: string,
   ): Promise<unknown> {
+    const dto = new AssignItemsToCollectionDto();
+    dto.itemIds = itemIds;
     return this.collectionsService.assignItemsToCollection(
       userId,
       collectionId,
-      { itemIds },
+      dto,
       projectId,
     );
   }

@@ -19,8 +19,6 @@ import {
   ExportResult,
   BurnableAnnotation,
   ExportFormatType,
-  CitationStyleId,
-  FormattedCitationResult,
 } from '@/modules/library/citation/types/citation.types';
 import { ExportLibraryDto } from '@/modules/library/citation/dto/citation.dto';
 import {
@@ -33,10 +31,66 @@ import {
   extractItemCitationAliases,
   resolveEmittedCitationEntries,
 } from '@/modules/library/citation/domain/citation.domain';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import {
+  getErrorMessage,
+  getNumberField,
+  getProp,
+  getStringField,
+  isRecord,
+  normalizeProjectSpaceId,
+} from '@/modules/library/core';
 
 export type { BurnableAnnotation, ExportResult };
 export { extractItemCitationAliases };
+
+function parseBurnableAnnotations(raw: unknown): BurnableAnnotation[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BurnableAnnotation[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const pageIndex = getNumberField(item, 'pageIndex') ?? 0;
+    const pageLabel = getStringField(item, 'pageLabel') ?? null;
+    out.push({
+      pageIndex,
+      pageLabel,
+      type: getStringField(item, 'type'),
+      color: getStringField(item, 'color'),
+      quoteText: getStringField(item, 'quoteText'),
+      comment: getStringField(item, 'comment'),
+      rectCoords: getProp(item, 'rectCoords'),
+    });
+  }
+  return out;
+}
+
+function createExportByKeysResponse(params: {
+  content: string;
+  count: number;
+  filename: string;
+  foundKeys: string[];
+  missingKeys: string[];
+}): {
+  content: string;
+  count: number;
+  itemCount: number;
+  filename: string;
+  foundKeys: string[];
+  missingKeys: string[];
+} {
+  const res = {
+    content: params.content,
+    count: params.count,
+    itemCount: params.count,
+    filename: params.filename,
+    foundKeys: params.foundKeys,
+    missingKeys: params.missingKeys,
+  };
+  Object.defineProperties(res, {
+    itemCount: { value: params.count, enumerable: false, configurable: true },
+    filename: { value: params.filename, enumerable: false, configurable: true },
+  });
+  return res;
+}
 
 @Injectable()
 export class ExportsService {
@@ -76,7 +130,7 @@ export class ExportsService {
       scopeWhere = { spaceId: effectiveProjectId, deletedAt: null };
       if (dto.collectionId) {
         const colProjectId =
-          (collection as { projectId?: string | null } | null)?.projectId ??
+          getStringField(collection, 'projectId') ??
           (collection && collection.spaceId !== collection.createdById
             ? collection.spaceId
             : null);
@@ -99,14 +153,14 @@ export class ExportsService {
         );
       }
       const colProjectId =
-        (collection as { projectId?: string | null }).projectId ??
+        getStringField(collection, 'projectId') ??
         (collection.spaceId &&
         collection.spaceId !== collection.createdById &&
         collection.spaceId !== userId
           ? collection.spaceId
           : null);
       const colUserId =
-        (collection as { userId?: string }).userId ??
+        getStringField(collection, 'userId') ??
         collection.createdById ??
         collection.spaceId;
       if (colProjectId) {
@@ -170,9 +224,7 @@ export class ExportsService {
     const timestamp = new Date().toISOString().split('T')[0];
     const strategy = resolveExportFormatStrategy(dto.format);
     if (!strategy) {
-      throw new BadRequestException(
-        `Unsupported export format: ${(dto as { format: string }).format}`,
-      );
+      throw new BadRequestException(`Unsupported export format: ${dto.format}`);
     }
 
     return strategy.exportItems({
@@ -194,7 +246,7 @@ export class ExportsService {
     let scopeWhere: Prisma.LibraryItemWhereInput;
 
     const colProjectId =
-      (collection as { projectId?: string | null }).projectId ??
+      getStringField(collection, 'projectId') ??
       (collection.spaceId &&
       collection.spaceId !== collection.createdById &&
       collection.spaceId !== userId
@@ -203,7 +255,7 @@ export class ExportsService {
           ? collection.spaceId
           : null);
     const colUserId =
-      (collection as { userId?: string }).userId ??
+      getStringField(collection, 'userId') ??
       collection.createdById ??
       collection.spaceId;
 
@@ -319,9 +371,9 @@ export class ExportsService {
     base64: string;
   }> {
     const effectiveProjectId = normalizeProjectSpaceId(projectId);
-    const needMemberCheck = Boolean(
-      effectiveProjectId && userId && this.exportsRepo.findProjectMember,
-    );
+    const needMemberCheck =
+      Boolean(effectiveProjectId && userId) &&
+      typeof this.exportsRepo.findProjectMember === 'function';
     const [member, item] = await Promise.all([
       needMemberCheck
         ? this.exportsRepo.findProjectMember(effectiveProjectId!, userId)
@@ -345,8 +397,7 @@ export class ExportsService {
         ? attachments.find((a) => a.id === attachmentId)
         : undefined) ||
       attachments.find(
-        (a) =>
-          (a as { attachmentType?: string }).attachmentType === 'primary_pdf',
+        (a) => getStringField(a, 'attachmentType') === 'primary_pdf',
       ) ||
       attachments.find((a) => a.mimeType === 'application/pdf') ||
       attachments[0];
@@ -355,11 +406,7 @@ export class ExportsService {
       throw new NotFoundException('No PDF attachment found for this item');
     }
 
-    const annotations: BurnableAnnotation[] = Array.isArray(
-      pdfAttachment?.annotations,
-    )
-      ? (pdfAttachment.annotations as unknown as BurnableAnnotation[])
-      : [];
+    const annotations = parseBurnableAnnotations(pdfAttachment?.annotations);
 
     let bufferToUse = rawPdfBuffer;
     if (!bufferToUse && pdfAttachment?.fileId && this.filesPort) {
@@ -373,7 +420,7 @@ export class ExportsService {
           bufferToUse = fileOutput.buffer;
         }
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = getErrorMessage(err, 'Unknown error');
         this.logger.warn(
           `Could not read PDF attachment ${pdfAttachment.fileId} from storage: ${message}`,
         );
@@ -392,15 +439,16 @@ export class ExportsService {
 
     const burnedBuffer = Buffer.isBuffer(burned) ? burned : Buffer.from(burned);
 
-    const result = {
-      filename: safeFilename,
-      mimeType: 'application/pdf',
-      base64: burnedBuffer.toString('base64'),
-    } as {
+    const result: {
       filename: string;
       mimeType: string;
       buffer: Buffer;
       base64: string;
+    } = {
+      filename: safeFilename,
+      mimeType: 'application/pdf',
+      buffer: burnedBuffer,
+      base64: burnedBuffer.toString('base64'),
     };
     Object.defineProperty(result, 'buffer', {
       value: burnedBuffer,
@@ -434,24 +482,13 @@ export class ExportsService {
       (format === 'ris' ? 'ris' : format === 'csl-json' ? 'json' : 'bib');
     const safeKeys = Array.isArray(keys) ? keys : [];
     if (safeKeys.length === 0) {
-      const emptyResult = {
+      return createExportByKeysResponse({
         content: '',
         count: 0,
-        foundKeys: [] as string[],
-        missingKeys: [] as string[],
-      };
-      Object.defineProperties(emptyResult, {
-        itemCount: { value: 0, enumerable: false, configurable: true },
-        filename: { value: filename, enumerable: false, configurable: true },
+        filename,
+        foundKeys: [],
+        missingKeys: [],
       });
-      return emptyResult as {
-        content: string;
-        count: number;
-        itemCount: number;
-        filename: string;
-        foundKeys: string[];
-        missingKeys: string[];
-      };
     }
 
     const trimmedKeys = Array.from(
@@ -525,24 +562,13 @@ export class ExportsService {
     }
 
     if (emittedEntries.length === 0) {
-      const noMatchResult = {
+      return createExportByKeysResponse({
         content: '',
         count: 0,
+        filename,
         foundKeys,
         missingKeys,
-      };
-      Object.defineProperties(noMatchResult, {
-        itemCount: { value: 0, enumerable: false, configurable: true },
-        filename: { value: filename, enumerable: false, configurable: true },
       });
-      return noMatchResult as {
-        content: string;
-        count: number;
-        itemCount: number;
-        filename: string;
-        foundKeys: string[];
-        missingKeys: string[];
-      };
     }
 
     const strategy = resolveExportFormatStrategy(format);

@@ -13,7 +13,10 @@ import {
 } from '@/modules/library/search/services/search.facade';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 export {
   SearchFacade,
@@ -70,7 +73,7 @@ export class SearchController {
           : undefined
         : candidatePage !== undefined
           ? (() => {
-              const p = parseInt(String(candidatePage), 10);
+              const p = parseInt(candidatePage, 10);
               return Number.isInteger(p) && p >= 0 ? p : undefined;
             })()
           : undefined;

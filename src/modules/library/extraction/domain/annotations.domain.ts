@@ -5,6 +5,7 @@ import {
   UpdateAnnotationData,
 } from '@/modules/library/core/types/extraction.types';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
 const DEFAULT_ANNOTATION_COLOR = '#ffd400';
 const HEX_COLOR_REGEX = /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/;
@@ -16,7 +17,11 @@ import {
   type NormalizedRectBox,
 } from '@/modules/library/core/domain/annotation-coords.domain';
 
-export { extractTopLeftAnchor, normalizeRectCoordsToBoxes, type NormalizedRectBox };
+export {
+  extractTopLeftAnchor,
+  normalizeRectCoordsToBoxes,
+  type NormalizedRectBox,
+};
 
 export class AnnotationNormalizer {
   /**
@@ -82,10 +87,10 @@ export class AnnotationNormalizer {
     }> = [];
 
     for (const item of coords) {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      if (!isRecord(item)) {
         return null;
       }
-      const r = item as Record<string, unknown>;
+      const r = item;
       const rawX1 = Number(r.x1 ?? r.x);
       const rawY1 = Number(r.y1 ?? r.y);
       const rawX2 =
@@ -254,9 +259,18 @@ export class AnnotationNormalizer {
     ) {
       return AnnotationType.ink;
     }
-    const validTypes = Object.values(AnnotationType) as string[];
-    if (validTypes.includes(normalized)) {
-      return normalized as AnnotationType;
+    const directMap: Record<string, AnnotationType> = {
+      highlight: AnnotationType.highlight,
+      underline: AnnotationType.underline,
+      strike: AnnotationType.strike,
+      note: AnnotationType.note,
+      rect: AnnotationType.rect,
+      image: AnnotationType.image,
+      text: AnnotationType.text,
+      ink: AnnotationType.ink,
+    };
+    if (normalized in directMap) {
+      return directMap[normalized];
     }
     return fallback;
   }
@@ -338,4 +352,173 @@ export class AnnotationNormalizer {
 
     return payload;
   }
+}
+
+export interface PdfTextSpanItem {
+  str?: string;
+  transform?: number[];
+  width?: number;
+  height?: number;
+  hasEOL?: boolean;
+}
+
+function toNumericArray(value: unknown): number[] | null {
+  if (Array.isArray(value)) return value.map(Number);
+  if (
+    value instanceof Float32Array ||
+    value instanceof Float64Array ||
+    value instanceof Int32Array ||
+    value instanceof Uint32Array ||
+    value instanceof Int16Array ||
+    value instanceof Uint16Array ||
+    value instanceof Int8Array ||
+    value instanceof Uint8Array
+  ) {
+    return Array.from(value);
+  }
+  return null;
+}
+
+export function parseNormalizedPdfRects(
+  quadPoints: unknown,
+  rect: number[] | undefined,
+  pageWidth: number,
+  pageHeight: number,
+  originX = 0,
+  originY = pageHeight,
+): NormalizedRectBox[] {
+  const toNormalizedRect = (
+    rx1: number,
+    ry1: number,
+    rx2: number,
+    ry2: number,
+  ): NormalizedRectBox | null => {
+    const minX = Math.min(rx1, rx2);
+    const maxX = Math.max(rx1, rx2);
+    const minY = Math.min(ry1, ry2);
+    const maxY = Math.max(ry1, ry2);
+    const normX1 = Math.max(0, Math.min(1, (minX - originX) / pageWidth));
+    const normY1 = Math.max(0, Math.min(1, (originY - maxY) / pageHeight));
+    const normW = Math.min(1 - normX1, Math.max(0, (maxX - minX) / pageWidth));
+    const normH = Math.min(1 - normY1, Math.max(0, (maxY - minY) / pageHeight));
+    if (normW <= 0.001 || normH <= 0.001) return null;
+    return {
+      x1: normX1,
+      y1: normY1,
+      x2: normX1 + normW,
+      y2: normY1 + normH,
+      width: normW,
+      height: normH,
+    };
+  };
+
+  const rects: NormalizedRectBox[] = [];
+  const nums = toNumericArray(quadPoints);
+  if (
+    nums &&
+    nums.length >= 8 &&
+    nums.length % 8 === 0 &&
+    nums.every((n) => Number.isFinite(n))
+  ) {
+    for (let i = 0; i <= nums.length - 8; i += 8) {
+      const xs = [nums[i], nums[i + 2], nums[i + 4], nums[i + 6]];
+      const ys = [nums[i + 1], nums[i + 3], nums[i + 5], nums[i + 7]];
+      const normalized = toNormalizedRect(
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+      );
+      if (normalized) rects.push(normalized);
+    }
+  }
+  if (rects.length > 0) return rects;
+
+  if (rect && Array.isArray(rect) && rect.length >= 4) {
+    const fallback = toNormalizedRect(rect[0], rect[1], rect[2], rect[3]);
+    if (fallback) return [fallback];
+  }
+  return [];
+}
+
+export function extractPdfUnderlyingText(
+  items: PdfTextSpanItem[],
+  normalizedRects: NormalizedRectBox[],
+  pageWidth: number,
+  pageHeight: number,
+): string {
+  if (!items || items.length === 0 || normalizedRects.length === 0) return '';
+
+  let minRx1 = Infinity;
+  let minRy1 = Infinity;
+  let maxRx2 = -Infinity;
+  let maxRy2 = -Infinity;
+  for (const r of normalizedRects) {
+    if (r.x1 < minRx1) minRx1 = r.x1;
+    if (r.y1 < minRy1) minRy1 = r.y1;
+    if (r.x2 > maxRx2) maxRx2 = r.x2;
+    if (r.y2 > maxRy2) maxRy2 = r.y2;
+  }
+
+  const matchedChunks: string[] = [];
+  for (const item of items) {
+    const text = item.str;
+    if (!text || !text.trim()) continue;
+    const tr = item.transform;
+    if (!Array.isArray(tr) || tr.length < 6) continue;
+
+    const pdfX = tr[4] || 0;
+    const pdfY = tr[5] || 0;
+    const fontHeight =
+      Math.abs((item.height ?? 0) || tr[3] || tr[0] || 10) || 10;
+    const itemWidth = Math.max(
+      1,
+      Math.abs((item.width ?? 0) || text.length * (fontHeight * 0.5)),
+    );
+
+    const ix1 = Math.max(0, pdfX / pageWidth);
+    const ix2 = Math.min(1, (pdfX + itemWidth) / pageWidth);
+    const iy1 = Math.max(0, (pageHeight - (pdfY + fontHeight)) / pageHeight);
+    const iy2 = Math.min(
+      1,
+      (pageHeight - pdfY + fontHeight * 0.25) / pageHeight,
+    );
+    if (ix2 < minRx1 || ix1 > maxRx2 || iy2 < minRy1 || iy1 > maxRy2) continue;
+
+    const intersects = normalizedRects.some((r) => {
+      const overlapX = Math.min(ix2, r.x2) - Math.max(ix1, r.x1);
+      const overlapY = Math.min(iy2, r.y2) - Math.max(iy1, r.y1);
+      if (overlapX <= 0 || overlapY <= 0) return false;
+      const itemHeightNorm = Math.max(0.001, iy2 - iy1);
+      return overlapY >= itemHeightNorm * 0.25;
+    });
+    if (intersects) matchedChunks.push(text.trim());
+  }
+
+  return matchedChunks.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+export function formatPdfAnnotationColor(
+  colorArr?: number[],
+  type?: AnnotationType,
+): string {
+  if (!colorArr || !Array.isArray(colorArr) || colorArr.length < 3) {
+    if (type === AnnotationType.strike) return '#ff6666';
+    if (type === AnnotationType.underline) return '#2ea8e5';
+    if (type === AnnotationType.rect) return '#5fb236';
+    return '#ffd400';
+  }
+  const hasFloat = colorArr.some((c) => c > 0 && c <= 1);
+  const r = Math.round(
+    hasFloat && colorArr[0] <= 1 ? colorArr[0] * 255 : colorArr[0],
+  );
+  const g = Math.round(
+    hasFloat && colorArr[1] <= 1 ? colorArr[1] * 255 : colorArr[1],
+  );
+  const b = Math.round(
+    hasFloat && colorArr[2] <= 1 ? colorArr[2] * 255 : colorArr[2],
+  );
+  const hex = (val: number) =>
+    Math.max(0, Math.min(255, val)).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
 }

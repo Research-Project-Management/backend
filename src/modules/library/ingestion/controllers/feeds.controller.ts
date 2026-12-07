@@ -14,37 +14,72 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
+import { normalizeProjectSpaceId } from '@/modules/library/core';
+import {
   SubscribeFeedDto,
   UpdateFeedSubDto,
   MarkItemReadDto,
   MarkAllReadDto,
   ImportOpmlDto,
+  FeedItemsQueryDto,
 } from '@/modules/library/ingestion/dto/feeds.dto';
 import { FeedsService } from '@/modules/library/ingestion/services/feeds.service';
 
 @ApiTags('Library Feeds')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/library/feeds')
-@UseGuards(JwtAuthGuard)
+@Controller('api/v1/spaces/:spaceId/library/feeds')
+@UseGuards(JwtAuthGuard, ProjectAccessGuard)
 export class FeedsController {
   constructor(private readonly feedsService: FeedsService) {}
 
+  private resolveEffectiveSpaceId(
+    userId: string,
+    paramSpaceId?: string,
+    querySpaceId?: string,
+  ): string {
+    const projectId = normalizeProjectSpaceId(paramSpaceId || querySpaceId);
+    return projectId || userId;
+  }
+
   @Get('subscriptions')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
-    summary: 'Get current user subscribed academic RSS/Atom feeds',
+    summary: 'Get subscribed academic RSS/Atom feeds in space',
   })
-  async getSubscriptions(@CurrentUser('id') userId: string) {
-    const subscriptions = await this.feedsService.getSubscriptions(userId);
+  async getSubscriptions(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
+  ) {
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    const subscriptions =
+      await this.feedsService.getSubscriptions(effectiveSpaceId);
     return { data: subscriptions };
   }
 
   @Post('subscriptions')
-  @ApiOperation({ summary: 'Subscribe to an academic RSS/Atom feed' })
+  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @ApiOperation({ summary: 'Subscribe to an academic RSS/Atom feed in space' })
   async subscribe(
     @CurrentUser('id') userId: string,
     @Body() dto: SubscribeFeedDto,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
     const subscription = await this.feedsService.subscribe(
+      effectiveSpaceId,
       userId,
       dto.url,
       dto.customTitle,
@@ -56,14 +91,22 @@ export class FeedsController {
   }
 
   @Patch('subscriptions/:feedId')
-  @ApiOperation({ summary: 'Update feed subscription settings' })
+  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @ApiOperation({ summary: 'Update feed subscription settings in space' })
   async updateSubscription(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
     @Body() dto: UpdateFeedSubDto,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const subscription = await this.feedsService.updateSubscription(
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
       userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    const subscription = await this.feedsService.updateSubscription(
+      effectiveSpaceId,
       feedId,
       dto,
     );
@@ -71,57 +114,100 @@ export class FeedsController {
   }
 
   @Delete('subscriptions/:feedId')
+  @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Unsubscribe from a feed' })
+  @ApiOperation({ summary: 'Unsubscribe from a feed in space' })
   async unsubscribe(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    await this.feedsService.unsubscribe(userId, feedId);
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    await this.feedsService.unsubscribe(effectiveSpaceId, feedId);
   }
 
   @Get('opml/export')
-  @ApiOperation({ summary: 'Export subscribed feeds as OPML 2.0 XML' })
-  async exportOpml(@CurrentUser('id') userId: string) {
-    const opmlXml = await this.feedsService.exportOpml(userId);
-    return { data: { opmlXml }, opmlXml };
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @ApiOperation({ summary: 'Export subscribed feeds in space as OPML 2.0 XML' })
+  async exportOpml(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
+  ) {
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    const subs = await this.feedsService.getSubscriptions(effectiveSpaceId);
+    const opmlXml = await this.feedsService.exportOpml(effectiveSpaceId);
+    return {
+      data: { opmlXml, count: subs.length },
+      opmlXml,
+      count: subs.length,
+    };
   }
 
   @Post('opml/import')
+  @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Import RSS/Atom feeds from OPML 2.0 XML' })
   async importOpml(
     @CurrentUser('id') userId: string,
     @Body() dto: ImportOpmlDto,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const res = await this.feedsService.importOpml(userId, dto?.opmlXml || '');
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    const res = await this.feedsService.importOpml(
+      effectiveSpaceId,
+      userId,
+      dto?.opmlXml || '',
+    );
     return { data: res, ...res };
   }
 
   @Get(':feedId/items')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get items/articles for a subscribed feed' })
   async getFeedItems(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
-    @Query('readStatus') readStatus?: 'read' | 'unread' | 'all',
-    @Query('limit') limit?: number,
-    @Query('cursor') cursor?: string,
-    @Query('page') page?: number,
-    @Query('search') search?: string,
-    @Query('forceRefresh') forceRefresh?: string,
+    @Query() query?: FeedItemsQueryDto,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const items = await this.feedsService.getFeedItems(userId, feedId, {
-      readStatus,
-      limit: limit ? Number(limit) : undefined,
-      cursor,
-      page: page ? Number(page) : undefined,
-      search,
-      forceRefresh: forceRefresh === 'true',
-    });
-    const meta = items._paginationMeta ?? {
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    const items = await this.feedsService.getFeedItems(
+      effectiveSpaceId,
+      userId,
+      feedId,
+      {
+        readStatus: query?.readStatus,
+        limit: query?.limit,
+        cursor: query?.cursor,
+        page: query?.page,
+        search: query?.search,
+        forceRefresh: query?.forceRefresh,
+      },
+    );
+    const meta = items.paginationMeta ?? {
       hasNextPage: false,
       nextCursor: null,
-      limit: limit ? Number(limit) : 50,
+      limit: query?.limit ?? 50,
     };
     return {
       data: items,
@@ -132,36 +218,73 @@ export class FeedsController {
   }
 
   @Post(':feedId/mark-all-read')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark all items in a subscribed feed as read' })
   async markFeedAllRead(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const res = await this.feedsService.markFeedAllRead(userId, feedId);
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    const res = await this.feedsService.markFeedAllRead(
+      effectiveSpaceId,
+      userId,
+      feedId,
+    );
     return { success: true, ...res };
   }
 
   @Post('items/:itemId/read')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toggle or set read status for a feed item' })
   async markItemRead(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
     @Body() dto: MarkItemReadDto,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    await this.feedsService.markItemRead(userId, itemId, dto.isRead ?? true);
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    await this.feedsService.markItemRead(
+      effectiveSpaceId,
+      userId,
+      itemId,
+      dto.isRead ?? true,
+    );
     return { success: true };
   }
 
   @Post('items/mark-all-read')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark multiple feed items as read in bulk' })
   async markAllRead(
     @CurrentUser('id') userId: string,
     @Body() dto: MarkAllReadDto,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    await this.feedsService.markAllRead(userId, dto.itemIds || []);
+    const effectiveSpaceId = this.resolveEffectiveSpaceId(
+      userId,
+      paramSpaceId,
+      querySpaceId,
+    );
+    await this.feedsService.markAllRead(
+      effectiveSpaceId,
+      userId,
+      dto.itemIds || [],
+    );
     return { success: true };
   }
 }

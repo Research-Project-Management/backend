@@ -13,8 +13,8 @@ import { CommandRepository } from '@/modules/library/catalog/repositories/comman
 import {
   CreateItemData,
   BibliographicReference,
+  ItemDetail,
 } from '@/modules/library/core/types/bibliographic.types';
-import { Prisma } from '@prisma/client';
 import {
   LIBRARY_EVENT_TYPES,
   LIBRARY_REDIS_KEYS,
@@ -30,6 +30,12 @@ import {
   buildImportItemPayload,
 } from '@/modules/library/catalog/mappers/creator-tag.mapper';
 import { executeEmptyTrashInTx } from '../repositories/command-bulk.repository';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from '../mappers/prisma-json.mapper';
 
 interface CslItemData {
   id?: string;
@@ -53,16 +59,19 @@ type CitationJsConstructor = new (raw: string) => CitationJsInstance;
 
 let cachedCite: CitationJsConstructor | null | undefined = null;
 
+function isCitationJsConstructor(v: unknown): v is CitationJsConstructor {
+  return typeof v === 'function';
+}
+
 function getCite(): CitationJsConstructor | undefined {
   if (cachedCite === null) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { Cite } = require('@citation-js/core') as {
-        Cite: CitationJsConstructor;
-      };
+      const mod: unknown = require('@citation-js/core');
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       require('@citation-js/plugin-bibtex');
-      cachedCite = Cite;
+      const citeExport = isRecord(mod) ? mod.Cite : undefined;
+      cachedCite = isCitationJsConstructor(citeExport) ? citeExport : undefined;
     } catch {
       cachedCite = undefined;
     }
@@ -246,7 +255,7 @@ export class ItemCurationService {
         continue;
       }
 
-      const createData = buildImportItemPayload(source, userId);
+      const createData = buildImportItemPayload(source, userId, projectId);
       candidatesToImport.push({ source, createData });
 
       if (source.doi?.trim()) {
@@ -263,7 +272,7 @@ export class ItemCurationService {
     let ranPostCommitHook = false;
     if (candidatesToImport.length > 0) {
       await this.libraryTx.executeInTransaction(async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         const changeEntries: Array<{
           entityType: 'Item';
           entityId: string;
@@ -380,12 +389,12 @@ export class ItemCurationService {
     };
   }
 
-  private stripPersonalOverlayForSharedScope<T>(
-    item: T,
+  private stripPersonalOverlayForSharedScope(
+    item: ItemDetail | Record<string, unknown>,
     projectId?: string | null,
-  ): T {
+  ): ItemDetail | Record<string, unknown> {
     if (!projectId || !item || typeof item !== 'object') return item;
-    const clone = { ...(item as unknown as Record<string, unknown>) };
+    const clone: Record<string, unknown> = { ...asRecord(item) };
     for (const k of [
       'isStarred',
       'starred',
@@ -403,7 +412,7 @@ export class ItemCurationService {
     ]) {
       delete clone[k];
     }
-    return clone as unknown as T;
+    return clone;
   }
 
   /**
@@ -469,12 +478,7 @@ export class ItemCurationService {
     )
       return;
 
-    const currentMeta =
-      existing.metadata &&
-      typeof existing.metadata === 'object' &&
-      !Array.isArray(existing.metadata)
-        ? (existing.metadata as Record<string, unknown>)
-        : {};
+    const currentMeta = isRecord(existing.metadata) ? existing.metadata : {};
 
     await this.command.updateAttachmentProcessingStatus(
       attachmentId,
@@ -512,25 +516,21 @@ export class ItemCurationService {
     )
       return;
 
-    const currentMeta =
-      existing.metadata &&
-      typeof existing.metadata === 'object' &&
-      !Array.isArray(existing.metadata)
-        ? (existing.metadata as Record<string, unknown>)
-        : {};
+    const currentMeta = isRecord(existing.metadata) ? existing.metadata : {};
 
+    const existingRec = asRecord(existing);
     const existingProjectId =
-      (existing as { projectId?: string | null }).projectId ??
+      getStringField(existingRec, 'projectId') ??
       (existing.spaceId !== existing.createdById ? existing.spaceId : null);
     const existingUserId =
-      (existing as { userId?: string }).userId ??
+      getStringField(existingRec, 'userId') ??
       existing.createdById ??
       existing.spaceId;
     const validProjectId = normalizeProjectSpaceId(existingProjectId);
-    const mergedMetadata = {
+    const mergedMetadata = toInputJsonValue({
       ...currentMeta,
       ...aiMetadataPatch,
-    } as Prisma.InputJsonValue;
+    });
 
     const invalidateUpdatedItemCache = async () => {
       if (this.cacheCoordinator && existingUserId) {
@@ -553,7 +553,7 @@ export class ItemCurationService {
     let ranPostCommitHook = false;
     if (this.libraryTx && existingUserId) {
       await this.libraryTx.executeInTransaction(async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+        ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
         const updated = await this.command.applyItemAiMetadataUpdate({
           itemId,
           mergedMetadata,
@@ -605,7 +605,7 @@ export class ItemCurationService {
     let ranPostCommitHook = false;
     const { succeededIds, failedIds, fileIdsToDelete } =
       await this.libraryTx.executeInTransaction(async (tx, helpers) => {
-        ranPostCommitHook = Boolean(helpers.onAfterCommit);
+        ranPostCommitHook = typeof helpers.onAfterCommit === 'function';
         const res = await executeEmptyTrashInTx({
           command: this.command,
           userId,

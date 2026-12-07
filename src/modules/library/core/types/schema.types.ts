@@ -10,13 +10,15 @@ import type {
  * Implements Matt Pocock's Total TypeScript Nominal Branding Pattern.
  * Prevents accidental cross-assignment of UUIDs across distinct entity domains.
  */
-declare const _brand: unique symbol;
+declare const brandSymbol: unique symbol;
 
 /**
  * Nominal Branding Utility.
  * Attaches a compile-time unique brand tag to a base type with zero runtime cost.
  */
-export type Brand<T, TBrand extends string> = T & { readonly [_brand]: TBrand };
+export type Brand<T, TBrand extends string> = T & {
+  readonly [brandSymbol]: TBrand;
+};
 
 export type ItemId = Brand<string, 'ItemId'>;
 export type AttachmentId = Brand<string, 'AttachmentId'>;

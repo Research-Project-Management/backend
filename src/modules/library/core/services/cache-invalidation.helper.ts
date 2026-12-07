@@ -240,8 +240,8 @@ export async function executeStandardLibraryCacheInvalidation(
   ) {
     try {
       await coordinatorOrGateway.invalidateForWrite({
-        userId: String(userId),
-        projectId: projectId ? String(projectId) : undefined,
+        userId,
+        projectId: projectId || undefined,
         itemIds: uniqueIds.length > 0 ? uniqueIds : undefined,
         additionalProjectIds,
       });
@@ -272,8 +272,8 @@ export async function executeStandardLibraryCacheInvalidation(
   if (coordinatorOrGateway?.invalidateForWrite && userId) {
     try {
       await coordinatorOrGateway.invalidateForWrite({
-        userId: String(userId),
-        projectId: projectId ? String(projectId) : undefined,
+        userId,
+        projectId: projectId || undefined,
         itemIds: uniqueIds.length > 0 ? uniqueIds : undefined,
         additionalProjectIds,
         skipScopeInvalidation: params.skipScopeInvalidation,

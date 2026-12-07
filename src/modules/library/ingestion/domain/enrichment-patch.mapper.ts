@@ -20,6 +20,14 @@ import {
   FieldProvenanceRecord,
   ICatalogFacade,
 } from '@/modules/library/core';
+import {
+  isRecord,
+  toSafeString,
+  toStringArray,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+const SYSTEM_UPDATE_FLAG_KEY = '__isSystemUpdate';
+const SYSTEM_UPDATE_SOURCE_KEY = '__updateSource';
 
 const REJECTABLE_IDENTIFIER_FIELDS = new Set([
   'doi',
@@ -132,6 +140,38 @@ type CreatorLike = {
   };
 };
 
+function toCreatorLike(raw: unknown): CreatorLike {
+  if (!isRecord(raw)) return {};
+  const nested = isRecord(raw.contributor) ? raw.contributor : undefined;
+  return {
+    creatorType:
+      typeof raw.creatorType === 'string' ? raw.creatorType : undefined,
+    role: typeof raw.role === 'string' ? raw.role : undefined,
+    firstName: typeof raw.firstName === 'string' ? raw.firstName : undefined,
+    lastName: typeof raw.lastName === 'string' ? raw.lastName : undefined,
+    fullName: typeof raw.fullName === 'string' ? raw.fullName : undefined,
+    name: typeof raw.name === 'string' ? raw.name : undefined,
+    fieldMode: typeof raw.fieldMode === 'number' ? raw.fieldMode : undefined,
+    contributor: nested
+      ? {
+          creatorType:
+            typeof nested.creatorType === 'string'
+              ? nested.creatorType
+              : undefined,
+          firstName:
+            typeof nested.firstName === 'string' ? nested.firstName : undefined,
+          lastName:
+            typeof nested.lastName === 'string' ? nested.lastName : undefined,
+          fullName:
+            typeof nested.fullName === 'string' ? nested.fullName : undefined,
+          name: typeof nested.name === 'string' ? nested.name : undefined,
+          fieldMode:
+            typeof nested.fieldMode === 'number' ? nested.fieldMode : undefined,
+        }
+      : undefined,
+  };
+}
+
 function mergePreservedSecondaryContributors(
   incomingCreators: unknown[],
   existingCreatorList: unknown[],
@@ -140,26 +180,26 @@ function mergePreservedSecondaryContributors(
   if (!incomingCreators.length || !existingCreatorList.length)
     return incomingCreators;
   const primaryRole = getPrimaryCreatorRoleForType(itemType);
-  const preservedSecondary = (existingCreatorList as CreatorLike[]).filter(
-    (c) => {
+  const preservedSecondary = existingCreatorList
+    .map(toCreatorLike)
+    .filter((c) => {
       const role =
-        c?.creatorType || c?.role || c?.contributor?.creatorType || 'author';
+        c.creatorType || c.role || c.contributor?.creatorType || 'author';
       return role !== 'author' && role !== primaryRole;
-    },
-  );
+    });
   if (!preservedSecondary.length) return incomingCreators;
   const result = [...incomingCreators];
   const seenKeys = new Set(
-    (incomingCreators as CreatorLike[]).map((c) => {
+    incomingCreators.map(toCreatorLike).map((c) => {
       const role = resolveCanonicalCreatorRole(
-        c?.creatorType || c?.role || 'author',
+        c.creatorType || c.role || 'author',
         { itemType },
       );
       const full =
-        c?.fullName ||
-        c?.name ||
-        [c?.firstName, c?.lastName].filter(Boolean).join(' ');
-      return `${role}:${String(full || '').toLowerCase()}`;
+        c.fullName ||
+        c.name ||
+        [c.firstName, c.lastName].filter(Boolean).join(' ');
+      return `${role}:${(full || '').toLowerCase()}`;
     }),
   );
   for (const sec of preservedSecondary) {
@@ -198,9 +238,31 @@ function mergePreservedSecondaryContributors(
 }
 
 function asObj(val: unknown): Record<string, unknown> {
-  return val && typeof val === 'object' && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : {};
+  return isRecord(val) ? val : {};
+}
+
+function toProvenanceMap(val: unknown): Record<string, FieldProvenanceRecord> {
+  if (!isRecord(val)) return {};
+  const out: Record<string, FieldProvenanceRecord> = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (!isRecord(v)) continue;
+    const rec: FieldProvenanceRecord = {};
+    if (typeof v.source === 'string') rec.source = v.source;
+    if (typeof v.sourceProvider === 'string') {
+      rec.sourceProvider = v.sourceProvider;
+    }
+    if (typeof v.confidence === 'number') rec.confidence = v.confidence;
+    if (typeof v.verified === 'boolean') rec.verified = v.verified;
+    if (typeof v.isUserOverride === 'boolean') {
+      rec.isUserOverride = v.isUserOverride;
+    }
+    if (typeof v.isFilenameTitle === 'boolean') {
+      rec.isFilenameTitle = v.isFilenameTitle;
+    }
+    if (typeof v.updatedAt === 'string') rec.updatedAt = v.updatedAt;
+    out[k] = rec;
+  }
+  return out;
 }
 
 function pickFirstString(...vals: unknown[]): string | undefined {
@@ -225,13 +287,9 @@ function resolveExistingExtraText(
 
 function extractTagStr(entry: unknown): string {
   if (typeof entry === 'string') return entry.trim();
-  if (entry && typeof entry === 'object') {
-    const obj = entry as { tag?: unknown; name?: unknown; label?: unknown };
-    const nested =
-      obj.tag && typeof obj.tag === 'object'
-        ? (obj.tag as { name?: unknown }).name
-        : obj.tag;
-    const raw = nested ?? obj.name ?? obj.label;
+  if (isRecord(entry)) {
+    const nested = isRecord(entry.tag) ? entry.tag.name : entry.tag;
+    const raw = nested ?? entry.name ?? entry.label;
     if (typeof raw === 'string') return raw.trim();
   }
   return '';
@@ -249,20 +307,12 @@ function extractPreservedManualTagStrings(
     ...(Array.isArray(existingRec.tags) ? existingRec.tags : []),
   ];
   for (const entry of candidates) {
-    if (!entry || typeof entry !== 'object') continue;
-    const obj = entry as {
-      type?: unknown;
-      name?: unknown;
-      tag?: unknown;
-    };
-    const nestedTag =
-      obj.tag && typeof obj.tag === 'object'
-        ? (obj.tag as { name?: unknown; type?: unknown })
-        : undefined;
+    if (!isRecord(entry)) continue;
+    const nestedTag = isRecord(entry.tag) ? entry.tag : undefined;
     const isManual =
-      obj.type === 'manual' ||
-      obj.type === 0 ||
-      (!obj.type && nestedTag?.type === 'manual');
+      entry.type === 'manual' ||
+      entry.type === 0 ||
+      (!entry.type && nestedTag?.type === 'manual');
     if (!isManual) continue;
     const rawName = extractTagStr(entry);
     if (!rawName) continue;
@@ -291,9 +341,7 @@ function buildPatchProvenanceContext(
   );
   const lockedSet = new Set<string>([
     ...(Array.isArray(extraLockedFields) ? extraLockedFields : []),
-    ...(Array.isArray(existingRec?.lockedFields)
-      ? (existingRec.lockedFields as string[])
-      : []),
+    ...toStringArray(existingRec?.lockedFields),
     ...topState.lockedSet,
     ...metaState.lockedSet,
     ...extraState.lockedSet,
@@ -302,19 +350,11 @@ function buildPatchProvenanceContext(
     ...topState.provenanceMap,
     ...metaState.provenanceMap,
     ...extraState.provenanceMap,
-    ...(existingRec?.provenance && typeof existingRec.provenance === 'object'
-      ? (existingRec.provenance as Record<string, FieldProvenanceRecord>)
-      : {}),
+    ...toProvenanceMap(existingRec?.provenance),
   };
-  const incomingProvMap = {
-    ...(asObj(incomingExtraObj.fieldProvenance) as Record<
-      string,
-      FieldProvenanceRecord
-    >),
-    ...(asObj(incomingExtraObj.provenance) as Record<
-      string,
-      FieldProvenanceRecord
-    >),
+  const incomingProvMap: Record<string, FieldProvenanceRecord> = {
+    ...toProvenanceMap(incomingExtraObj.fieldProvenance),
+    ...toProvenanceMap(incomingExtraObj.provenance),
   };
   const isFilenameTitle =
     existingExtraObj.isFilenameTitle === true ||
@@ -336,10 +376,10 @@ function buildPatchProvenanceContext(
     )
       return true;
     const provenance = findProv(existingProvMap, fieldKey);
-    return Boolean(
-      provenance?.isUserOverride ||
+    return (
+      Boolean(provenance?.isUserOverride) ||
       provenance?.source === 'UserOverride' ||
-      provenance?.source === 'manual',
+      provenance?.source === 'manual'
     );
   };
 
@@ -480,11 +520,11 @@ export function buildEnrichmentPatch(
         ? String(rawCurrentTitle)
         : ''
     ).trim();
+    const proposedTitleStr = toSafeString(p.title).trim();
     if (
       isPlaceholderItemTitle(currentTitle) ||
       isFilenameTitle ||
-      (currentTitle !== String(p.title).trim() &&
-        canUpgradeExistingField('title'))
+      (currentTitle !== proposedTitleStr && canUpgradeExistingField('title'))
     ) {
       enrichPatch['title'] = p.title;
     }
@@ -541,19 +581,23 @@ export function buildEnrichmentPatch(
     if (extraChanged) enrichPatch['extraFields'] = mergedExtra;
   }
 
-  const existingCreators = (existingRec?.creators ||
-    existingRec?.contributors) as unknown[] | undefined;
-  const existingAuthors = (existingRec?.authors || existingCreators) as
-    unknown[] | undefined;
-  const existingEditors = existingRec?.editors as unknown[] | undefined;
-  const existingKeywords = (existingRec?.keywords ||
-    existingRec?.labels ||
-    existingRec?.tags ||
-    existingRec?.itemTags) as unknown[] | undefined;
-  const pAuthors = p.authors as unknown[] | undefined;
-  const pEditors = p.editors as unknown[] | undefined;
-  const pCreators = p.creators as unknown[] | undefined;
-  const pKeywords = (p.keywords || p.tags) as unknown[] | undefined;
+  const asOptArr = (v: unknown): unknown[] | undefined =>
+    Array.isArray(v) ? v : undefined;
+  const existingCreators = asOptArr(
+    existingRec?.creators || existingRec?.contributors,
+  );
+  const existingAuthors = asOptArr(existingRec?.authors || existingCreators);
+  const existingEditors = asOptArr(existingRec?.editors);
+  const existingKeywords = asOptArr(
+    existingRec?.keywords ||
+      existingRec?.labels ||
+      existingRec?.tags ||
+      existingRec?.itemTags,
+  );
+  const pAuthors = asOptArr(p.authors);
+  const pEditors = asOptArr(p.editors);
+  const pCreators = asOptArr(p.creators);
+  const pKeywords = asOptArr(p.keywords || p.tags);
 
   if (
     pAuthors?.length &&
@@ -596,10 +640,7 @@ export function buildEnrichmentPatch(
     const existingTagProv =
       findProv(existingProvMap, 'tags') ??
       findProv(existingProvMap, 'keywords');
-    const rawProposedProv = asObj(rawProposed.provenance) as Record<
-      string,
-      FieldProvenanceRecord
-    >;
+    const rawProposedProv = toProvenanceMap(rawProposed.provenance);
     const incomingTagProv =
       findProv(incomingProvMap, 'tags') ??
       findProv(incomingProvMap, 'keywords') ??
@@ -653,7 +694,7 @@ export function buildEnrichmentPatch(
     typeof rawProposed.isRetracted === 'boolean' &&
     !isFieldLocked('isRetracted')
   ) {
-    if (rawProposed.isRetracted === true || existingRec?.isRetracted == null) {
+    if (rawProposed.isRetracted || existingRec?.isRetracted == null) {
       enrichPatch['isRetracted'] = rawProposed.isRetracted;
       if (rawProposed.retractionCheckedAt !== undefined) {
         enrichPatch['retractionCheckedAt'] = rawProposed.retractionCheckedAt;
@@ -734,18 +775,16 @@ export function buildEnrichmentPatch(
       }
     }
     if (provUpdated || enrichPatch['title'] !== undefined) {
-      const targetExtra =
-        enrichPatch['extraFields'] &&
-        typeof enrichPatch['extraFields'] === 'object'
-          ? (enrichPatch['extraFields'] as Record<string, unknown>)
-          : { ...existingMetaObj, ...existingExtraObj };
+      const targetExtra = isRecord(enrichPatch['extraFields'])
+        ? enrichPatch['extraFields']
+        : { ...existingMetaObj, ...existingExtraObj };
       if (provUpdated) targetExtra.fieldProvenance = nextProvMap;
       if (enrichPatch['title'] !== undefined)
         targetExtra.isFilenameTitle = false;
       enrichPatch['extraFields'] = targetExtra;
     }
-    enrichPatch.__isSystemUpdate = true;
-    enrichPatch.__updateSource = 'ingestion.enrich';
+    enrichPatch[SYSTEM_UPDATE_FLAG_KEY] = true;
+    enrichPatch[SYSTEM_UPDATE_SOURCE_KEY] = 'ingestion.enrich';
   }
   return enrichPatch;
 }
@@ -894,7 +933,7 @@ export function buildReResolvePatch(
 
   if (
     m.title &&
-    !isPlaceholderItemTitle(String(m.title)) &&
+    !isPlaceholderItemTitle(toSafeString(m.title)) &&
     m.title !== existingRec.title
   )
     applyField('title', m.title);
@@ -912,7 +951,7 @@ export function buildReResolvePatch(
     | undefined;
 
   if (Array.isArray(m.creators) && m.creators.length > 0) {
-    resolvedCreators = (m.creators as Array<CreatorLike>).map((c, index) => ({
+    resolvedCreators = m.creators.map(toCreatorLike).map((c, index) => ({
       orderIndex: index,
       creatorType: resolveCanonicalCreatorRole(c.creatorType, {
         itemType: effectiveItemType,
@@ -926,7 +965,7 @@ export function buildReResolvePatch(
       ...(c.fieldMode !== undefined ? { fieldMode: c.fieldMode } : {}),
     }));
   } else if (Array.isArray(m.authors) && m.authors.length > 0) {
-    resolvedCreators = (m.authors as string[]).map(
+    resolvedCreators = toStringArray(m.authors).map(
       (authorStr: string, index: number) => {
         const parsed = parseCreatorString(authorStr, index, primaryRole);
         return {
@@ -964,7 +1003,7 @@ export function buildReResolvePatch(
     applyField('date', m.publicationDate);
     applyField('publicationDate', m.publicationDate);
   } else if (m.year) {
-    applyField('date', String(m.year));
+    applyField('date', toSafeString(m.year));
   }
   if (m.year) applyField('year', m.year);
   if (m.journal || m.publicationTitle)
@@ -974,12 +1013,18 @@ export function buildReResolvePatch(
     applyField('abstract', m.abstract || m.abstractNote);
   }
 
-  const existingTags = (existingRec.tags ||
+  const rawExistingTags =
+    existingRec.tags ||
     existingRec.keywords ||
     existingRec.labels ||
-    existingRec.itemTags) as unknown[] | undefined;
-  const resolvedTags = (m.tags || m.keywords || m.labels) as
-    unknown[] | undefined;
+    existingRec.itemTags;
+  const existingTags = Array.isArray(rawExistingTags)
+    ? rawExistingTags
+    : undefined;
+  const rawResolvedTags = m.tags || m.keywords || m.labels;
+  const resolvedTags = Array.isArray(rawResolvedTags)
+    ? rawResolvedTags
+    : undefined;
   const existingTagProv =
     findProv(existingProvMap, 'tags') ?? findProv(existingProvMap, 'keywords');
   const existingTagSource =
@@ -1106,8 +1151,8 @@ export function buildReResolvePatch(
     if (updatedFields.includes('title'))
       mergedExtraFields.isFilenameTitle = false;
     updateData.extraFields = mergedExtraFields;
-    updateData.__isSystemUpdate = true;
-    updateData.__updateSource = 'ingestion.re_resolve';
+    updateData[SYSTEM_UPDATE_FLAG_KEY] = true;
+    updateData[SYSTEM_UPDATE_SOURCE_KEY] = 'ingestion.re_resolve';
   } else if (extraModified) {
     updateData.extraFields = mergedExtraFields;
   }
@@ -1164,19 +1209,16 @@ export async function materializeDeduplicatedNotes(params: {
   for (const existingNote of existingNotes) {
     if (typeof existingNote === 'string' && existingNote.trim()) {
       seenContents.add(existingNote.trim().toLowerCase());
-    } else if (existingNote && typeof existingNote === 'object') {
-      const rec = existingNote as Record<string, unknown>;
-      const txt = rec.contentMd ?? rec.content ?? rec.note;
+    } else if (isRecord(existingNote)) {
+      const txt =
+        existingNote.contentMd ?? existingNote.content ?? existingNote.note;
       if (typeof txt === 'string' && txt.trim())
         seenContents.add(txt.trim().toLowerCase());
     }
   }
 
   for (const noteItem of notes) {
-    const noteObj =
-      typeof noteItem === 'object' && noteItem !== null
-        ? (noteItem as Record<string, unknown>)
-        : undefined;
+    const noteObj = isRecord(noteItem) ? noteItem : undefined;
     const rawContent = noteObj?.content;
     const rawNoteSource = noteObj?.source;
     const noteSource =
@@ -1213,7 +1255,7 @@ export async function materializeDeduplicatedNotes(params: {
 }
 
 export async function executeDuplicateItemEnrichment<
-  TItem extends { id: string },
+  TItem extends Record<string, unknown> & { id: string },
 >(params: {
   catalogFacade?: ICatalogFacade;
   userId: string;
@@ -1262,13 +1304,13 @@ export async function executeDuplicateItemEnrichment<
       const patch = buildEnrichmentPatch(existingItem, candidateData);
       patchedFields = Object.keys(patch);
       if (patchedFields.length > 0) {
-        const updated = await catalogFacade.updateItem(
+        const updated = await catalogFacade.updateItem<TItem>(
           userId,
           existingItem.id,
           patch,
           { projectId },
         );
-        if (updated) resultItem = updated as unknown as TItem;
+        if (updated) resultItem = updated;
       }
     } catch (enrichErr: unknown) {
       logger?.warn(
@@ -1277,14 +1319,14 @@ export async function executeDuplicateItemEnrichment<
     }
   }
 
-  const existingRec = existingItem as unknown as Record<string, unknown>;
+  const existingRec: Record<string, unknown> = existingItem;
   const rawNotes = Array.isArray(candidateData.notes)
     ? candidateData.notes
     : undefined;
   const rawColIds =
     collectionIds ??
     (Array.isArray(candidateData.collectionIds)
-      ? (candidateData.collectionIds as string[])
+      ? toStringArray(candidateData.collectionIds)
       : undefined);
   const uniqueCollectionIds =
     Array.isArray(rawColIds) &&

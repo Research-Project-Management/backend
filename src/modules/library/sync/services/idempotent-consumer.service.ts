@@ -6,6 +6,9 @@ import {
   IIdempotentConsumer,
   IdempotentConsumerOptions,
   IdempotentResult,
+  getErrorMessage,
+  getStringField,
+  parseJsonUnknown,
 } from '@/modules/library/core';
 import { OutboxRepository } from '../repositories/outbox.repository';
 import { OutboxMetrics } from './outbox-metrics.service';
@@ -167,12 +170,12 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
         if (client) {
           const raw = await client.get(key);
           if (raw) {
-            const parsed = JSON.parse(raw) as { status?: string };
-            return parsed.status === 'completed';
+            const parsed = parseJsonUnknown(raw);
+            return getStringField(parsed, 'status') === 'completed';
           }
         }
       } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(`Error checking Redis for ${key}: ${errMsg}`);
       }
     }
@@ -192,7 +195,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           return true;
         }
       } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(`Error checking Inbox record for ${key}: ${errMsg}`);
       }
     }
@@ -216,7 +219,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
               await client.del(key);
             }
           } catch (err: unknown) {
-            const errMsg = err instanceof Error ? err.message : String(err);
+            const errMsg = getErrorMessage(err, 'Unknown error');
             this.logger.warn(
               `Failed to reset Redis inbox key ${key}: ${errMsg}`,
             );
@@ -234,7 +237,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
               );
             }
           } catch (err: unknown) {
-            const errMsg = err instanceof Error ? err.message : String(err);
+            const errMsg = getErrorMessage(err, 'Unknown error');
             this.logger.debug(
               `Failed to reset Inbox record for ${key}: ${errMsg}`,
             );
@@ -344,21 +347,26 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           // Key already exists — inspect current status
           const existingRaw = await client.get(key);
           if (existingRaw) {
+            let existingStatus: string | undefined;
             try {
-              const existing = JSON.parse(existingRaw) as { status?: string };
-              if (existing.status === 'completed') {
-                this.setMemoryEntry(
-                  key,
-                  'completed',
-                  IdempotentConsumerService.DEFAULT_RETENTION_TTL_SECONDS,
-                );
-                return { acquired: false, reason: 'ALREADY_COMPLETED' };
-              }
-              this.setMemoryEntry(key, 'processing', leaseTtlSeconds);
-              return { acquired: false, reason: 'IN_FLIGHT' };
-            } catch {
+              existingStatus = getStringField(
+                parseJsonUnknown(existingRaw),
+                'status',
+              );
+            } catch (_parseErr) {
+              // Malformed JSON lease payload; treat as active in-flight lease
               return { acquired: false, reason: 'IN_FLIGHT' };
             }
+            if (existingStatus === 'completed') {
+              this.setMemoryEntry(
+                key,
+                'completed',
+                IdempotentConsumerService.DEFAULT_RETENTION_TTL_SECONDS,
+              );
+              return { acquired: false, reason: 'ALREADY_COMPLETED' };
+            }
+            this.setMemoryEntry(key, 'processing', leaseTtlSeconds);
+            return { acquired: false, reason: 'IN_FLIGHT' };
           }
 
           const retrySet = await client.set(
@@ -374,7 +382,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           }
           return { acquired: false, reason: 'IN_FLIGHT' };
         } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : String(err);
+          const errMsg = getErrorMessage(err, 'Unknown error');
           this.logger.warn(
             `Redis atomic lease acquisition failed (${errMsg}). Falling back to durable/memory store.`,
           );
@@ -415,7 +423,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           expiresAt,
         );
       } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(
           `Durable inbox fallback lease check skipped for ${key}: ${errMsg}`,
         );
@@ -487,7 +495,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           }
           return;
         } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : String(err);
+          const errMsg = getErrorMessage(err, 'Unknown error');
           this.logger.warn(
             `Failed to mark event completed in Redis: ${errMsg}`,
           );
@@ -505,7 +513,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           expiresAt,
         );
       } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(
           `Failed to mark durable inbox record completed for ${key}: ${errMsg}`,
         );
@@ -552,7 +560,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           }
           return;
         } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : String(err);
+          const errMsg = getErrorMessage(err, 'Unknown error');
           this.logger.warn(`Failed to release lease in Redis: ${errMsg}`);
         }
       }
@@ -566,7 +574,7 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
           'in_progress',
         ]);
       } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(
           `Failed to release durable inbox lease for ${key}: ${errMsg}`,
         );

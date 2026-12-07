@@ -27,7 +27,7 @@ import {
   formatAuthors,
 } from './core';
 
-interface LibraryItemSummary {
+export interface LibraryItemSummary {
   id: string;
   title: string;
   doi?: string | null;
@@ -139,7 +139,9 @@ export class LibraryFacade implements ILibraryFacade {
 
   async exportLibrary(
     userId: string,
-    options: ExportLibraryDto = { format: 'bibtex' },
+    options: ExportLibraryDto = Object.assign(new ExportLibraryDto(), {
+      format: 'bibtex' as const,
+    }),
   ): Promise<ExportResult | null> {
     return this.citationFacade.exportLibrary(userId, options);
   }
@@ -301,4 +303,6 @@ export class LibraryFacade implements ILibraryFacade {
     SearchModule,
   ],
 })
-export class LibraryModule {}
+export class LibraryModule {
+  readonly moduleName = 'LibraryModule';
+}

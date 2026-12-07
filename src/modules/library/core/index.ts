@@ -20,6 +20,7 @@ export * from './resilience/circuit-breaker';
 export * from './resilience/resilience-registry.service';
 
 // Domain
+export * from './domain/type-guards.domain';
 export * from './specifications/specification.domain';
 export * from './domain/identifier.domain';
 export * from './domain/author.domain';

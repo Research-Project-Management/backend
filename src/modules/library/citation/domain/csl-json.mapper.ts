@@ -8,9 +8,14 @@ import {
   CSL_TYPE_MAP,
   CSL_CREATOR_MAP,
   SCHEMA_V42_DATA,
+  getProp,
+  getRecordField,
+  getStringField,
   harmonizeBibliographicFields,
+  isRecord,
   normalizeTags,
   generateCitationKey,
+  toSafeString,
 } from '@/modules/library/core';
 import {
   ContributorLike,
@@ -89,34 +94,34 @@ export interface CslSourceItem {
 
 const PRIMARY_CREATOR_ROLES: Set<string> = new Set(
   Object.values(SCHEMA_V42_DATA.itemTypes).map((t) =>
-    (t as { primaryCreatorType: string }).primaryCreatorType.toLowerCase(),
+    (getStringField(t, 'primaryCreatorType') ?? 'author').toLowerCase(),
   ),
 );
 
-export class CslJsonMapper {
-  private static readonly cslMappingCache = new WeakMap<
-    object,
-    { versionKey: string; csl: CslItemData }
-  >();
+const cslMappingCache = new WeakMap<
+  object,
+  { versionKey: string; csl: CslItemData }
+>();
 
-  private static computeCacheVersionKey(item: CslSourceItem): string | null {
-    if (!item || typeof item !== 'object') return null;
-    if (!item.id && !item.citationKey) return null;
-    if (item.version === undefined && !item.updatedAt) return null;
-    const ver =
-      item.version !== undefined && item.version !== null
-        ? String(item.version)
+function computeCacheVersionKey(item: CslSourceItem): string | null {
+  if (!item || typeof item !== 'object') return null;
+  if (!item.id && !item.citationKey) return null;
+  if (item.version === undefined && !item.updatedAt) return null;
+  const ver =
+    item.version !== undefined && item.version !== null
+      ? String(item.version)
+      : '';
+  const upd =
+    item.updatedAt instanceof Date
+      ? String(item.updatedAt.getTime())
+      : typeof item.updatedAt === 'string'
+        ? item.updatedAt
         : '';
-    const upd =
-      item.updatedAt instanceof Date
-        ? String(item.updatedAt.getTime())
-        : typeof item.updatedAt === 'string'
-          ? item.updatedAt
-          : '';
-    return `${item.id || ''}::${item.citationKey || ''}::${ver}::${upd}`;
-  }
+  return `${item.id || ''}::${item.citationKey || ''}::${ver}::${upd}`;
+}
 
-  static getAuthorNames(item: {
+export const CslJsonMapper = {
+  getAuthorNames(item: {
     contributors?: ContributorLike[] | null;
     creators?: ContributorLike[] | null;
     authors?: string[] | null;
@@ -157,15 +162,17 @@ export class CslJsonMapper {
     }
 
     if (Array.isArray(item.authors) && item.authors.length > 0) {
-      return item.authors.map((a) => String(a).trim()).filter(Boolean);
+      return item.authors
+        .map((a) => (typeof a === 'string' ? a.trim() : toSafeString(a).trim()))
+        .filter(Boolean);
     }
     return [];
-  }
+  },
 
-  static toCsl(item: CslSourceItem): CslItemData {
-    const cacheKey = this.computeCacheVersionKey(item);
+  toCsl(item: CslSourceItem): CslItemData {
+    const cacheKey = computeCacheVersionKey(item);
     if (cacheKey && item && typeof item === 'object') {
-      const cached = this.cslMappingCache.get(item);
+      const cached = cslMappingCache.get(item);
       if (cached && cached.versionKey === cacheKey) {
         return { ...cached.csl };
       }
@@ -174,28 +181,28 @@ export class CslJsonMapper {
     const rawType = item.itemType || 'journalArticle';
     const cslType = ITEM_TYPE_TO_CSL_TYPE[rawType] || 'article';
 
-    const metaObj =
-      item.metadata &&
-      typeof item.metadata === 'object' &&
-      !Array.isArray(item.metadata)
-        ? (item.metadata as Record<string, unknown>)
-        : undefined;
-    const rawExtraObj = { ...(metaObj || {}), ...(item.extraFields || {}) };
+    const metaObj = isRecord(item.metadata) ? item.metadata : undefined;
+    const rawExtraObj: Record<string, unknown> = {
+      ...(metaObj || {}),
+      ...(item.extraFields || {}),
+    };
+    const itemRecord: Record<string, unknown> = isRecord(item)
+      ? { ...item }
+      : {};
 
     const harmonized = harmonizeBibliographicFields(
       {
         ...rawExtraObj,
-        ...(item as Record<string, unknown>),
+        ...itemRecord,
         extraFields: rawExtraObj,
       },
       { itemType: rawType, syncExtraFields: true },
     );
-    const effectiveExtra =
-      harmonized.extraFields && typeof harmonized.extraFields === 'object'
-        ? (harmonized.extraFields as Record<string, unknown>)
-        : rawExtraObj;
+    const effectiveExtra = isRecord(harmonized.extraFields)
+      ? harmonized.extraFields
+      : rawExtraObj;
 
-    const harmonizedObj = harmonized as Record<string, unknown>;
+    const harmonizedObj: Record<string, unknown> = harmonized;
     const getStr = (...keys: string[]): string | undefined => {
       for (const k of keys) {
         const val = harmonizedObj[k] ?? effectiveExtra[k];
@@ -219,19 +226,22 @@ export class CslJsonMapper {
       id:
         item.citationKey ||
         item.id ||
-        `item_${resolvedTitle.slice(0, 24).toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${item.year ?? 'nd'}`,
+        `item_${resolvedTitle
+          .slice(0, 24)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')}_${item.year ?? 'nd'}`,
       ...(item.citationKey ? { 'citation-key': item.citationKey } : {}),
       type: cslType,
       title: resolvedTitle,
-      _itemType: rawType,
-      _version:
+      ['_itemType']: rawType,
+      ['_version']:
         item.version !== undefined && item.version !== null
           ? String(item.version)
           : item.updatedAt
             ? String(new Date(item.updatedAt).getTime())
             : undefined,
-      _itemId: item.id,
-      _updatedAt: item.updatedAt
+      ['_itemId']: item.id,
+      ['_updatedAt']: item.updatedAt
         ? new Date(item.updatedAt).getTime()
         : undefined,
     };
@@ -245,7 +255,7 @@ export class CslJsonMapper {
     );
     if (rawPubDate) {
       csl.issued =
-        this.parseCslDate(rawPubDate) ||
+        CslJsonMapper.parseCslDate(rawPubDate) ||
         (item.year ? { 'date-parts': [[Number(item.year)]] } : undefined);
     } else if (item.year) {
       csl.issued = { 'date-parts': [[Number(item.year)]] };
@@ -259,7 +269,7 @@ export class CslJsonMapper {
 
     const rawFilingDate = getStr('filingDate');
     if (rawFilingDate) {
-      const parsedSubmitted = this.parseCslDate(rawFilingDate);
+      const parsedSubmitted = CslJsonMapper.parseCslDate(rawFilingDate);
       if (parsedSubmitted) csl.submitted = parsedSubmitted;
     }
 
@@ -277,7 +287,7 @@ export class CslJsonMapper {
         rawAccessDate instanceof Date
           ? rawAccessDate.toISOString()
           : String(rawAccessDate).trim();
-      const parsedAccessed = this.parseCslDate(isoStr);
+      const parsedAccessed = CslJsonMapper.parseCslDate(isoStr);
       if (parsedAccessed) csl.accessed = parsedAccessed;
     }
 
@@ -417,15 +427,14 @@ export class CslJsonMapper {
         : `PMC${cleanPmc}`;
     }
     if (arxivVal) {
-      csl._arxivId = arxivVal;
+      Reflect.set(csl, '_arxivId', arxivVal);
       const primaryClassCandidate = getStr(
         'primaryClass',
         'arxivPrimaryClass',
         'arxivCategory',
       );
       if (primaryClassCandidate) {
-        (csl as Record<string, unknown>)._arxivPrimaryClass =
-          primaryClassCandidate;
+        Reflect.set(csl, '_arxivPrimaryClass', primaryClassCandidate);
       }
     }
     if (item.url) csl.URL = item.url;
@@ -443,16 +452,7 @@ export class CslJsonMapper {
     const langVal = getStr('language');
     if (langVal) csl.language = langVal;
 
-    const metaKeywords =
-      (item as Record<string, unknown>)?.metadata &&
-      typeof (item as Record<string, unknown>).metadata === 'object'
-        ? (
-            (item as Record<string, unknown>).metadata as Record<
-              string,
-              unknown
-            >
-          ).keywords
-        : undefined;
+    const metaKeywords = getRecordField(item, 'metadata')?.keywords;
 
     const hasExplicitTagsOverride = Array.isArray(item.tags);
 
@@ -477,9 +477,16 @@ export class CslJsonMapper {
     const kwInput: Array<string | { name?: string; tag?: string }> = [];
     for (const src of rawKeywordsSources) {
       if (Array.isArray(src)) {
-        kwInput.push(
-          ...(src as Array<string | { name?: string; tag?: string }>),
-        );
+        for (const el of src) {
+          if (typeof el === 'string') {
+            kwInput.push(el);
+          } else if (isRecord(el)) {
+            kwInput.push({
+              name: getStringField(el, 'name'),
+              tag: getStringField(el, 'tag'),
+            });
+          }
+        }
       } else if (typeof src === 'string' && src.trim()) {
         kwInput.push(src);
       }
@@ -488,13 +495,13 @@ export class CslJsonMapper {
       const kwStrings = normalizeTags(kwInput);
       if (kwStrings.length > 0) {
         csl.keyword = kwStrings.join(', ');
-        csl._keywords = kwStrings;
+        Reflect.set(csl, '_keywords', kwStrings);
       }
     }
 
     const rawNotesSource =
-      (item as Record<string, unknown>).notes ??
-      (item as Record<string, unknown>).notesList ??
+      getProp(item, 'notes') ??
+      getProp(item, 'notesList') ??
       effectiveExtra.notes ??
       effectiveExtra.annote;
     if (!csl.annote && rawNotesSource) {
@@ -504,9 +511,8 @@ export class CslJsonMapper {
         const noteBodies = rawNotesSource
           .map((n) => {
             if (typeof n === 'string') return n.trim();
-            if (n && typeof n === 'object') {
-              const obj = n as Record<string, unknown>;
-              const candidate = obj.contentMd ?? obj.content ?? obj.note;
+            if (isRecord(n)) {
+              const candidate = n.contentMd ?? n.content ?? n.note;
               return typeof candidate === 'string' ? candidate.trim() : '';
             }
             return '';
@@ -518,7 +524,7 @@ export class CslJsonMapper {
 
     const rawExtraStr = getStr('extra');
     if (rawExtraStr) {
-      this.parseExtraCslVariables(rawExtraStr, csl);
+      CslJsonMapper.parseExtraCslVariables(rawExtraStr, csl);
     }
     if (arxivVal && !csl.note && !csl.number) {
       csl.note = `arXiv: ${arxivVal}`;
@@ -562,7 +568,7 @@ export class CslJsonMapper {
       for (const contributorItem of sortedContributors) {
         const rawRole = (contributorItem.creatorType || 'author').trim();
         const lowerRole = rawRole.toLowerCase();
-        const cslName = this.formatCslName(contributorItem);
+        const cslName = CslNameMapper.formatCslName(contributorItem);
         const cslMappedRole =
           CSL_CREATOR_MAP[rawRole] || CSL_CREATOR_MAP[lowerRole];
 
@@ -574,11 +580,12 @@ export class CslJsonMapper {
           if (!csl.author) csl.author = [];
           csl.author.push(cslName);
         } else if (cslMappedRole) {
-          const roleRecord = csl as Record<string, unknown>;
-          if (!Array.isArray(roleRecord[cslMappedRole])) {
-            roleRecord[cslMappedRole] = [];
+          const existingRoleList = csl[cslMappedRole];
+          if (Array.isArray(existingRoleList)) {
+            existingRoleList.push(cslName);
+          } else {
+            csl[cslMappedRole] = [cslName];
           }
-          (roleRecord[cslMappedRole] as unknown[]).push(cslName);
         } else {
           if (!csl.contributor) csl.contributor = [];
           csl.contributor.push(cslName);
@@ -586,36 +593,30 @@ export class CslJsonMapper {
       }
     } else if (Array.isArray(item.authors) && item.authors.length > 0) {
       csl.author = item.authors.map((authorName: string) =>
-        this.parseStringName(authorName),
+        CslJsonMapper.parseStringName(authorName),
       );
     }
 
     const cslFieldMap = SCHEMA_V42_DATA.cslFieldMap;
     if (cslFieldMap) {
-      const cslRecord = csl as Record<string, unknown>;
       for (const [zoteroField, cslField] of Object.entries(cslFieldMap)) {
         if (
           cslField === 'issued' ||
           cslField === 'accessed' ||
           cslField === 'submitted' ||
           cslField === 'original-date' ||
-          cslRecord[cslField] !== undefined
+          csl[cslField] !== undefined
         ) {
           continue;
         }
-        const rawVal =
-          (item as Record<string, unknown>)[zoteroField] ??
-          effectiveExtra[zoteroField];
+        const rawVal = itemRecord[zoteroField] ?? effectiveExtra[zoteroField];
         if (
           (typeof rawVal === 'string' && rawVal.trim()) ||
           typeof rawVal === 'number'
         ) {
-          cslRecord[cslField] = rawVal;
-          if (
-            cslField === 'shortTitle' &&
-            cslRecord['title-short'] === undefined
-          ) {
-            cslRecord['title-short'] = rawVal;
+          csl[cslField] = rawVal;
+          if (cslField === 'shortTitle' && csl['title-short'] === undefined) {
+            csl['title-short'] = String(rawVal);
           }
         }
       }
@@ -656,26 +657,20 @@ export class CslJsonMapper {
     }
 
     if (cacheKey && item && typeof item === 'object') {
-      this.cslMappingCache.set(item, { versionKey: cacheKey, csl });
+      cslMappingCache.set(item, { versionKey: cacheKey, csl });
       return { ...csl };
     }
 
     return csl;
-  }
+  },
 
-  private static formatCslName(contrib: ContributorLike): CslName {
-    return CslNameMapper.formatCslName(contrib);
-  }
-  public static parseStringName(raw: string): CslName {
+  parseStringName(raw: string): CslName {
     return CslNameMapper.parseStringName(raw);
-  }
-  public static parseCslDate(dateStr: string): CslDate | undefined {
+  },
+  parseCslDate(dateStr: string): CslDate | undefined {
     return CslNameMapper.parseCslDate(dateStr);
-  }
-  public static parseExtraCslVariables(
-    extraStr: string,
-    csl: CslItemData,
-  ): void {
+  },
+  parseExtraCslVariables(extraStr: string, csl: CslItemData): void {
     CslExtraMapper.parseExtraCslVariables(extraStr, csl);
-  }
-}
+  },
+};

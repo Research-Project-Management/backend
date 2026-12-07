@@ -2,8 +2,6 @@
   Controller,
   Get,
   Post,
-  Patch,
-  Delete,
   Param,
   Query,
   Body,
@@ -12,7 +10,6 @@
   HttpCode,
   HttpStatus,
   BadRequestException,
-  ForbiddenException,
   Optional,
 } from '@nestjs/common';
 import {
@@ -26,7 +23,6 @@ import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   ProjectAccessGuard,
   ProjectRoles,
-  RequireOperator,
 } from '@/modules/project/project/access';
 import {
   IngestionSubmissionDto,
@@ -38,20 +34,9 @@ import { FetchAcademicFeedDto } from '@/modules/library/ingestion/dto/feeds.dto'
 import { IngestionService } from '@/modules/library/ingestion/services/ingestion.service';
 import { UrlCaptureService } from '@/modules/library/ingestion/services/url-capture.service';
 import { FeedRetrievalService } from '@/modules/library/ingestion/services/feed-retrieval.service';
-import { DuplicateDetectorService } from '@/modules/library/ingestion/services/duplicate-detector.service';
-import { DuplicateMergerService } from '@/modules/library/ingestion/services/duplicate-merger.service';
-import { QualityService } from '@/modules/library/ingestion/services/ingestion-verifier.service';
-import {
-  IngestionFacade,
-  INGESTION_FACADE,
-  type IIngestionFacade,
-} from '@/modules/library/ingestion/services/ingestion.facade';
-import { RetractionService } from '@/modules/library/ingestion/services/retraction.service';
-import { FeedsService } from '@/modules/library/ingestion/services/feeds.service';
 
 /**
- * Unified Library Ingestion Controller.
- * Serves both User Library (/api/v1/library/ingestion) and Project Library (/api/v1/spaces/:spaceId/library/ingestion).
+ * Unified Space-Scoped Library Ingestion Controller (`/api/v1/spaces/:spaceId/library/ingestion`).
  */
 @ApiTags('Library Ingestion')
 @ApiBearerAuth('JWT-auth')
@@ -103,7 +88,7 @@ export class IngestionController {
     });
   }
 
-  @Get(['status/:runId', 'runs/:runId'])
+  @Get('runs/:runId')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get ingestion run status' })
   async getStatus(
@@ -122,7 +107,7 @@ export class IngestionController {
     );
   }
 
-  @Get(['status/:runId/progress', 'runs/:runId/progress'])
+  @Get('runs/:runId/progress')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get ingestion run real-time progress' })
   async getProgress(
@@ -141,7 +126,7 @@ export class IngestionController {
     );
   }
 
-  @Post(['retry/:runId', 'runs/:runId/retry'])
+  @Post('runs/:runId/retry')
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Retry failed ingestion run' })
@@ -227,7 +212,7 @@ export class IngestionController {
     );
   }
 
-  @Get(['runs/:id/explain', 'runs/:id/Explain'])
+  @Get('runs/:id/explain')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get ingestion run explain trace' })
   async getExplain(

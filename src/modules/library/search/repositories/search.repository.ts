@@ -13,6 +13,8 @@ import {
   LIBRARY_REDIS_KEYS,
   SingleFlightCoalescer,
   SearchQueryEngine,
+  getErrorMessage,
+  getStringField,
 } from '@/modules/library/core';
 import {
   isValidUuid,
@@ -24,7 +26,6 @@ import {
   buildSearchFtsMatchingIdsSql,
   buildSearchFtsSqlQuery,
   buildSearchTrgmFallbackSqlQuery,
-  escapeLikePattern,
 } from './search-sql.repository';
 
 export type { SearchOptions, FacetResult };
@@ -80,12 +81,15 @@ export class SearchRepository implements OnModuleInit {
     if (this.cache?.get) {
       try {
         const versionKey = LIBRARY_REDIS_KEYS.searchVersion(normalizedScope);
-        const redisVer = await this.cache.get<string>(versionKey);
-        if (
-          (typeof redisVer === 'string' || typeof redisVer === 'number') &&
-          String(redisVer).trim().length > 0
-        ) {
-          const resolved = String(redisVer).trim();
+        const redisVer = await this.cache.get<string | number>(versionKey);
+        const rawVerStr =
+          typeof redisVer === 'string'
+            ? redisVer
+            : typeof redisVer === 'number'
+              ? String(redisVer)
+              : '';
+        if (rawVerStr.trim().length > 0) {
+          const resolved = rawVerStr.trim();
           this.setLocalScopeVersion(normalizedScope, resolved);
           return resolved;
         }
@@ -99,7 +103,7 @@ export class SearchRepository implements OnModuleInit {
           return nextVer;
         }
       } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(`Scope version lookup fallback: ${errMsg}`);
       }
     }
@@ -274,9 +278,17 @@ export class SearchRepository implements OnModuleInit {
         );
       }
       return this.singleFlight.execute(cacheKey, async () => {
-        const cached = await this.cache!.get?.(cacheKey);
-        if (cached && typeof cached === 'object' && 'items' in cached) {
-          return cached as Awaited<ReturnType<typeof this.executeSearchItems>>;
+        const cached =
+          await this.cache!.get<
+            Awaited<ReturnType<typeof this.executeSearchItems>>
+          >(cacheKey);
+        if (
+          cached &&
+          typeof cached === 'object' &&
+          'items' in cached &&
+          Array.isArray(cached.items)
+        ) {
+          return cached;
         }
         const fresh = await this.executeSearchItems(
           userId,
@@ -709,47 +721,32 @@ export class SearchRepository implements OnModuleInit {
         }
         return { indexed: false, spaceId: resolvedScope };
       }
-      const rawItem = item as {
-        spaceId?: string;
-        createdById?: string;
-        projectId?: string | null;
-        userId?: string;
-      };
       resolvedScope =
         resolvedScope ||
-        rawItem.spaceId ||
-        rawItem.projectId ||
-        rawItem.userId ||
-        rawItem.createdById;
+        item.spaceId ||
+        getStringField(item, 'projectId') ||
+        getStringField(item, 'userId') ||
+        item.createdById;
 
       if (
         this.hasFtsColumn() &&
         typeof this.prisma.$executeRaw === 'function'
       ) {
         try {
-          const itemRec = item as Record<string, unknown>;
-          const rawTitle =
-            typeof itemRec.title === 'string' ? itemRec.title : '';
+          const rawTitle = typeof item.title === 'string' ? item.title : '';
           const rawAbstract =
-            typeof itemRec.abstract === 'string' ? itemRec.abstract : '';
+            typeof item.abstract === 'string' ? item.abstract : '';
           const rawPub =
-            typeof itemRec.publicationTitle === 'string'
-              ? itemRec.publicationTitle
+            typeof item.publicationTitle === 'string'
+              ? item.publicationTitle
               : '';
-          const rawContributors = Array.isArray(itemRec.contributors)
-            ? (
-                itemRec.contributors as Array<{
-                  fullName?: string | null;
-                  lastName?: string | null;
-                }>
-              )
+          const rawContributors = Array.isArray(item.contributors)
+            ? item.contributors
                 .map((c) => `${c.fullName || ''} ${c.lastName || ''}`)
                 .join(' ')
             : '';
-          const rawTags = Array.isArray(itemRec.itemTags)
-            ? (itemRec.itemTags as Array<{ tag?: { name?: string | null } }>)
-                .map((it) => it.tag?.name || '')
-                .join(' ')
+          const rawTags = Array.isArray(item.itemTags)
+            ? item.itemTags.map((it) => it.tag?.name || '').join(' ')
             : '';
 
           const foldedTitle = SearchQueryEngine.stripDiacritics(rawTitle);
@@ -781,7 +778,7 @@ export class SearchRepository implements OnModuleInit {
               AND i."deleted_at" IS NULL
           `;
         } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = getErrorMessage(err, 'Unknown error');
           this.logger.debug(
             `Best-effort search_vector update skipped for item ${itemId}: ${msg}`,
           );
@@ -814,7 +811,7 @@ export class SearchRepository implements OnModuleInit {
       charOffset?: number;
       itemId?: string;
     }>,
-    itemId?: string,
+    _itemId?: string,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.fullTextIndex.deleteMany({ where: { attachmentId } });

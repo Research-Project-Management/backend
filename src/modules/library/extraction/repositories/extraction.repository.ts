@@ -9,6 +9,15 @@ import {
   ItemProvenancePolicy,
   deriveFirstAuthor,
   syncItemDenormalizedCountsInClient,
+  getArrayField,
+  getCountAll,
+  getProp,
+  getStringField,
+  isRecord,
+  toJsonObject,
+  toJsonValue,
+  toSafeString,
+  toStringArray,
 } from '@/modules/library/core';
 import {
   sanitizeExtractedItemUpdateAgainstFreshState,
@@ -16,6 +25,10 @@ import {
   disambiguateCitationKey,
   resolveOrCreateTags,
 } from '@/modules/library/extraction/specifications/metadata-merge.policy';
+
+function isTransactionClientArg(val: unknown): val is Prisma.TransactionClient {
+  return typeof val === 'object' && val !== null && '$queryRaw' in val;
+}
 
 @Injectable()
 export class ExtractionRepository {
@@ -31,14 +44,16 @@ export class ExtractionRepository {
     tx?: Prisma.TransactionClient,
   ): Promise<Record<string, number>> {
     const isScopeObj =
-      scopeOrTx &&
+      scopeOrTx !== undefined &&
       typeof scopeOrTx === 'object' &&
-      !('attachment' in scopeOrTx) &&
-      ('userId' in scopeOrTx || 'projectId' in scopeOrTx);
+      scopeOrTx !== null &&
+      !isTransactionClientArg(scopeOrTx);
     const scope = isScopeObj ? scopeOrTx : undefined;
     const effectiveTx = isScopeObj
       ? tx
-      : (scopeOrTx as Prisma.TransactionClient | undefined);
+      : isTransactionClientArg(scopeOrTx)
+        ? scopeOrTx
+        : undefined;
     const client = this.getClient(effectiveTx);
     if (typeof client.attachment?.groupBy !== 'function') return {};
     const validProjectId = normalizeProjectSpaceId(scope?.projectId);
@@ -58,8 +73,8 @@ export class ExtractionRepository {
     });
     const breakdown: Record<string, number> = {};
     for (const row of groups) {
-      const statusKey = String(row.extractionStatus ?? 'UNKNOWN');
-      breakdown[statusKey] = row._count._all;
+      const statusKey = row.extractionStatus ?? 'UNKNOWN';
+      breakdown[statusKey] = getCountAll(row);
     }
     return breakdown;
   }
@@ -106,23 +121,40 @@ export class ExtractionRepository {
     });
   }
 
-  async findUniqueAttachment<
-    I extends Prisma.AttachmentInclude = Prisma.AttachmentInclude,
-  >(
+  async findUniqueAttachment<S extends Prisma.AttachmentSelect>(
+    attachmentId: string,
+    options: { select: S },
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.AttachmentGetPayload<{ select: S }> | null>;
+  async findUniqueAttachment<I extends Prisma.AttachmentInclude>(
+    attachmentId: string,
+    options: { include: I },
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.AttachmentGetPayload<{ include: I }> | null>;
+  async findUniqueAttachment(
+    attachmentId: string,
+    options?: undefined,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.AttachmentGetPayload<Record<string, never>> | null>;
+  async findUniqueAttachment(
     attachmentId: string,
     options?: {
       select?: Prisma.AttachmentSelect;
-      include?: Prisma.Subset<I, Prisma.AttachmentInclude>;
+      include?: Prisma.AttachmentInclude;
     },
     tx?: Prisma.TransactionClient,
-  ): Promise<Prisma.AttachmentGetPayload<{ include: I }> | null> {
+  ): Promise<unknown> {
     const client = this.getClient(tx);
+    if (options?.select) {
+      return client.attachment.findUnique({
+        where: { id: attachmentId },
+        select: options.select,
+      });
+    }
     return client.attachment.findUnique({
       where: { id: attachmentId },
-      ...options,
-    }) as unknown as Promise<Prisma.AttachmentGetPayload<{
-      include: I;
-    }> | null>;
+      include: options?.include,
+    });
   }
 
   async updateAttachmentFileId(
@@ -143,16 +175,10 @@ export class ExtractionRepository {
     tx?: Prisma.TransactionClient,
     sourceUri?: string,
   ) {
+    const rawAttachmentId = getStringField(rawPayload, 'attachmentId');
     const resolvedSourceUri =
       sourceUri?.trim() ||
-      (rawPayload &&
-      typeof rawPayload === 'object' &&
-      !Array.isArray(rawPayload) &&
-      typeof (rawPayload as Record<string, unknown>).attachmentId === 'string'
-        ? (
-            (rawPayload as Record<string, unknown>).attachmentId as string
-          ).trim()
-        : undefined);
+      (rawAttachmentId ? rawAttachmentId.trim() : undefined);
 
     const execute = async (
       client: Prisma.TransactionClient | PrismaService,
@@ -166,23 +192,14 @@ export class ExtractionRepository {
         select: { id: true, rawPayload: true, sourceUri: true },
       });
 
-      const newFileId =
-        rawPayload &&
-        typeof rawPayload === 'object' &&
-        !Array.isArray(rawPayload) &&
-        typeof (rawPayload as Record<string, unknown>).fileId === 'string'
-          ? ((rawPayload as Record<string, unknown>).fileId as string)
-          : undefined;
+      const newFileId = getStringField(rawPayload, 'fileId');
 
       const supersededFileIds: string[] = [];
       if (existingRecords.length > 0) {
         for (const existing of existingRecords) {
-          const payloadObj =
-            existing.rawPayload &&
-            typeof existing.rawPayload === 'object' &&
-            !Array.isArray(existing.rawPayload)
-              ? (existing.rawPayload as Record<string, unknown>)
-              : null;
+          const payloadObj = isRecord(existing.rawPayload)
+            ? existing.rawPayload
+            : null;
           if (
             payloadObj?.isOffloaded === true &&
             typeof payloadObj.fileId === 'string' &&
@@ -355,14 +372,14 @@ export class ExtractionRepository {
         return null;
       }
 
+      const updateData: Prisma.LibraryItemUpdateInput = {
+        ...sanitizedData,
+        ...(mergedMetadata !== undefined ? { metadata: mergedMetadata } : {}),
+      };
+
       return client.libraryItem.update({
         where: { id: itemId },
-        data: {
-          ...sanitizedData,
-          ...(mergedMetadata !== undefined
-            ? { metadata: mergedMetadata as Prisma.InputJsonValue }
-            : {}),
-        },
+        data: updateData,
         include: {
           contributors: { orderBy: { orderIndex: 'asc' } },
           itemTags: { include: { tag: true } },
@@ -389,7 +406,7 @@ export class ExtractionRepository {
       itemId?: string;
     }>,
     tx?: Prisma.TransactionClient,
-    itemId?: string,
+    _itemId?: string,
   ): Promise<void> {
     if (!pages || pages.length === 0) return;
     const execute = async (
@@ -536,14 +553,16 @@ export class ExtractionRepository {
     tx?: Prisma.TransactionClient,
   ) {
     const isHintsObj =
-      hintsOrTx &&
+      hintsOrTx !== undefined &&
       typeof hintsOrTx === 'object' &&
-      !('item' in hintsOrTx) &&
-      ('dois' in hintsOrTx || 'years' in hintsOrTx || 'limit' in hintsOrTx);
+      hintsOrTx !== null &&
+      !isTransactionClientArg(hintsOrTx);
     const hints = isHintsObj ? hintsOrTx : undefined;
     const effectiveTx = isHintsObj
       ? tx
-      : (hintsOrTx as Prisma.TransactionClient | undefined);
+      : isTransactionClientArg(hintsOrTx)
+        ? hintsOrTx
+        : undefined;
 
     const client = this.getClient(effectiveTx);
     let scopeWhere: Prisma.LibraryItemWhereInput;
@@ -699,12 +718,13 @@ export class ExtractionRepository {
         where: { id: params.itemId },
         select: { metadata: true },
       });
-      const meta = (existingItem?.metadata as Record<string, unknown>) || {};
-      const existingTags = Array.isArray(meta.tags)
-        ? (meta.tags as string[])
-        : [];
-      const existingKeywords = Array.isArray(meta.keywords)
-        ? (meta.keywords as string[])
+      const meta = isRecord(existingItem?.metadata)
+        ? existingItem.metadata
+        : {};
+      const existingTags = toStringArray(getArrayField(meta, 'tags'));
+      const rawExistingKeywords = getArrayField(meta, 'keywords');
+      const existingKeywords = rawExistingKeywords
+        ? toStringArray(rawExistingKeywords)
         : existingTags;
       const mergedTags = Array.from(new Set([...existingTags, ...normalized]));
       const mergedKeywords = Array.from(
@@ -715,7 +735,11 @@ export class ExtractionRepository {
         where: { id: params.itemId },
         data: {
           ...(params.skipVersionIncrement ? {} : { version: { increment: 1 } }),
-          metadata: { ...meta, tags: mergedTags, keywords: mergedKeywords },
+          metadata: toJsonObject({
+            ...meta,
+            tags: mergedTags,
+            keywords: mergedKeywords,
+          }),
         },
       });
     }
@@ -769,7 +793,7 @@ export class ExtractionRepository {
         itemId: params.itemId,
         title,
         contentMd: cleanContent,
-        contentJson: contentJson as Prisma.InputJsonValue,
+        contentJson: toJsonValue(contentJson) ?? Prisma.JsonNull,
         tags: ['extracted', 'automatic'],
         version: 1,
       });
@@ -835,13 +859,7 @@ export class ExtractionRepository {
           },
         })
       : null;
-    const freshMeta =
-      freshItem?.metadata &&
-      typeof freshItem.metadata === 'object' &&
-      !Array.isArray(freshItem.metadata)
-        ? (freshItem.metadata as Record<string, unknown>)
-        : {};
-    const freshItemRec = (freshItem || {}) as Record<string, unknown>;
+    const freshMeta = isRecord(freshItem?.metadata) ? freshItem.metadata : {};
     const filtered = identifiers.filter((idObj) => {
       if (isRejectedCitedIdentifier(idObj.value, freshMeta.rejectedCitedDoi))
         return false;
@@ -858,12 +876,11 @@ export class ExtractionRepository {
       const existingVal =
         t === 'doi'
           ? freshItem?.doi || freshMeta.doi
-          : freshItemRec[metaKey] || freshMeta[metaKey] || freshMeta[t];
+          : getProp(freshItem, metaKey) || freshMeta[metaKey] || freshMeta[t];
+      const existingStr = toSafeString(existingVal).trim();
       return !(
-        existingVal &&
-        String(existingVal).trim() &&
-        String(existingVal).trim().toLowerCase() !==
-          idObj.value.trim().toLowerCase()
+        existingStr &&
+        existingStr.toLowerCase() !== idObj.value.trim().toLowerCase()
       );
     });
     if (filtered.length === 0 || !rawClient.itemIdentifier?.upsert) return;

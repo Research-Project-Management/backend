@@ -26,6 +26,7 @@ import {
   METADATA_PORT,
   ICatalogFacade,
   HttpClient,
+  getStringField,
   normalizeProjectSpaceId,
 } from '@/modules/library/core';
 import { DoiContentNegotiationService } from './doi-negotiation.service';
@@ -106,12 +107,12 @@ export class CitationService {
       actorUserId,
     );
     await this.cslEngine.ensureTemplate(meta.id, spaceId, cslXml);
-    const validCategory = (
-      meta.category &&
-      ['author-date', 'numeric', 'label', 'raw'].includes(meta.category)
+    const validCategory: 'author-date' | 'numeric' | 'label' | 'raw' =
+      meta.category === 'numeric' ||
+      meta.category === 'label' ||
+      meta.category === 'raw'
         ? meta.category
-        : 'author-date'
-    ) as 'author-date' | 'numeric' | 'label' | 'raw';
+        : 'author-date';
     this.registry.registerStyle({
       id: meta.id,
       name: meta.title,
@@ -144,8 +145,7 @@ export class CitationService {
     context?: CitationContextOptions,
   ): FormattedCitationResult {
     const isSupported =
-      this.registry.has(styleId) ||
-      Boolean(this.cslEngine.isStyleSupported(styleId));
+      this.registry.has(styleId) || this.cslEngine.isStyleSupported(styleId);
     if (!isSupported) {
       throw new BadRequestException(`Unsupported citation style: ${styleId}`);
     }
@@ -206,8 +206,7 @@ export class CitationService {
     }>;
   } {
     const isSupported =
-      this.registry.has(styleId) ||
-      Boolean(this.cslEngine.isStyleSupported(styleId));
+      this.registry.has(styleId) || this.cslEngine.isStyleSupported(styleId);
     if (!isSupported) {
       throw new BadRequestException(`Unsupported citation style: ${styleId}`);
     }
@@ -276,7 +275,7 @@ export class CitationService {
   async formatItemById(
     userId: string,
     itemId: string,
-    styleId: CitationStyleId | string = 'apa-7th',
+    styleId: CitationStyleId = 'apa-7th',
     index: number = 1,
     projectId?: string,
     context?: CitationContextOptions,
@@ -332,7 +331,7 @@ export class CitationService {
   async formatItemBatch(
     userId: string,
     itemIds: string[],
-    styleId: CitationStyleId | string = 'apa-7th',
+    styleId: CitationStyleId = 'apa-7th',
     projectId?: string,
   ) {
     const normalizedStyleId = normalizeCitationStyleId(styleId);
@@ -402,16 +401,13 @@ export class CitationService {
         bibliographyHtml: single.bibliographyHtml,
         source: 'csl-engine',
       };
-      const explicitSingleItemId = (single as { itemId?: string }).itemId;
+      const explicitSingleItemId = getStringField(single, 'itemId');
       const matchedCsl = single.id ? cslItemById.get(single.id) : undefined;
+      const matchedCslItemId = getStringField(matchedCsl, '_itemId');
       const matchedItem = single.id ? itemByKey.get(single.id) : undefined;
       const origItemId =
-        (typeof explicitSingleItemId === 'string' && explicitSingleItemId
-          ? explicitSingleItemId
-          : undefined) ??
-        (typeof matchedCsl?._itemId === 'string' && matchedCsl._itemId
-          ? matchedCsl._itemId
-          : undefined) ??
+        (explicitSingleItemId || undefined) ??
+        (matchedCslItemId || undefined) ??
         matchedItem?.id ??
         (single.id ? itemMap.get(single.id)?.id : undefined);
       if (origItemId) {

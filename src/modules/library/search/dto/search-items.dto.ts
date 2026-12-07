@@ -7,15 +7,21 @@ import {
   IsBoolean,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
+import { isRecord, toSafeString } from '@/modules/library/core';
 
 const parseOptionalBoolean = ({
+  obj,
+  key,
   value,
 }: {
+  obj?: unknown;
+  key?: string;
   value: unknown;
 }): boolean | undefined => {
-  if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value === 'boolean') return value;
-  const str = String(value).trim().toLowerCase();
+  const raw: unknown = isRecord(obj) && key && key in obj ? obj[key] : value;
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw === 'boolean') return raw;
+  const str = toSafeString(raw).trim().toLowerCase();
   if (str === 'true' || str === '1') return true;
   if (str === 'false' || str === '0') return false;
   return undefined;
@@ -32,7 +38,8 @@ export class SearchItemsQueryDto {
 
   @IsOptional()
   @IsString()
-  searchMode?: 'title_creator_year' | 'fields_tags' | 'everything' | string;
+  searchMode?:
+    'title_creator_year' | 'fields_tags' | 'everything' | (string & {});
 
   @IsOptional()
   @IsString()
@@ -132,7 +139,7 @@ export class SearchItemsQueryDto {
     | 'publication'
     | 'publicationTitle'
     | 'citationKey'
-    | string;
+    | (string & {});
 
   @IsOptional()
   @IsString()
@@ -147,7 +154,7 @@ export class SearchItemsQueryDto {
   orderDirection?: 'asc' | 'desc';
 
   @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true')
+  @Transform(parseOptionalBoolean)
   @IsBoolean()
   includeFacets?: boolean;
 }
@@ -161,7 +168,7 @@ export class SearchPageAnchorsQueryDto {
   @Transform(({ value }) => {
     if (value === undefined || value === null || value === '') return undefined;
     const parsed =
-      typeof value === 'number' ? value : parseInt(String(value), 10);
+      typeof value === 'number' ? value : parseInt(toSafeString(value), 10);
     return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
   })
   @IsInt()

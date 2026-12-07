@@ -15,6 +15,7 @@ import type {
   TagObjectInput,
   TagInput,
 } from '@/modules/library/core';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
 export {
   CANONICAL_BIBLIOGRAPHIC_COLUMN_AND_ALIAS_KEYS,
@@ -289,6 +290,44 @@ export const SAVED_SEARCH_SORT_BY_VALUES = [
 ] as const;
 
 export type SavedSearchSortBy = (typeof SAVED_SEARCH_SORT_BY_VALUES)[number];
+
+const EXECUTE_SAVED_SEARCH_SORT_BY_VALUES: ReadonlyArray<
+  NonNullable<ExecuteSavedSearchOptions['sortBy']>
+> = [
+  'dateAdded',
+  'createdAt',
+  'year',
+  'title',
+  'creator',
+  'authors',
+  'firstAuthor',
+  'publication',
+  'publicationTitle',
+  'citationKey',
+  'deletedAt',
+  'dateDeleted',
+  'updatedAt',
+  'dateModified',
+];
+
+export function toExecuteSavedSearchSortBy(
+  val?: string | null,
+): ExecuteSavedSearchOptions['sortBy'] {
+  if (!val) return undefined;
+  return EXECUTE_SAVED_SEARCH_SORT_BY_VALUES.find((entry) => entry === val);
+}
+
+export function toExecuteSavedSearchSortOrder(
+  val?: string | null,
+): ExecuteSavedSearchOptions['sortOrder'] {
+  return val === 'asc' || val === 'desc' ? val : 'desc';
+}
+
+export function isSavedSearchConditionGroupRecord(
+  value: unknown,
+): value is SavedSearchConditionGroup {
+  return isRecord(value);
+}
 
 export interface AssignItemsToCollectionInput {
   itemIds?: string[];

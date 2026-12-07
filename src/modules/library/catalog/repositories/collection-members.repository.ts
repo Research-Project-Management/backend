@@ -14,6 +14,11 @@ import {
   TransactionHelpers,
   IUnitOfWork,
 } from '@/modules/library/core';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 
 export async function validateCollectionReorderNoCycle(
   repo: CollectionsRepository,
@@ -667,12 +672,14 @@ export async function executeCopyCollectionSubtree(
         );
       }
 
-      const inlineItems = (
-        source as { collectionItems?: ReadonlyArray<{ itemId?: string }> }
-      ).collectionItems;
-      const itemIds = Array.isArray(inlineItems)
+      const sourceRec = asRecord(source);
+      const inlineItems = Array.isArray(sourceRec.collectionItems)
+        ? sourceRec.collectionItems
+        : undefined;
+      const itemIds = inlineItems
         ? inlineItems
-            .map((ci) => ci.itemId)
+            .filter(isRecord)
+            .map((ci) => getStringField(ci, 'itemId'))
             .filter((id): id is string => Boolean(id))
         : await repo.findItemIdsByCollection(
             userId,

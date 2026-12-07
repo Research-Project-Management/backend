@@ -17,7 +17,9 @@ import {
 } from '@/modules/library/ingestion/types/ingestion.types';
 import { SubmissionEnvelopeFactory } from '@/modules/library/ingestion/domain/submission-envelope.mapper';
 import { IngestionRepository } from '@/modules/library/ingestion/repositories/ingestion.repository';
+import { toInputJsonValue } from '@/modules/library/ingestion/repositories/retraction.repository';
 import { IngestionStatus, IngestionRun, Prisma } from '@prisma/client';
+import { getErrorCode } from '@/modules/library/core/domain/type-guards.domain';
 import { PipelineService } from './pipeline.service';
 import { QueueService } from './queue.service';
 import { UrlCaptureService } from './url-capture.service';
@@ -31,6 +33,7 @@ import {
   ICatalogFacade,
   ReconcileExtractedCandidatePayload,
   gzipAsync,
+  normalizeProjectSpaceId,
 } from '@/modules/library/core';
 import { createHash, randomUUID } from 'crypto';
 import { IFilesPort } from '@/modules/files/types/files.type';
@@ -102,7 +105,6 @@ export class IngestionService {
         'User context (userId) is required for ingestion submission',
       );
     }
-    let offloadedFileId: string | undefined;
     return createHash('sha256')
       .update(
         JSON.stringify({
@@ -119,6 +121,7 @@ export class IngestionService {
   private verifyAndMapExistingRun(
     existingRun: IngestionRun,
     requestHash: string,
+    effectiveProjectId?: string | null,
   ): IngestionAcceptedResult {
     if (existingRun.inputHash !== requestHash) {
       throw new UnprocessableEntityException(
@@ -126,9 +129,10 @@ export class IngestionService {
       );
     }
 
+    const resolvedProjectId = normalizeProjectSpaceId(effectiveProjectId);
     return {
       runId: existingRun.id,
-      statusUrl: `/api/v1/library/ingestion/status/${existingRun.id}`,
+      statusUrl: `/api/v1/spaces/${resolvedProjectId || 'user'}/library/ingestion/runs/${existingRun.id}`,
       acceptedAt: existingRun.startedAt
         ? existingRun.startedAt.toISOString()
         : new Date().toISOString(),
@@ -198,6 +202,7 @@ export class IngestionService {
             return this.verifyAndMapExistingRun(
               existingRun,
               this.computeRequestHash(envelope),
+              envelope.projectId,
             );
           }
         } else {
@@ -249,7 +254,11 @@ export class IngestionService {
       );
 
       if (existingRun) {
-        return this.verifyAndMapExistingRun(existingRun, requestHash);
+        return this.verifyAndMapExistingRun(
+          existingRun,
+          requestHash,
+          envelope.projectId,
+        );
       }
     }
 
@@ -308,19 +317,15 @@ export class IngestionService {
       run = await this.repo.createRun(
         { userId: envelope.userId, projectId },
         {
-          inputParams: envelopeToPersist as unknown as Prisma.InputJsonValue,
+          inputParams: toInputJsonValue(envelopeToPersist),
           inputHash: requestHash,
           idempotencyKey,
           contractVersion: envelope.contractVersion || '1.0.0',
         },
       );
     } catch (err: unknown) {
-      const errRecord =
-        err && typeof err === 'object'
-          ? (err as Record<string, unknown>)
-          : null;
       const isP2002 =
-        errRecord?.code === 'P2002' ||
+        getErrorCode(err) === 'P2002' ||
         (err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === 'P2002') ||
         (err instanceof Error && err.message.includes('Unique constraint'));
@@ -337,7 +342,11 @@ export class IngestionService {
           idempotencyKey,
         );
         if (raceRun) {
-          return this.verifyAndMapExistingRun(raceRun, requestHash);
+          return this.verifyAndMapExistingRun(
+            raceRun,
+            requestHash,
+            envelope.projectId,
+          );
         }
       }
       if (offloadedFileId && this.filesPort?.deleteFile) {
@@ -349,7 +358,8 @@ export class IngestionService {
     }
 
     const runId = run?.id || randomUUID();
-    const statusUrl = `/api/v1/library/ingestion/status/${runId}`;
+    const resolvedProjectId = normalizeProjectSpaceId(envelope.projectId);
+    const statusUrl = `/api/v1/spaces/${resolvedProjectId || 'user'}/library/ingestion/runs/${runId}`;
 
     // 3. Return the durable run immediately and dispatch to IngestionQueueService
     // for bounded concurrency and worker resilience (unless direct synchronous execution is requested).
@@ -445,18 +455,27 @@ export class IngestionService {
     payloadOrOptions?: IngestionCommand | { projectId?: string },
     options?: { projectId?: string },
   ): Promise<IngestionResult> {
-    const command: IngestionCommand =
-      typeof commandOrUserId === 'string' &&
-      payloadOrOptions &&
-      typeof payloadOrOptions === 'object' &&
-      'source' in payloadOrOptions
-        ? {
-            ...payloadOrOptions,
-            userId: payloadOrOptions.userId || commandOrUserId,
-            projectId:
-              options?.projectId ?? payloadOrOptions.projectId ?? undefined,
-          }
-        : (commandOrUserId as IngestionCommand);
+    let command: IngestionCommand;
+    if (typeof commandOrUserId === 'string') {
+      if (
+        payloadOrOptions &&
+        typeof payloadOrOptions === 'object' &&
+        'source' in payloadOrOptions
+      ) {
+        command = {
+          ...payloadOrOptions,
+          userId: payloadOrOptions.userId || commandOrUserId,
+          projectId:
+            options?.projectId ?? payloadOrOptions.projectId ?? undefined,
+        };
+      } else {
+        throw new BadRequestException(
+          'Ingestion command payload is required when calling ingest with userId',
+        );
+      }
+    } else {
+      command = commandOrUserId;
+    }
 
     const rawProjectId =
       command.projectId && command.projectId !== command.userId

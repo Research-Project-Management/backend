@@ -1,5 +1,15 @@
 import { Logger, Injectable, Inject, Optional } from '@nestjs/common';
-import { HttpClient, normalizeDoi, normalizePmid, getContactEmail, getUserAgent } from '@/modules/library/core';
+import {
+  HttpClient,
+  normalizeDoi,
+  normalizePmid,
+  getContactEmail,
+  getUserAgent,
+} from '@/modules/library/core';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import {
   RetractionDetails,
   RetractionLookupResult,
@@ -95,12 +105,12 @@ export class RetractionScannerProvider {
    */
   private async executeFetch(
     url: string,
-    options?: RequestInit,
+    options?: { headers?: Record<string, string>; signal?: AbortSignal },
   ): Promise<{ response: Response; attempts: number }> {
     if (this.httpClient) {
       const res = await this.httpClient.request(url, {
         signal: options?.signal ?? undefined,
-        headers: options?.headers as Record<string, string> | undefined,
+        headers: options?.headers,
       });
       return { response: res.response, attempts: 1 };
     }
@@ -138,23 +148,22 @@ export class RetractionScannerProvider {
         });
 
         if (oaRes.ok) {
-          const oaData = (await oaRes.json()) as {
-            is_retracted?: boolean;
-            doi?: string;
-            publication_date?: string;
-          } | null;
+          const parsedOa: unknown = await oaRes.json();
+          const oaData = isRecord(parsedOa) ? parsedOa : null;
           if (oaData?.is_retracted === true) {
+            const oaDoi = getStringField(oaData, 'doi');
+            const oaPubDate = getStringField(oaData, 'publication_date');
             return {
               retraction: {
                 nature: 'retraction',
                 reason:
                   'Retracted according to Retraction Watch & OpenAlex global registry',
-                noticeUrl: oaData.doi
-                  ? oaData.doi.startsWith('http')
-                    ? oaData.doi
-                    : `https://doi.org/${oaData.doi}`
+                noticeUrl: oaDoi
+                  ? oaDoi.startsWith('http')
+                    ? oaDoi
+                    : `https://doi.org/${oaDoi}`
                   : undefined,
-                date: oaData.publication_date || undefined,
+                date: oaPubDate || undefined,
                 source: 'openalex',
               },
               isVerifiedClean: false,
@@ -186,47 +195,36 @@ export class RetractionScannerProvider {
         });
 
         if (crRes.ok) {
-          const crData = (await crRes.json()) as {
-            message?: {
-              'update-to'?: Array<{
-                type?: string;
-                doi?: string;
-                label?: string;
-                updated?: { 'date-time'?: string };
-              }>;
-              'updated-by'?: Array<{
-                type?: string;
-                doi?: string;
-                label?: string;
-                updated?: { 'date-time'?: string };
-              }>;
-              assertion?: Array<{
-                name?: string;
-                value?: string;
-              }>;
-            };
-          } | null;
-          const message = crData?.message;
+          const parsedCr: unknown = await crRes.json();
+          const crData = isRecord(parsedCr) ? parsedCr : null;
+          const message = isRecord(crData?.message)
+            ? crData.message
+            : undefined;
 
           const updateTo = [
             ...(Array.isArray(message?.['updated-by'])
-              ? message['updated-by']
+              ? message['updated-by'].filter(isRecord)
               : []),
             ...(Array.isArray(message?.['update-to'])
-              ? message['update-to']
+              ? message['update-to'].filter(isRecord)
               : []),
           ];
-          if (Array.isArray(updateTo) && updateTo.length > 0) {
+          if (updateTo.length > 0) {
             let bestNotice: RetractionDetails | null = null;
             let bestRank = 0;
 
             for (const update of updateTo) {
-              const updateType = (update.type || '').toLowerCase();
-              const updateNoticeUrl = update.doi
-                ? update.doi.startsWith('http')
-                  ? update.doi
-                  : `https://doi.org/${update.doi}`
+              const updateType = (
+                getStringField(update, 'type') || ''
+              ).toLowerCase();
+              const rawUpdateDoi = getStringField(update, 'doi');
+              const updateNoticeUrl = rawUpdateDoi
+                ? rawUpdateDoi.startsWith('http')
+                  ? rawUpdateDoi
+                  : `https://doi.org/${rawUpdateDoi}`
                 : undefined;
+              const updateLabel = getStringField(update, 'label');
+              const updateDate = getStringField(update.updated, 'date-time');
               if (
                 updateType === 'retraction' ||
                 updateType === 'withdrawal' ||
@@ -235,9 +233,9 @@ export class RetractionScannerProvider {
                 return {
                   retraction: {
                     nature: 'retraction',
-                    reason: update.label || 'Retracted by publisher',
+                    reason: updateLabel || 'Retracted by publisher',
                     noticeUrl: updateNoticeUrl,
-                    date: update.updated?.['date-time'] || undefined,
+                    date: updateDate || undefined,
                     source: 'crossref',
                   },
                   isVerifiedClean: false,
@@ -253,9 +251,9 @@ export class RetractionScannerProvider {
                 bestNotice = {
                   nature: 'expression_of_concern',
                   reason:
-                    update.label || 'Publisher issued expression of concern',
+                    updateLabel || 'Publisher issued expression of concern',
                   noticeUrl: updateNoticeUrl,
-                  date: update.updated?.['date-time'] || undefined,
+                  date: updateDate || undefined,
                   source: 'crossref',
                 };
               }
@@ -267,9 +265,9 @@ export class RetractionScannerProvider {
                 bestRank = 1;
                 bestNotice = {
                   nature: 'correction',
-                  reason: update.label || 'Publisher issued correction/erratum',
+                  reason: updateLabel || 'Publisher issued correction/erratum',
                   noticeUrl: updateNoticeUrl,
-                  date: update.updated?.['date-time'] || undefined,
+                  date: updateDate || undefined,
                   source: 'crossref',
                 };
               }
@@ -286,12 +284,14 @@ export class RetractionScannerProvider {
           const assertions = message?.assertion;
           if (Array.isArray(assertions)) {
             for (const ass of assertions) {
-              const name = (ass.name || '').toLowerCase();
+              const name = (getStringField(ass, 'name') || '').toLowerCase();
               if (name === 'retraction' || name === 'retracted') {
                 return {
                   retraction: {
                     nature: 'retraction',
-                    reason: ass.value || 'Publisher retraction notice recorded',
+                    reason:
+                      getStringField(ass, 'value') ||
+                      'Publisher retraction notice recorded',
                     source: 'crossref',
                   },
                   isVerifiedClean: false,

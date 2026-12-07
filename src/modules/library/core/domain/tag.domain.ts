@@ -1,5 +1,6 @@
 import { TagInput } from '@/modules/library/core/types/bibliographic.types';
 import { stripLatexBraces } from './text.domain';
+import { isRecord } from './type-guards.domain';
 import {
   MAX_TAG_LENGTH,
   ARXIV_CATEGORY_MAP,
@@ -283,7 +284,7 @@ export function cleanSingleTag(
  *   (e.g., `ICLR` over `iclr`, `DeepONet` over `deeponet`) when both appear in the same batch.
  */
 export function normalizeTags(
-  rawTags?: (TagInput | null | undefined)[] | null,
+  rawTags?: ReadonlyArray<TagInput | null | undefined> | null,
   options?: CleanTagOptions,
 ): string[] {
   if (!Array.isArray(rawTags) || rawTags.length === 0) return [];
@@ -297,11 +298,7 @@ export function normalizeTags(
     if (!rawStr || typeof rawStr !== 'string') continue;
 
     const isExplicitManualItem =
-      typeof item === 'object' &&
-      item !== null &&
-      'type' in item &&
-      ((item as { type?: unknown }).type === 0 ||
-        (item as { type?: unknown }).type === 'manual');
+      isRecord(item) && (item.type === 0 || item.type === 'manual');
     const effectiveOptions =
       options?.allowManualAcademicTerms || isExplicitManualItem
         ? { ...options, allowManualAcademicTerms: true }
@@ -367,10 +364,9 @@ export function resolveCanonicalArxivCategory(
 
   const extractStringCandidate = (entry: unknown): string | null => {
     if (typeof entry === 'string') return entry;
-    if (typeof entry === 'object' && entry !== null) {
-      const rec = entry as Record<string, unknown>;
-      if (typeof rec.name === 'string') return rec.name;
-      if (typeof rec.tag === 'string') return rec.tag;
+    if (isRecord(entry)) {
+      if (typeof entry.name === 'string') return entry.name;
+      if (typeof entry.tag === 'string') return entry.tag;
     }
     return null;
   };
@@ -422,7 +418,7 @@ export function resolveCanonicalArxivCategory(
 
   // 4. Explicit bracketed category in arxivId string if present (e.g. "arXiv:1706.03762 [cs.CL]")
   if (arxivId) {
-    const bracketMatch = String(arxivId).match(/\[([a-z-]+\.[a-z-]+)\]/i);
+    const bracketMatch = arxivId.match(/\[([a-z-]+\.[a-z-]+)\]/i);
     if (bracketMatch) {
       const lowerCode = bracketMatch[1].toLowerCase();
       return CANONICAL_ARXIV_CATEGORIES[lowerCode] || bracketMatch[1];

@@ -34,6 +34,27 @@ import {
   ScrapedCreator,
   MetaEntry,
 } from '@/modules/library/ingestion/parsers/html-meta-tag.extractor';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+function toScrapedCreators(val: unknown): ScrapedCreator[] | undefined {
+  if (!Array.isArray(val)) return undefined;
+  const out: ScrapedCreator[] = [];
+  for (const c of val) {
+    if (!isRecord(c)) continue;
+    out.push({
+      firstName: getStringField(c, 'firstName'),
+      lastName:
+        getStringField(c, 'lastName') || getStringField(c, 'name') || '',
+      creatorType: getStringField(c, 'creatorType'),
+      orcid: getStringField(c, 'orcid'),
+      affiliation: getStringField(c, 'affiliation'),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
 
 export type { ScrapedUrlResult, ScrapedCreator, MetaEntry, FallbackMeta };
 export {
@@ -82,12 +103,13 @@ export class UrlMetadataScraperService {
     return this.publisherDomExtractor.extractSlugMetadata(rawUrl);
   }
 
-  private async assertSafeUrl(url: string): Promise<void> {
+  private async assertSafeUrl(
+    url: string,
+  ): Promise<(URL & { resolvedIps?: string[] }) | void> {
     if (this.ssrfGuard) {
-      await this.ssrfGuard.assertSafeUrl(url);
-    } else {
-      await MetadataRoutingPolicy.assertSafeUrl(url);
+      return this.ssrfGuard.assertSafeUrl(url);
     }
+    await MetadataRoutingPolicy.assertSafeUrl(url);
   }
 
   private async fetchWithSafeRedirects(
@@ -104,7 +126,7 @@ export class UrlMetadataScraperService {
         maxRedirects: DEFAULT_SAFE_REDIRECT_MAX_HOPS,
         validateUrl: async (nextUrl) => {
           try {
-            await this.assertSafeUrl(nextUrl);
+            return await this.assertSafeUrl(nextUrl);
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             throw new UnsafeRedirectError(
@@ -357,8 +379,7 @@ export class UrlMetadataScraperService {
               headerOnly: true,
             },
           );
-          pdfExtracted =
-            (doc?.metadata as unknown as Record<string, unknown>) || {};
+          pdfExtracted = isRecord(doc?.metadata) ? { ...doc.metadata } : {};
         } catch (pdfErr: unknown) {
           const msg = pdfErr instanceof Error ? pdfErr.message : String(pdfErr);
           this.logger.warn(`extractionFacade pdf extraction failed: ${msg}`);
@@ -417,11 +438,9 @@ export class UrlMetadataScraperService {
       fileId,
       title: resolvedTitle,
       authors: Array.isArray(pdfExtracted.authors)
-        ? (pdfExtracted.authors as string[])
+        ? pdfExtracted.authors.filter((a): a is string => typeof a === 'string')
         : undefined,
-      creators: Array.isArray(pdfExtracted.creators)
-        ? (pdfExtracted.creators as ScrapedUrlResult['creators'])
-        : undefined,
+      creators: toScrapedCreators(pdfExtracted.creators),
       doi: resolvedDoi,
       arxivId: resolvedArxiv,
       year:
@@ -453,7 +472,9 @@ export class UrlMetadataScraperService {
           ? pdfExtracted.abstract
           : undefined,
       keywords: Array.isArray(pdfExtracted.keywords)
-        ? (pdfExtracted.keywords as string[])
+        ? pdfExtracted.keywords.filter(
+            (k): k is string => typeof k === 'string',
+          )
         : undefined,
       confidence:
         resolvedDoi || resolvedArxiv ? 0.95 : resolvedTitle ? 0.85 : 0.7,

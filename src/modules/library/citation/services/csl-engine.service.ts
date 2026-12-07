@@ -5,12 +5,20 @@ import {
   Optional,
   Inject,
 } from '@nestjs/common';
+import { Cite } from '@citation-js/core';
 import {
   CslItemData,
   CslName,
   CitationContextOptions,
   EngineCitationResult,
 } from '@/modules/library/citation/types/citation.types';
+import {
+  getArrayField,
+  getNumberField,
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core';
 import {
   CslRepositoryService,
   CslLocaleLoaderService,
@@ -36,25 +44,6 @@ interface CiteEntryOption {
   suffix?: string;
   'suppress-author'?: boolean;
 }
-
-interface CiteInstance {
-  format(
-    type: string,
-    options?: {
-      template?: string;
-      lang?: string;
-      format?: string;
-      entry?: string | Array<string | CiteEntryOption>;
-    },
-  ): string;
-}
-
-interface CiteConstructor {
-  new (data: unknown): CiteInstance;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { Cite } = require('@citation-js/core') as { Cite: CiteConstructor };
 
 export type { EngineCitationResult };
 
@@ -118,15 +107,12 @@ export class CslEngineService implements OnModuleInit {
     const date = formatDateSig(cslItem.issued);
     const accessed = formatDateSig(cslItem.accessed);
     const submitted = formatDateSig(cslItem.submitted);
-    const ver =
-      cslItem.version ||
-      (typeof cslItem._version === 'string' ? cslItem._version : '') ||
-      '';
+    const ver = cslItem.version || getStringField(cslItem, '_version') || '';
+    const rawUpdatedStr = getStringField(cslItem, '_updatedAt');
+    const rawUpdatedNum = getNumberField(cslItem, '_updatedAt');
     const updated =
-      typeof cslItem._updatedAt === 'string' ||
-      typeof cslItem._updatedAt === 'number'
-        ? String(cslItem._updatedAt)
-        : '';
+      rawUpdatedStr ??
+      (rawUpdatedNum !== undefined ? String(rawUpdatedNum) : '');
     const formatNamesSig = (list?: CslName[]) =>
       Array.isArray(list) && list.length > 0
         ? list
@@ -136,10 +122,20 @@ export class CslEngineService implements OnModuleInit {
             )
             .join(';')
         : '';
+    const parseNameList = (val: unknown): CslName[] | undefined => {
+      if (!Array.isArray(val)) return undefined;
+      return val
+        .filter((el): el is Record<string, unknown> => isRecord(el))
+        .map((el) => ({
+          family: getStringField(el, 'family'),
+          given: getStringField(el, 'given'),
+          literal: getStringField(el, 'literal'),
+          suffix: getStringField(el, 'suffix'),
+        }));
+    };
     const authorSig = formatNamesSig(cslItem.author);
     const editorSig = formatNamesSig(cslItem.editor);
     const translatorSig = formatNamesSig(cslItem.translator);
-    const rec = cslItem as Record<string, unknown>;
     const extendedCreatorSigs = (
       [
         'director',
@@ -152,7 +148,9 @@ export class CslEngineService implements OnModuleInit {
         'contributor',
       ] as const
     )
-      .map((role) => formatNamesSig(rec[role] as CslName[] | undefined))
+      .map((role) =>
+        formatNamesSig(parseNameList(getArrayField(cslItem, role))),
+      )
       .join('|');
     const contentFingerprint = [
       cslItem.type || '',
@@ -174,7 +172,7 @@ export class CslEngineService implements OnModuleInit {
       cslItem.page || '',
       cslItem['number-of-pages'] ?? '',
       cslItem.section || '',
-      String(rec['chapter-number'] ?? rec.chapter ?? ''),
+      toSafeString(cslItem['chapter-number'] ?? cslItem.chapter),
       cslItem.DOI || '',
       cslItem.ISBN || '',
       cslItem.ISSN || '',
@@ -184,23 +182,23 @@ export class CslEngineService implements OnModuleInit {
       cslItem.publisher || '',
       cslItem['publisher-place'] || '',
       cslItem.genre || '',
-      cslItem.medium || String(rec.medium ?? ''),
+      toSafeString(cslItem.medium),
       cslItem.status || '',
       cslItem.version || '',
       cslItem.language || '',
       cslItem.abstract || '',
       cslItem.keyword || '',
       cslItem.note || '',
-      cslItem.annote || '',
+      toSafeString(cslItem.annote),
       cslItem.PMID || '',
       cslItem.PMCID || '',
       cslItem['event-title'] || '',
-      cslItem['event-place'] || '',
+      toSafeString(cslItem['event-place']),
       cslItem.authority || '',
       cslItem.archive || '',
       cslItem['archive-location'] || cslItem.archive_location || '',
       cslItem['call-number'] || '',
-      cslItem.rights || '',
+      toSafeString(cslItem.rights),
     ].join('|');
 
     const fullDigest = `${date}::${ver}::${updated}::${contentFingerprint}`;
@@ -217,7 +215,7 @@ export class CslEngineService implements OnModuleInit {
     context?: CitationContextOptions,
   ): string {
     const rawId =
-      (typeof cslItem._itemId === 'string' ? cslItem._itemId : '') ||
+      getStringField(cslItem, '_itemId') ||
       cslItem.id ||
       cslItem.DOI ||
       cslItem.title ||

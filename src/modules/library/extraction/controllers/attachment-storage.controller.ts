@@ -12,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
   NotImplementedException,
   PayloadTooLargeException,
@@ -21,7 +22,10 @@ import {
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import { FilesBatchPartUrlsDto } from '@/modules/files/files.dto';
 import { IFilesPort } from '@/modules/files/types/files.type';
 import { FILES_PORT } from '@/modules/files/files.constant';
@@ -33,10 +37,17 @@ import {
   CompleteMultipartDto,
   SAFE_ATTACHMENT_URL_REGEX,
 } from '@/modules/library/extraction/dto/attachments.dto';
-import { MAX_SAFE_HTTP_PAYLOAD_BYTES } from '@/modules/library/core';
+import {
+  MAX_SAFE_HTTP_PAYLOAD_BYTES,
+  getProp,
+  getStringField,
+  isAsyncIterable,
+  isRecord,
+  normalizeProjectSpaceId,
+} from '@/modules/library/core';
 
 /**
- * Unified Library Storage Controller (`/api/v1/library` and `/api/v1/spaces/:spaceId/library`).
+ * Unified Space-Scoped Library Storage Controller (`/api/v1/spaces/:spaceId/library`).
  * Enforces JwtAuthGuard and ProjectAccessGuard.
  */
 @ApiTags('Library Attachments - Storage Gateway')
@@ -50,7 +61,44 @@ export class AttachmentStorageController {
     private readonly attachmentsService: AttachmentsService,
   ) {}
 
-  @Post(['upload', 'attachments/upload'])
+  private isTrustedRedirectUrl(rawUrl: string): boolean {
+    const trimmed = rawUrl.trim();
+    if (!SAFE_ATTACHMENT_URL_REGEX.test(trimmed)) {
+      return false;
+    }
+    if (trimmed.startsWith('/api/')) {
+      return true;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return false;
+      }
+      const allowedEndpoints = [
+        process.env.S3_PUBLIC_URL,
+        process.env.R2_PUBLIC_URL,
+        process.env.S3_ENDPOINT,
+        process.env.STORAGE_PUBLIC_URL,
+      ].filter(
+        (v): v is string => typeof v === 'string' && v.trim().length > 0,
+      );
+      for (const endpoint of allowedEndpoints) {
+        try {
+          if (new URL(endpoint).origin === parsed.origin) {
+            return true;
+          }
+        } catch (_err) {
+          // Ignore malformed configured storage endpoint
+        }
+      }
+      return false;
+    } catch (_err) {
+      // Reject unparseable URL
+      return false;
+    }
+  }
+
+  @Post('upload')
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -73,43 +121,51 @@ export class AttachmentStorageController {
     let filename = 'document.pdf';
     let mimeType = 'application/pdf';
 
-    const multipartReq = req as FastifyRequest & {
-      parts: () => AsyncIterable<{
-        type: string;
-        filename?: string;
-        mimetype?: string;
-        file?: AsyncIterable<Buffer>;
-        toBuffer: () => Promise<Buffer>;
-      }>;
-    };
-    const parts = multipartReq.parts();
-    for await (const part of parts) {
-      if (part.type === 'file') {
-        filename = part.filename || filename;
-        mimeType = part.mimetype || mimeType;
-        if (
-          part.file &&
-          typeof part.file[Symbol.asyncIterator] === 'function'
-        ) {
-          const chunks: Buffer[] = [];
-          let totalBytes = 0;
-          for await (const chunk of part.file) {
-            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            totalBytes += buf.length;
-            if (totalBytes > MAX_SAFE_HTTP_PAYLOAD_BYTES) {
-              throw new PayloadTooLargeException(
-                `File size exceeds direct upload limit of ${MAX_SAFE_HTTP_PAYLOAD_BYTES / (1024 * 1024)} MB. Please use presigned S3 upload.`,
-              );
+    const partsFn = getProp(req, 'parts');
+    if (typeof partsFn !== 'function') {
+      throw new BadRequestException(
+        'No binary file provided in multipart body',
+      );
+    }
+    const rawParts: unknown = Reflect.apply(partsFn, req, []);
+    if (isAsyncIterable(rawParts)) {
+      for await (const part of rawParts) {
+        if (isRecord(part) && part.type === 'file') {
+          filename = getStringField(part, 'filename') || filename;
+          mimeType = getStringField(part, 'mimetype') || mimeType;
+          const partFile = part.file;
+          if (isAsyncIterable(partFile)) {
+            const chunks: Buffer[] = [];
+            let totalBytes = 0;
+            for await (const chunk of partFile) {
+              const buf = Buffer.isBuffer(chunk)
+                ? chunk
+                : chunk instanceof Uint8Array
+                  ? Buffer.from(chunk)
+                  : Buffer.alloc(0);
+              totalBytes += buf.length;
+              if (totalBytes > MAX_SAFE_HTTP_PAYLOAD_BYTES) {
+                throw new PayloadTooLargeException(
+                  `File size exceeds direct upload limit of ${MAX_SAFE_HTTP_PAYLOAD_BYTES / (1024 * 1024)} MB. Please use presigned S3 upload.`,
+                );
+              }
+              chunks.push(buf);
             }
-            chunks.push(buf);
-          }
-          buffer = Buffer.concat(chunks, totalBytes);
-        } else {
-          buffer = await part.toBuffer();
-          if (buffer.length > MAX_SAFE_HTTP_PAYLOAD_BYTES) {
-            throw new PayloadTooLargeException(
-              `File size (${(buffer.length / (1024 * 1024)).toFixed(1)} MB) exceeds direct upload limit of ${MAX_SAFE_HTTP_PAYLOAD_BYTES / (1024 * 1024)} MB. Please use presigned S3 upload.`,
+            buffer = Buffer.concat(chunks, totalBytes);
+          } else if (typeof part.toBuffer === 'function') {
+            const rawBuf: unknown = await Reflect.apply(
+              part.toBuffer,
+              part,
+              [],
             );
+            if (Buffer.isBuffer(rawBuf)) {
+              buffer = rawBuf;
+              if (buffer.length > MAX_SAFE_HTTP_PAYLOAD_BYTES) {
+                throw new PayloadTooLargeException(
+                  `File size (${(buffer.length / (1024 * 1024)).toFixed(1)} MB) exceeds direct upload limit of ${MAX_SAFE_HTTP_PAYLOAD_BYTES / (1024 * 1024)} MB. Please use presigned S3 upload.`,
+                );
+              }
+            }
           }
         }
       }
@@ -418,7 +474,7 @@ export class AttachmentStorageController {
     return undefined;
   }
 
-  @Get(['files/:fileId', 'files/:fileId/content'])
+  @Get('files/:fileId/content')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Stream binary content directly by fileId' })
   async streamLibraryFile(
@@ -430,9 +486,35 @@ export class AttachmentStorageController {
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: FastifyRequest,
   ) {
-    const projectId = paramProjectId || queryProjectId;
+    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const effectiveSpaceId = projectId || userId;
     if (!this.filesPort) {
       throw new NotFoundException('Storage port unavailable');
+    }
+
+    const hasActiveAttachment =
+      typeof this.attachmentsService?.hasActiveAttachmentForFileInSpace ===
+      'function'
+        ? await this.attachmentsService.hasActiveAttachmentForFileInSpace(
+            fileId,
+            userId,
+            projectId,
+          )
+        : false;
+    if (!hasActiveAttachment) {
+      const hasBlobOwnership =
+        typeof this.filesPort.verifyBlobOwnership === 'function'
+          ? await this.filesPort.verifyBlobOwnership({
+              fileId,
+              userId,
+              spaceId: effectiveSpaceId,
+            })
+          : false;
+      if (!hasBlobOwnership) {
+        throw new ForbiddenException(
+          'You do not have access to this file in the requested space',
+        );
+      }
     }
 
     const range = this.parseByteRangeHeader(req?.headers?.range);
@@ -441,7 +523,7 @@ export class AttachmentStorageController {
       const fileRecord = (await this.filesPort.getOwnedFileStream({
         fileId,
         userId,
-        spaceId: projectId || userId,
+        spaceId: effectiveSpaceId,
         ...(range ? { range: range } : {}),
       })) as {
         stream: NodeJS.ReadableStream;
@@ -466,7 +548,7 @@ export class AttachmentStorageController {
       const fileRecord = await this.filesPort.readOwnedFile({
         fileId,
         userId,
-        spaceId: projectId || userId,
+        spaceId: effectiveSpaceId,
       });
 
       let bufferContent = fileRecord.buffer;
@@ -545,9 +627,9 @@ export class AttachmentStorageController {
 
     if (attachment.url) {
       const trimmedUrl = attachment.url.trim();
-      if (!SAFE_ATTACHMENT_URL_REGEX.test(trimmedUrl)) {
+      if (!this.isTrustedRedirectUrl(trimmedUrl)) {
         throw new BadRequestException(
-          'Unsafe or unsupported attachment redirect URL scheme',
+          'External or untrusted attachment URL cannot be issued as a presigned storage URL',
         );
       }
       return {
@@ -563,10 +645,7 @@ export class AttachmentStorageController {
     );
   }
 
-  @Get([
-    'attachments/:attachmentId/content',
-    'items/:itemId/attachments/:attachmentId/content',
-  ])
+  @Get('attachments/:attachmentId/content')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
     summary: 'Stream attachment binary content with byte-range support',
@@ -576,12 +655,13 @@ export class AttachmentStorageController {
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Req() req: FastifyRequest,
     @Res() res: FastifyReply,
-    @Param('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
+    @Query('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
     @Param('spaceId')
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
-    const projectId = paramProjectId || queryProjectId;
+    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const effectiveSpaceId = projectId || userId;
     const { attachment } = await this.attachmentsService.getItemAttachment(
       userId,
       itemId,
@@ -603,7 +683,7 @@ export class AttachmentStorageController {
         const fileRecord = (await this.filesPort.getOwnedFileStream({
           fileId: attachment.fileId,
           userId,
-          spaceId: projectId || userId,
+          spaceId: effectiveSpaceId,
           ...(range ? { range: range } : {}),
         })) as {
           stream: NodeJS.ReadableStream;
@@ -629,7 +709,7 @@ export class AttachmentStorageController {
         const fileRecord = await this.filesPort.readOwnedFile({
           fileId: attachment.fileId,
           userId,
-          spaceId: projectId || userId,
+          spaceId: effectiveSpaceId,
         });
 
         let bufferContent = fileRecord.buffer;
@@ -664,9 +744,9 @@ export class AttachmentStorageController {
 
     if (attachment.url) {
       const trimmedUrl = attachment.url.trim();
-      if (!SAFE_ATTACHMENT_URL_REGEX.test(trimmedUrl)) {
+      if (!this.isTrustedRedirectUrl(trimmedUrl)) {
         throw new BadRequestException(
-          'Unsafe or unsupported attachment redirect URL scheme',
+          'Redirecting to untrusted external attachment URLs is forbidden',
         );
       }
       return res.redirect(trimmedUrl, 302);

@@ -22,6 +22,10 @@ import {
   parseCreatorString,
 } from '@/modules/library/core';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
+import {
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { BaseMetadataProvider } from './base-metadata.provider';
 
 @Injectable()
@@ -129,7 +133,7 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     let item: unknown;
     try {
       item = await response.json();
-    } catch {
+    } catch (_err) {
       throw new ProviderFetchError(
         `Failed to parse OpenAlex JSON for ${label}`,
         undefined,
@@ -138,8 +142,8 @@ export class OpenAlexProvider extends BaseMetadataProvider {
         true,
       );
     }
-    if (!item || typeof item !== 'object') return null;
-    const payload = item as Record<string, unknown>;
+    if (!isRecord(item)) return null;
+    const payload = item;
     if (
       requireTitle &&
       typeof payload.title !== 'string' &&
@@ -172,12 +176,10 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     const response = await this.executeFetch(url, signal);
     if (response.status === 404 || !response.ok) return null;
 
-    const data = (await response.json()) as {
-      results?: Array<Record<string, unknown>>;
-      [key: string]: unknown;
-    } | null;
-    const item = (Array.isArray(data?.results) ? data.results[0] : data) as
-      Record<string, unknown> | null | undefined;
+    const parsedData: unknown = await response.json();
+    const data = isRecord(parsedData) ? parsedData : null;
+    const rawCandidate = Array.isArray(data?.results) ? data.results[0] : data;
+    const item = isRecord(rawCandidate) ? rawCandidate : undefined;
     if (
       !item ||
       (typeof item.title !== 'string' && typeof item.display_name !== 'string')
@@ -261,10 +263,12 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     const response = await this.executeFetch(url, signal);
     if (response.status === 404 || !response.ok) return resultMap;
 
-    const data = (await response.json()) as {
-      results?: Array<Record<string, unknown>>;
-    } | null;
-    for (const item of data?.results ?? []) {
+    const parsedBatch: unknown = await response.json();
+    const batchResults =
+      isRecord(parsedBatch) && Array.isArray(parsedBatch.results)
+        ? parsedBatch.results.filter(isRecord)
+        : [];
+    for (const item of batchResults) {
       if (
         !item ||
         (typeof item.title !== 'string' &&
@@ -310,7 +314,7 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     let json: unknown;
     try {
       json = await response.json();
-    } catch {
+    } catch (_err) {
       throw new ProviderFetchError(
         `Failed to parse OpenAlex search JSON for title: ${cleanTitle}`,
         undefined,
@@ -320,8 +324,10 @@ export class OpenAlexProvider extends BaseMetadataProvider {
       );
     }
 
-    const payload = json as { results?: Array<Record<string, unknown>> } | null;
-    const results = payload?.results || [];
+    const results =
+      isRecord(json) && Array.isArray(json.results)
+        ? json.results.filter(isRecord)
+        : [];
 
     const { bestMatch: item, bestScore } = this.rankBestTitleCandidate(
       results,
@@ -338,12 +344,12 @@ export class OpenAlexProvider extends BaseMetadataProvider {
         yearHint: request?.yearHint,
         getAuthors: (candidate) =>
           Array.isArray(candidate.authorships)
-            ? (
-                candidate.authorships as Array<{
-                  author?: { display_name?: string };
-                }>
-              )
-                .map((a) => a?.author?.display_name)
+            ? candidate.authorships
+                .map((a) =>
+                  isRecord(a)
+                    ? getStringField(a.author, 'display_name')
+                    : undefined,
+                )
                 .filter(Boolean)
             : [],
         getYear: (candidate) =>
@@ -383,22 +389,19 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     let firstAuthorInstitution: string | undefined;
     if (Array.isArray(item.authorships)) {
       for (const auth of item.authorships) {
-        if (auth && typeof auth === 'object') {
-          const authObj = auth as {
-            author?: { display_name?: string };
-            institutions?: Array<{ display_name?: string }>;
-          };
-          if (typeof authObj.author?.display_name === 'string') {
-            authors.push(authObj.author.display_name.trim());
+        if (isRecord(auth)) {
+          const authorDisplay = getStringField(auth.author, 'display_name');
+          if (authorDisplay) {
+            authors.push(authorDisplay.trim());
           }
-          if (
-            !firstAuthorInstitution &&
-            Array.isArray(authObj.institutions) &&
-            typeof authObj.institutions[0]?.display_name === 'string' &&
-            authObj.institutions[0].display_name.trim()
-          ) {
-            firstAuthorInstitution =
-              authObj.institutions[0].display_name.trim();
+          if (!firstAuthorInstitution && Array.isArray(auth.institutions)) {
+            const instDisplay = getStringField(
+              auth.institutions[0],
+              'display_name',
+            );
+            if (instDisplay && instDisplay.trim()) {
+              firstAuthorInstitution = instDisplay.trim();
+            }
           }
         }
       }
@@ -409,25 +412,17 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     const year =
       typeof item.publication_year === 'number' ? item.publication_year : null;
 
-    const primLoc = item.primary_location as
-      | {
-          source?: {
-            display_name?: string;
-            host_organization_name?: string;
-            issn_l?: string;
-            issn?: string[];
-            type?: string;
-          };
-          pdf_url?: string;
-          landing_page_url?: string;
-          license?: string;
-        }
-      | undefined;
-    const hostVenue = item.host_venue as { display_name?: string } | undefined;
+    const primLoc = isRecord(item.primary_location)
+      ? item.primary_location
+      : undefined;
+    const primSource = isRecord(primLoc?.source) ? primLoc.source : undefined;
+    const hostVenue = isRecord(item.host_venue) ? item.host_venue : undefined;
 
     const sourceName =
-      primLoc?.source?.display_name || hostVenue?.display_name || undefined;
-    const rawSourceType = primLoc?.source?.type;
+      getStringField(primSource, 'display_name') ||
+      getStringField(hostVenue, 'display_name') ||
+      undefined;
+    const rawSourceType = primSource?.type;
     const sourceType =
       typeof rawSourceType === 'string' ? rawSourceType.toLowerCase() : '';
 
@@ -486,39 +481,35 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     const bookTitle = itemType === 'bookSection' ? sourceName : undefined;
 
     let abstract: string | undefined;
-    if (
-      item.abstract_inverted_index &&
-      typeof item.abstract_inverted_index === 'object'
-    ) {
-      abstract = this.decodeInvertedIndex(
-        item.abstract_inverted_index as Record<string, number[]>,
-      );
+    if (isRecord(item.abstract_inverted_index)) {
+      abstract = this.decodeInvertedIndex(item.abstract_inverted_index);
     }
 
-    const openAccess = item.open_access as
-      { oa_url?: string; is_oa?: boolean } | undefined;
+    const openAccess = isRecord(item.open_access)
+      ? item.open_access
+      : undefined;
     const openAccessPdfUrl =
-      openAccess?.oa_url || primLoc?.pdf_url || undefined;
+      getStringField(openAccess, 'oa_url') ||
+      getStringField(primLoc, 'pdf_url') ||
+      undefined;
 
     const canonicalUrl =
       (doi ? `https://doi.org/${doi}` : undefined) ||
-      primLoc?.landing_page_url ||
+      getStringField(primLoc, 'landing_page_url') ||
       (typeof item.id === 'string' ? item.id : undefined);
 
-    const biblio = (item.biblio || {}) as {
-      volume?: string;
-      issue?: string;
-      first_page?: string;
-      last_page?: string;
-    };
+    const biblio = isRecord(item.biblio) ? item.biblio : {};
+    const firstPage = getStringField(biblio, 'first_page');
+    const lastPage = getStringField(biblio, 'last_page');
     const pages = normalizePageRange(
-      biblio.first_page
-        ? biblio.last_page && biblio.last_page !== biblio.first_page
-          ? `${biblio.first_page}-${biblio.last_page}`
-          : biblio.first_page
+      firstPage
+        ? lastPage && lastPage !== firstPage
+          ? `${firstPage}-${lastPage}`
+          : firstPage
         : undefined,
     );
-    const publisher = primLoc?.source?.host_organization_name || undefined;
+    const publisher =
+      getStringField(primSource, 'host_organization_name') || undefined;
     const university =
       itemType === 'thesis'
         ? publisher || sourceName || firstAuthorInstitution
@@ -527,8 +518,12 @@ export class OpenAlexProvider extends BaseMetadataProvider {
       itemType === 'report'
         ? publisher || sourceName || firstAuthorInstitution
         : undefined;
+    const sourceIssnFirst =
+      Array.isArray(primSource?.issn) && typeof primSource.issn[0] === 'string'
+        ? primSource.issn[0]
+        : undefined;
     const issn =
-      primLoc?.source?.issn_l || primLoc?.source?.issn?.[0] || undefined;
+      getStringField(primSource, 'issn_l') || sourceIssnFirst || undefined;
 
     const citationCount =
       typeof item.cited_by_count === 'number' && item.cited_by_count > 0
@@ -550,26 +545,22 @@ export class OpenAlexProvider extends BaseMetadataProvider {
 
     if (Array.isArray(item.keywords) && item.keywords.length > 0) {
       for (const rawK of item.keywords.slice(0, 8)) {
-        const k = rawK as
-          | string
-          | { keyword?: string; display_name?: string; score?: number }
-          | null
-          | undefined;
         const text =
-          typeof k === 'string' ? k : k?.keyword || k?.display_name || '';
+          typeof rawK === 'string'
+            ? rawK
+            : getStringField(rawK, 'keyword') ||
+              getStringField(rawK, 'display_name') ||
+              '';
         const score =
-          typeof k === 'object' && typeof k?.score === 'number' ? k.score : 1.0;
+          isRecord(rawK) && typeof rawK.score === 'number' ? rawK.score : 1.0;
         if (text && score >= 0.5) {
           rawKeywords.push(text);
         }
       }
     } else {
-      const primaryTopic =
-        item.primary_topic && typeof item.primary_topic === 'object'
-          ? (item.primary_topic as { display_name?: unknown })
-          : undefined;
-      if (primaryTopic && typeof primaryTopic.display_name === 'string') {
-        rawKeywords.push(primaryTopic.display_name);
+      const topicDisplay = getStringField(item.primary_topic, 'display_name');
+      if (topicDisplay) {
+        rawKeywords.push(topicDisplay);
       }
     }
 
@@ -584,12 +575,10 @@ export class OpenAlexProvider extends BaseMetadataProvider {
         ? item.language.trim()
         : undefined;
 
-    const license =
-      typeof primLoc?.license === 'string' && primLoc.license.trim()
-        ? primLoc.license.trim()
-        : undefined;
+    const rawLicense = getStringField(primLoc, 'license');
+    const license = rawLicense?.trim() ? rawLicense.trim() : undefined;
 
-    const ids = (item.ids || {}) as Record<string, string | string[]>;
+    const ids = isRecord(item.ids) ? item.ids : {};
     const rawArxivStr = typeof ids.arxiv === 'string' ? ids.arxiv : undefined;
     let rawArxiv = rawArxivStr
       ? normalizeArxivId(rawArxivStr) ||
@@ -597,7 +586,7 @@ export class OpenAlexProvider extends BaseMetadataProvider {
       : undefined;
     if (!rawArxiv) {
       const locations = Array.isArray(item.locations)
-        ? (item.locations as Array<Record<string, unknown>>)
+        ? item.locations.filter(isRecord)
         : [];
       const candidateUrls = [
         primLoc?.landing_page_url,
@@ -662,8 +651,8 @@ export class OpenAlexProvider extends BaseMetadataProvider {
         ...(bookTitle ? { bookTitle } : {}),
         ...(university ? { university } : {}),
         ...(institution ? { institution } : {}),
-        volume: biblio.volume || undefined,
-        issue: biblio.issue || undefined,
+        volume: getStringField(biblio, 'volume') || undefined,
+        issue: getStringField(biblio, 'issue') || undefined,
         pages,
         publisher: isPreprint
           ? undefined
@@ -692,7 +681,7 @@ export class OpenAlexProvider extends BaseMetadataProvider {
     });
   }
 
-  private decodeInvertedIndex(index: Record<string, number[]>): string {
+  private decodeInvertedIndex(index: Record<string, unknown>): string {
     const MAX_ABSTRACT_WORDS = 5000;
     const wordPositions: Array<{ word: string; pos: number }> = [];
     for (const [word, positions] of Object.entries(index)) {

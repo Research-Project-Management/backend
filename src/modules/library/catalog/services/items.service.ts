@@ -41,6 +41,18 @@ import {
   executeEmptyTrashInTx,
   executePurgeExpiredTrashInTx,
 } from '../repositories/command-bulk.repository';
+import {
+  asRecord,
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+
+function isCreateItemDataPayload(
+  value: Record<string, unknown>,
+): value is CreateItemData {
+  return typeof value.title === 'string' && value.title.trim().length > 0;
+}
 @Injectable()
 export class ItemService {
   private readonly logger = new Logger(ItemService.name);
@@ -59,12 +71,12 @@ export class ItemService {
   ) {
     this.cacheCoordinator = cacheCoordinator ?? new ItemCacheCoordinator(cache);
   }
-  private stripPersonalOverlayForSharedScope<T>(
-    item: T,
+  private stripPersonalOverlayForSharedScope(
+    item: ItemDetail | Record<string, unknown>,
     projectId?: string | null,
-  ): T {
+  ): ItemDetail | Record<string, unknown> {
     if (!projectId || !item || typeof item !== 'object') return item;
-    const clone = { ...(item as unknown as Record<string, unknown>) };
+    const clone: Record<string, unknown> = { ...asRecord(item) };
     for (const k of [
       'isStarred',
       'starred',
@@ -82,7 +94,7 @@ export class ItemService {
     ]) {
       delete clone[k];
     }
-    return clone as unknown as T;
+    return clone;
   }
 
   async invalidateItemCache(
@@ -147,30 +159,33 @@ export class ItemService {
     },
     projectId?: string,
   ): Promise<ItemDetail> {
-    const dataRec = data as Record<string, unknown>;
-    const dataEf =
-      data.extraFields && typeof data.extraFields === 'object'
-        ? data.extraFields
-        : {};
+    const dataRec = asRecord(data);
+    const dataEf = isRecord(data.extraFields) ? data.extraFields : {};
     const fallbackTitle =
       data.title ??
-      (dataRec.caseName as string | undefined) ??
-      (dataRec.nameOfAct as string | undefined) ??
-      (dataRec.subject as string | undefined) ??
-      (dataEf.caseName as string | undefined) ??
-      (dataEf.nameOfAct as string | undefined) ??
-      (dataEf.subject as string | undefined);
+      getStringField(dataRec, 'caseName') ??
+      getStringField(dataRec, 'nameOfAct') ??
+      getStringField(dataRec, 'subject') ??
+      getStringField(dataEf, 'caseName') ??
+      getStringField(dataEf, 'nameOfAct') ??
+      getStringField(dataEf, 'subject');
     const cleanTitle = sanitizeItemTitle(fallbackTitle);
     if (!cleanTitle)
       throw new UnprocessableEntityException('Item title cannot be empty');
     data.title = cleanTitle;
-    const isPreNormalized = Boolean(
-      (data as { isPreNormalized?: boolean }).isPreNormalized,
-    );
+    const isPreNormalized = Boolean(dataRec.isPreNormalized);
     const valRes = this.validator?.validateAndSanitizeItem
       ? this.validator.validateAndSanitizeItem(data.itemType, data)
       : { sanitizedItem: data, warnings: [] };
-    const itemPayload = valRes.sanitizedItem as CreateItemData;
+    const sanitizedCandidate: Record<string, unknown> = {
+      ...valRes.sanitizedItem,
+      title: getStringField(valRes.sanitizedItem, 'title') || cleanTitle,
+    };
+    const itemPayload: CreateItemData = isCreateItemDataPayload(
+      sanitizedCandidate,
+    )
+      ? sanitizedCandidate
+      : data;
     if (isPreNormalized && itemPayload && typeof itemPayload === 'object') {
       Object.defineProperty(itemPayload, 'isPreNormalized', {
         value: true,
@@ -240,10 +255,8 @@ export class ItemService {
         : [];
       for (const attachment of createdItemAttachments) {
         if (!attachment?.id) continue;
-        const attRec = attachment as {
-          size?: number | bigint | null;
-          storageKey?: string | null;
-        };
+        const attRec = asRecord(attachment);
+        const rawSize = attRec.size;
         const isPdf =
           attachment.mimeType === 'application/pdf' ||
           Boolean(
@@ -251,7 +264,9 @@ export class ItemService {
             attachment.filename.toLowerCase().endsWith('.pdf'),
           );
         const hasRealSizeOrKey =
-          Number(attRec.size ?? 0) > 0 || Boolean(attRec.storageKey);
+          (typeof rawSize === 'number' || typeof rawSize === 'bigint'
+            ? Number(rawSize) > 0
+            : false) || Boolean(attRec.storageKey);
         const hasStoredBinary =
           attachment.linkMode !== 'linked_url' &&
           hasRealSizeOrKey &&
@@ -319,11 +334,7 @@ export class ItemService {
     }
     let resolvedProjectId = normalizeProjectSpaceId(projectId);
     const effectiveExpectedVersion =
-      expectedVersion ??
-      (typeof (data as { expectedVersion?: unknown }).expectedVersion ===
-      'number'
-        ? (data as { expectedVersion: number }).expectedVersion
-        : undefined);
+      expectedVersion ?? getNumberField(asRecord(data), 'expectedVersion');
     const executeUpdate = async (
       tx: Prisma.TransactionClient,
       helpers: TransactionHelpers,
@@ -343,7 +354,7 @@ export class ItemService {
         if (existing) {
           targetItemType =
             existing.itemType ||
-            (existing as { type?: string }).type ||
+            getStringField(asRecord(existing), 'type') ||
             'journalArticle';
         }
       }
@@ -394,7 +405,7 @@ export class ItemService {
         id,
         LIBRARY_EVENT_TYPES.ITEM_UPDATED,
         {
-          ...(sharedUpdatedData as unknown as Record<string, unknown>),
+          ...asRecord(sharedUpdatedData),
           updatedFields,
         },
       );

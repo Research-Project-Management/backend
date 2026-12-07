@@ -218,6 +218,10 @@ export interface ExtractedPdfMetadata {
   isSelfSufficient?: boolean;
   qualityScore?: number;
   engineUsed?: string;
+  fieldProvenance?: Record<
+    string,
+    { source: string; confidence: number; extractedAt?: string }
+  >;
 }
 
 export interface ExtractedPdfDocument {
@@ -262,7 +266,10 @@ interface PdfMetadataExtractionProvenance {
   engineUsed: ExtractionEngineKind;
   executionTimeMs: number;
   qualityBreakdown: QualityScoreBreakdown;
-  fieldProvenance?: Record<string, { source: string; confidence: number }>;
+  fieldProvenance?: Record<
+    string,
+    { source: string; confidence: number; extractedAt?: string }
+  >;
   rawMatches?: {
     xmpFound?: boolean;
     detectedDoi?: string;

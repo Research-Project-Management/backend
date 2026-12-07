@@ -9,6 +9,7 @@ import {
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { isRecord, toSafeString } from '@/modules/library/core';
 
 export class SyncQueryDto {
   @ApiPropertyOptional({
@@ -43,10 +44,11 @@ export class SyncQueryDto {
     example: true,
   })
   @IsOptional()
-  @Transform(({ value }) => {
-    if (value === undefined || value === null || value === '') return true;
-    if (typeof value === 'boolean') return value;
-    const normalized = String(value).trim().toLowerCase();
+  @Transform(({ obj, key, value }) => {
+    const raw: unknown = isRecord(obj) && key && key in obj ? obj[key] : value;
+    if (raw === undefined || raw === null || raw === '') return true;
+    if (typeof raw === 'boolean') return raw;
+    const normalized = toSafeString(raw).trim().toLowerCase();
     return normalized !== 'false' && normalized !== '0';
   })
   @IsBoolean()

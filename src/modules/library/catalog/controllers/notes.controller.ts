@@ -10,14 +10,14 @@ import {
   UseGuards,
   BadRequestException,
   NotFoundException,
-  Put,
-  HttpCode,
-  HttpStatus,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { NotesService } from '@/modules/library/catalog/services/notes.service';
 import {
@@ -25,7 +25,6 @@ import {
   UpdateNoteDto,
   ExtractNotesFromAnnotationsDto,
 } from '@/modules/library/catalog/dto/notes.dto';
-
 
 @ApiTags('Library Notes')
 @ApiBearerAuth('JWT-auth')
@@ -92,7 +91,13 @@ export class NoteController {
       paramProjectId || queryProjectId || dto.spaceId,
     );
     return this.notesService.createNote(currentUserId, {
-      ...dto,
+      ...(dto.itemId !== undefined ? { itemId: dto.itemId } : {}),
+      ...(dto.title !== undefined ? { title: dto.title } : {}),
+      ...(dto.contentJson !== undefined
+        ? { contentJson: dto.contentJson }
+        : {}),
+      ...(dto.contentMd !== undefined ? { contentMd: dto.contentMd } : {}),
+      ...(dto.tags !== undefined ? { tags: dto.tags } : {}),
       createdById: currentUserId,
       projectId: effectiveProjectId,
     });
@@ -204,4 +209,3 @@ export class NoteController {
     );
   }
 }
-

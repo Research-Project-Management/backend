@@ -211,6 +211,10 @@ interface RawBibliographicSchema {
   };
 }
 
+function isCanonicalItemType(val: string): val is CanonicalItemType {
+  return Object.prototype.hasOwnProperty.call(CATEGORY_MAP, val);
+}
+
 function buildCanonicalSnapshot(): SchemaRegistrySnapshot {
   const schema: RawBibliographicSchema = rawBibliographicSchema;
   const en = schema.locales?.['en-US'] || {
@@ -269,8 +273,11 @@ function buildCanonicalSnapshot(): SchemaRegistrySnapshot {
       'author';
     const isSpecial = ['attachment', 'note', 'annotation'].includes(typeKey);
 
+    const resolvedItemType: CanonicalItemType = isCanonicalItemType(typeKey)
+      ? typeKey
+      : 'document';
     itemTypes[typeKey] = {
-      itemType: typeKey as CanonicalItemType,
+      itemType: resolvedItemType,
       label: en.itemTypes?.[typeKey] || typeKey,
       category: CATEGORY_MAP[typeKey] || 'documents',
       fields,
@@ -297,7 +304,7 @@ function buildCanonicalSnapshot(): SchemaRegistrySnapshot {
   const cslCreatorMap: Record<string, string> = {};
   if (schema.csl?.names && typeof schema.csl.names === 'object') {
     for (const [creatorType, cslName] of Object.entries(schema.csl.names)) {
-      cslCreatorMap[creatorType] = String(cslName);
+      cslCreatorMap[creatorType] = cslName;
     }
   }
 
@@ -305,9 +312,7 @@ function buildCanonicalSnapshot(): SchemaRegistrySnapshot {
   if (schema.csl?.fields && typeof schema.csl.fields === 'object') {
     for (const [, fieldDict] of Object.entries(schema.csl.fields)) {
       if (fieldDict && typeof fieldDict === 'object') {
-        for (const [cslField, zoteroFields] of Object.entries(
-          fieldDict as Record<string, unknown>,
-        )) {
+        for (const [cslField, zoteroFields] of Object.entries(fieldDict)) {
           if (Array.isArray(zoteroFields)) {
             for (const zf of zoteroFields) {
               if (typeof zf === 'string' && !cslFieldMap[zf]) {

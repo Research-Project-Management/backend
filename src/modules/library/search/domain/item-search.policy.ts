@@ -17,6 +17,10 @@ import {
   SearchQueryEngine,
   NormalizedSearchIdentifiers,
   extractSearchQueryIdentifiers,
+  getArrayField,
+  getRecordField,
+  isRecord,
+  toSafeString,
 } from '@/modules/library/core';
 import type {
   SearchOptions,
@@ -84,12 +88,13 @@ export class TextSearchSpecification extends CompositeSpecification {
 
   isSatisfiedBy(item: unknown): boolean {
     if (!this.query) return true;
-    if (!item || typeof item !== 'object') return false;
+    if (!isRecord(item)) return false;
     const q = this.query.toLowerCase();
     const foldedQ = SearchQueryEngine.stripDiacritics(this.query).toLowerCase();
     const matchesText = (val: unknown): boolean => {
       if (!val) return false;
-      const str = String(val);
+      const str = toSafeString(val);
+      if (!str) return false;
       if (str.toLowerCase().includes(q)) return true;
       return Boolean(
         foldedQ &&
@@ -97,100 +102,76 @@ export class TextSearchSpecification extends CompositeSpecification {
       );
     };
     const ids = extractSearchQueryIdentifiers(this.query);
-    const rec = item as Record<string, unknown>;
+    const rec = item;
     if (matchesText(rec.title)) return true;
     if (matchesText(rec.abstract)) return true;
     if (matchesText(rec.publicationTitle)) return true;
     if (matchesText(rec.doi)) return true;
     if (matchesText(rec.citationKey)) return true;
     if (SearchQueryEngine.matchesItemIdentifiersInMemory(rec, ids)) return true;
-    if (Array.isArray(rec.identifiers)) {
-      const identifiers = rec.identifiers as Array<{ value?: unknown } | null>;
-      if (identifiers.some((ident) => matchesText(ident?.value))) {
-        return true;
-      }
+    const identifiers = getArrayField(rec, 'identifiers');
+    if (
+      identifiers?.some((ident) => isRecord(ident) && matchesText(ident.value))
+    ) {
+      return true;
     }
-    if (Array.isArray(rec.contributors)) {
-      const contributors = rec.contributors as Array<{
-        fullName?: unknown;
-        lastName?: unknown;
-        firstName?: unknown;
-      } | null>;
-      if (
-        contributors.some(
-          (c) =>
-            matchesText(c?.fullName) ||
-            matchesText(c?.lastName) ||
-            matchesText(c?.firstName),
-        )
-      ) {
-        return true;
-      }
+    const contributors = getArrayField(rec, 'contributors');
+    if (
+      contributors?.some(
+        (c) =>
+          isRecord(c) &&
+          (matchesText(c.fullName) ||
+            matchesText(c.lastName) ||
+            matchesText(c.firstName)),
+      )
+    ) {
+      return true;
     }
-    if (Array.isArray(rec.itemTags)) {
-      const itemTags = rec.itemTags as Array<{
-        tag?: { name?: unknown } | null;
-      } | null>;
-      if (itemTags.some((it) => matchesText(it?.tag?.name))) {
-        return true;
-      }
+    const itemTags = getArrayField(rec, 'itemTags');
+    if (
+      itemTags?.some((it) => {
+        const tag = getRecordField(it, 'tag');
+        return matchesText(tag?.name);
+      })
+    ) {
+      return true;
     }
-    if (Array.isArray(rec.notesList)) {
-      const notesList = rec.notesList as Array<{
-        deletedAt?: unknown;
-        title?: unknown;
-        contentMd?: unknown;
-      } | null>;
-      if (
-        notesList.some(
-          (n) =>
-            !n?.deletedAt &&
-            (matchesText(n?.title) || matchesText(n?.contentMd)),
-        )
-      ) {
-        return true;
-      }
+    const notesList = getArrayField(rec, 'notesList');
+    if (
+      notesList?.some(
+        (n) =>
+          isRecord(n) &&
+          !n.deletedAt &&
+          (matchesText(n.title) || matchesText(n.contentMd)),
+      )
+    ) {
+      return true;
     }
-    if (Array.isArray(rec.attachments)) {
-      const attachments = rec.attachments as Array<{
-        deletedAt?: unknown;
-        filename?: unknown;
-        annotations?: Array<{
-          deletedAt?: unknown;
-          quoteText?: unknown;
-          comment?: unknown;
-        } | null>;
-        fullTextIndexes?: Array<{
-          textContent?: unknown;
-        } | null>;
-        fullTextIndex?: Array<{
-          textContent?: unknown;
-        } | null>;
-      } | null>;
-      if (
-        attachments.some((a) => {
-          if (a?.deletedAt) return false;
-          const hasFilenameMatch = matchesText(a?.filename);
-          const hasAnnotationMatch =
-            Array.isArray(a?.annotations) &&
-            a.annotations.some(
-              (ann) =>
-                !ann?.deletedAt &&
-                (matchesText(ann?.quoteText) || matchesText(ann?.comment)),
-            );
-          const ftiList = Array.isArray(a?.fullTextIndexes)
-            ? a.fullTextIndexes
-            : Array.isArray(a?.fullTextIndex)
-              ? a.fullTextIndex
-              : [];
-          const hasFtiMatch = ftiList.some((fti) =>
-            matchesText(fti?.textContent),
-          );
-          return hasFilenameMatch || hasAnnotationMatch || hasFtiMatch;
-        })
-      ) {
-        return true;
-      }
+    const attachments = getArrayField(rec, 'attachments');
+    if (
+      attachments?.some((a) => {
+        if (!isRecord(a) || a.deletedAt) return false;
+        const hasFilenameMatch = matchesText(a.filename);
+        const annotations = getArrayField(a, 'annotations');
+        const hasAnnotationMatch = Boolean(
+          annotations?.some(
+            (ann) =>
+              isRecord(ann) &&
+              !ann.deletedAt &&
+              (matchesText(ann.quoteText) || matchesText(ann.comment)),
+          ),
+        );
+        const ftiList =
+          getArrayField(a, 'fullTextIndexes') ??
+          getArrayField(a, 'fullTextIndex') ??
+          [];
+        const hasFtiMatch = ftiList.some(
+          (fti) => isRecord(fti) && matchesText(fti.textContent),
+        );
+        return hasFilenameMatch || hasAnnotationMatch || hasFtiMatch;
+      })
+    ) {
+      return true;
     }
     return false;
   }
@@ -201,12 +182,9 @@ export class TextSearchSpecification extends CompositeSpecification {
  *
  * Fluent factory that translates SearchOptions into a single composable Specification tree.
  */
-export class SearchSpecificationBuilder {
-  public static fromOptions(
-    userId: string,
-    options: SearchOptions,
-  ): ISpecification {
-    let spec = this.baseFromOptions(userId, options);
+export const SearchSpecificationBuilder = {
+  fromOptions(userId: string, options: SearchOptions): ISpecification {
+    let spec = SearchSpecificationBuilder.baseFromOptions(userId, options);
 
     if (options.q && options.q.trim()) {
       spec = spec.and(
@@ -215,16 +193,13 @@ export class SearchSpecificationBuilder {
     }
 
     return spec;
-  }
+  },
 
   /**
    * Builds structured base specifications excluding the text search query.
    * Useful when full-text search is handled separately via raw PostgreSQL FTS.
    */
-  public static baseFromOptions(
-    userId: string,
-    options: SearchOptions,
-  ): ISpecification {
+  baseFromOptions(userId: string, options: SearchOptions): ISpecification {
     const view = options.view ?? 'all';
     const scopeSpec = new ScopeSpecification(userId, options.projectId);
     const lifecycleSpec =
@@ -384,5 +359,5 @@ export class SearchSpecificationBuilder {
     }
 
     return spec;
-  }
-}
+  },
+};

@@ -2,23 +2,18 @@ import {
   Controller,
   Get,
   Post,
-  Patch,
-  Delete,
   Param,
-  Query,
   Body,
   UseGuards,
-  NotFoundException,
   HttpStatus,
   HttpCode,
-  Res,
   Optional,
-  ParseUUIDPipe,
   Req,
   BadRequestException,
   PayloadTooLargeException,
+  Inject,
 } from '@nestjs/common';
-import { type FastifyReply, FastifyRequest } from 'fastify';
+import { FastifyRequest } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiBody } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
@@ -28,13 +23,15 @@ import {
 } from '@/modules/project/project/access';
 import { BenchmarkPayloadDto } from '@/modules/library/extraction/dto/attachments.dto';
 import { AttachmentsService } from '@/modules/library/extraction/services/attachments.service';
-import { WebSnapshotService } from '@/modules/library/extraction/services/web-snapshot.service';
 import {
   normalizeProjectSpaceId,
   EXTRACTION_FACADE,
   IExtractionFacade,
+  getProp,
+  getStringField,
+  isAsyncIterable,
+  isRecord,
 } from '@/modules/library/core';
-import { Inject } from '@nestjs/common';
 
 // Services
 
@@ -145,37 +142,43 @@ export class ExtractionTelemetryController {
     }
 
     // 2. Try reading multipart stream if Fastify multipart is available
-    interface FastifyMultipartRequest {
-      parts: () => AsyncIterable<{
-        type: string;
-        filename?: string;
-        file?: AsyncIterable<Buffer | Uint8Array>;
-        toBuffer: () => Promise<Buffer>;
-      }>;
-    }
-    const multipartReq = req as unknown as FastifyMultipartRequest;
-    if (!buffer && typeof multipartReq.parts === 'function') {
+    const partsFn = getProp(req, 'parts');
+    if (!buffer && typeof partsFn === 'function') {
       try {
-        const parts = multipartReq.parts();
-        for await (const part of parts) {
-          if (part.type === 'file') {
-            filename = part.filename || filename;
-            if (part.file && Symbol.asyncIterator in part.file) {
-              const chunks: Buffer[] = [];
-              let totalBytes = 0;
-              for await (const chunk of part.file) {
-                const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-                totalBytes += buf.length;
-                if (totalBytes > MAX_BENCHMARK_PDF_BYTES) {
-                  throw new PayloadTooLargeException(
-                    'Benchmark PDF payload exceeds the 50MB size limit',
-                  );
+        const rawParts: unknown = Reflect.apply(partsFn, req, []);
+        if (isAsyncIterable(rawParts)) {
+          for await (const part of rawParts) {
+            if (isRecord(part) && part.type === 'file') {
+              filename = getStringField(part, 'filename') || filename;
+              const partFile = part.file;
+              if (isAsyncIterable(partFile)) {
+                const chunks: Buffer[] = [];
+                let totalBytes = 0;
+                for await (const chunk of partFile) {
+                  const buf = Buffer.isBuffer(chunk)
+                    ? chunk
+                    : chunk instanceof Uint8Array
+                      ? Buffer.from(chunk)
+                      : Buffer.alloc(0);
+                  totalBytes += buf.length;
+                  if (totalBytes > MAX_BENCHMARK_PDF_BYTES) {
+                    throw new PayloadTooLargeException(
+                      'Benchmark PDF payload exceeds the 50MB size limit',
+                    );
+                  }
+                  chunks.push(buf);
                 }
-                chunks.push(buf);
+                buffer = Buffer.concat(chunks, totalBytes);
+              } else if (typeof part.toBuffer === 'function') {
+                const rawBuf: unknown = await Reflect.apply(
+                  part.toBuffer,
+                  part,
+                  [],
+                );
+                if (Buffer.isBuffer(rawBuf)) {
+                  buffer = rawBuf;
+                }
               }
-              buffer = Buffer.concat(chunks, totalBytes);
-            } else {
-              buffer = await part.toBuffer();
             }
           }
         }

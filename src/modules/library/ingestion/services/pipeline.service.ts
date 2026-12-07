@@ -28,6 +28,11 @@ import {
   MetadataCoalescePolicy,
 } from '@/modules/library/core';
 import { IngestionStatus } from '@prisma/client';
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { IngestionRunAggregate } from '@/modules/library/ingestion/domain/ingestion-run.domain';
 import { IngestionSagaOrchestrator } from './ingestion-saga.service';
 import {
@@ -138,13 +143,11 @@ export class PipelineService {
   ): Promise<void> {
     const explicitFinalAttempt =
       options?.isFinalAttempt ?? envelope?.isFinalAttempt;
-    let succeeded = false;
     let preserveBlobForRetry = false;
     try {
       await this.executePipelineStages(runId, spaceId, envelope, {
         isFinalAttempt: explicitFinalAttempt ?? true,
       });
-      succeeded = true;
     } catch (err: unknown) {
       const nonRetryable = this.isNonRetryableError(err);
       const retryable = !nonRetryable && this.isRetryableError(err);
@@ -268,27 +271,24 @@ export class PipelineService {
       .findRunById(spaceId, runId)
       .catch(() => null);
 
-    const existingInputParams = existingRun?.inputParams as
-      Record<string, unknown> | null | undefined;
-    const existingRunRec = existingRun as
-      | {
-          userId?: string;
-          projectId?: string | null;
-          createdById?: string;
-          spaceId?: string;
-        }
-      | null
-      | undefined;
+    const existingInputParams = isRecord(existingRun?.inputParams)
+      ? existingRun.inputParams
+      : undefined;
+    const existingRunRec: Record<string, unknown> | undefined = existingRun
+      ? { ...existingRun }
+      : undefined;
+    const rawExistingProjectId = existingRunRec
+      ? Reflect.get(existingRunRec, 'projectId')
+      : undefined;
     const existingRunUserId =
-      existingRunRec?.userId ??
-      existingRunRec?.createdById ??
+      (existingRunRec ? getStringField(existingRunRec, 'userId') : undefined) ??
+      existingRun?.createdById ??
       resolvedScope.userId;
     const existingRunProjectId =
-      existingRunRec?.projectId !== undefined
-        ? existingRunRec.projectId
-        : existingRunRec?.spaceId &&
-            existingRunRec.spaceId !== existingRunUserId
-          ? existingRunRec.spaceId
+      typeof rawExistingProjectId === 'string' || rawExistingProjectId === null
+        ? rawExistingProjectId
+        : existingRun?.spaceId && existingRun.spaceId !== existingRunUserId
+          ? existingRun.spaceId
           : resolvedScope.projectId;
     const aggregate = existingRun
       ? IngestionRunAggregate.reconstitute({
@@ -296,14 +296,14 @@ export class PipelineService {
           userId: existingRunUserId,
           projectId: existingRunProjectId,
           sourceType:
-            (typeof existingInputParams?.sourceType === 'string'
-              ? existingInputParams.sourceType
+            (existingInputParams
+              ? getStringField(existingInputParams, 'sourceType')
               : undefined) || envelope.payload.kind,
           status: 'RUNNING',
           totalItems:
-            typeof existingInputParams?.totalItems === 'number'
-              ? existingInputParams.totalItems
-              : 1,
+            (existingInputParams
+              ? getNumberField(existingInputParams, 'totalItems')
+              : undefined) ?? 1,
           processedItems: 0,
           failedItems: 0,
           startedAt: existingRun.startedAt,
@@ -383,8 +383,11 @@ export class PipelineService {
           matchType: 'NO_MATCH',
           confidence: 0,
         };
-        const rawNormMeta = (normalizedCandidates[0]?.normalizedMetadata ||
-          {}) as Record<string, unknown>;
+        const rawNormMeta: Record<string, unknown> = isRecord(
+          normalizedCandidates[0]?.normalizedMetadata,
+        )
+          ? normalizedCandidates[0].normalizedMetadata
+          : {};
         if (
           isSingleCandidate &&
           normalizedCandidates[0]?.normalizedMetadata &&
@@ -395,12 +398,9 @@ export class PipelineService {
             proposedItem: normalizedCandidates[0].normalizedMetadata,
           });
 
-          const rawCandExtra = (
-            rawNormMeta.extraFields &&
-            typeof rawNormMeta.extraFields === 'object'
-              ? rawNormMeta.extraFields
-              : {}
-          ) as Record<string, unknown>;
+          const rawCandExtra = isRecord(rawNormMeta.extraFields)
+            ? rawNormMeta.extraFields
+            : {};
           const hasCredibleLocalTitle =
             typeof rawNormMeta.title === 'string' &&
             rawNormMeta.title.trim().length > 5 &&
@@ -451,12 +451,14 @@ export class PipelineService {
               );
               enriched.push(fallbackCandidate);
               // If HTML scrape discovered a new identifier not in the original URL, enrich it through ResolveStage
-              const fbMeta = (fallbackCandidate.normalizedMetadata ||
-                {}) as Record<string, unknown>;
-              const fbExtra = (fbMeta.extraFields || {}) as Record<
-                string,
-                unknown
-              >;
+              const fbMeta: Record<string, unknown> = isRecord(
+                fallbackCandidate.normalizedMetadata,
+              )
+                ? fallbackCandidate.normalizedMetadata
+                : {};
+              const fbExtra = isRecord(fbMeta.extraFields)
+                ? fbMeta.extraFields
+                : {};
               const foundNewId = ['doi', 'arxivId', 'pmid', 'isbn'].some((k) =>
                 Boolean(fbMeta[k] && fbMeta[k] !== rawNormMeta[k]),
               );
@@ -495,15 +497,12 @@ export class PipelineService {
             : MetadataCoalescePolicy.coalesceCandidates(enriched);
 
         // 5. Secondary Match check if identifier was discovered or stripped during enrich/reconcile
-        const propRec = (decision.proposedItem || {}) as Record<
-          string,
-          unknown
-        >;
-        const propExtra = (
-          propRec.extraFields && typeof propRec.extraFields === 'object'
-            ? propRec.extraFields
-            : {}
-        ) as Record<string, unknown>;
+        const propRec: Record<string, unknown> = isRecord(decision.proposedItem)
+          ? decision.proposedItem
+          : {};
+        const propExtra = isRecord(propRec.extraFields)
+          ? propRec.extraFields
+          : {};
         const citationTrapTriggered = Boolean(propExtra.rejectedCitedDoi);
         let finalMatch: DuplicateMatchResult = citationTrapTriggered
           ? { matchType: 'NO_MATCH', confidence: 0 }

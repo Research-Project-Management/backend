@@ -12,6 +12,12 @@ import {
   type CreateSavedSearchInput,
   type UpdateSavedSearchInput,
 } from '@/modules/library/catalog/types/catalog.types';
+import {
+  asRecord,
+  getStringField,
+  isRecord,
+} from '@/modules/library/core/domain/type-guards.domain';
+import { toInputJsonValue } from '../mappers/prisma-json.mapper';
 
 @Injectable()
 export class SavedSearchesRepository {
@@ -66,7 +72,7 @@ export class SavedSearchesRepository {
     const client = this.getClient(tx);
     const effectiveProjectId =
       this.normalizeProjectId(
-        projectId || (dto as { spaceId?: string }).spaceId || dto.projectId,
+        projectId || getStringField(asRecord(dto), 'spaceId') || dto.projectId,
       ) || null;
     const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
     return client.librarySavedSearch.create({
@@ -77,7 +83,7 @@ export class SavedSearchesRepository {
         description: dto.description?.trim() || '',
         icon: dto.icon || '',
         color: dto.color || '#3b82f6',
-        conditions: dto.conditions as unknown as Prisma.InputJsonValue,
+        conditions: toInputJsonValue(dto.conditions),
         conjunction: dto.conjunction || 'AND',
         sortBy: dto.sortBy || 'dateAdded',
         sortOrder: dto.sortOrder || 'desc',
@@ -151,7 +157,7 @@ export class SavedSearchesRepository {
         ...(dto.color !== undefined ? { color: dto.color } : {}),
         ...(dto.conditions !== undefined
           ? {
-              conditions: dto.conditions as unknown as Prisma.InputJsonValue,
+              conditions: toInputJsonValue(dto.conditions),
             }
           : {}),
         ...(dto.conjunction !== undefined
@@ -252,22 +258,23 @@ export class SavedSearchesRepository {
   private extractUserIdFromWhere(
     where?: Prisma.LibraryItemWhereInput,
   ): string | undefined {
-    if (!where || typeof where !== 'object') return undefined;
-    const rawWhere = where as { userId?: string; spaceId?: string };
-    if (typeof rawWhere.userId === 'string' && rawWhere.userId.trim()) {
-      return rawWhere.userId.trim();
+    if (!isRecord(where)) return undefined;
+    const directUserId = getStringField(where, 'userId');
+    if (directUserId?.trim()) {
+      return directUserId.trim();
     }
-    const statesSome = (
-      where.states as { some?: { userId?: string } } | undefined
-    )?.some;
-    if (typeof statesSome?.userId === 'string' && statesSome.userId.trim()) {
-      return statesSome.userId.trim();
+    const statesRec = isRecord(where.states) ? where.states : undefined;
+    const statesSomeUserId = isRecord(statesRec?.some)
+      ? getStringField(statesRec.some, 'userId')
+      : undefined;
+    if (statesSomeUserId?.trim()) {
+      return statesSomeUserId.trim();
     }
-    const statesNone = (
-      where.states as { none?: { userId?: string } } | undefined
-    )?.none;
-    if (typeof statesNone?.userId === 'string' && statesNone.userId.trim()) {
-      return statesNone.userId.trim();
+    const statesNoneUserId = isRecord(statesRec?.none)
+      ? getStringField(statesRec.none, 'userId')
+      : undefined;
+    if (statesNoneUserId?.trim()) {
+      return statesNoneUserId.trim();
     }
     const andList = Array.isArray(where.AND)
       ? where.AND
@@ -287,8 +294,9 @@ export class SavedSearchesRepository {
       const found = this.extractUserIdFromWhere(clause);
       if (found) return found;
     }
-    if (typeof rawWhere.spaceId === 'string' && rawWhere.spaceId.trim()) {
-      return rawWhere.spaceId.trim();
+    const directSpaceId = getStringField(where, 'spaceId');
+    if (directSpaceId?.trim()) {
+      return directSpaceId.trim();
     }
     return undefined;
   }

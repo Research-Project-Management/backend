@@ -121,132 +121,131 @@ const SEASON_MAP: Record<string, number> = {
   winter: 4,
 };
 
-export class CslNameMapper {
-  private static isVnParts(parts: string[]): boolean {
-    if (parts.length < 2) return false;
-    if (isVietnameseName(parts.join(' '))) return true;
-    if (!VIETNAMESE_FAMILY_NAMES.has(parts[0].toLowerCase())) return false;
-    return (
-      parts.length >= 3 ||
-      (parts.length === 2 &&
-        VIETNAMESE_MIDDLE_NAMES.has(parts[1].toLowerCase()))
-    );
+function isVnParts(parts: string[]): boolean {
+  if (parts.length < 2) return false;
+  if (isVietnameseName(parts.join(' '))) return true;
+  if (!VIETNAMESE_FAMILY_NAMES.has(parts[0].toLowerCase())) return false;
+  return (
+    parts.length >= 3 ||
+    (parts.length === 2 && VIETNAMESE_MIDDLE_NAMES.has(parts[1].toLowerCase()))
+  );
+}
+
+function parseSingleDateParts(raw: string): {
+  parts?: number[];
+  season?: number | string;
+  circa?: boolean;
+} | null {
+  let s = raw.trim();
+  if (!s) return null;
+
+  let circa = false;
+  if (/^(?:c\.|ca\.?|circa)\s*/i.test(s) || /\?$/.test(s)) {
+    circa = true;
+    s = s
+      .replace(/^(?:c\.|ca\.?|circa)\s*/i, '')
+      .replace(/\?$/, '')
+      .trim();
   }
 
-  private static parseSingleDateParts(raw: string): {
-    parts?: number[];
-    season?: number | string;
-    circa?: boolean;
-  } | null {
-    let s = raw.trim();
-    if (!s) return null;
+  // Check season + year e.g. "Spring 2020" or "2020 Spring"
+  const seasonMatch =
+    s.match(/^(spring|summer|autumn|fall|winter)\s+(\d{4})$/i) ||
+    s.match(/^(\d{4})\s+(spring|summer|autumn|fall|winter)$/i);
+  if (seasonMatch) {
+    const isYearFirst = /^\d{4}$/.test(seasonMatch[1]);
+    const year = Number(isYearFirst ? seasonMatch[1] : seasonMatch[2]);
+    const seasonStr = (
+      isYearFirst ? seasonMatch[2] : seasonMatch[1]
+    ).toLowerCase();
+    return {
+      parts: [year],
+      season: SEASON_MAP[seasonStr] ?? seasonStr,
+      ...(circa ? { circa: true } : {}),
+    };
+  }
 
-    let circa = false;
-    if (/^(?:c\.|ca\.?|circa)\s*/i.test(s) || /\?$/.test(s)) {
-      circa = true;
-      s = s
-        .replace(/^(?:c\.|ca\.?|circa)\s*/i, '')
-        .replace(/\?$/, '')
-        .trim();
-    }
-
-    // Check season + year e.g. "Spring 2020" or "2020 Spring"
-    const seasonMatch =
-      s.match(/^(spring|summer|autumn|fall|winter)\s+(\d{4})$/i) ||
-      s.match(/^(\d{4})\s+(spring|summer|autumn|fall|winter)$/i);
-    if (seasonMatch) {
-      const isYearFirst = /^\d{4}$/.test(seasonMatch[1]);
-      const year = Number(isYearFirst ? seasonMatch[1] : seasonMatch[2]);
-      const seasonStr = (
-        isYearFirst ? seasonMatch[2] : seasonMatch[1]
-      ).toLowerCase();
+  // Check Month Year / Day Month Year / Month Day, Year
+  // e.g. "March 2020", "15 March 2020", "Mar 15, 2020", "2020 March 15"
+  const dmyMatch = s.match(/^(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{4})$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = MONTH_MAP[dmyMatch[2].toLowerCase()];
+    const year = Number(dmyMatch[3]);
+    if (month && day >= 1 && day <= 31) {
       return {
-        parts: [year],
-        season: SEASON_MAP[seasonStr] ?? seasonStr,
+        parts: [year, month, day],
         ...(circa ? { circa: true } : {}),
       };
     }
+  }
 
-    // Check Month Year / Day Month Year / Month Day, Year
-    // e.g. "March 2020", "15 March 2020", "Mar 15, 2020", "2020 March 15"
-    const dmyMatch = s.match(/^(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{4})$/);
-    if (dmyMatch) {
-      const day = Number(dmyMatch[1]);
-      const month = MONTH_MAP[dmyMatch[2].toLowerCase()];
-      const year = Number(dmyMatch[3]);
-      if (month && day >= 1 && day <= 31) {
-        return {
-          parts: [year, month, day],
-          ...(circa ? { circa: true } : {}),
-        };
-      }
+  const mdyMatch = s.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (mdyMatch) {
+    const month = MONTH_MAP[mdyMatch[1].toLowerCase()];
+    const day = Number(mdyMatch[2]);
+    const year = Number(mdyMatch[3]);
+    if (month && day >= 1 && day <= 31) {
+      return {
+        parts: [year, month, day],
+        ...(circa ? { circa: true } : {}),
+      };
     }
+  }
 
-    const mdyMatch = s.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/);
-    if (mdyMatch) {
-      const month = MONTH_MAP[mdyMatch[1].toLowerCase()];
-      const day = Number(mdyMatch[2]);
-      const year = Number(mdyMatch[3]);
-      if (month && day >= 1 && day <= 31) {
-        return {
-          parts: [year, month, day],
-          ...(circa ? { circa: true } : {}),
-        };
-      }
+  const myMatch =
+    s.match(/^([A-Za-z]+)\.?,?\s+(\d{4})$/) ||
+    s.match(/^(\d{4})\s+([A-Za-z]+)\.?$/);
+  if (myMatch) {
+    const isYearFirst = /^\d{4}$/.test(myMatch[1]);
+    const year = Number(isYearFirst ? myMatch[1] : myMatch[2]);
+    const monthToken = (isYearFirst ? myMatch[2] : myMatch[1]).toLowerCase();
+    const month = MONTH_MAP[monthToken];
+    if (month) {
+      return {
+        parts: [year, month],
+        ...(circa ? { circa: true } : {}),
+      };
     }
+  }
 
-    const myMatch =
-      s.match(/^([A-Za-z]+)\.?,?\s+(\d{4})$/) ||
-      s.match(/^(\d{4})\s+([A-Za-z]+)\.?$/);
-    if (myMatch) {
-      const isYearFirst = /^\d{4}$/.test(myMatch[1]);
-      const year = Number(isYearFirst ? myMatch[1] : myMatch[2]);
-      const monthToken = (isYearFirst ? myMatch[2] : myMatch[1]).toLowerCase();
-      const month = MONTH_MAP[monthToken];
-      if (month) {
-        return {
-          parts: [year, month],
-          ...(circa ? { circa: true } : {}),
-        };
-      }
-    }
-
-    // ISO or slash-separated date: YYYY, YYYY-MM, YYYY-MM-DD, YYYY/MM/DD, YYYY/MM/DD/
-    const isoMatch = s.match(
-      /^(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?(?:T|\s|\/|$)/,
-    );
-    if (isoMatch) {
-      const year = Number(isoMatch[1]);
-      const parts: number[] = [year];
-      if (isoMatch[2] !== undefined) {
-        const month = Number(isoMatch[2]);
-        if (month >= 1 && month <= 12) {
-          parts.push(month);
-          if (isoMatch[3] !== undefined) {
-            const day = Number(isoMatch[3]);
-            if (day >= 1 && day <= 31) {
-              parts.push(day);
-            }
+  // ISO or slash-separated date: YYYY, YYYY-MM, YYYY-MM-DD, YYYY/MM/DD, YYYY/MM/DD/
+  const isoMatch = s.match(
+    /^(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?(?:T|\s|\/|$)/,
+  );
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const parts: number[] = [year];
+    if (isoMatch[2] !== undefined) {
+      const month = Number(isoMatch[2]);
+      if (month >= 1 && month <= 12) {
+        parts.push(month);
+        if (isoMatch[3] !== undefined) {
+          const day = Number(isoMatch[3]);
+          if (day >= 1 && day <= 31) {
+            parts.push(day);
           }
         }
       }
-      return {
-        parts,
-        ...(circa ? { circa: true } : {}),
-      };
     }
-
-    if (circa) {
-      const anyYear = s.match(/\b(\d{4})\b/);
-      if (anyYear) {
-        return { parts: [Number(anyYear[1])], circa: true };
-      }
-    }
-
-    return null;
+    return {
+      parts,
+      ...(circa ? { circa: true } : {}),
+    };
   }
 
-  public static parseCslDate(dateStr: string): CslDate | undefined {
+  if (circa) {
+    const anyYear = s.match(/\b(\d{4})\b/);
+    if (anyYear) {
+      return { parts: [Number(anyYear[1])], circa: true };
+    }
+  }
+
+  return null;
+}
+
+export const CslNameMapper = {
+  parseCslDate(dateStr: string): CslDate | undefined {
     if (!dateStr) return undefined;
     const trimmed = dateStr.trim();
     if (!trimmed) return undefined;
@@ -273,8 +272,8 @@ export class CslNameMapper {
         /^\d{4}[-/]\d{1,2}/.test(slashParts[0]) &&
         /^\d{4}[-/]\d{1,2}/.test(slashParts[1])
       ) {
-        const start = this.parseSingleDateParts(slashParts[0]);
-        const end = this.parseSingleDateParts(slashParts[1]);
+        const start = parseSingleDateParts(slashParts[0]);
+        const end = parseSingleDateParts(slashParts[1]);
         if (start?.parts && end?.parts) {
           return {
             'date-parts': [start.parts, end.parts],
@@ -302,7 +301,7 @@ export class CslNameMapper {
     }
 
     // 3. Single date (ISO, slash-separated, Month name, Season, Circa)
-    const single = this.parseSingleDateParts(trimmed);
+    const single = parseSingleDateParts(trimmed);
     if (single?.parts) {
       const res: CslDate = { 'date-parts': [single.parts] };
       if (single.season !== undefined) res.season = single.season;
@@ -316,9 +315,9 @@ export class CslNameMapper {
     }
 
     return undefined;
-  }
+  },
 
-  public static formatCslName(contrib: ContributorLike): CslName {
+  formatCslName(contrib: ContributorLike): CslName {
     const attachShort = (target: CslName): CslName => {
       if (contrib.shortName?.trim()) target.short = contrib.shortName.trim();
       return target;
@@ -340,7 +339,7 @@ export class CslNameMapper {
         : '';
 
       if (!rawFirst && rawLast.includes(' ')) {
-        return attachShort(this.parseStringName(rawLast));
+        return attachShort(CslNameMapper.parseStringName(rawLast));
       }
 
       if (rawFirst && !rawFirst.includes(',')) {
@@ -351,9 +350,11 @@ export class CslNameMapper {
           lastParts.length === 1 &&
           VIETNAMESE_FAMILY_NAMES.has(firstParts[0].toLowerCase()) &&
           !VIETNAMESE_FAMILY_NAMES.has(lastParts[0].toLowerCase()) &&
-          this.isVnParts([...firstParts, ...lastParts])
+          isVnParts([...firstParts, ...lastParts])
         ) {
-          return attachShort(this.parseStringName(`${rawFirst} ${rawLast}`));
+          return attachShort(
+            CslNameMapper.parseStringName(`${rawFirst} ${rawLast}`),
+          );
         }
       }
 
@@ -365,11 +366,11 @@ export class CslNameMapper {
       contrib.name?.trim() ||
       contrib.firstName?.trim();
     return fallbackFull
-      ? attachShort(this.parseStringName(fallbackFull))
+      ? attachShort(CslNameMapper.parseStringName(fallbackFull))
       : { family: 'Anonymous' };
-  }
+  },
 
-  public static parseStringName(raw: string): CslName {
+  parseStringName(raw: string): CslName {
     const trimmed = (raw || '')
       .trim()
       .replace(DEGREE_REGEX, '')
@@ -423,7 +424,7 @@ export class CslNameMapper {
     const parts = trimmed.split(' ');
     if (parts.length === 1) return { family: parts[0] };
 
-    if (this.isVnParts(parts)) {
+    if (isVnParts(parts)) {
       if (parts.length >= 3) {
         const potentialCompound = `${parts[0]} ${parts[1]}`.toLowerCase();
         if (VIETNAMESE_COMPOUND_SURNAMES.has(potentialCompound)) {
@@ -466,14 +467,11 @@ export class CslNameMapper {
 
     const family = parts.pop() || 'Anonymous';
     return { family, given: parts.join(' ') };
-  }
-}
+  },
+};
 
-export class CslExtraMapper {
-  public static parseExtraCslVariables(
-    extraStr: string,
-    csl: CslItemData,
-  ): void {
+export const CslExtraMapper = {
+  parseExtraCslVariables(extraStr: string, csl: CslItemData): void {
     if (!extraStr?.trim()) return;
     const cslRec = csl as Record<string, unknown>;
 
@@ -607,5 +605,5 @@ export class CslExtraMapper {
     if (remainingNotes.length > 0) {
       csl.note = remainingNotes.join('\n');
     }
-  }
-}
+  },
+};

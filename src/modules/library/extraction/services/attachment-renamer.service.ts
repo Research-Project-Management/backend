@@ -23,6 +23,8 @@ import {
   executeStandardLibraryCacheInvalidation,
   UNIT_OF_WORK,
   IUnitOfWork,
+  getErrorMessage,
+  getStringField,
 } from '@/modules/library/core';
 import { AttachmentsRepository } from '@/modules/library/extraction/repositories/attachments.repository';
 import type {
@@ -141,8 +143,7 @@ export class AttachmentRenamerService {
 
     const effectiveProjectId =
       validProjectId ||
-      (attachment.item as { projectId?: string | null } | undefined)
-        ?.projectId ||
+      getStringField(attachment.item, 'projectId') ||
       undefined;
 
     let updated: Awaited<
@@ -152,7 +153,7 @@ export class AttachmentRenamerService {
     if (typeof this.libraryTx?.executeInTransaction === 'function') {
       updated = await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-          ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+          ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const renamed = await this.attachmentsRepo.renameAttachment(
             attachmentId,
             newFilename,
@@ -288,7 +289,7 @@ export class AttachmentRenamerService {
           verifiedItemIds.add(candidateItemId);
         } catch (err: unknown) {
           invalidItemIds.add(candidateItemId);
-          const message = err instanceof Error ? err.message : String(err);
+          const message = getErrorMessage(err, 'Unknown error');
           this.logger.warn(
             `Failed to verify item ${candidateItemId} for batch attachment rename: ${message}`,
           );
@@ -333,7 +334,7 @@ export class AttachmentRenamerService {
           newFilename,
         });
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = getErrorMessage(err, 'Unknown error');
         this.logger.warn(
           `Failed to rename attachment ${attachment.id}: ${message}`,
         );
@@ -361,7 +362,7 @@ export class AttachmentRenamerService {
       if (typeof this.libraryTx?.executeInTransaction === 'function') {
         await this.libraryTx.executeInTransaction(
           async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-            ranPostCommitHook = Boolean(helpers?.onAfterCommit);
+            ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
             await this.attachmentsRepo.batchRename(updatesToPersist, tx);
             const eventScope = { userId, projectId: validProjectId };
             const changeEntries = updatesToPersist.map((u) => ({

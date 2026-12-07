@@ -18,12 +18,15 @@ import {
   normalizeTags,
   getEffectiveBaseFieldMap,
   buildBibliographicMutationPayload,
-  harmonizeBibliographicFields,
   generateCitationKey,
   isPlaceholderItemTitle,
   CANONICAL_BIBLIOGRAPHIC_COLUMN_AND_ALIAS_KEYS,
   normalizeProjectSpaceId,
 } from '@/modules/library/core';
+import {
+  getErrorCode,
+  getStringField,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { calculateTitleSimilarity } from '@/modules/library/ingestion/domain/deduplication.domain';
 import {
   IWorkflowStage,
@@ -31,11 +34,7 @@ import {
   LibraryItemSource,
   CommitStageOptions,
 } from '@/modules/library/ingestion/types/ingestion.types';
-import {
-  buildEnrichmentPatch,
-  executeDuplicateItemEnrichment,
-  materializeDeduplicatedNotes,
-} from '@/modules/library/ingestion/domain/enrichment-patch.mapper';
+import { executeDuplicateItemEnrichment } from '@/modules/library/ingestion/domain/enrichment-patch.mapper';
 
 export type { LibraryItemSource, CommitStageOptions };
 
@@ -234,19 +233,15 @@ export function toItemData(
     volume:
       effectiveType === 'preprint'
         ? undefined
-        : harmonized.volume != null
-          ? String(harmonized.volume)
-          : undefined,
+        : (harmonized.volume ?? undefined),
     issue:
       effectiveType === 'preprint'
         ? undefined
-        : harmonized.issue != null
-          ? String(harmonized.issue)
-          : undefined,
+        : (harmonized.issue ?? undefined),
     section: harmonized.section,
     partNumber: harmonized.partNumber,
     partTitle: harmonized.partTitle,
-    pages: harmonized.pages ? String(harmonized.pages) : undefined,
+    pages: harmonized.pages || undefined,
     series: harmonized.series,
     seriesTitle: harmonized.seriesTitle,
     seriesText: harmonized.seriesText,
@@ -255,8 +250,7 @@ export function toItemData(
     url: harmonized.url,
     citationKey: harmonized.citationKey || generateCitationKey(metadata),
     shortTitle:
-      metadata.shortTitle ??
-      (syncedExtraFields.shortTitle as string | undefined),
+      metadata.shortTitle ?? getStringField(syncedExtraFields, 'shortTitle'),
     creators: mergeCreators(metadata, primaryRole),
     tags: rawTags,
     labels: rawTags,
@@ -271,22 +265,18 @@ export function toItemData(
     openAccessPdfUrl: metadata.openAccessPdfUrl || undefined,
     attachments: metadata.attachments || undefined,
     language:
-      metadata.language ?? (syncedExtraFields.language as string | undefined),
-    rights:
-      harmonized.rights ?? (syncedExtraFields.rights as string | undefined),
-    license:
-      harmonized.license ?? (syncedExtraFields.license as string | undefined),
-    archive:
-      metadata.archive ?? (syncedExtraFields.archive as string | undefined),
+      metadata.language ?? getStringField(syncedExtraFields, 'language'),
+    rights: harmonized.rights ?? getStringField(syncedExtraFields, 'rights'),
+    license: harmonized.license ?? getStringField(syncedExtraFields, 'license'),
+    archive: metadata.archive ?? getStringField(syncedExtraFields, 'archive'),
     archiveLocation:
       metadata.archiveLocation ??
-      (syncedExtraFields.archiveLocation as string | undefined),
+      getStringField(syncedExtraFields, 'archiveLocation'),
     libraryCatalog:
       metadata.libraryCatalog ??
-      (syncedExtraFields.libraryCatalog as string | undefined),
+      getStringField(syncedExtraFields, 'libraryCatalog'),
     callNumber:
-      metadata.callNumber ??
-      (syncedExtraFields.callNumber as string | undefined),
+      metadata.callNumber ?? getStringField(syncedExtraFields, 'callNumber'),
     accessedAt: normalizeAccessedAt(
       metadata.accessedAt ??
         (typeof extraFields.accessDate === 'string' ||
@@ -296,7 +286,7 @@ export function toItemData(
     ),
     citationCount: metadata.citationCount ?? null,
     referenceCount: metadata.referenceCount ?? null,
-    extra: metadata.extra ?? (syncedExtraFields.extra as string | undefined),
+    extra: metadata.extra ?? getStringField(syncedExtraFields, 'extra'),
     extraFields: (() => {
       const cleaned = { ...syncedExtraFields };
       for (const colKey of CANONICAL_BIBLIOGRAPHIC_COLUMN_AND_ALIAS_KEYS) {
@@ -461,8 +451,11 @@ export class CommitStage implements IWorkflowStage<
             );
           }
         }
-      } catch {
-        // Fall through to standard creation
+      } catch (matchErr: unknown) {
+        this.logger.warn(
+          `[CommitStage] Pre-insert match candidate lookup failed; propagating error to avoid creating duplicate item: ${matchErr instanceof Error ? matchErr.message : String(matchErr)}`,
+        );
+        throw matchErr;
       }
     }
 
@@ -472,7 +465,7 @@ export class CommitStage implements IWorkflowStage<
         source: actualOptions?.source,
       });
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
+      const code = getErrorCode(err);
       const msg = err instanceof Error ? err.message : String(err);
       if (code === 'P2002' || msg.includes('Unique constraint failed')) {
         if (this.catalogFacade.findMatchCandidates) {
@@ -483,7 +476,7 @@ export class CommitStage implements IWorkflowStage<
               arxivId: createData.arxivId,
               pmid: createData.pmid,
               isbn: createData.isbn,
-              year: createData.year ? Number(createData.year) : undefined,
+              year: createData.year ? createData.year : undefined,
               titlePrefix: createData.title,
             },
           );
@@ -493,9 +486,7 @@ export class CommitStage implements IWorkflowStage<
               (c) =>
                 c.title?.trim().toLowerCase() ===
                   createData.title?.trim().toLowerCase() &&
-                (!createData.year ||
-                  !c.year ||
-                  Number(c.year) === Number(createData.year)),
+                (!createData.year || !c.year || c.year === createData.year),
             )?.id;
           if (matchedId) {
             const existing = await this.catalogFacade.getItem(

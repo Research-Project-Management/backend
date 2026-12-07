@@ -7,15 +7,22 @@ import {
 } from '@nestjs/common';
 
 import { createHash } from 'crypto';
+import { JSDOM } from 'jsdom';
+import { Readability } from '@mozilla/readability';
+import createDOMPurify from 'dompurify';
 import { isUUID } from 'class-validator';
 import { AttachmentsService } from './attachments.service';
 import { FILES_PORT } from '@/modules/files/files.constant';
-import { getFileObjectPath, IFilesPort } from '@/modules/files/types/files.type';
+import {
+  getFileObjectPath,
+  IFilesPort,
+} from '@/modules/files/types/files.type';
 import { SsrfGuardService } from '@/modules/library/core/services/ssrf-guard.service';
 import {
   ExternalProviderException,
   AttachmentStorageException,
 } from '@/modules/library/core/errors/domain.exception';
+import { getErrorMessage } from '@/modules/library/core';
 import type { SnapshotTemplateParams } from '../types/pdf-extraction.types';
 
 function escapeSnapshotHtml(str: string): string {
@@ -228,47 +235,6 @@ export class WebSnapshotService {
       clearTimeout(timer);
     }
 
-    interface JsDomWindow {
-      document: {
-        title?: string;
-        body?: { textContent?: string | null; innerHTML?: string };
-      };
-      close?: () => void;
-    }
-    interface JsDomInstance {
-      window: JsDomWindow;
-    }
-    interface ReadabilityArticle {
-      title?: string | null;
-      byline?: string | null;
-      excerpt?: string | null;
-      siteName?: string | null;
-      textContent?: string | null;
-      content?: string | null;
-    }
-    interface ReadabilityInstance {
-      parse(): ReadabilityArticle | null;
-    }
-    interface DomPurifyInstance {
-      sanitize(html: string, config?: Record<string, unknown>): string;
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { JSDOM } = require('jsdom') as {
-      JSDOM: new (html: string, options?: { url?: string }) => JsDomInstance;
-    };
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { Readability } = require('@mozilla/readability') as {
-      Readability: new (
-        doc: JsDomWindow['document'],
-        options?: { charThreshold?: number },
-      ) => ReadabilityInstance;
-    };
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const createDOMPurify = require('dompurify') as (
-      win: JsDomWindow,
-    ) => DomPurifyInstance;
-
     let title = 'Web Snapshot';
     let byline: string | undefined;
     let excerpt: string | undefined;
@@ -439,7 +405,7 @@ export class WebSnapshotService {
         uploaded = true;
       } catch (err: unknown) {
         lastUploadError = err;
-        const message = err instanceof Error ? err.message : String(err);
+        const message = getErrorMessage(err, 'Unknown error');
         this.logger.warn(
           `Storage uploadFile failed, falling back to putObject: ${message}`,
         );
@@ -460,10 +426,7 @@ export class WebSnapshotService {
     }
 
     if (!uploaded || !fileUrl) {
-      const message =
-        lastUploadError instanceof Error
-          ? lastUploadError.message
-          : String(lastUploadError || 'Storage upload failed');
+      const message = getErrorMessage(lastUploadError, 'Storage upload failed');
       throw new AttachmentStorageException(
         `Failed to store web snapshot in storage: ${message}`,
       );

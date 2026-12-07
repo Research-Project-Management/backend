@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
-  ItemMetadata,
   CreatorInput,
   RisItem,
   IngestionValidationException,
@@ -11,6 +10,7 @@ import {
   normalizeDoi,
   parseCreatorString,
 } from '@/modules/library/core';
+import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
 import {
   RisFallbackParser,
@@ -26,12 +26,17 @@ export {
   buildTypeSpecificFields,
 } from './ris-fallback.parser';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { Cite } = require('@citation-js/core') as {
-  Cite: new (input: string) => { data?: CslRisItem[] };
-};
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-require('@citation-js/plugin-ris');
+import * as citationCore from '@citation-js/core';
+import '@citation-js/plugin-ris';
+
+function runCitationJsRis(content: string): CslRisItem[] {
+  const citeMod: unknown = citationCore;
+  if (!isRecord(citeMod) || typeof citeMod.Cite !== 'function') return [];
+  const Ctor = citeMod.Cite;
+  const instance: unknown = Reflect.construct(Ctor, [content]);
+  if (!isRecord(instance) || !Array.isArray(instance.data)) return [];
+  return instance.data.filter((x): x is CslRisItem => isRecord(x));
+}
 
 export type { RisItem };
 
@@ -95,8 +100,7 @@ export class RisParser {
     }
 
     try {
-      const cite = new Cite(content);
-      const data = cite.data || [];
+      const data = runCitationJsRis(content);
 
       if (data.length === 0) {
         return this.fallbackParse(content);
@@ -113,15 +117,15 @@ export class RisParser {
         const parsedItems: RisItem[] = [];
         for (const blk of rawRecordBlocks) {
           try {
-            const singleCite = new Cite(blk);
-            const singleData = singleCite.data || [];
+            const singleData = runCitationJsRis(blk);
             if (singleData.length > 0) {
               parsedItems.push(this.mapSingleCslItem(singleData[0], blk));
             } else {
               const fallback = RisFallbackParser.parse(blk);
               parsedItems.push(...fallback);
             }
-          } catch {
+          } catch (_err) {
+            // Fallback to line-by-line RIS parser for non-standard blocks
             const fallback = RisFallbackParser.parse(blk);
             parsedItems.push(...fallback);
           }
@@ -310,7 +314,7 @@ export class RisParser {
     if (csl.keyword) {
       if (Array.isArray(csl.keyword)) {
         rawKeywords.push(
-          ...csl.keyword.map((k: string) => String(k).trim()).filter(Boolean),
+          ...csl.keyword.map((k: string) => k.trim()).filter(Boolean),
         );
       } else if (typeof csl.keyword === 'string') {
         rawKeywords.push(csl.keyword.trim());
@@ -389,15 +393,12 @@ export class RisParser {
         : cslPages;
 
     const rawPublisher =
-      (csl.publisher ? String(csl.publisher).trim() : undefined) ||
-      rawRec?.publisher;
+      (csl.publisher ? csl.publisher.trim() : undefined) || rawRec?.publisher;
     const rawIs =
       (csl.issue ? String(csl.issue).trim() : undefined) || rawRec?.issue;
     const rawT2 =
       rawRec?.publicationTitle ||
-      (csl['container-title']
-        ? String(csl['container-title']).trim()
-        : undefined);
+      (csl['container-title'] ? csl['container-title'].trim() : undefined);
     const rawC3 = rawRec?.rawC3;
     const rawDoi = csl.DOI || rawRec?.doi || undefined;
     const doi = rawDoi ? normalizeDoi(rawDoi) || rawDoi : undefined;
@@ -428,7 +429,7 @@ export class RisParser {
       itemType,
       title: (csl.title || rawRec?.title || 'Untitled Reference').trim(),
       shortTitle:
-        (csl['title-short'] ? String(csl['title-short']).trim() : undefined) ||
+        (csl['title-short'] ? csl['title-short'].trim() : undefined) ||
         rawRec?.shortTitle,
       authors: rawAuthors,
       creators,
@@ -439,7 +440,7 @@ export class RisParser {
       publicationTitle: rawT2,
       journalAbbr:
         (csl['container-title-short']
-          ? String(csl['container-title-short']).trim()
+          ? csl['container-title-short'].trim()
           : undefined) || rawRec?.journalAbbr,
       publisher: rawPublisher,
       ...typeSpecific,
@@ -464,9 +465,8 @@ export class RisParser {
         (csl.edition ? String(csl.edition).trim() : undefined) ||
         rawRec?.edition,
       language:
-        (csl.language ? String(csl.language).trim() : undefined) ||
-        rawRec?.language,
-      rights: csl.rights ? String(csl.rights).trim() : undefined,
+        (csl.language ? csl.language.trim() : undefined) || rawRec?.language,
+      rights: csl.rights ? csl.rights.trim() : undefined,
       callNumber: csl['call-number'] || rawRec?.callNumber || undefined,
       archive: csl.archive || rawRec?.archive || undefined,
       tags,

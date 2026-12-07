@@ -5,9 +5,11 @@ import {
 } from '@/modules/library/core/types/schema.types';
 import { CreatorCreditInput } from '@/modules/library/core';
 import {
+  isCreatorCreditInputArray,
   validateAndHarmonizeSchemaCreators,
   validateAndSanitizeSchemaFields,
 } from '@/modules/library/catalog/domain/item-schema.policy';
+import { getStringField } from '@/modules/library/core/domain/type-guards.domain';
 import { TypesService } from './types.service';
 
 @Injectable()
@@ -60,19 +62,21 @@ export class SchemaValidatorService {
   ): SchemaValidationResult {
     const itemType = this.validateItemType(
       rawType ||
-        (rawData.itemType as string | undefined) ||
+        getStringField(rawData, 'itemType') ||
         (typeof rawData.type === 'string' &&
         this.typesService.isValidItemType(rawData.type.trim())
           ? rawData.type.trim()
           : undefined),
     );
 
-    let creators = rawData.creators as CreatorCreditInput[] | undefined;
+    let creators: CreatorCreditInput[] | undefined;
     let changes: CreatorHarmonizationChange[] = [];
     if (rawData.creators !== undefined) {
       const harm = this.validateAndHarmonizeCreators(
         itemType,
-        rawData.creators as CreatorCreditInput[],
+        isCreatorCreditInputArray(rawData.creators)
+          ? rawData.creators
+          : undefined,
       );
       creators = harm.creators;
       changes = harm.changes;

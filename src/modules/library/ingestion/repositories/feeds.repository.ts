@@ -7,10 +7,16 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
 import { parseCreatorString } from '@/modules/library/core';
+import {
+  isRecord,
+  toStringArray,
+} from '@/modules/library/core/domain/type-guards.domain';
 import type { ParsedFeed } from '@/modules/library/ingestion/types/ingestion.types';
 
 export interface FeedSubscriptionRecord {
   id: string;
+  spaceId: string;
+  createdById: string;
   userId: string;
   feedId: string;
   customTitle: string | null;
@@ -80,35 +86,41 @@ export class FeedsRepository {
     return Boolean(this.prisma);
   }
 
-  private mapSubscriptionRecord<
-    T extends {
-      id: string;
-      spaceId?: string;
-      createdById?: string;
-      userId?: string;
-      feedId: string;
-      customTitle: string | null;
-      cleanupReadAfter: number;
-      cleanupUnreadAfter: number;
-      feed: FeedSubscriptionRecord['feed'];
-    },
-  >(row: T): FeedSubscriptionRecord {
+  private mapSubscriptionRecord(row: {
+    id: string;
+    spaceId?: string;
+    createdById?: string;
+    userId?: string;
+    feedId: string;
+    customTitle: string | null;
+    cleanupReadAfter: number;
+    cleanupUnreadAfter: number;
+    feed: FeedSubscriptionRecord['feed'];
+  }): FeedSubscriptionRecord {
     return {
       ...row,
+      spaceId: row.spaceId ?? row.userId ?? '',
+      createdById: row.createdById ?? row.userId ?? row.spaceId ?? '',
       userId: row.userId ?? row.createdById ?? row.spaceId ?? '',
     };
   }
 
-  async findSubscriptionsByUser(
-    userId: string,
+  async findSubscriptionsBySpace(
+    spaceId: string,
   ): Promise<FeedSubscriptionRecord[]> {
     if (!this.prisma) return [];
     const rows = await this.prisma.feedSubscription.findMany({
-      where: { spaceId: userId },
+      where: { spaceId },
       include: { feed: { select: FEED_SUMMARY_SELECT } },
       orderBy: { createdAt: 'desc' },
     });
     return rows.map((r) => this.mapSubscriptionRecord(r));
+  }
+
+  async findSubscriptionsByUser(
+    spaceId: string,
+  ): Promise<FeedSubscriptionRecord[]> {
+    return this.findSubscriptionsBySpace(spaceId);
   }
 
   async findFeedByUrl(url: string) {
@@ -138,6 +150,7 @@ export class FeedsRepository {
   }
 
   async upsertSubscription(params: {
+    spaceId?: string;
     userId: string;
     feedId: string;
     customTitle?: string;
@@ -148,6 +161,7 @@ export class FeedsRepository {
     if (!this.prisma)
       throw new ServiceUnavailableException('Database is unavailable');
     const { userId, feedId, customTitle, cleanupDays } = params;
+    const effectiveSpaceId = params.spaceId || userId;
     const readDays =
       params.cleanupReadAfter !== undefined
         ? params.cleanupReadAfter
@@ -160,18 +174,21 @@ export class FeedsRepository {
         : cleanupDays !== undefined
           ? cleanupDays
           : 30;
+    const trimmedCustomTitle = customTitle?.trim();
     const row = await this.prisma.feedSubscription.upsert({
-      where: { spaceId_feedId: { spaceId: userId, feedId } },
+      where: { spaceId_feedId: { spaceId: effectiveSpaceId, feedId } },
       create: {
-        spaceId: userId,
+        spaceId: effectiveSpaceId,
         createdById: userId,
         feedId,
-        customTitle: customTitle || null,
+        customTitle: trimmedCustomTitle || null,
         cleanupReadAfter: readDays,
         cleanupUnreadAfter: unreadDays,
       },
       update: {
-        customTitle: customTitle || undefined,
+        ...(trimmedCustomTitle !== undefined
+          ? { customTitle: trimmedCustomTitle || null }
+          : {}),
         cleanupReadAfter: readDays,
         cleanupUnreadAfter: unreadDays,
       },
@@ -180,20 +197,20 @@ export class FeedsRepository {
     return this.mapSubscriptionRecord(row);
   }
 
-  async deleteSubscription(userId: string, feedId: string): Promise<void> {
+  async deleteSubscription(spaceId: string, feedId: string): Promise<void> {
     if (!this.prisma) return;
     await this.prisma.feedSubscription.deleteMany({
-      where: { spaceId: userId, OR: [{ feedId }, { id: feedId }] },
+      where: { spaceId, OR: [{ feedId }, { id: feedId }] },
     });
   }
 
   async findSubscription(
-    userId: string,
+    spaceId: string,
     feedId: string,
   ): Promise<FeedSubscriptionRecord | null> {
     if (!this.prisma) return null;
     const row = await this.prisma.feedSubscription.findFirst({
-      where: { spaceId: userId, OR: [{ feedId }, { id: feedId }] },
+      where: { spaceId, OR: [{ feedId }, { id: feedId }] },
       include: { feed: { select: FEED_SUMMARY_SELECT } },
     });
     return row ? this.mapSubscriptionRecord(row) : null;
@@ -238,24 +255,39 @@ export class FeedsRepository {
     return this.mapSubscriptionRecord(row);
   }
 
+  private parseFeedItemExtraMeta(
+    raw: Record<string, unknown>,
+  ): FeedItemExtraMeta {
+    return {
+      ...(typeof raw.pmid === 'string' ? { pmid: raw.pmid } : {}),
+      ...(typeof raw.pmcid === 'string' ? { pmcid: raw.pmcid } : {}),
+      ...(typeof raw.publicationTitle === 'string'
+        ? { publicationTitle: raw.publicationTitle }
+        : {}),
+      ...(typeof raw.volume === 'string' ? { volume: raw.volume } : {}),
+      ...(typeof raw.issue === 'string' ? { issue: raw.issue } : {}),
+      ...(typeof raw.pages === 'string' ? { pages: raw.pages } : {}),
+      ...(Array.isArray(raw.keywords)
+        ? { keywords: toStringArray(raw.keywords) }
+        : {}),
+      ...(typeof raw.itemType === 'string' ? { itemType: raw.itemType } : {}),
+    };
+  }
+
   private extractItemExtraMeta(it: {
     metadata?: unknown;
     comments?: string | null;
   }): FeedItemExtraMeta {
     const rawMeta = it.metadata;
-    if (
-      rawMeta &&
-      typeof rawMeta === 'object' &&
-      !Array.isArray(rawMeta) &&
-      Object.keys(rawMeta).length > 0
-    ) {
-      return rawMeta;
+    if (isRecord(rawMeta) && Object.keys(rawMeta).length > 0) {
+      return this.parseFeedItemExtraMeta(rawMeta);
     }
     const itComment = it.comments;
     if (typeof itComment === 'string' && itComment.trim().startsWith('{')) {
       try {
-        return JSON.parse(itComment) as FeedItemExtraMeta;
-      } catch {
+        const parsed: unknown = JSON.parse(itComment);
+        return isRecord(parsed) ? this.parseFeedItemExtraMeta(parsed) : {};
+      } catch (_err) {
         return {};
       }
     }
@@ -394,7 +426,7 @@ export class FeedsRepository {
 
   async resolveFeedItemUuid(
     rawItemId: string,
-    userId?: string,
+    spaceId?: string,
   ): Promise<string | null> {
     if (!rawItemId || typeof rawItemId !== 'string') return null;
     const trimmed = rawItemId.trim();
@@ -402,9 +434,7 @@ export class FeedsRepository {
       return isUuid(trimmed) ? trimmed : null;
     const found = await this.prisma.feedItem.findFirst({
       where: {
-        ...(userId
-          ? { feed: { subscriptions: { some: { spaceId: userId } } } }
-          : {}),
+        ...(spaceId ? { feed: { subscriptions: { some: { spaceId } } } } : {}),
         OR: [
           ...(isUuid(trimmed) ? [{ id: trimmed }] : []),
           { guid: trimmed },
@@ -420,7 +450,7 @@ export class FeedsRepository {
 
   async resolveFeedItemUuids(
     rawItemIds: string[],
-    userId?: string,
+    spaceId?: string,
   ): Promise<string[]> {
     if (!Array.isArray(rawItemIds) || rawItemIds.length === 0) return [];
     const uniqueRaw = Array.from(
@@ -437,7 +467,7 @@ export class FeedsRepository {
       if (isUuid(id)) directUuids.push(id);
       else nonUuids.push(id);
     }
-    if ((nonUuids.length === 0 && !userId) || !this.prisma) return directUuids;
+    if ((nonUuids.length === 0 && !spaceId) || !this.prisma) return directUuids;
     const orFilters: Prisma.FeedItemWhereInput[] = [
       ...(directUuids.length > 0 ? [{ id: { in: directUuids } }] : []),
       ...(nonUuids.length > 0
@@ -452,9 +482,7 @@ export class FeedsRepository {
     if (orFilters.length === 0) return [];
     const foundItems = await this.prisma.feedItem.findMany({
       where: {
-        ...(userId
-          ? { feed: { subscriptions: { some: { spaceId: userId } } } }
-          : {}),
+        ...(spaceId ? { feed: { subscriptions: { some: { spaceId } } } } : {}),
         OR: orFilters,
       },
       select: { id: true },
@@ -462,7 +490,7 @@ export class FeedsRepository {
     });
     return Array.from(
       new Set([
-        ...(userId ? [] : directUuids),
+        ...(spaceId ? [] : directUuids),
         ...foundItems.map((it) => it.id),
       ]),
     );
@@ -777,25 +805,33 @@ export class FeedsRepository {
         title: parsed.feedTitle || 'Academic Feed',
         siteUrl: resolvedSiteUrl,
         description: parsed.description || undefined,
-        etag,
-        lastModified,
-        lastFetchedAt: new Date(),
-        lastStatus: 200,
-        errorCount: 0,
       },
       update: {
         title: parsed.feedTitle || undefined,
         ...(resolvedSiteUrl ? { siteUrl: resolvedSiteUrl } : {}),
         ...(parsed.description ? { description: parsed.description } : {}),
-        etag: etag || undefined,
-        lastModified: lastModified || undefined,
-        lastFetchedAt: new Date(),
-        lastStatus: 200,
-        errorCount: 0,
       },
     });
 
-    if (!Array.isArray(parsed.entries) || parsed.entries.length === 0) return;
+    const finalizeFeedFetchSuccess = async () => {
+      if (typeof prismaClient.feed.update === 'function') {
+        await prismaClient.feed.update({
+          where: { id: feed.id },
+          data: {
+            etag: etag || undefined,
+            lastModified: lastModified || undefined,
+            lastFetchedAt: new Date(),
+            lastStatus: 200,
+            errorCount: 0,
+          },
+        });
+      }
+    };
+
+    if (!Array.isArray(parsed.entries) || parsed.entries.length === 0) {
+      await finalizeFeedFetchSuccess();
+      return;
+    }
 
     const boundedEntries = parsed.entries.slice(0, 100);
     const preparedEntries = boundedEntries
@@ -889,6 +925,7 @@ export class FeedsRepository {
       .filter((p): p is NonNullable<typeof p> => p !== null);
 
     if (preparedEntries.length === 0) {
+      await finalizeFeedFetchSuccess();
       return {
         id: feed.id,
         url: feed.url || feedUrl,
@@ -987,17 +1024,16 @@ export class FeedsRepository {
       await Promise.all([
         ...(newItemsData.length > 0
           ? [
-              prismaClient.feedItem
-                .createMany({ data: newItemsData, skipDuplicates: true })
-                .catch((err: unknown) =>
-                  this.logger.warn(
-                    `Failed to createMany feed items: ${err instanceof Error ? err.message : String(err)}`,
-                  ),
-                ),
+              prismaClient.feedItem.createMany({
+                data: newItemsData,
+                skipDuplicates: true,
+              }),
             ]
           : []),
         ...updatesToRun,
       ]);
+
+      await finalizeFeedFetchSuccess();
 
       const finalRows =
         (await prismaClient.feedItem.findMany({
@@ -1069,6 +1105,9 @@ export class FeedsRepository {
           if (item) persistedItems.push(item);
         }
       }
+      if (persistedItems.length > 0 || preparedEntries.length === 0) {
+        await finalizeFeedFetchSuccess();
+      }
     }
 
     return {
@@ -1096,8 +1135,38 @@ export class FeedsRepository {
               fieldMode?: number;
               creatorType?: 'author' | 'editor' | 'translator' | 'contributor';
             };
-        const rawAuthors = Array.isArray(it.authors)
-          ? (it.authors as StoredAuthorRecord[])
+        const isCreatorRole = (
+          r: unknown,
+        ): r is 'author' | 'editor' | 'translator' | 'contributor' =>
+          r === 'author' ||
+          r === 'editor' ||
+          r === 'translator' ||
+          r === 'contributor';
+        const rawAuthors: StoredAuthorRecord[] = Array.isArray(it.authors)
+          ? it.authors.flatMap((a): StoredAuthorRecord[] => {
+              if (typeof a === 'string') return [a];
+              if (!isRecord(a)) return [];
+              return [
+                {
+                  ...(typeof a.name === 'string' ? { name: a.name } : {}),
+                  ...(typeof a.firstName === 'string'
+                    ? { firstName: a.firstName }
+                    : {}),
+                  ...(typeof a.lastName === 'string'
+                    ? { lastName: a.lastName }
+                    : {}),
+                  ...(typeof a.fullName === 'string'
+                    ? { fullName: a.fullName }
+                    : {}),
+                  ...(typeof a.fieldMode === 'number'
+                    ? { fieldMode: a.fieldMode }
+                    : {}),
+                  ...(isCreatorRole(a.creatorType)
+                    ? { creatorType: a.creatorType }
+                    : {}),
+                },
+              ];
+            })
           : [];
         const authors = rawAuthors
           .map((a) =>
@@ -1165,8 +1234,13 @@ export class FeedsRepository {
                 : [],
           rights: it.license || undefined,
           itemType:
-            (extraMeta.itemType as 'preprint' | 'journalArticle') ||
-            (it.arxivId ? 'preprint' : 'journalArticle'),
+            extraMeta.itemType === 'preprint' ||
+            extraMeta.itemType === 'journalArticle' ||
+            extraMeta.itemType === 'webpage'
+              ? extraMeta.itemType
+              : it.arxivId
+                ? 'preprint'
+                : 'journalArticle',
         };
       }),
     };

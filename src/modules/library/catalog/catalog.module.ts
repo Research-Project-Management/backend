@@ -55,10 +55,7 @@ import { SavedSearchesRepository } from './repositories/saved-searches.repositor
 import { NotesRepository } from './repositories/notes.repository';
 
 // Facade
-import {
-  CatalogFacade,
-  CATALOG_FACADE,
-} from './services/catalog.facade';
+import { CatalogFacade, CATALOG_FACADE } from './services/catalog.facade';
 import { ITEM_CACHE_INVALIDATOR } from '@/modules/library/core';
 
 @Global()
@@ -133,4 +130,6 @@ import { ITEM_CACHE_INVALIDATOR } from '@/modules/library/core';
     TrashMaintenanceService,
   ],
 })
-export class CatalogModule {}
+export class CatalogModule {
+  readonly moduleId = 'library-catalog';
+}

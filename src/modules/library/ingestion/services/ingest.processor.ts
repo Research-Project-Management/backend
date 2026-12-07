@@ -80,10 +80,12 @@ export class IngestionQueueConsumer
 
     try {
       clearRunStatusTransition(runId);
+      const staleRunningBefore = new Date(Date.now() - 10 * 60 * 1000);
       const claimed = await this.repo.transitionRunStatusAtomic(
         runId,
         [IngestionStatus.PENDING, IngestionStatus.FAILED_RETRYABLE],
         IngestionStatus.RUNNING,
+        { staleRunningBefore },
       );
       if (!claimed) {
         this.logger.warn(

@@ -10,7 +10,6 @@ import {
   ProviderName,
   ProviderResult,
   ResolvedMetadata,
-  Provenance,
 } from '@/modules/library/ingestion/types/metadata.types';
 import {
   QueryClassifier,
@@ -41,6 +40,12 @@ import {
 import { MetadataCache } from '@/modules/library/ingestion/services/metadata-cache.service';
 import { MetadataExecutorService } from './metadata-executor.service';
 import { validateMetadata } from '@/modules/library/ingestion/domain/metadata-validation.policy';
+import {
+  getNumberField,
+  getStringField,
+  isRecord,
+  toSafeString,
+} from '@/modules/library/core/domain/type-guards.domain';
 import { SsrfGuardService } from '@/modules/library/core/services/ssrf-guard.service';
 
 @Injectable()
@@ -126,10 +131,8 @@ export class MetadataService implements MetadataPort {
     );
     const cacheHintParts: string[] = [];
     if (classified.type === 'TITLE') {
-      if (request.authorHint && String(request.authorHint).trim()) {
-        cacheHintParts.push(
-          `a:${String(request.authorHint).trim().toLowerCase()}`,
-        );
+      if (request.authorHint && request.authorHint.trim()) {
+        cacheHintParts.push(`a:${request.authorHint.trim().toLowerCase()}`);
       }
       if (
         request.yearHint !== undefined &&
@@ -151,16 +154,13 @@ export class MetadataService implements MetadataPort {
         : 'disabled';
 
     // 4. Cache read (unless forceRefresh)
-    const reqAny = request as {
-      includeCitations?: boolean;
-      includeReferences?: boolean;
-      policy?: { includeCitations?: boolean; includeReferences?: boolean };
-    };
+    const rawPolicy = Reflect.get(request, 'policy');
+    const policyRec = isRecord(rawPolicy) ? rawPolicy : undefined;
     const wantsCitations = Boolean(
-      reqAny.includeCitations ?? reqAny.policy?.includeCitations,
+      request.includeCitations ?? policyRec?.includeCitations,
     );
     const wantsReferences = Boolean(
-      reqAny.includeReferences ?? reqAny.policy?.includeReferences,
+      request.includeReferences ?? policyRec?.includeReferences,
     );
 
     if (!request.forceRefresh) {
@@ -175,8 +175,10 @@ export class MetadataService implements MetadataPort {
         return null;
       }
       if (cached && typeof cached === 'object') {
-        const cachedMeta = (cached.metadata || {}) as Record<string, unknown>;
-        const cachedRecord = cached as unknown as Record<string, unknown>;
+        const cachedMeta: Record<string, unknown> = isRecord(cached.metadata)
+          ? cached.metadata
+          : {};
+        const cachedRecord: Record<string, unknown> = { ...cached };
         const missingRequestedCitations =
           wantsCitations &&
           cachedMeta.citations === undefined &&
@@ -375,7 +377,7 @@ export class MetadataService implements MetadataPort {
             if (
               primaryMeta?.year &&
               enrichedMeta?.year &&
-              Math.abs(Number(primaryMeta.year) - Number(enrichedMeta.year)) > 3
+              Math.abs(primaryMeta.year - enrichedMeta.year) > 3
             ) {
               continue;
             }
@@ -523,10 +525,11 @@ export class MetadataService implements MetadataPort {
             };
             continue;
           }
-          const mergedTags = normalizeTags([
-            ...(Array.isArray(existingVal) ? (existingVal as string[]) : []),
-            ...(val as string[]),
-          ]);
+          const existingStrs = Array.isArray(existingVal)
+            ? existingVal.filter((s): s is string => typeof s === 'string')
+            : [];
+          const valStrs = val.filter((s): s is string => typeof s === 'string');
+          const mergedTags = normalizeTags([...existingStrs, ...valStrs]);
           if (mergedTags.length > 0) {
             coalescedRecord[field] = mergedTags;
           }
@@ -541,8 +544,8 @@ export class MetadataService implements MetadataPort {
         if (isExistingEmpty || shouldUpgradePublishedField) {
           coalescedRecord[field] = Array.isArray(val)
             ? [...val]
-            : typeof val === 'object'
-              ? { ...(val as Record<string, unknown>) }
+            : isRecord(val)
+              ? { ...val }
               : val;
           fieldProvenance[field] = {
             provider: res.provider,
@@ -554,9 +557,10 @@ export class MetadataService implements MetadataPort {
       }
     }
 
-    const resolvedItemType = String(
-      coalescedRecord.itemType || 'journalArticle',
-    );
+    const resolvedItemType =
+      getStringField(coalescedRecord, 'itemType') ||
+      toSafeString(coalescedRecord.itemType) ||
+      'journalArticle';
     synchronizeVenueBaseFields(coalescedRecord, resolvedItemType);
     resolveBidirectionalBaseFields(
       coalescedRecord,
@@ -580,13 +584,19 @@ export class MetadataService implements MetadataPort {
       }
     }
 
+    const coalescedProv = isRecord(coalescedRecord.provenance)
+      ? coalescedRecord.provenance
+      : undefined;
+    const finalOaPdfUrl = getStringField(coalescedRecord, 'openAccessPdfUrl');
     const finalMetadata: ItemMetadata = {
-      title: (coalescedRecord.title as string) || 'Untitled Document',
+      title: getStringField(coalescedRecord, 'title') || 'Untitled Document',
       authors: Array.isArray(coalescedRecord.authors)
-        ? [...(coalescedRecord.authors as string[])]
+        ? coalescedRecord.authors.filter(
+            (a): a is string => typeof a === 'string',
+          )
         : [],
-      year: (coalescedRecord.year as number | null) ?? null,
-      itemType: String(coalescedRecord.itemType || resolvedItemType),
+      year: getNumberField(coalescedRecord, 'year') ?? null,
+      itemType: getStringField(coalescedRecord, 'itemType') || resolvedItemType,
       ...coalescedRecord,
       provenance: {
         originProvider: primaryResult.provider,
@@ -594,11 +604,9 @@ export class MetadataService implements MetadataPort {
         canonicalId,
         confidenceScore: primaryResult.confidence,
         isOpenAccess: Boolean(
-          coalescedRecord.openAccessPdfUrl ||
-          (coalescedRecord.provenance as Provenance | undefined)?.isOpenAccess,
+          finalOaPdfUrl || coalescedProv?.isOpenAccess === true,
         ),
-        openAccessPdfUrl: coalescedRecord.openAccessPdfUrl as
-          string | undefined,
+        openAccessPdfUrl: finalOaPdfUrl,
       },
     };
 
