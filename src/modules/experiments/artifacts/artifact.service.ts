@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type {
   ArtifactKind,
   ArtifactRole,
@@ -14,85 +15,21 @@ import type {
 } from '@prisma/client';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
+import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import { ArtifactRepository } from './artifact.repository';
+import {
+  ARTIFACT_BLOB_OWNER_TYPE,
+  type CompleteArtifactInput,
+  type PresignArtifactInput,
+  MULTIPART_THRESHOLD_BYTES,
+  blobHashToHex,
+  inferArtifactExtension as inferExtension,
+  inferArtifactStem as inferStem,
+  normalizeArtifactSha256 as normalizeSha256,
+  serializeArtifactRow as serializeArtifact,
+} from './domain/artifact.domain';
 
-const ARTIFACT_BLOB_OWNER_TYPE = 'experiment_artifact';
-const MULTIPART_THRESHOLD_BYTES = 20 * 1024 * 1024;
-const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
-
-function inferExtension(filename: string): string | null {
-  const idx = filename.lastIndexOf('.');
-  if (idx <= 0 || idx === filename.length - 1) return null;
-  return filename
-    .slice(idx + 1)
-    .toLowerCase()
-    .slice(0, 32);
-}
-
-function inferStem(filename: string): string {
-  const idx = filename.lastIndexOf('.');
-  if (idx <= 0) return filename;
-  return filename.slice(0, idx);
-}
-
-function normalizeSha256(raw?: string | null): string | undefined {
-  const trimmed = raw?.trim().toLowerCase();
-  return trimmed && SHA256_HEX_RE.test(trimmed) ? trimmed : undefined;
-}
-
-function blobHashToHex(
-  contentHash: Uint8Array | null | undefined,
-): string | null {
-  if (!contentHash || contentHash.byteLength === 0) return null;
-  return Buffer.from(contentHash).toString('hex');
-}
-
-function serializeArtifact<T extends { sizeBytes: bigint }>(
-  row: T,
-): Omit<T, 'sizeBytes'> & { sizeBytes: number } {
-  return {
-    ...row,
-    sizeBytes: Number(row.sizeBytes),
-  };
-}
-
-export interface PresignArtifactInput {
-  spaceId: string;
-  userId: string;
-  filename: string;
-  mimeType?: string;
-  sizeBytes: number;
-  sha256?: string;
-  kind: ArtifactKind;
-  name?: string;
-  version?: string;
-  format?: string;
-  stage?: ArtifactStage;
-  description?: string;
-  runId?: string;
-  role?: ArtifactRole;
-}
-
-export interface CompleteArtifactInput {
-  spaceId: string;
-  userId: string;
-  mode: 'single' | 'multipart';
-  storageKey?: string;
-  sessionId?: string;
-  parts?: ReadonlyArray<{ partNumber: number; etag: string }>;
-  filename: string;
-  mimeType?: string;
-  sizeBytes?: number;
-  sha256?: string;
-  kind: ArtifactKind;
-  name?: string;
-  version?: string;
-  format?: string;
-  stage?: ArtifactStage;
-  description?: string;
-  runId?: string;
-  role?: ArtifactRole;
-}
+export type { CompleteArtifactInput, PresignArtifactInput };
 
 @Injectable()
 export class ArtifactService {
@@ -101,6 +38,8 @@ export class ArtifactService {
     @Optional()
     @Inject(FILES_PORT)
     private readonly filesPort?: IFilesPort,
+    @Optional()
+    private readonly events?: EventEmitter2,
   ) {}
 
   async list(spaceId: string, kind?: ArtifactKind) {
@@ -174,7 +113,13 @@ export class ArtifactService {
       });
     }
 
-    return serializeArtifact(created);
+    const serialized = serializeArtifact(created);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId: input.spaceId,
+      artifactId: created.id,
+      action: 'created',
+    });
+    return serialized;
   }
 
   private async finalizeBlobArtifact(params: {
@@ -224,7 +169,14 @@ export class ArtifactService {
       });
     }
 
-    return serializeArtifact(artifact);
+    const serialized = serializeArtifact(artifact);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId: params.spaceId,
+      artifactId: artifact.id,
+      runId: params.runId?.trim() || null,
+      action: 'created',
+    });
+    return serialized;
   }
 
   async presignUpload(input: PresignArtifactInput) {
@@ -237,7 +189,11 @@ export class ArtifactService {
 
     // 0-byte Pre-flight CAS Deduplication
     if (sha256) {
-      const existing = await this.filesPort.findBlobByHash(sha256);
+      const existing =
+        (await this.filesPort.findBlobByHash(sha256)) ??
+        (typeof this.repo.findExistingCasBlobInSpace === 'function'
+          ? await this.repo.findExistingCasBlobInSpace(input.spaceId, sha256)
+          : null);
       if (existing) {
         await this.filesPort.acquireBlob(existing.id);
         const artifact = await this.finalizeBlobArtifact({
@@ -247,7 +203,7 @@ export class ArtifactService {
           filename: input.filename,
           mimeType: existing.mimeType || mimeType,
           sizeBytes: existing.sizeBytes,
-          sha256: existing.contentHashHex || sha256,
+          sha256,
           kind: input.kind,
           name: input.name,
           version: input.version,
@@ -386,7 +342,13 @@ export class ArtifactService {
         filename: completed.filename,
         mimeType: completed.mimeType || mimeType,
         sizeBytes: completed.blob.sizeBytes,
-        sha256: completed.blob.contentHashHex || sha256 || null,
+        sha256:
+          (completed.blob.checksumVerified
+            ? completed.blob.contentHashHex
+            : undefined) ||
+          sha256 ||
+          completed.blob.contentHashHex ||
+          null,
         kind: input.kind,
         name: input.name,
         version: input.version,
@@ -425,7 +387,13 @@ export class ArtifactService {
       filename: completed.cleanFilename,
       mimeType: completed.mimeType || mimeType,
       sizeBytes: completed.sizeBytes,
-      sha256: completed.blob.contentHashHex || sha256 || null,
+      sha256:
+        (completed.blob.checksumVerified
+          ? completed.blob.contentHashHex
+          : undefined) ||
+        sha256 ||
+        completed.blob.contentHashHex ||
+        null,
       kind: input.kind,
       name: input.name,
       version: input.version,
@@ -479,7 +447,14 @@ export class ArtifactService {
     const res = await this.repo.update(spaceId, id, { stage });
     if (res.count === 0)
       throw new NotFoundException(`Artifact ${id} not found`);
-    return this.getById(spaceId, id);
+    const updated = await this.getById(spaceId, id);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId,
+      artifactId: id,
+      action: 'updated',
+      stage,
+    });
+    return updated;
   }
 
   async softDelete(spaceId: string, id: string) {
@@ -489,6 +464,11 @@ export class ArtifactService {
     if (this.filesPort) {
       await this.filesPort.detachBlobRef(ARTIFACT_BLOB_OWNER_TYPE, id);
     }
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId,
+      artifactId: id,
+      action: 'deleted',
+    });
     return { deleted: true };
   }
 
@@ -499,7 +479,15 @@ export class ArtifactService {
     role: ArtifactRole,
   ) {
     await this.getById(spaceId, artifactId);
-    return this.repo.linkToRun(runId, artifactId, role);
+    const linked = await this.repo.linkToRun(runId, artifactId, role);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId,
+      artifactId,
+      runId,
+      role,
+      action: 'linked',
+    });
+    return linked;
   }
 
   async unlinkFromRun(
@@ -510,6 +498,13 @@ export class ArtifactService {
   ) {
     await this.getById(spaceId, artifactId);
     await this.repo.unlinkFromRun(runId, artifactId, role);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId,
+      artifactId,
+      runId,
+      role,
+      action: 'unlinked',
+    });
     return { unlinked: true };
   }
 }

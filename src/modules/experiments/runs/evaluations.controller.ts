@@ -21,7 +21,7 @@ import {
   SyncMacrosToPageDto,
 } from './evaluations.dto';
 import { EvaluationsService } from './evaluations.service';
-import { ManuscriptMacrosService } from './manuscript-macros.service';
+import { PageMacrosService } from './page-macros.service';
 import { RunService } from './run.service';
 
 @ApiTags('Experiment Evaluations & Diagnostics')
@@ -33,7 +33,7 @@ export class EvaluationsController {
     private readonly access: ExperimentsAccessService,
     private readonly evaluationsService: EvaluationsService,
     private readonly runService: RunService,
-    private readonly macrosService: ManuscriptMacrosService,
+    private readonly macrosService: PageMacrosService,
   ) {}
 
   @Post('export-macros')

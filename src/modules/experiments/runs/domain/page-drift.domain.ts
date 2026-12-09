@@ -1,5 +1,5 @@
 // ============================================================================
-// Pure Domain: Living Manuscript Table Provenance & Stale-Data Drift Detection
+// Pure Domain: Page Table & Figure Provenance & Stale-Data Drift Detection
 // ============================================================================
 
 import type {
@@ -8,17 +8,17 @@ import type {
 } from '../../core/types/experiments.type';
 import { resolveMetricDirection } from './metric-direction.domain';
 
-export type ManuscriptDriftStatus =
+export type PageDriftStatus =
   'up_to_date' | 'trashed_run' | 'metrics_changed' | 'new_sota_available';
 
-export interface ManuscriptDriftEvaluation {
-  readonly driftStatus: ManuscriptDriftStatus;
+export interface PageDriftEvaluation {
+  readonly driftStatus: PageDriftStatus;
   readonly driftSummary: string;
   readonly missingOrTrashedRunIds: readonly string[];
   readonly candidateBetterRunIds: readonly string[];
 }
 
-export function evaluateManuscriptSyncDrift(params: {
+export function evaluatePageSyncDrift(params: {
   syncedRunIds: readonly string[];
   metricKeys: readonly string[];
   metricDirections?: Readonly<Record<string, MetricDirection>>;
@@ -26,7 +26,7 @@ export function evaluateManuscriptSyncDrift(params: {
   regeneratedContentHash: string;
   activeSyncedRuns: readonly RunSummary[];
   allExperimentCompletedRuns: readonly RunSummary[];
-}): ManuscriptDriftEvaluation {
+}): PageDriftEvaluation {
   const activeIdSet = new Set<string>(
     params.activeSyncedRuns
       .filter((r) => r.status !== 'failed')
@@ -49,7 +49,7 @@ export function evaluateManuscriptSyncDrift(params: {
     return {
       driftStatus: 'metrics_changed',
       driftSummary:
-        'Summary metrics or hyperparameters of synced runs changed since the last manuscript sync.',
+        'Summary metrics or hyperparameters of synced runs changed since the last page sync.',
       missingOrTrashedRunIds: [],
       candidateBetterRunIds: [],
     };
@@ -84,7 +84,7 @@ export function evaluateManuscriptSyncDrift(params: {
   if (candidateBetter.size > 0) {
     return {
       driftStatus: 'new_sota_available',
-      driftSummary: `${candidateBetter.size} newer completed run(s) achieved better metrics than the table currently in manuscript.`,
+      driftSummary: `${candidateBetter.size} newer completed run(s) achieved better metrics than the table currently in this page.`,
       missingOrTrashedRunIds: [],
       candidateBetterRunIds: Array.from(candidateBetter),
     };

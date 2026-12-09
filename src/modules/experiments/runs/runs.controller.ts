@@ -286,8 +286,8 @@ export class RunsController {
     );
   }
 
-  @Get('manuscript-syncs')
-  async listManuscriptSyncs(
+  @Get('page-syncs')
+  async listPageSyncs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Query('pageId') pageId?: string,
@@ -299,7 +299,7 @@ export class RunsController {
       spaceId,
       'read',
     );
-    return this.analyticsService.listManuscriptSyncs(resolved, {
+    return this.analyticsService.listPageSyncs(resolved, {
       pageId: pageId?.trim() || undefined,
       experimentId: experimentId?.trim() || undefined,
       runId: runId?.trim() || undefined,

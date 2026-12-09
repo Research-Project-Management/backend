@@ -1,69 +1,32 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { Prisma, RunStatus } from '@prisma/client';
-import { RealtimeFacade } from '@/modules/realtime/realtime.facade';
+import type { Prisma } from '@prisma/client';
+import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import { parseMetricMap, parseParamMap } from '../core/types/experiments.type';
 import { downsampleByMetricKey } from './domain/lttb.domain';
 import { buildRunMetricsMatrix } from './domain/metrics-matrix.domain';
-import {
-  canTransitionRunStatus,
-  isRunStalled,
-  normalizeRunTags,
-  resolveRunLifecycle,
-} from './domain/run.domain';
+import { normalizeRunTags, resolveRunLifecycle } from './domain/run.domain';
 import { MetricChunksRepository } from './metric-chunks.service';
 import { RunFacetsRepository } from './run-facets.repository';
+import type { CreateRunInput, UpdateRunInput } from './run-inputs.type';
+import {
+  assertRunNotFrozen,
+  buildRunUpdatePatch,
+  enrichRunHealth,
+} from './run-mutation.service';
 import { RunQueryRepository } from './run-query.service';
 import {
   type ListLogsQuery,
   type ListRunsQuery,
   RunRepository,
 } from './run.repository';
-import type { CreateRunInput, UpdateRunInput } from './run-inputs.type';
 
 export type { CreateRunInput, UpdateRunInput };
 
-function enrichRunHealth<
-  T extends {
-    status: RunStatus;
-    startedAt: Date;
-    lastHeartbeatAt?: Date | null;
-  },
->(run: T): T & { isStalled: boolean } {
-  return {
-    ...run,
-    isStalled: isRunStalled({
-      status: run.status,
-      startedAt: run.startedAt,
-      lastHeartbeatAt: run.lastHeartbeatAt ?? null,
-    }),
-  };
-}
-
-function assertRunNotFrozen(
-  run: { isFrozen?: boolean; name?: string },
-  attemptedMutation: string,
-) {
-  if (run.isFrozen) {
-    throw new BadRequestException(
-      `Run "${run.name ?? 'target'}" is camera-ready frozen and prohibits ${attemptedMutation}`,
-    );
-  }
-}
-
 @Injectable()
 export class RunService {
-  private readonly lastEmitByKey = new Map<string, number>();
-
   constructor(
     private readonly repo: RunRepository,
-    @Optional()
-    private readonly realtime?: RealtimeFacade,
     @Optional()
     private readonly facetsRepo?: RunFacetsRepository,
     @Optional()
@@ -73,27 +36,6 @@ export class RunService {
     @Optional()
     private readonly events?: EventEmitter2,
   ) {}
-
-  private emitRealtime(
-    spaceId: string,
-    kind: 'run' | 'metrics' | 'logs',
-    runId: string,
-  ) {
-    const now = Date.now();
-    if (kind !== 'run') {
-      const key = `${runId}:${kind}`;
-      const prev = this.lastEmitByKey.get(key) ?? 0;
-      if (now - prev < 250) return;
-      this.lastEmitByKey.set(key, now);
-      if (this.lastEmitByKey.size > 2000) this.lastEmitByKey.clear();
-    }
-    this.realtime?.broadcastEvent(spaceId, 'experiment:updated', {
-      spaceId,
-      runId,
-      kind,
-      timestamp: now,
-    });
-  }
 
   async list(query: ListRunsQuery) {
     if (
@@ -135,7 +77,7 @@ export class RunService {
       return {
         runCount: runIds.length,
         capsuleCount: 0,
-        manuscriptSyncCount: 0,
+        pageSyncCount: 0,
         affectedPaths: [],
       };
     }
@@ -147,7 +89,15 @@ export class RunService {
       return { deletedRuns: 0, deletedGroups: 0 };
     }
     const res = await this.facetsRepo.emptyTrash(spaceId);
-    this.emitRealtime(spaceId, 'run', 'trash');
+    if (res.deletedRuns > 0 || res.deletedGroups > 0) {
+      this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_DELETED, {
+        spaceId,
+        action: 'trash_emptied',
+        permanent: true,
+        deletedRuns: res.deletedRuns,
+        deletedGroups: res.deletedGroups,
+      });
+    }
     return res;
   }
 
@@ -200,7 +150,7 @@ export class RunService {
       nodeRank: input.nodeRank ?? null,
       benchmarkName: input.benchmarkName?.trim() || null,
     });
-    this.emitRealtime(input.spaceId, 'run', created.id);
+    const enriched = enrichRunHealth(created);
     this.events?.emit('experiment.run_created', {
       entityId: created.id,
       actorId: input.userId,
@@ -209,7 +159,14 @@ export class RunService {
       field: 'run',
       newValue: created.name,
     });
-    return enrichRunHealth(created);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_CREATED, {
+      spaceId: input.spaceId,
+      runId: created.id,
+      experimentId: created.experimentId,
+      sweepId: created.sweepId,
+      run: enriched,
+    });
+    return enriched;
   }
 
   async cloneRun(spaceId: string, userId: string, sourceRunId: string) {
@@ -229,9 +186,7 @@ export class RunService {
       tags: Array.isArray(source.tags) ? source.tags : [],
       cliCommand: source.cliCommand ?? undefined,
       notes: source.notes ?? undefined,
-      benchmarkName:
-        (source as { benchmarkName?: string | null }).benchmarkName ??
-        undefined,
+      benchmarkName: source.benchmarkName ?? undefined,
     });
   }
 
@@ -240,12 +195,18 @@ export class RunService {
     if (typeof this.repo.touchHeartbeat === 'function') {
       await this.repo.touchHeartbeat(id);
     }
-    return { alive: true, timestamp: new Date().toISOString() };
+    const timestamp = new Date().toISOString();
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_HEARTBEAT, {
+      spaceId,
+      runId: id,
+      lastHeartbeatAt: timestamp,
+    });
+    return { alive: true, timestamp };
   }
 
   async freezeRun(spaceId: string, id: string, reason?: string) {
     const existing = await this.getById(spaceId, id);
-    if ((existing as { isFrozen?: boolean }).isFrozen) {
+    if (existing.isFrozen) {
       return existing;
     }
     await this.repo.update(spaceId, id, {
@@ -256,7 +217,6 @@ export class RunService {
         'Locked for camera-ready reproducibility verification',
     });
     const updated = await this.getById(spaceId, id);
-    this.emitRealtime(spaceId, 'run', id);
     this.events?.emit('experiment.run_frozen', {
       entityId: id,
       actorId: existing.createdById,
@@ -265,115 +225,42 @@ export class RunService {
       field: 'run',
       newValue: existing.name,
     });
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_UPDATED, {
+      spaceId,
+      runId: id,
+      experimentId: updated.experimentId,
+      sweepId: updated.sweepId,
+      run: updated,
+    });
     return updated;
   }
 
   async update(spaceId: string, id: string, input: UpdateRunInput) {
     const existing = await this.getById(spaceId, id);
-    const mutatesScientificRecord =
-      input.hyperparameters !== undefined ||
-      input.summaryMetrics !== undefined ||
-      input.status !== undefined ||
-      input.gitCommit !== undefined ||
-      input.gitDiffPatch !== undefined ||
-      input.envLockText !== undefined;
-
-    if (mutatesScientificRecord) {
-      assertRunNotFrozen(
-        existing as { isFrozen?: boolean; name?: string },
-        'modifying recorded metrics, hyperparameters, or provenance',
-      );
-    }
-
-    if (
-      input.status &&
-      !canTransitionRunStatus(existing.status, input.status)
-    ) {
-      throw new BadRequestException(
-        `Cannot transition run from ${existing.status} to ${input.status}`,
-      );
-    }
+    const patch = buildRunUpdatePatch(
+      existing as {
+        status: typeof existing.status;
+        startedAt: Date;
+        durationMs: number | null;
+        isFrozen?: boolean;
+        name?: string;
+      },
+      input,
+    );
     if (input.isBaseline) {
       await this.repo.clearBaselineInExperiment(spaceId, existing.experimentId);
     }
-
-    const lifecycle = input.status
-      ? resolveRunLifecycle({
-          status: input.status,
-          startedAt: existing.startedAt,
-          durationMs: input.durationMs ?? existing.durationMs,
-        })
-      : null;
-
-    await this.repo.update(spaceId, id, {
-      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-      ...(input.sweepId !== undefined ? { sweepId: input.sweepId } : {}),
-      ...(input.protocolId !== undefined
-        ? { protocolId: input.protocolId }
-        : {}),
-      ...(lifecycle
-        ? {
-            status: lifecycle.status,
-            finishedAt:
-              lifecycle.status === 'running' ? null : lifecycle.finishedAt,
-            durationMs:
-              lifecycle.status === 'running' ? null : lifecycle.durationMs,
-          }
-        : {}),
-      ...(input.device !== undefined ? { device: input.device } : {}),
-      ...(input.gitBranch !== undefined ? { gitBranch: input.gitBranch } : {}),
-      ...(input.gitCommit !== undefined ? { gitCommit: input.gitCommit } : {}),
-      ...(input.hyperparameters !== undefined
-        ? {
-            hyperparameters: parseParamMap(
-              input.hyperparameters,
-            ) as Prisma.InputJsonObject,
-          }
-        : {}),
-      ...(input.summaryMetrics !== undefined
-        ? {
-            summaryMetrics: parseMetricMap(
-              input.summaryMetrics,
-            ) as Prisma.InputJsonObject,
-          }
-        : {}),
-      ...(input.systemMetadata !== undefined
-        ? { systemMetadata: input.systemMetadata as Prisma.InputJsonObject }
-        : {}),
-      ...(input.tags !== undefined
-        ? { tags: normalizeRunTags(input.tags) }
-        : {}),
-      ...(input.gitDiffPatch !== undefined
-        ? { gitDiffPatch: input.gitDiffPatch }
-        : {}),
-      ...(input.envLockText !== undefined
-        ? { envLockText: input.envLockText }
-        : {}),
-      ...(input.cliCommand !== undefined
-        ? { cliCommand: input.cliCommand }
-        : {}),
-      ...(input.exitReason !== undefined
-        ? { exitReason: input.exitReason }
-        : {}),
-      ...(input.notes !== undefined ? { notes: input.notes } : {}),
-      ...(input.isStarred !== undefined ? { isStarred: input.isStarred } : {}),
-      ...(input.isBaseline !== undefined
-        ? { isBaseline: input.isBaseline }
-        : {}),
-      ...(input.isSota !== undefined ? { isSota: input.isSota } : {}),
-      ...(input.distributedGroup !== undefined
-        ? { distributedGroup: input.distributedGroup }
-        : {}),
-      ...(input.worldSize !== undefined ? { worldSize: input.worldSize } : {}),
-      ...(input.nodeRank !== undefined ? { nodeRank: input.nodeRank } : {}),
-      ...(input.benchmarkName !== undefined
-        ? { benchmarkName: input.benchmarkName }
-        : {}),
-      lastHeartbeatAt: new Date(),
-    });
+    await this.repo.update(spaceId, id, patch);
 
     const updated = await this.getById(spaceId, id);
-    this.emitRealtime(spaceId, 'run', id);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_UPDATED, {
+      spaceId,
+      runId: id,
+      experimentId: updated.experimentId,
+      sweepId: updated.sweepId,
+      run: updated,
+      clearedOtherBaselines: Boolean(input.isBaseline),
+    });
     return updated;
   }
 
@@ -384,15 +271,29 @@ export class RunService {
       'deleting a frozen publication run',
     );
     await this.repo.update(spaceId, id, { deletedAt: new Date() });
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_DELETED, {
+      spaceId,
+      runId: id,
+      experimentId: existing.experimentId,
+      sweepId: existing.sweepId,
+      permanent: false,
+    });
     return { deleted: true };
   }
 
   async restore(spaceId: string, id: string) {
     await this.getById(spaceId, id);
     await this.repo.update(spaceId, id, { deletedAt: null });
-    const updated = await this.getById(spaceId, id);
-    this.emitRealtime(spaceId, 'run', id);
-    return updated;
+    const restored = await this.getById(spaceId, id);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_UPDATED, {
+      spaceId,
+      runId: id,
+      experimentId: restored.experimentId,
+      sweepId: restored.sweepId,
+      run: restored,
+      action: 'restored',
+    });
+    return restored;
   }
 
   async hardDelete(spaceId: string, id: string) {
@@ -400,6 +301,11 @@ export class RunService {
     if (res.count === 0) {
       throw new NotFoundException(`Trashed run ${id} not found`);
     }
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_DELETED, {
+      spaceId,
+      runId: id,
+      permanent: true,
+    });
     return { deleted: true, permanent: true };
   }
 
@@ -427,7 +333,19 @@ export class RunService {
     if (typeof this.repo.touchHeartbeat === 'function') {
       await this.repo.touchHeartbeat(runId);
     }
-    if (valid.length > 0) this.emitRealtime(spaceId, 'metrics', runId);
+    if (valid.length > 0) {
+      const recordedAt = new Date().toISOString();
+      this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_METRICS_APPENDED, {
+        spaceId,
+        runId,
+        points: valid.map((p) => ({
+          key: p.key,
+          step: p.step,
+          value: p.value,
+          recordedAt,
+        })),
+      });
+    }
     return { count: res.count };
   }
 
@@ -502,18 +420,29 @@ export class RunService {
       'appending new logs',
     );
     const startSeq = await this.repo.getNextLogSeq(runId);
-    const res = await this.repo.appendLogs(
-      entries.map((entry, idx) => ({
-        runId,
-        seq: startSeq + idx,
-        level: entry.level ?? 'info',
-        message: entry.message,
-      })),
-    );
+    const normalizedEntries = entries.map((entry, idx) => ({
+      runId,
+      seq: startSeq + idx,
+      level: entry.level ?? 'info',
+      message: entry.message,
+    }));
+    const res = await this.repo.appendLogs(normalizedEntries);
     if (typeof this.repo.touchHeartbeat === 'function') {
       await this.repo.touchHeartbeat(runId);
     }
-    if (entries.length > 0) this.emitRealtime(spaceId, 'logs', runId);
+    if (normalizedEntries.length > 0) {
+      const createdAt = new Date().toISOString();
+      this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_LOGS_APPENDED, {
+        spaceId,
+        runId,
+        entries: normalizedEntries.map((e) => ({
+          seq: e.seq,
+          level: e.level,
+          message: e.message,
+          createdAt,
+        })),
+      });
+    }
     return res;
   }
 

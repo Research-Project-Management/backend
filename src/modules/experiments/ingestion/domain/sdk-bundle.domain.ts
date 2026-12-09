@@ -431,6 +431,12 @@ def ask_sweep(
         "name": asked.get("runName") or asked["runId"],
         "hyperparameters": asked.get("hyperparameters") or {},
     }
+    if prov.get("systemMetadata"):
+        transport.request_json(
+            "POST",
+            f"/runs/{run_data['id']}/batch",
+            {"systemMetadata": prov["systemMetadata"]},
+        )
     return FluxRun(transport, run_data, Path(spool_dir), flush_interval=flush_interval)
 ${PYTHON_ECOSYSTEM_INTEGRATIONS_SOURCE}`;
 }

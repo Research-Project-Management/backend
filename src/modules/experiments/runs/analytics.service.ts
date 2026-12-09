@@ -24,7 +24,7 @@ import {
 } from './domain/latex-export.domain';
 import { exportRunsToLatexMacros } from './domain/latex-macros.domain';
 import { downsampleLttb } from './domain/lttb.domain';
-import { evaluateManuscriptSyncDrift } from './domain/manuscript-drift.domain';
+import { evaluatePageSyncDrift } from './domain/page-drift.domain';
 import { RunRepository } from './run.repository';
 import { RunService } from './run.service';
 
@@ -97,9 +97,7 @@ export class AnalyticsService {
     options: LatexExportOptions & { targetPath?: string },
   ) {
     if (!this.pageService || !this.structureService) {
-      throw new BadRequestException(
-        'Pages manuscript integration is unavailable',
-      );
+      throw new BadRequestException('Pages integration is unavailable');
     }
 
     const rows = await this.runRepo.findByIds(spaceId, runIds);
@@ -154,8 +152,8 @@ export class AnalyticsService {
 
     const contentHash = sha256Hex(latex);
     let syncRecordId: string | null = null;
-    if (typeof this.runRepo.upsertManuscriptSync === 'function') {
-      const syncRec = await this.runRepo.upsertManuscriptSync({
+    if (typeof this.runRepo.upsertPageSync === 'function') {
+      const syncRec = await this.runRepo.upsertPageSync({
         spaceId,
         experimentId: primaryExpId,
         pageId,
@@ -261,9 +259,7 @@ export class AnalyticsService {
     options: FigureExportOptions & { targetPath?: string; maxPoints?: number },
   ) {
     if (!this.pageService || !this.structureService) {
-      throw new BadRequestException(
-        'Pages manuscript integration is unavailable',
-      );
+      throw new BadRequestException('Pages integration is unavailable');
     }
 
     const rows = await this.runRepo.findByIds(spaceId, runIds);
@@ -328,8 +324,8 @@ export class AnalyticsService {
 
     const contentHash = sha256Hex(fig.content);
     let syncRecordId: string | null = null;
-    if (typeof this.runRepo.upsertManuscriptSync === 'function') {
-      const syncRec = await this.runRepo.upsertManuscriptSync({
+    if (typeof this.runRepo.upsertPageSync === 'function') {
+      const syncRec = await this.runRepo.upsertPageSync({
         spaceId,
         experimentId: rows[0]?.experimentId ?? null,
         pageId,
@@ -371,14 +367,14 @@ export class AnalyticsService {
     };
   }
 
-  async listManuscriptSyncs(
+  async listPageSyncs(
     spaceId: string,
     filters: { pageId?: string; experimentId?: string; runId?: string },
   ) {
-    if (typeof this.runRepo.listManuscriptSyncs !== 'function') {
+    if (typeof this.runRepo.listPageSyncs !== 'function') {
       return [];
     }
-    const records = await this.runRepo.listManuscriptSyncs({
+    const records = await this.runRepo.listPageSyncs({
       spaceId,
       ...filters,
     });
@@ -462,7 +458,7 @@ export class AnalyticsService {
             ).filter((r) => r.updatedAt.getTime() > rec.syncedAt.getTime())
           : [];
 
-      const drift = evaluateManuscriptSyncDrift({
+      const drift = evaluatePageSyncDrift({
         syncedRunIds: rec.runIds,
         metricKeys: rec.metricKeys,
         metricDirections,

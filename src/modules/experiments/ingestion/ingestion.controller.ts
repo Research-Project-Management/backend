@@ -40,8 +40,14 @@ export class IngestionController {
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    const proto = (req.headers['x-forwarded-proto'] as string) || 'http';
-    const host = req.headers.host || 'localhost:3001';
+    const rawProto = (req.headers['x-forwarded-proto'] as string)
+      ?.split(',')[0]
+      ?.trim();
+    const proto = rawProto === 'https' ? 'https' : 'http';
+    const rawHost = req.headers.host?.trim() ?? '';
+    const host = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)
+      ? rawHost
+      : 'localhost:3001';
     const bundle = this.ingestion.getSdkBundle(filename, `${proto}://${host}`);
     reply
       .header('Content-Type', bundle.contentType)

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { type ILibraryFacade, LIBRARY_FACADE } from '@/modules/library';
+import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import {
   ACM_DOMAIN_SPECS,
   normalizeExperimentCode,
@@ -70,6 +71,11 @@ export class ExperimentService {
       field: 'experiment',
       newValue: created.name,
     });
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.GROUP_CHANGED, {
+      spaceId: input.spaceId,
+      experimentId: created.id,
+      action: 'created',
+    });
     return created;
   }
 
@@ -107,7 +113,13 @@ export class ExperimentService {
     });
     if (res.count === 0)
       throw new NotFoundException(`Experiment ${id} not found`);
-    return this.getById(spaceId, id);
+    const updated = await this.getById(spaceId, id);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.GROUP_CHANGED, {
+      spaceId,
+      experimentId: id,
+      action: 'updated',
+    });
+    return updated;
   }
 
   async getImpact(spaceId: string, id: string) {
@@ -116,7 +128,7 @@ export class ExperimentService {
       return {
         runCount: 0,
         capsuleCount: 0,
-        manuscriptSyncCount: 0,
+        pageSyncCount: 0,
         affectedPaths: [],
       };
     }
@@ -127,6 +139,11 @@ export class ExperimentService {
     const res = await this.repo.softDelete(spaceId, id);
     if (res.count === 0)
       throw new NotFoundException(`Experiment ${id} not found`);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.GROUP_CHANGED, {
+      spaceId,
+      experimentId: id,
+      action: 'deleted',
+    });
     return { deleted: true };
   }
 
@@ -134,7 +151,13 @@ export class ExperimentService {
     const res = await this.repo.restore(spaceId, id);
     if (res.count === 0)
       throw new NotFoundException(`Experiment ${id} not found`);
-    return this.getById(spaceId, id);
+    const restored = await this.getById(spaceId, id);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.GROUP_CHANGED, {
+      spaceId,
+      experimentId: id,
+      action: 'restored',
+    });
+    return restored;
   }
 
   async hardDelete(spaceId: string, id: string) {
@@ -142,6 +165,12 @@ export class ExperimentService {
     if (res.count === 0) {
       throw new NotFoundException(`Trashed experiment ${id} not found`);
     }
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.GROUP_CHANGED, {
+      spaceId,
+      experimentId: id,
+      action: 'purged',
+      permanent: true,
+    });
     return { deleted: true, permanent: true };
   }
 
