@@ -63,6 +63,8 @@ export {
   formatUserRoom,
   formatConversationRoom,
   formatCallRoom,
+  formatExperimentSpaceRoom,
+  formatExperimentRunRoom,
   isSocketInRoom,
   emitToLocalRoom,
   evictUserFromRoom,
@@ -92,6 +94,11 @@ export {
   WORK_ITEMS_ACCESS_PORT,
   type WorkItemsAccessPort,
 } from './ports/work-items';
+export {
+  EXPERIMENTS_ACCESS_PORT,
+  type ExperimentsAccessPort,
+  type ResolvedExperimentSpaceAccess,
+} from './ports/experiments';
 
 // Channel 1: /pages (Editor Collaboration & Yjs CRDT)
 export { RealtimePagesModule } from './channels/pages/module';
@@ -169,3 +176,19 @@ export {
   type CallRateBucket,
   type CallRateLimitBudgets,
 } from './channels/call/config';
+
+// Channel 5: /experiments (Space Metadata & Live Run Telemetry Stream)
+export { RealtimeExperimentsChannelModule } from './channels/experiments/module';
+export { ExperimentsGateway } from './channels/experiments/gateway';
+export { ExperimentsWsGuard } from './channels/experiments/guard';
+export {
+  ExperimentsRealtimeConfigService,
+  EXPERIMENTS_DOMAIN_EVENTS,
+  EXPERIMENTS_EVENTS,
+  EXPERIMENTS_ROOMS,
+  EXPERIMENTS_RATE_CLASS_MAP,
+  EXPERIMENTS_REALTIME_DEFAULTS,
+  classifyExperimentsEvent,
+  type ExperimentsRateBucket,
+  type ExperimentsRateLimitBudgets,
+} from './channels/experiments/config';

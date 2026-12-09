@@ -8,6 +8,7 @@ export const REALTIME_NAMESPACES = {
   CHAT: '/chat',
   WORK_ITEMS: '/work-items',
   CALL: '/call',
+  EXPERIMENTS: '/experiments',
 } as const;
 
 export type RealtimeNamespace =

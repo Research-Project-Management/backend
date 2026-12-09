@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { RedisModule } from '@/core';
 import { LiveCollaborationPort } from '@/modules/pages/core/ports/live-collaboration.port';
+import { ExperimentsEventsBridge } from '../adapters/experiments';
 import { PagesEventsPublisher } from '../adapters/pages';
 import { WorkItemsEventsBridge } from '../adapters/work-items';
 import { RealtimeCoreModule } from '../core/module';
@@ -20,6 +21,7 @@ import { RealtimeFacade } from '../realtime.facade';
       useExisting: RemoteLiveCollaborationAdapter,
     },
     WorkItemsEventsBridge,
+    ExperimentsEventsBridge,
     PagesEventsPublisher,
     RealtimeFacade,
   ],

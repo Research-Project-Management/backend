@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { RealtimeServerAdaptersModule } from '../adapters/server.module';
 import { RealtimeChatChannelModule } from '../channels/chat/module';
 import { RealtimeCallChannelModule } from '../channels/call/module';
+import { RealtimeExperimentsChannelModule } from '../channels/experiments/module';
 import { RealtimePagesModule } from '../channels/pages/module';
 import { RealtimeWorkItemsChannelModule } from '../channels/work-items/module';
 import { RealtimeCoreModule } from '../core/module';
@@ -20,6 +21,7 @@ import { RealtimeFacade } from '../realtime.facade';
     RealtimeChatChannelModule,
     RealtimeCallChannelModule,
     RealtimeWorkItemsChannelModule,
+    RealtimeExperimentsChannelModule,
   ],
   controllers: [RealtimeControlController],
   providers: [RealtimeInternalAuthGuard, RealtimeFacade],
@@ -31,6 +33,7 @@ import { RealtimeFacade } from '../realtime.facade';
     RealtimeChatChannelModule,
     RealtimeCallChannelModule,
     RealtimeWorkItemsChannelModule,
+    RealtimeExperimentsChannelModule,
   ],
 })
 export class RealtimeServerModule {}

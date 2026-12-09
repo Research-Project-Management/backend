@@ -6,6 +6,8 @@ export const WS_ROOM_PREFIXES = {
   USER: 'user',
   CONVERSATION: 'conv',
   CALL: 'call',
+  EXP_SPACE: 'exp-space',
+  EXP_RUN: 'exp-run',
 } as const;
 
 export function formatProjectRoom(projectId: string): string {
@@ -26,6 +28,17 @@ export function formatConversationRoom(conversationId: string): string {
 
 export function formatCallRoom(callId: string): string {
   return `${WS_ROOM_PREFIXES.CALL}:${callId}`;
+}
+
+export function formatExperimentSpaceRoom(spaceId: string): string {
+  return `${WS_ROOM_PREFIXES.EXP_SPACE}:${spaceId}`;
+}
+
+export function formatExperimentRunRoom(
+  spaceId: string,
+  runId: string,
+): string {
+  return `${WS_ROOM_PREFIXES.EXP_RUN}:${spaceId}:${runId}`;
 }
 
 export function isSocketInRoom(client: Socket, room: string): boolean {

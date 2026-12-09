@@ -161,7 +161,7 @@ export type PagesRateLimitBudgets = Record<PagesRateBucket, RateLimitBudget>;
 export const PAGES_REALTIME_DEFAULTS = {
   yjs: {
     maxUpdateSizeBytes: 512 * 1024, // 512 KiB per update frame
-    // 2 MiB plain UTF-8 text. Mirrors docstore LineArray.DEFAULT_MAX_DOC_LENGTH (Overleaf parity);
+    // 2 MiB plain UTF-8 text. Mirrors docstore LineArray.DEFAULT_MAX_DOC_LENGTH;
     // kept as a literal so realtime config never imports pages/docstore at module load (avoids an import cycle).
     maxTextLengthBytes: 2 * 1024 * 1024,
     maxDocumentSizeBytes: 8 * 1024 * 1024, // 8 MiB Yjs binary state (4x headroom for CRDT metadata/tombstones)
