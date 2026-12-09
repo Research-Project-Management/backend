@@ -307,7 +307,7 @@ async function main() {
   });
   const lblLatex = await prisma.spaceLabel.create({
     data: {
-      name: 'LaTeX Manuscript',
+      name: 'LaTeX Pages',
       color: '#10B981',
       description: 'Paper drafting, figures, and CLSI compilation',
       spaceId: project.id,
@@ -900,8 +900,7 @@ async function main() {
       seq: 37,
       col: 'done',
       prio: WorkItemPriority.medium,
-      title:
-        'Set up Overleaf/CLSI compiler integration and PDF generation engine',
+      title: 'Set up CLSI LaTeX compiler service and PDF generation engine',
       content:
         'Automated LaTeX compilation on main branch commits with pdftex and bibtex artifact export.',
       author: userThanh.id,
@@ -943,7 +942,7 @@ async function main() {
       seq: 40,
       col: 'done',
       prio: WorkItemPriority.medium,
-      title: 'Set up Zotero schema v42 synchronization pipeline',
+      title: 'Set up bibliographic item schema and field-mapping pipeline',
       content:
         'Configured base field mappings for 72 citation fields across book, article, and preprint types.',
       author: userThanh.id,
@@ -1731,8 +1730,10 @@ async function main() {
     `📚 Seeded ${papersData.length} papers across 4 collections for ${userThanh.email}.`,
   );
 
-  // 8. Seed ItemFieldMapping from Zotero schema v42
-  console.log('📖 Seeding item_field_mappings from Zotero schema v42...');
+  // 8. Seed ItemFieldMapping from bibliographic item schema v42
+  console.log(
+    '📖 Seeding item_field_mappings from bibliographic item schema...',
+  );
   const fieldMappingRows: Array<{
     itemType: string;
     baseField: string;
@@ -1778,13 +1779,13 @@ async function main() {
     console.log(`   ✅ Seeded ${fieldMappingRows.length} field mapping rows.`);
   } else {
     console.log(
-      `   ℹ️ Validated ${fieldMappingRows.length} Zotero v42 field mappings (in-memory schema constants).`,
+      `   ℹ️ Validated ${fieldMappingRows.length} bibliographic field mappings (in-memory schema constants).`,
     );
   }
 
   // 9. Create Comprehensive Pages Documents & File Tree in Project Space (spaceId = project.id)
   console.log(
-    '📝 Seeding full multi-file LaTeX research manuscript in Project Space...',
+    '📝 Seeding full multi-file LaTeX research page in Project Space...',
   );
 
   // Create folder nodes in hierarchy
@@ -1975,7 +1976,7 @@ Private notes and personal LaTeX drafts in Personal Space.
     {
       title: 'Demo Technical Monograph (Adam Optimization)',
       content:
-        'Overleaf-grade LaTeX workspace loaded with comprehensive 25-file monograph: 10 sections, 4 appendices, 3 algorithms, 3 benchmark tables, and Beamer defense presentation.',
+        'Multi-file LaTeX workspace loaded with comprehensive 25-file monograph: 10 sections, 4 appendices, 3 algorithms, 3 benchmark tables, and Beamer defense presentation.',
       color: 'blue-1',
       posX: 40,
       posY: 80,
@@ -1984,7 +1985,7 @@ Private notes and personal LaTeX drafts in Personal Space.
     {
       title: 'ICLR Camera-Ready Checklist',
       content:
-        '1. Re-verify Theorem 1 regret proof in appendix A\n2. Verify 45 BibTeX references against Zotero DOIs\n3. Verify Table 1 FLOPs and latency on 8x H100 SXM5\n4. Recompile with pdftex and bibtex artifact export',
+        '1. Re-verify Theorem 1 regret proof in appendix A\n2. Verify 45 BibTeX references against Crossref DOIs\n3. Verify Table 1 FLOPs and latency on 8x H100 SXM5\n4. Recompile with pdftex and bibtex artifact export',
       color: 'yellow-1',
       posX: 340,
       posY: 80,
@@ -2009,9 +2010,9 @@ Private notes and personal LaTeX drafts in Personal Space.
       order: 3,
     },
     {
-      title: 'Zotero & CSL Citation Pipeline',
+      title: 'Bibliographic & CSL Citation Pipeline',
       content:
-        'Library schema: Zotero v42 schema with 72 field mappings.\nCSL Styles: IEEE, Nature, ACM, APA 7th edition supported.',
+        'Library schema: 38 bibliographic item types with 72 field mappings.\nCSL Styles: IEEE, Nature, ACM, APA 7th edition supported.',
       color: 'cyan-1',
       posX: 40,
       posY: 340,
@@ -2077,7 +2078,7 @@ Private notes and personal LaTeX drafts in Personal Space.
   console.log(
     `📁 Project Name:          ${project.name} (${project.identifier})`,
   );
-  console.log('   Manuscript Files:      25 files across 7 nested folders');
+  console.log('   Page Files:            25 files across 7 nested folders');
   console.log('   Library Papers:        32 papers across 4 collections');
   console.log('   Work Items:            42 tasks across 5 workflow states');
   console.log('--------------------------------------------------');

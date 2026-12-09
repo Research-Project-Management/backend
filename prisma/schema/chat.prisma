@@ -3,7 +3,7 @@
 enum ConversationType {
   direct // Tin nhắn 1-1 giữa 2 người dùng
   group // Nhóm chat tự do độc lập
-  project_channel // Kênh chat thuộc một Project (Discord-style)
+  project_channel // Kênh chat thuộc một Project
 }
 
 enum ConversationMemberRole {

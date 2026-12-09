@@ -57,9 +57,9 @@ model Experiment {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  runs            ExperimentRun[]
-  sweeps          ExperimentSweep[]
-  manuscriptSyncs ExperimentManuscriptSync[]
+  runs      ExperimentRun[]
+  sweeps    ExperimentSweep[]
+  pageSyncs ExperimentPageSync[]
 
   @@unique([spaceId, code], map: "uq_experiments_space_code")
   @@index([spaceId, deletedAt], map: "idx_experiments_space_deleted")
