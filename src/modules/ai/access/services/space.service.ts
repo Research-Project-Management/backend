@@ -67,7 +67,7 @@ export class SpaceAccessService {
   ): Promise<ResolvedPageScope> {
     const record = await this.repo.findPageOrDoc(pageId);
     if (this.repo.hasPageLookup() && !record) {
-      throw new NotFoundException('Manuscript page not found');
+      throw new NotFoundException('Page not found');
     }
 
     const canonicalPageId = record?.canonicalPageId || pageId;

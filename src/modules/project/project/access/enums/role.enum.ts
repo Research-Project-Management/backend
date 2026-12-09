@@ -38,7 +38,7 @@ export const ROLE_DESCRIPTIONS: Record<
   [Role.CONTRIBUTOR]: {
     label: 'Contributor',
     description:
-      'Create and edit work items, author manuscripts/LaTeX, and upload research reference materials.',
+      'Create and edit work items, author pages/LaTeX, and upload research reference materials.',
   },
   [Role.REVIEWER]: {
     label: 'Reviewer',

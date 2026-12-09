@@ -382,14 +382,14 @@ export async function resolveSpaceTarget(
   return null;
 }
 
-export async function seedManuscriptSyncs(
+export async function seedPageSyncs(
   prisma: PrismaClient,
   spaceId: string,
   ownerId: string,
   primaryGroupId: string | undefined,
   groupRuns: readonly RunSummary[],
 ): Promise<number> {
-  await prisma.experimentManuscriptSync.deleteMany({ where: { spaceId } });
+  await prisma.experimentPageSync.deleteMany({ where: { spaceId } });
   if (!primaryGroupId || groupRuns.length < 2) return 0;
 
   const page = await prisma.page.findFirst({
@@ -419,7 +419,7 @@ export async function seedManuscriptSyncs(
     includeSignificance: true,
   };
   const mainLatex = exportRunsToLatex(mainRuns, mainOpts);
-  await prisma.experimentManuscriptSync.create({
+  await prisma.experimentPageSync.create({
     data: {
       spaceId,
       experimentId: primaryGroupId,
@@ -456,7 +456,7 @@ export async function seedManuscriptSyncs(
       includeSignificance: true,
     };
     const ablateLatex = exportRunsToLatex(nonSota, ablateOpts);
-    await prisma.experimentManuscriptSync.create({
+    await prisma.experimentPageSync.create({
       data: {
         spaceId,
         experimentId: primaryGroupId,
@@ -497,7 +497,7 @@ export async function cleanSpaceExperiments(
       where: { entityType: EntityType.experiment, workItem: { projectId } },
     });
   }
-  await prisma.experimentManuscriptSync.deleteMany({ where: { spaceId } });
+  await prisma.experimentPageSync.deleteMany({ where: { spaceId } });
   await prisma.experiment.deleteMany({ where: { spaceId } });
   await prisma.experimentArtifact.deleteMany({ where: { spaceId } });
   await prisma.experimentProtocol.deleteMany({ where: { spaceId } });

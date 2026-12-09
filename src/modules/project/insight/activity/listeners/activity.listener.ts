@@ -230,7 +230,7 @@ export class ActivityListener {
       actorId,
       spaceId: rawSpaceId,
       projectId,
-      field: eventName || 'manuscript',
+      field: eventName || 'page',
       newValue:
         typeof data.text === 'string' ? data.text.slice(0, 100) : undefined,
     });

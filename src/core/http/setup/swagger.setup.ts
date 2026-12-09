@@ -1,11 +1,17 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
+import {
+  DocumentBuilder,
+  SwaggerModule,
+  type OpenAPIObject,
+} from '@nestjs/swagger';
 
 /**
  * Build the authoritative OpenAPI specification object for Flux API.
  * Shared by runtime Swagger UI (`setupSwagger`) and offline spec export (`scripts/ops/export-openapi.ts`).
  */
-export function buildSwaggerDocument(app: NestFastifyApplication): OpenAPIObject {
+export function buildSwaggerDocument(
+  app: NestFastifyApplication,
+): OpenAPIObject {
   const config = new DocumentBuilder()
     .setTitle('Flux API')
     .setDescription(
@@ -33,15 +39,9 @@ export function buildSwaggerDocument(app: NestFastifyApplication): OpenAPIObject
       'Experiments',
       'Experiment Files, Virtual Tree, Versions, Uploads & Streaming',
     )
-    .addTag(
-      'Files',
-      'Platform Binary Transfer & Signed Local Object Endpoints',
-    )
+    .addTag('Files', 'Platform Binary Transfer & Signed Local Object Endpoints')
     .addTag('Library', 'Academic Papers, CSL Metadata, BibTeX, Collections')
-    .addTag(
-      'Manuscript',
-      'LaTeX Editor Pages, Hierarchies, Snapshots, Versions',
-    )
+    .addTag('Pages', 'LaTeX Editor Pages, Hierarchies, Snapshots, Versions')
     .addTag('Planning', 'Work Items, Priorities, Relations, Cycles')
     .addTag(
       'Collaboration',

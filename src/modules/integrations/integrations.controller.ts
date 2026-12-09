@@ -39,16 +39,21 @@ import {
   ImportGithubRepoDto,
 } from './dto/github-sync.dto';
 
-
 function escapeHtml(str: string): string {
   return str.replace(/[&<>"']/g, (m) => {
     switch (m) {
-      case '&': return '&amp;';
-      case '<': return '&lt;';
-      case '>': return '&gt;';
-      case '"': return '&quot;';
-      case "'": return '&#39;';
-      default: return m;
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      case "'":
+        return '&#39;';
+      default:
+        return m;
     }
   });
 }
@@ -169,7 +174,7 @@ export class IntegrationsController {
 
   @Post('github/pages/push')
   @ApiOperation({
-    summary: 'Push manuscript files to linked GitHub repository',
+    summary: 'Push page files to linked GitHub repository',
   })
   async pushPageGithub(
     @CurrentUser('id') userId: string,

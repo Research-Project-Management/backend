@@ -192,7 +192,7 @@ export class ArchiveRepository {
   }
 
   /**
-   * Finds archived manuscript pages scoped strictly to a single project.
+   * Finds archived pages scoped strictly to a single project.
    */
   async findProjectArchivedPages(
     projectId: string,

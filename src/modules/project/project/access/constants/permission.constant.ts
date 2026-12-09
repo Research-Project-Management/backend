@@ -14,7 +14,7 @@ export * from '../utils/permission-bitmask.util';
  * Mapped across 4 canonical project-level roles:
  * - OWNER: Project Leader / Principal Investigator (full administrative, personnel & asset authority)
  * - COORDINATOR: Project Coordinator (work management, cycles, triage; no personnel authority)
- * - CONTRIBUTOR: Research Member (active research, work items, manuscripts, literature uploads)
+ * - CONTRIBUTOR: Research Member (active research, work items, pages, literature uploads)
  * - REVIEWER: Advisor / Peer Reviewer (read-only with annotations, comments, and suggestions)
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -42,7 +42,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WORK_ITEM_MANAGE_LABELS,
     Permission.WORK_ITEM_MANAGE_CYCLES,
 
-    // Manuscripts & LaTeX Documents
+    // Pages & LaTeX Documents
     Permission.DOCUMENT_VIEW,
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_CREATE,
@@ -109,7 +109,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WORK_ITEM_MANAGE_LABELS,
     Permission.WORK_ITEM_MANAGE_CYCLES,
 
-    // Manuscripts & LaTeX Documents (Full authoring & review)
+    // Pages & LaTeX Documents (Full authoring & review)
     Permission.DOCUMENT_VIEW,
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_CREATE,
@@ -171,7 +171,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WORK_ITEM_CHANGE_STATE,
     Permission.WORK_ITEM_MANAGE_LABELS,
 
-    // Manuscripts & LaTeX Documents (Full authoring)
+    // Pages & LaTeX Documents (Full authoring)
     Permission.DOCUMENT_VIEW,
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_CREATE,
@@ -225,7 +225,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WORK_ITEM_VIEW,
     Permission.WORK_ITEM_READ,
 
-    // Manuscripts & Documents (Read & Comment)
+    // Pages & Documents (Read & Comment)
     Permission.DOCUMENT_VIEW,
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_COMMENT,

@@ -93,33 +93,201 @@ async function batchInsert<T>(
 }
 
 const FIRST_NAMES = [
-  'Aarav', 'Aiko', 'Akira', 'Amara', 'Ananya', 'Anders', 'Aria', 'Arjun',
-  'Astrid', 'Beatriz', 'Binh', 'Camille', 'Carlos', 'Chiara', 'Claire', 'Daisuke',
-  'Daniel', 'Daria', 'David', 'Elena', 'Elias', 'Emilia', 'Ethan', 'Farah',
-  'Felix', 'Freya', 'Gabriel', 'Hana', 'Hannah', 'Hassan', 'Henrik', 'Hiroshi',
-  'Hugo', 'Ines', 'Isaac', 'Isabella', 'Ivan', 'Jae', 'Jasmin', 'Javier',
-  'Ji-Hoon', 'Jonas', 'Julia', 'Kaito', 'Karim', 'Katarina', 'Kenji', 'Klara',
-  'Laila', 'Lars', 'Leila', 'Leo', 'Liam', 'Linh', 'Lucas', 'Lukas',
-  'Maja', 'Marco', 'Maria', 'Mateo', 'Matteo', 'Maya', 'Mei', 'Mikhail',
-  'Min-Jun', 'Miriam', 'Nadia', 'Naomi', 'Nikhil', 'Nora', 'Oliver', 'Omar',
-  'Oskar', 'Priya', 'Rafael', 'Rohan', 'Rosa', 'Samira', 'Samuel', 'Sana',
-  'Santiago', 'Sara', 'Sebastian', 'Selina', 'Seo-Yeon', 'Shreya', 'Sofia', 'Soren',
-  'Tariq', 'Tessa', 'Theo', 'Tomas', 'Vikram', 'Wei', 'Yuki', 'Zara',
+  'Aarav',
+  'Aiko',
+  'Akira',
+  'Amara',
+  'Ananya',
+  'Anders',
+  'Aria',
+  'Arjun',
+  'Astrid',
+  'Beatriz',
+  'Binh',
+  'Camille',
+  'Carlos',
+  'Chiara',
+  'Claire',
+  'Daisuke',
+  'Daniel',
+  'Daria',
+  'David',
+  'Elena',
+  'Elias',
+  'Emilia',
+  'Ethan',
+  'Farah',
+  'Felix',
+  'Freya',
+  'Gabriel',
+  'Hana',
+  'Hannah',
+  'Hassan',
+  'Henrik',
+  'Hiroshi',
+  'Hugo',
+  'Ines',
+  'Isaac',
+  'Isabella',
+  'Ivan',
+  'Jae',
+  'Jasmin',
+  'Javier',
+  'Ji-Hoon',
+  'Jonas',
+  'Julia',
+  'Kaito',
+  'Karim',
+  'Katarina',
+  'Kenji',
+  'Klara',
+  'Laila',
+  'Lars',
+  'Leila',
+  'Leo',
+  'Liam',
+  'Linh',
+  'Lucas',
+  'Lukas',
+  'Maja',
+  'Marco',
+  'Maria',
+  'Mateo',
+  'Matteo',
+  'Maya',
+  'Mei',
+  'Mikhail',
+  'Min-Jun',
+  'Miriam',
+  'Nadia',
+  'Naomi',
+  'Nikhil',
+  'Nora',
+  'Oliver',
+  'Omar',
+  'Oskar',
+  'Priya',
+  'Rafael',
+  'Rohan',
+  'Rosa',
+  'Samira',
+  'Samuel',
+  'Sana',
+  'Santiago',
+  'Sara',
+  'Sebastian',
+  'Selina',
+  'Seo-Yeon',
+  'Shreya',
+  'Sofia',
+  'Soren',
+  'Tariq',
+  'Tessa',
+  'Theo',
+  'Tomas',
+  'Vikram',
+  'Wei',
+  'Yuki',
+  'Zara',
 ] as const;
 
 const LAST_NAMES = [
-  'Alvarez', 'Andersen', 'Bauer', 'Bhatia', 'Bianchi', 'Borges', 'Castillo', 'Chandra',
-  'Chen', 'Cho', 'Costa', 'Das', 'De Vries', 'Delgado', 'Dubois', 'Eriksson',
-  'Ferreira', 'Fischer', 'Fujimoto', 'Garcia', 'Gomez', 'Gupta', 'Haddad', 'Hansen',
-  'Hashimoto', 'Hernandez', 'Hoang', 'Hoffmann', 'Ibrahim', 'Ishikawa', 'Ivanov', 'Jensen',
-  'Johansson', 'Kaminski', 'Kapoor', 'Keller', 'Khan', 'Kim', 'Klein', 'Kobayashi',
-  'Kowalski', 'Kulkarni', 'Laurent', 'Le', 'Lee', 'Lefevre', 'Li', 'Lindqvist',
-  'Lopez', 'Madsen', 'Malhotra', 'Marchetti', 'Martinez', 'Mehta', 'Mendez', 'Meyer',
-  'Moreau', 'Morita', 'Mueller', 'Nair', 'Nakamura', 'Nguyen', 'Nielsen', 'Novak',
-  'Okafor', 'Oliveira', 'Ortega', 'Park', 'Patel', 'Pereira', 'Petrov', 'Pham',
-  'Popov', 'Rao', 'Richter', 'Rivera', 'Romano', 'Rossi', 'Saito', 'Salazar',
-  'Santos', 'Sato', 'Schmidt', 'Schneider', 'Shah', 'Sharma', 'Silva', 'Singh',
-  'Sorensen', 'Suzuki', 'Takahashi', 'Tanaka', 'Torres', 'Tran', 'Vargas', 'Weber',
+  'Alvarez',
+  'Andersen',
+  'Bauer',
+  'Bhatia',
+  'Bianchi',
+  'Borges',
+  'Castillo',
+  'Chandra',
+  'Chen',
+  'Cho',
+  'Costa',
+  'Das',
+  'De Vries',
+  'Delgado',
+  'Dubois',
+  'Eriksson',
+  'Ferreira',
+  'Fischer',
+  'Fujimoto',
+  'Garcia',
+  'Gomez',
+  'Gupta',
+  'Haddad',
+  'Hansen',
+  'Hashimoto',
+  'Hernandez',
+  'Hoang',
+  'Hoffmann',
+  'Ibrahim',
+  'Ishikawa',
+  'Ivanov',
+  'Jensen',
+  'Johansson',
+  'Kaminski',
+  'Kapoor',
+  'Keller',
+  'Khan',
+  'Kim',
+  'Klein',
+  'Kobayashi',
+  'Kowalski',
+  'Kulkarni',
+  'Laurent',
+  'Le',
+  'Lee',
+  'Lefevre',
+  'Li',
+  'Lindqvist',
+  'Lopez',
+  'Madsen',
+  'Malhotra',
+  'Marchetti',
+  'Martinez',
+  'Mehta',
+  'Mendez',
+  'Meyer',
+  'Moreau',
+  'Morita',
+  'Mueller',
+  'Nair',
+  'Nakamura',
+  'Nguyen',
+  'Nielsen',
+  'Novak',
+  'Okafor',
+  'Oliveira',
+  'Ortega',
+  'Park',
+  'Patel',
+  'Pereira',
+  'Petrov',
+  'Pham',
+  'Popov',
+  'Rao',
+  'Richter',
+  'Rivera',
+  'Romano',
+  'Rossi',
+  'Saito',
+  'Salazar',
+  'Santos',
+  'Sato',
+  'Schmidt',
+  'Schneider',
+  'Shah',
+  'Sharma',
+  'Silva',
+  'Singh',
+  'Sorensen',
+  'Suzuki',
+  'Takahashi',
+  'Tanaka',
+  'Torres',
+  'Tran',
+  'Vargas',
+  'Weber',
 ] as const;
 
 const INSTITUTIONS = [
@@ -152,9 +320,22 @@ const WORK_ITEM_DOMAINS = [
 ] as const;
 
 const WORK_ITEM_VERBS = [
-  'Design', 'Implement', 'Benchmark', 'Refactor', 'Profile', 'Validate',
-  'Audit', 'Document', 'Optimize', 'Derive', 'Integrate', 'Stabilize',
-  'Automate', 'Reproduce', 'Ablate', 'Review',
+  'Design',
+  'Implement',
+  'Benchmark',
+  'Refactor',
+  'Profile',
+  'Validate',
+  'Audit',
+  'Document',
+  'Optimize',
+  'Derive',
+  'Integrate',
+  'Stabilize',
+  'Automate',
+  'Reproduce',
+  'Ablate',
+  'Review',
 ] as const;
 
 const COMMENT_TEMPLATES = [
@@ -209,7 +390,11 @@ const LIBRARY_COLLECTIONS = [
   { name: 'Evaluation & Benchmarks', color: '#6366F1', icon: 'bar-chart' },
   { name: 'Privacy & Federated Learning', color: '#14B8A6', icon: 'lock' },
   { name: 'Compiler & Kernel Fusion', color: '#F97316', icon: 'terminal' },
-  { name: 'Data Curation & Synthetic Data', color: '#84CC16', icon: 'database' },
+  {
+    name: 'Data Curation & Synthetic Data',
+    color: '#84CC16',
+    icon: 'database',
+  },
   { name: 'Tepo Internal Preprints', color: '#0EA5E9', icon: 'book-open' },
 ] as const;
 
@@ -243,7 +428,9 @@ async function main() {
   const nineMonthsDays = 270;
   const projectStart = new Date(now.getTime() - nineMonthsDays * dayMs);
 
-  console.log('🚀 Seeding large-scale 9-month organization project "Tepo" (TEPO)...');
+  console.log(
+    '🚀 Seeding large-scale 9-month organization project "Tepo" (TEPO)...',
+  );
 
   // 1. Verify owner account exists (DO NOT modify or delete it)
   const owner = await prisma.user.findUnique({
@@ -437,7 +624,8 @@ async function main() {
     if (idx === 0) {
       role = Role.owner;
     } else if (idx <= 3) {
-      role = idx === 1 ? Role.owner : idx === 2 ? Role.coordinator : Role.reviewer;
+      role =
+        idx === 1 ? Role.owner : idx === 2 ? Role.coordinator : Role.reviewer;
     } else if (idx <= 14) {
       role = Role.coordinator;
     } else if (idx <= 84) {
@@ -446,7 +634,8 @@ async function main() {
       role = Role.reviewer;
     }
     const joinedAt = new Date(
-      projectStart.getTime() + Math.floor((idx / allMemberIds.length) * 180) * dayMs,
+      projectStart.getTime() +
+        Math.floor((idx / allMemberIds.length) * 180) * dayMs,
     );
     return {
       projectId: project.id,
@@ -462,11 +651,46 @@ async function main() {
 
   // 6. ProjectStates (lifecycle) + WorkItemStates (6 workflow columns)
   const projectStatesData = [
-    { id: deterministicUuid('pstate', 1), name: 'Conception', color: '#64748B', group: 'conception', sequence: 1000, isDefault: false },
-    { id: deterministicUuid('pstate', 2), name: 'Active Execution', color: '#0284C7', group: 'execution', sequence: 2000, isDefault: true },
-    { id: deterministicUuid('pstate', 3), name: 'Peer Review', color: '#D97706', group: 'review', sequence: 3000, isDefault: false },
-    { id: deterministicUuid('pstate', 4), name: 'Completed', color: '#16A34A', group: 'completed', sequence: 4000, isDefault: false },
-    { id: deterministicUuid('pstate', 5), name: 'On Hold', color: '#9CA3AF', group: 'suspended', sequence: 5000, isDefault: false },
+    {
+      id: deterministicUuid('pstate', 1),
+      name: 'Conception',
+      color: '#64748B',
+      group: 'conception',
+      sequence: 1000,
+      isDefault: false,
+    },
+    {
+      id: deterministicUuid('pstate', 2),
+      name: 'Active Execution',
+      color: '#0284C7',
+      group: 'execution',
+      sequence: 2000,
+      isDefault: true,
+    },
+    {
+      id: deterministicUuid('pstate', 3),
+      name: 'Peer Review',
+      color: '#D97706',
+      group: 'review',
+      sequence: 3000,
+      isDefault: false,
+    },
+    {
+      id: deterministicUuid('pstate', 4),
+      name: 'Completed',
+      color: '#16A34A',
+      group: 'completed',
+      sequence: 4000,
+      isDefault: false,
+    },
+    {
+      id: deterministicUuid('pstate', 5),
+      name: 'On Hold',
+      color: '#9CA3AF',
+      group: 'suspended',
+      sequence: 5000,
+      isDefault: false,
+    },
   ];
 
   await prisma.projectState.createMany({
@@ -484,12 +708,60 @@ async function main() {
   });
 
   const workItemStatesData = [
-    { id: deterministicUuid('wstate', 1), key: 'backlog', name: 'Backlog', color: '#6B7280', group: 'backlog', sequence: 1000, isDefault: true },
-    { id: deterministicUuid('wstate', 2), key: 'todo', name: 'Todo', color: '#94A3B8', group: 'unstarted', sequence: 2000, isDefault: false },
-    { id: deterministicUuid('wstate', 3), key: 'in_progress', name: 'In Progress', color: '#D97706', group: 'started', sequence: 3000, isDefault: false },
-    { id: deterministicUuid('wstate', 4), key: 'in_review', name: 'In Review', color: '#8B5CF6', group: 'started', sequence: 4000, isDefault: false },
-    { id: deterministicUuid('wstate', 5), key: 'done', name: 'Done', color: '#1A7F37', group: 'completed', sequence: 5000, isDefault: false },
-    { id: deterministicUuid('wstate', 6), key: 'cancelled', name: 'Cancelled', color: '#9CA3AF', group: 'cancelled', sequence: 6000, isDefault: false },
+    {
+      id: deterministicUuid('wstate', 1),
+      key: 'backlog',
+      name: 'Backlog',
+      color: '#6B7280',
+      group: 'backlog',
+      sequence: 1000,
+      isDefault: true,
+    },
+    {
+      id: deterministicUuid('wstate', 2),
+      key: 'todo',
+      name: 'Todo',
+      color: '#94A3B8',
+      group: 'unstarted',
+      sequence: 2000,
+      isDefault: false,
+    },
+    {
+      id: deterministicUuid('wstate', 3),
+      key: 'in_progress',
+      name: 'In Progress',
+      color: '#D97706',
+      group: 'started',
+      sequence: 3000,
+      isDefault: false,
+    },
+    {
+      id: deterministicUuid('wstate', 4),
+      key: 'in_review',
+      name: 'In Review',
+      color: '#8B5CF6',
+      group: 'started',
+      sequence: 4000,
+      isDefault: false,
+    },
+    {
+      id: deterministicUuid('wstate', 5),
+      key: 'done',
+      name: 'Done',
+      color: '#1A7F37',
+      group: 'completed',
+      sequence: 5000,
+      isDefault: false,
+    },
+    {
+      id: deterministicUuid('wstate', 6),
+      key: 'cancelled',
+      name: 'Cancelled',
+      color: '#9CA3AF',
+      group: 'cancelled',
+      sequence: 6000,
+      isDefault: false,
+    },
   ] as const;
 
   await prisma.workItemState.createMany({
@@ -510,7 +782,8 @@ async function main() {
     {
       id: deterministicUuid('milestone', 1),
       name: 'Phase 1: Kickoff & Infrastructure (M1-M2)',
-      description: 'Cluster provisioning, literature baseline, and core repo scaffolding.',
+      description:
+        'Cluster provisioning, literature baseline, and core repo scaffolding.',
       targetDate: new Date(projectStart.getTime() + 60 * dayMs),
       status: MilestoneStatus.completed,
       sequence: 1,
@@ -518,7 +791,8 @@ async function main() {
     {
       id: deterministicUuid('milestone', 2),
       name: 'Phase 2: Research & Architecture (M3-M4)',
-      description: 'Theoretical proofs, architecture ablations, and initial LaTeX drafts.',
+      description:
+        'Theoretical proofs, architecture ablations, and initial LaTeX drafts.',
       targetDate: new Date(projectStart.getTime() + 120 * dayMs),
       status: MilestoneStatus.completed,
       sequence: 2,
@@ -526,7 +800,8 @@ async function main() {
     {
       id: deterministicUuid('milestone', 3),
       name: 'Phase 3: Core Implementation & Experiments (M5-M7)',
-      description: 'Large-scale multi-node training runs, kernel fusion, and empirical benchmarks.',
+      description:
+        'Large-scale multi-node training runs, kernel fusion, and empirical benchmarks.',
       targetDate: new Date(projectStart.getTime() + 210 * dayMs),
       status: MilestoneStatus.completed,
       sequence: 3,
@@ -534,7 +809,8 @@ async function main() {
     {
       id: deterministicUuid('milestone', 4),
       name: 'Phase 4: Stabilization & Release (M8-M9)',
-      description: 'Camera-ready manuscripts, reproducibility audit, and open-source release.',
+      description:
+        'Camera-ready pages, reproducibility audit, and open-source release.',
       targetDate: new Date(now.getTime() + 14 * dayMs),
       status: MilestoneStatus.active,
       sequence: 4,
@@ -553,21 +829,81 @@ async function main() {
 
   // 8. SpaceLabels (15 work_item labels + 6 page labels) & ProjectLabels (15)
   const workItemLabelSpecs = [
-    { name: 'Architecture', color: '#3B82F6', description: 'System and model architecture design' },
-    { name: 'Optimization', color: '#06B6D4', description: 'Optimizers, schedules, and convergence' },
-    { name: 'Distributed HPC', color: '#F59E0B', description: 'Multi-node GPU training and NCCL' },
-    { name: 'Quantization', color: '#10B981', description: 'FP8/INT4 precision and memory savings' },
-    { name: 'Long Context', color: '#8B5CF6', description: 'Ring attention and KV-cache compression' },
-    { name: 'Benchmarks', color: '#6366F1', description: 'Empirical evaluation and ablation suites' },
-    { name: 'Theory & Proofs', color: '#EC4899', description: 'Mathematical derivations and bounds' },
-    { name: 'LaTeX & Papers', color: '#14B8A6', description: 'Manuscript drafting and camera-ready polish' },
-    { name: 'Data Pipeline', color: '#84CC16', description: 'Dataset curation and deduplication' },
-    { name: 'Safety & Privacy', color: '#EF4444', description: 'Differential privacy and alignment audits' },
-    { name: 'Kernel Fusion', color: '#F97316', description: 'CUDA/Triton custom kernels' },
-    { name: 'Reproducibility', color: '#0EA5E9', description: 'Deterministic seeds and artifact checks' },
-    { name: 'Peer Review', color: '#A855F7', description: 'Internal and external review cycles' },
-    { name: 'Telemetry', color: '#64748B', description: 'Cluster monitoring and profiling' },
-    { name: 'Release Ops', color: '#22C55E', description: 'Packaging, docs, and public release' },
+    {
+      name: 'Architecture',
+      color: '#3B82F6',
+      description: 'System and model architecture design',
+    },
+    {
+      name: 'Optimization',
+      color: '#06B6D4',
+      description: 'Optimizers, schedules, and convergence',
+    },
+    {
+      name: 'Distributed HPC',
+      color: '#F59E0B',
+      description: 'Multi-node GPU training and NCCL',
+    },
+    {
+      name: 'Quantization',
+      color: '#10B981',
+      description: 'FP8/INT4 precision and memory savings',
+    },
+    {
+      name: 'Long Context',
+      color: '#8B5CF6',
+      description: 'Ring attention and KV-cache compression',
+    },
+    {
+      name: 'Benchmarks',
+      color: '#6366F1',
+      description: 'Empirical evaluation and ablation suites',
+    },
+    {
+      name: 'Theory & Proofs',
+      color: '#EC4899',
+      description: 'Mathematical derivations and bounds',
+    },
+    {
+      name: 'LaTeX & Papers',
+      color: '#14B8A6',
+      description: 'Page drafting and camera-ready polish',
+    },
+    {
+      name: 'Data Pipeline',
+      color: '#84CC16',
+      description: 'Dataset curation and deduplication',
+    },
+    {
+      name: 'Safety & Privacy',
+      color: '#EF4444',
+      description: 'Differential privacy and alignment audits',
+    },
+    {
+      name: 'Kernel Fusion',
+      color: '#F97316',
+      description: 'CUDA/Triton custom kernels',
+    },
+    {
+      name: 'Reproducibility',
+      color: '#0EA5E9',
+      description: 'Deterministic seeds and artifact checks',
+    },
+    {
+      name: 'Peer Review',
+      color: '#A855F7',
+      description: 'Internal and external review cycles',
+    },
+    {
+      name: 'Telemetry',
+      color: '#64748B',
+      description: 'Cluster monitoring and profiling',
+    },
+    {
+      name: 'Release Ops',
+      color: '#22C55E',
+      description: 'Packaging, docs, and public release',
+    },
   ];
 
   const workItemLabels = workItemLabelSpecs.map((l, idx) => ({
@@ -584,12 +920,36 @@ async function main() {
   }));
 
   const pageLabelSpecs = [
-    { name: 'Manuscript', color: '#3B82F6', description: 'Conference or journal submission' },
-    { name: 'Technical Report', color: '#06B6D4', description: 'Internal engineering & research report' },
-    { name: 'RFC / Design Doc', color: '#8B5CF6', description: 'Architecture proposals and specs' },
-    { name: 'Ablation Notes', color: '#F59E0B', description: 'Experimental logs and tables' },
-    { name: 'Camera Ready', color: '#10B981', description: 'Finalized publication-ready LaTeX' },
-    { name: 'Postmortem', color: '#EF4444', description: 'Incident and cluster analysis' },
+    {
+      name: 'Page Draft',
+      color: '#3B82F6',
+      description: 'Conference or journal submission',
+    },
+    {
+      name: 'Technical Report',
+      color: '#06B6D4',
+      description: 'Internal engineering & research report',
+    },
+    {
+      name: 'RFC / Design Doc',
+      color: '#8B5CF6',
+      description: 'Architecture proposals and specs',
+    },
+    {
+      name: 'Ablation Notes',
+      color: '#F59E0B',
+      description: 'Experimental logs and tables',
+    },
+    {
+      name: 'Camera Ready',
+      color: '#10B981',
+      description: 'Finalized publication-ready LaTeX',
+    },
+    {
+      name: 'Postmortem',
+      color: '#EF4444',
+      description: 'Incident and cluster analysis',
+    },
   ];
 
   const pageLabels = pageLabelSpecs.map((l, idx) => ({
@@ -694,7 +1054,14 @@ async function main() {
     if (phaseIdx === 0) {
       stateKey = r < 0.88 ? 'done' : r < 0.96 ? 'cancelled' : 'in_review';
     } else if (phaseIdx === 1) {
-      stateKey = r < 0.82 ? 'done' : r < 0.90 ? 'cancelled' : r < 0.96 ? 'in_review' : 'in_progress';
+      stateKey =
+        r < 0.82
+          ? 'done'
+          : r < 0.9
+            ? 'cancelled'
+            : r < 0.96
+              ? 'in_review'
+              : 'in_progress';
     } else if (phaseIdx === 2) {
       stateKey =
         r < 0.65
@@ -710,11 +1077,11 @@ async function main() {
       stateKey =
         r < 0.25
           ? 'done'
-          : r < 0.30
+          : r < 0.3
             ? 'cancelled'
             : r < 0.45
               ? 'in_review'
-              : r < 0.70
+              : r < 0.7
                 ? 'in_progress'
                 : r < 0.88
                   ? 'todo'
@@ -726,21 +1093,13 @@ async function main() {
       stateKey === 'backlog'
         ? null
         : new Date(createdAt.getTime() + randInt(1, 5) * dayMs);
-    const dueDate = new Date(
-      createdAt.getTime() + randInt(7, 28) * dayMs,
-    );
+    const dueDate = new Date(createdAt.getTime() + randInt(7, 28) * dayMs);
     const updatedAt = completed
       ? new Date(
-          Math.min(
-            now.getTime(),
-            createdAt.getTime() + randInt(3, 21) * dayMs,
-          ),
+          Math.min(now.getTime(), createdAt.getTime() + randInt(3, 21) * dayMs),
         )
       : new Date(
-          Math.min(
-            now.getTime(),
-            createdAt.getTime() + randInt(1, 10) * dayMs,
-          ),
+          Math.min(now.getTime(), createdAt.getTime() + randInt(1, 10) * dayMs),
         );
 
     const pRand = rng();
@@ -948,12 +1307,19 @@ async function main() {
     createdAt: Date;
   }> = [];
   const pageRootUpdates: Array<{ pageId: string; rootDocId: string }> = [];
-  const mainDocsForComments: Array<{ docId: string; pageId: string; createdAt: Date }> = [];
+  const mainDocsForComments: Array<{
+    docId: string;
+    pageId: string;
+    createdAt: Date;
+  }> = [];
 
   for (let i = 1; i <= TOTAL_PAGES; i++) {
     const pageId = deterministicUuid('page', i);
     const topic = PAGE_TOPICS[(i - 1) % PAGE_TOPICS.length];
-    const suffix = i > PAGE_TOPICS.length ? ` (Revision ${Math.ceil(i / PAGE_TOPICS.length)})` : '';
+    const suffix =
+      i > PAGE_TOPICS.length
+        ? ` (Revision ${Math.ceil(i / PAGE_TOPICS.length)})`
+        : '';
     const title = `${topic}${suffix}`;
     const dayOffset = Math.floor(((i - 1) / TOTAL_PAGES) * 260);
     const createdAt = new Date(projectStart.getTime() + dayOffset * dayMs);
@@ -972,7 +1338,7 @@ async function main() {
       id: pageId,
       spaceId: project.id,
       title,
-      description: `Tepo research manuscript covering ${topic.toLowerCase()}.`,
+      description: `Tepo research page covering ${topic.toLowerCase()}.`,
       status,
       compiler: 'pdflatex',
       texlive: '2025',
@@ -1259,11 +1625,16 @@ async function main() {
     const target = mainDocsForComments[(i - 1) % mainDocsForComments.length];
     const commentId = deterministicUuid('dcomment', i);
     const createdAt = new Date(
-      Math.min(now.getTime(), target.createdAt.getTime() + randInt(1, 20) * dayMs),
+      Math.min(
+        now.getTime(),
+        target.createdAt.getTime() + randInt(1, 20) * dayMs,
+      ),
     );
     const isResolved = rng() < 0.55;
     const resolvedAt = isResolved
-      ? new Date(Math.min(now.getTime(), createdAt.getTime() + randInt(1, 5) * dayMs))
+      ? new Date(
+          Math.min(now.getTime(), createdAt.getTime() + randInt(1, 5) * dayMs),
+        )
       : null;
 
     const line = randInt(4, 11);
@@ -1324,7 +1695,7 @@ async function main() {
       version: nextVer,
       summary:
         nextVer === 1
-          ? 'Initial manuscript checkpoint'
+          ? 'Initial page checkpoint'
           : `Revision v${nextVer} after internal review`,
       createdById: pick(allMemberIds),
       isAutomatic: i % 3 === 0,
@@ -1352,8 +1723,16 @@ async function main() {
   await prisma.libraryCollection.createMany({ data: collectionRows });
 
   const libTagNames = [
-    'must-read', 'baseline', 'sota', 'theory', 'systems',
-    'ablation', 'dataset', 'survey', 'replicated', 'camera-ready',
+    'must-read',
+    'baseline',
+    'sota',
+    'theory',
+    'systems',
+    'ablation',
+    'dataset',
+    'survey',
+    'replicated',
+    'camera-ready',
   ];
   const libTagRows = libTagNames.map((name, idx) => ({
     id: deterministicUuid('ltag', idx + 1),
@@ -1545,7 +1924,9 @@ async function main() {
   await prisma.sticky.createMany({ data: stickyRows });
 
   const elapsedMs = Date.now() - startedAt;
-  console.log(`✅ Seeded project "Tepo" (TEPO) in ${(elapsedMs / 1000).toFixed(2)}s!`);
+  console.log(
+    `✅ Seeded project "Tepo" (TEPO) in ${(elapsedMs / 1000).toFixed(2)}s!`,
+  );
   console.log(
     JSON.stringify(
       {

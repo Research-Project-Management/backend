@@ -36,7 +36,7 @@ import {
   pickAuthorId,
   resolveSeedActors,
   resolveSpaceTarget,
-  seedManuscriptSyncs,
+  seedPageSyncs,
   type SeedActors,
 } from './experiments-seed/project-bootstrap';
 import type {
@@ -504,7 +504,7 @@ async function seedSingleSpace(
   if (tokenRows.length > 0) {
     await prisma.experimentToken.createMany({ data: tokenRows });
   }
-  await seedManuscriptSyncs(
+  await seedPageSyncs(
     prisma,
     target.spaceId,
     actors.ownerId,

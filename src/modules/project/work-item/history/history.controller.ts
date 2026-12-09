@@ -7,7 +7,10 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { HistoryService } from './history.service';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Work Item History & Activity')
 @ApiBearerAuth('JWT-auth')
@@ -20,7 +23,7 @@ export class HistoryController {
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
-    summary: 'Get activity events for work item (Plane.so Activity tab)',
+    summary: 'Get activity events for work item',
   })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   async getActivity(

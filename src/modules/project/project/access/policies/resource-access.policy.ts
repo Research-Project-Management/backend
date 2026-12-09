@@ -170,12 +170,12 @@ export class ResourceAccessPolicy {
   }
 
   /**
-   * Enforces Document & Manuscript Author Rights and Freeze Policies:
+   * Enforces Document & Page Author Rights and Freeze Policies:
    * 1. Publication / Camera-Ready Freeze:
    *    - When document is published or locked, only Project Owner can mutate baseline.
    * 2. DELETE:
-   *    - Project Owner can delete any manuscript.
-   *    - Contributor can delete if they are the author and manuscript is not locked.
+   *    - Project Owner can delete any page.
+   *    - Contributor can delete if they are the author and page is not locked.
    */
   assertCanModifyDocument(
     subject: PolicySubject,
@@ -204,7 +204,7 @@ export class ResourceAccessPolicy {
         statusCode: 403,
         code: 'FORBIDDEN_DOCUMENT_FROZEN',
         message:
-          'Manuscript is frozen or published. Only project owners can delete or alter baseline structure.',
+          'Page is frozen or published. Only project owners can delete or alter baseline structure.',
       });
     }
 
@@ -218,7 +218,7 @@ export class ResourceAccessPolicy {
       throw new ForbiddenException({
         statusCode: 403,
         code: 'FORBIDDEN_DOCUMENT_DELETE',
-        message: 'Access denied: You can only delete manuscripts you authored.',
+        message: 'Access denied: You can only delete pages you authored.',
       });
     }
   }

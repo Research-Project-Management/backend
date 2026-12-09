@@ -197,7 +197,7 @@ export class InvitationService {
       return this.acceptInvitation(invitation.id, user);
     }
 
-    // 2. Try finding project by active link sharing token (Overleaf Parity)
+    // 2. Try finding project by active link sharing token
     const linkProject = await this.repository.findProjectByLinkToken(trimmed);
     if (linkProject) {
       if (!linkProject.isActive) {

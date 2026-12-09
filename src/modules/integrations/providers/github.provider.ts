@@ -89,12 +89,7 @@ export class GithubProvider implements IIntegrationProvider {
     }
     const segments = filePath.split('/');
     for (const seg of segments) {
-      if (
-        !seg ||
-        seg === '.' ||
-        seg === '..' ||
-        seg.toLowerCase() === '.git'
-      ) {
+      if (!seg || seg === '.' || seg === '..' || seg.toLowerCase() === '.git') {
         return false;
       }
     }
@@ -383,8 +378,7 @@ export class GithubProvider implements IIntegrationProvider {
       body: JSON.stringify({
         name,
         private: isPrivate,
-        description:
-          description || 'Created from Flux LaTeX Manuscript Platform',
+        description: description || 'Created from Flux Pages',
         auto_init: true,
       }),
     });
@@ -417,7 +411,7 @@ export class GithubProvider implements IIntegrationProvider {
     const branch = params.branch || 'main';
     const encodedBranch = this.encodeGitRef(branch);
     const commitMessage =
-      params.commitMessage || 'Update manuscript from Flux LaTeX Platform';
+      params.commitMessage || 'Update page from Flux LaTeX Platform';
 
     const headers = {
       Authorization: `Bearer ${decryptedToken}`,
@@ -436,10 +430,9 @@ export class GithubProvider implements IIntegrationProvider {
       const refData = (await refRes.json()) as { object: { sha: string } };
       latestCommitSha = refData.object.sha;
     } else {
-      const repoRes = await fetch(
-        `https://api.github.com/repos/${safeRepo}`,
-        { headers },
-      );
+      const repoRes = await fetch(`https://api.github.com/repos/${safeRepo}`, {
+        headers,
+      });
       if (!repoRes.ok) {
         throw new Error(
           `Failed to inspect repository ${repoFullName}: HTTP ${repoRes.status}`,

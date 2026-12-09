@@ -297,7 +297,7 @@ export class ActivityRepository {
     pages.forEach((pg) =>
       titleMap.set(
         `page:${pg.id}`,
-        pg.node?.path || pg.lastKnownPath || 'Manuscript',
+        pg.node?.path || pg.lastKnownPath || 'Page',
       ),
     );
     files.forEach((f) => titleMap.set(`file:${f.id}`, f.filename));

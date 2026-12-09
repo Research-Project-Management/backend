@@ -26,7 +26,7 @@ export enum Permission {
   WORK_ITEM_MANAGE_LABELS = 'WorkItem:manage_labels',
   WORK_ITEM_MANAGE_CYCLES = 'WorkItem:manage_cycles',
 
-  // ─── 3. Documents & Manuscripts (LaTeX) ────────────────────────────────────
+  // ─── 3. Documents & Pages (LaTeX) ──────────────────────────────────────────
   DOCUMENT_VIEW = 'document:view',
   DOCUMENT_READ = 'document:read',
   DOCUMENT_CREATE = 'document:create',

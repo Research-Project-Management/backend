@@ -12,7 +12,7 @@ import { REQUIRE_VERIFIED_EMAIL_KEY } from '../decorators/require-verified-email
 /**
  * Enterprise Guard that enforces active, verified email status on sensitive routes.
  * Blocks unverified users (status === 'pending_verification') from performing
- * actions that could trigger spam (invitations) or heavy resource consumption (AI Copilot).
+ * actions that could trigger spam (invitations) or heavy resource consumption (AI Assistant).
  */
 @Injectable()
 export class VerifiedEmailGuard implements CanActivate {
