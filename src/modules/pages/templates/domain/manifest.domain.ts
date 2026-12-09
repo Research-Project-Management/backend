@@ -410,7 +410,7 @@ export class TemplateManifest {
           sizeBytes: entry.sizeBytes,
           hash: entry.contentHash,
           storageKey: entry.storageKey,
-          bucketName: entry.bucketName || 'manuscript-files',
+          bucketName: entry.bucketName || 'page-files',
           rev: 0,
         });
 

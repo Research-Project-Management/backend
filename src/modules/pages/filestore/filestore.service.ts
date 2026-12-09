@@ -109,7 +109,7 @@ export class FilestoreService {
       name,
       Readable.from(buffer),
       mimeType,
-      'manuscript-files',
+      'page-files',
       {
         syncStructureNode: options?.syncStructureNode ?? true,
         pageId: options?.pageId,
@@ -122,7 +122,7 @@ export class FilestoreService {
     name: string,
     stream: Readable,
     mimeType?: string,
-    bucketName = 'manuscript-files',
+    bucketName = 'page-files',
     options?: { syncStructureNode?: boolean; pageId?: string | null },
   ): Promise<PageBinaryAsset> {
     const sanitizedName = PageBinaryAsset.sanitizeFilename(name);

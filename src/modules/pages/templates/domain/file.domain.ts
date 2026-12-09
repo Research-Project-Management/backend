@@ -98,7 +98,7 @@ export class TemplateFileVo {
       null,
       ref.blobId ?? null,
       storageKey,
-      ref.bucketName || 'manuscript-files',
+      ref.bucketName || 'page-files',
     );
   }
 

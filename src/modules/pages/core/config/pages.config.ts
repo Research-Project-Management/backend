@@ -100,7 +100,7 @@ export function readPagesConfig(): PagesEnvConfig {
   };
 }
 
-export const pagesConfig = registerAs('manuscripts', (): PagesEnvConfig =>
+export const pagesConfig = registerAs('pages', (): PagesEnvConfig =>
   readPagesConfig(),
 );
 
@@ -110,8 +110,7 @@ export class PagesConfigService {
 
   public getConfig(): PagesEnvConfig {
     return (
-      this.configService?.get<PagesEnvConfig>('manuscripts') ??
-      readPagesConfig()
+      this.configService?.get<PagesEnvConfig>('pages') ?? readPagesConfig()
     );
   }
 }

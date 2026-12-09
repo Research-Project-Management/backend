@@ -1,6 +1,6 @@
 /**
  * modules/pages/pages.module.ts
- * Root NestJS Module for Pages subsystem (Overleaf-parity architecture).
+ * Root NestJS Module for the Pages subsystem.
  *
  * Organized into 5 Core Authoring Subsystems (Topological Dependency Order):
  * - Subsystem 0 (Shared Kernel): PagesCoreModule

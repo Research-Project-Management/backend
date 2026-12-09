@@ -128,7 +128,7 @@ export class ExportImportController {
   @Get('spaces/:spaceId/export/zip')
   @RequireRole(Role.REVIEWER)
   @ApiOperation({
-    summary: 'Export complete manuscript project as a PKZIP archive',
+    summary: 'Export complete page workspace as a PKZIP archive',
   })
   public async exportProjectZip(
     @Param('spaceId') routeSpaceId: string,

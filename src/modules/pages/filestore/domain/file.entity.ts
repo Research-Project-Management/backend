@@ -271,7 +271,7 @@ export class PageBinaryAsset {
     this._sizeBytes = props.sizeBytes;
     this._hash = props.hash;
     this._storageKey = props.storageKey ?? StorageKey.fromHash(props.hash);
-    this._bucketName = props.bucketName ?? 'manuscript-files';
+    this._bucketName = props.bucketName ?? 'page-files';
     this._rev = props.rev ?? 0;
     this._deleted = props.deleted ?? false;
     this._deletedAt = props.deletedAt ?? null;

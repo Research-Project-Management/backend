@@ -1,7 +1,7 @@
 /**
  * modules/pages/clsi/domain/sandbox.policy.ts
  * Security profile defining container sandbox resource limits and isolation parameters.
- * Normative defaults reflect Overleaf/Flux zero-trust compile requirements.
+ * Normative defaults reflect Flux zero-trust compile requirements.
  */
 
 export interface SandboxProfile {

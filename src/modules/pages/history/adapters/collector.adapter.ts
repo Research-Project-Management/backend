@@ -29,7 +29,7 @@ import {
 import { FileSnapshotVo, Snapshot } from '../domain/snapshot';
 
 export const COLLECT_CONCURRENCY = 12;
-const DEFAULT_MANUSCRIPT_BUCKET = 'manuscript-files';
+const DEFAULT_PAGE_BUCKET = 'page-files';
 
 async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -110,7 +110,8 @@ export class SnapshotCollectorAdapter {
     const prefetchedFiles = new Map<string, PageBinaryAsset>();
 
     await Promise.all([
-      docIds.length > 0 && typeof this.docstoreService?.getAllDocs === 'function'
+      docIds.length > 0 &&
+      typeof this.docstoreService?.getAllDocs === 'function'
         ? this.docstoreService
             .getAllDocs(projectId, pageId)
             .then((docs) => {
@@ -218,15 +219,14 @@ export class SnapshotCollectorAdapter {
               if (pinnedStorageKey) {
                 if (this.binaryStorage) {
                   const stream = await this.binaryStorage.getObjectStream(
-                    DEFAULT_MANUSCRIPT_BUCKET,
+                    DEFAULT_PAGE_BUCKET,
                     pinnedStorageKey,
                   );
                   return await streamToBuffer(stream);
                 }
                 if (typeof this.filesPort?.getObjectStream === 'function') {
-                  const obj = await this.filesPort.getObjectStream(
-                    pinnedStorageKey,
-                  );
+                  const obj =
+                    await this.filesPort.getObjectStream(pinnedStorageKey);
                   return await streamToBuffer(obj.stream);
                 }
               }

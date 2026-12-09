@@ -105,8 +105,7 @@ export class PageScaffoldService {
   }
 
   /**
-   * Builds the default main document exactly like Overleaf's "Blank Project"
-   * (services/web/app/templates/project_files/mainbasic.tex):
+   * Builds the default starter LaTeX document (`main.tex`):
    *   \title{<project_name>} \author{<first> <last>} \date{<Month> <Year>}
    */
   public async buildBlankProjectTemplate(

@@ -1,6 +1,6 @@
 /**
  * modules/pages/docstore/domain/doc.errors.ts
- * Domain errors matching Overleaf Docstore specifications.
+ * Domain errors for the collaborative Docstore engine.
  */
 
 import { PagesDomainError } from '@/modules/pages/core';

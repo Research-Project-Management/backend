@@ -28,7 +28,7 @@ export class ArchiveManifest {
 
   constructor(props: ArchiveManifestProps) {
     this.projectId = props.projectId;
-    this.projectName = props.projectName || `manuscript-${props.projectId}`;
+    this.projectName = props.projectName || `page-${props.projectId}`;
     this.generatedAt = props.generatedAt ?? new Date();
     this.fileCount = props.fileCount;
     this.totalSizeBytes = props.totalSizeBytes;

@@ -22,10 +22,7 @@ import {
   type PageNodeEntity,
 } from '@/modules/pages/structure';
 import { RealtimeFacade } from '@/modules/realtime/realtime.facade';
-import {
-  HistoryRepository,
-  resolveCasFileBlobId,
-} from '../history.repository';
+import { HistoryRepository, resolveCasFileBlobId } from '../history.repository';
 import { SnapshotCollectorAdapter } from './collector.adapter';
 import { FileSnapshotVo } from '../domain/snapshot';
 
@@ -484,7 +481,7 @@ export async function restorePinnedBinaryFile(
         sizeBytes: pinnedSizeBytes,
         hash: pinnedHash,
         storageKey: pinnedStorageKey,
-        bucketName: 'manuscript-files',
+        bucketName: 'page-files',
         deletedAt: null,
       },
     });

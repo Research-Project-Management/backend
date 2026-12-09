@@ -96,7 +96,7 @@ export class ContentHasherAdapter {
 }
 
 /**
- * Unified Platform Binary Storage Adapter (Overleaf Filestore -> Flux FilesModule bridge).
+ * Unified Platform Binary Storage Adapter (Page Filestore -> Flux FilesModule bridge).
  * Delegates all physical object I/O for page binary assets and cold-tier doc archives
  * to FilesModule (`FILES_PORT` / `IFilesPort`),
  * eliminating duplicate S3Client instances and fragmented disk storage.
@@ -127,7 +127,7 @@ export class PlatformBinaryStorageAdapter extends IBinaryStoragePort {
    * while preventing directory traversal (`..`) or null-byte injection.
    */
   public resolveStorageKey(bucket: string, key: string): string {
-    const rawBucket = (bucket || 'manuscript-files').trim();
+    const rawBucket = (bucket || 'page-files').trim();
     const rawKey = (key || '').trim();
 
     if (

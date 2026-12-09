@@ -52,7 +52,7 @@ export function postProcessDiagnostics(
     deduped.push(item);
   }
 
-  // 2. Cascade suppression (Overleaf cascadesFrom parity)
+  // 2. Cascade suppression (cascadesFrom deduplication)
   const suppressedCodes = new Set<string>();
   let hasRootError = false;
   let suppressedCascadeCount = 0;

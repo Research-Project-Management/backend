@@ -113,7 +113,7 @@ export function parseSandboxConfig(
           'CLSI_SANDBOX_IMAGE is required in production container mode.',
         );
       }
-      image = 'sharelatex/clsi:latest';
+      image = 'ghcr.io/research-project-management/clsi:latest';
     }
 
     if (isProduction && !remoteUrl && !DIGEST_REGEX.test(image)) {

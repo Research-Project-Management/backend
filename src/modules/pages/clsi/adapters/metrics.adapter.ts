@@ -1,7 +1,7 @@
 /**
  * modules/pages/clsi/adapters/metrics.adapter.ts
  * Telemetry and metrics aggregator for CLSI compilation performance.
- * Emits standard Prometheus format matching Overleaf Metrics.js.
+ * Emits standard Prometheus metrics for LaTeX compilation.
  */
 
 import { Injectable } from '@nestjs/common';

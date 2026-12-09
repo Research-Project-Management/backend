@@ -1,7 +1,7 @@
 /**
  * git-bridge/git-bridge.repository.ts
  * BCNF Prisma Repository for `GitAccessToken`, `PageGitRepo`, `GitPushEvent`,
- * and Manuscript Space/Page RBAC resolution.
+ * and Space/Page RBAC resolution.
  */
 
 import { Injectable, Optional } from '@nestjs/common';

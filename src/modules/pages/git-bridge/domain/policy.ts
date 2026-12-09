@@ -17,7 +17,7 @@ export const DEFAULT_BRANCH = 'main';
 export const MAIN_REF = `refs/heads/${DEFAULT_BRANCH}`;
 export const GIT_USER = 'git';
 
-/** Overleaf parity: max 10 active PATs per user, 1-year TTL. */
+/** Git bridge token quota: max 10 active PATs per user, 1-year TTL. */
 export const MAX_TOKENS = 10;
 export const TOKEN_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 export const TOUCH_TTL_MS = 60 * 60 * 1000;

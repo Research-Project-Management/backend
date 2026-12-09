@@ -20,7 +20,7 @@ export class DockerSandboxRunner implements ISandboxRunner {
   private readonly localRunner: ISandboxRunner;
 
   constructor(
-    private readonly dockerImage: string = 'sharelatex/clsi:latest',
+    private readonly dockerImage: string = 'ghcr.io/research-project-management/clsi:latest',
     private readonly memoryLimit: string = '1024m',
     private readonly cpuLimit: string = '1.0',
     localRunner?: ISandboxRunner,

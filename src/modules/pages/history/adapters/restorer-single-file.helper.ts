@@ -84,7 +84,7 @@ export async function publishOrSyncRestoredDoc(
   const policy = { mode: 'overwrite', reason: 'history-restore' } as const;
   if (deps.domainEventBus) {
     await deps.domainEventBus.publish({
-      type: 'manuscript.document.mutated',
+      type: 'page.document.mutated',
       projectId,
       docId,
       lines,

@@ -1,6 +1,6 @@
 /**
  * modules/pages/clsi/adapters/texcount.adapter.ts
- * Runs the real TeX Live `texcount` binary (Overleaf parity) in an isolated temp directory
+ * Runs the real TeX Live `texcount` binary in an isolated temp directory
  * with safe `execFile` (no shell), UTF-8 support, `\input`/`\include` traversal, and strict timeout.
  */
 

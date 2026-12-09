@@ -112,7 +112,9 @@ export class SearchReplaceService {
       }
     }
     if (Array.isArray(doc.lines)) {
-      return doc.lines.filter((item): item is string => typeof item === 'string');
+      return doc.lines.filter(
+        (item): item is string => typeof item === 'string',
+      );
     }
     if (typeof doc.lines === 'string') {
       return doc.lines.split('\n');
@@ -356,7 +358,7 @@ export class SearchReplaceService {
           );
           if (this.domainEventBus) {
             await this.domainEventBus.publish({
-              type: 'manuscript.document.mutated',
+              type: 'page.document.mutated',
               projectId,
               docId: doc.id,
               lines,

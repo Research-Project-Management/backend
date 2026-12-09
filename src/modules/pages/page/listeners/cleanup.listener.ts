@@ -264,7 +264,7 @@ export class CleanupListener {
               );
               if (remainingRefs === 0) {
                 await filestoreRepo.deleteObject(
-                  f.bucketName || 'manuscript-files',
+                  f.bucketName || 'page-files',
                   f.storageKey,
                 );
               }

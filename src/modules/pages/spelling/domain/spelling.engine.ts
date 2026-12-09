@@ -36,7 +36,6 @@ const LATEX_BUILTINS = new Set([
   'tikz',
   'synctex',
   'arxiv',
-  'overleaf',
   'doi',
   'isbn',
   'issn',
@@ -72,10 +71,7 @@ const SKIP_WORD_RULES: ReadonlyArray<(word: string) => boolean> = [
 
 export function normalizeLanguageCode(raw?: string): SpellingLanguage {
   if (!raw || !raw.trim()) return 'en-US';
-  const cleaned = raw
-    .trim()
-    .replace(/\..*$/, '')
-    .replace(/_/g, '-');
+  const cleaned = raw.trim().replace(/\..*$/, '').replace(/_/g, '-');
   if (!cleaned) return 'en-US';
   if (cleaned.toLowerCase() === 'off') {
     return 'off';

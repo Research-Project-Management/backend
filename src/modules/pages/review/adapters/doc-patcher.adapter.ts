@@ -82,8 +82,8 @@ export class DocPatcher {
       return resolved;
     }
 
-    const anchored = changes.filter(
-      (change) => Boolean(change.anchorStart && change.anchorStart.byteLength > 0),
+    const anchored = changes.filter((change) =>
+      Boolean(change.anchorStart && change.anchorStart.byteLength > 0),
     );
     if (anchored.length === 0) {
       return resolved;
@@ -243,7 +243,7 @@ export class DocPatcher {
 
         if (this.domainEventBus) {
           await this.domainEventBus.publish({
-            type: 'manuscript.document.mutated',
+            type: 'page.document.mutated',
             projectId: loaded.docSpaceId,
             docId: loaded.targetDocId,
             lines: persistedLines,

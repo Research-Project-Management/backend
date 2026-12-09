@@ -125,7 +125,7 @@ export function resolveExportProfile(options?: {
         includePdf: false,
         shouldInclude: (relPath) => Boolean(relPath) && isArxivAllowed(relPath),
         formatArchiveName: (projectName) => {
-          const base = projectName || 'manuscript';
+          const base = projectName || 'page';
           return base.startsWith('arxiv-') ? base : `arxiv-${base}`;
         },
       };
@@ -135,7 +135,7 @@ export function resolveExportProfile(options?: {
         includeBbl: false,
         includePdf: spec.includePdf,
         shouldInclude: (relPath) => Boolean(relPath),
-        formatArchiveName: (projectName) => projectName || 'manuscript',
+        formatArchiveName: (projectName) => projectName || 'page',
       };
     default:
       return assertNever(spec);
