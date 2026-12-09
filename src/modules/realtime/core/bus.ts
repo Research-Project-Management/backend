@@ -64,6 +64,19 @@ export type RealtimeBusEnvelope =
   | {
       type: 'project:deleted';
       projectId: string;
+    }
+  | {
+      type: 'experiments:space-event';
+      spaceId: string;
+      event: string;
+      payload: Record<string, unknown>;
+    }
+  | {
+      type: 'experiments:run-stream';
+      spaceId: string;
+      runId: string;
+      event: string;
+      payload: Record<string, unknown>;
     };
 
 export type RealtimeBusHandler = (
@@ -251,7 +264,9 @@ export class RealtimeEventBus implements OnModuleInit, OnModuleDestroy {
     if (handlers.length === 0) return;
 
     const results = await Promise.allSettled(
-      handlers.map((handler) => Promise.resolve().then(() => handler(envelope))),
+      handlers.map((handler) =>
+        Promise.resolve().then(() => handler(envelope)),
+      ),
     );
     for (const res of results) {
       if (res.status === 'rejected') {

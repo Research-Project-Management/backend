@@ -18,9 +18,11 @@ import { AccessRepository } from '@/modules/project/project/access/access.reposi
 import { AccessService } from '@/modules/project/project/access/access.service';
 import { CALL_REALTIME_PORT } from '../ports/call';
 import { CHAT_REALTIME_PORT } from '../ports/chat';
+import { EXPERIMENTS_ACCESS_PORT } from '../ports/experiments';
 import { WORK_ITEMS_ACCESS_PORT } from '../ports/work-items';
 import { CallInProcessAdapter } from './call';
 import { ChatInProcessAdapter } from './chat';
+import { ExperimentsAccessAdapter } from './experiments';
 import { RealtimeIdentityLookup } from './identity';
 import { WorkItemsAccessAdapter } from './work-items';
 
@@ -35,6 +37,8 @@ import { WorkItemsAccessAdapter } from './work-items';
     AccessService,
     WorkItemsAccessAdapter,
     { provide: WORK_ITEMS_ACCESS_PORT, useExisting: WorkItemsAccessAdapter },
+    ExperimentsAccessAdapter,
+    { provide: EXPERIMENTS_ACCESS_PORT, useExisting: ExperimentsAccessAdapter },
     ChatCacheService,
     ChatService,
     ChatInProcessAdapter,
@@ -56,6 +60,7 @@ import { WorkItemsAccessAdapter } from './work-items';
     CHAT_REALTIME_PORT,
     CALL_REALTIME_PORT,
     WORK_ITEMS_ACCESS_PORT,
+    EXPERIMENTS_ACCESS_PORT,
   ],
 })
 export class RealtimeServerAdaptersModule {}

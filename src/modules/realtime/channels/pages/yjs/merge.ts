@@ -163,7 +163,7 @@ function lineSignatureBit(line: string): number {
 /**
  * Patience-diff style unique-line anchor finder with O(U log U) LIS filtering.
  * Samples evenly-spaced anchors on multi-thousand-line slices and filters via a
- * 4,096-bit bloom mask so bisection runs in < 1 ms on 25,000+ line manuscripts.
+ * 4,096-bit bloom mask so bisection runs in < 1 ms on 25,000+ line pages.
  */
 function findUniqueAnchorPairs(
   oldSlice: readonly string[],
@@ -418,8 +418,14 @@ export class YjsCursorDiffEngine {
     const suffBlockEnd = maxSuff - 4096;
     while (
       commonSuff <= suffBlockEnd &&
-      current.slice(current.length - commonSuff - 4096, current.length - commonSuff) ===
-        nextText.slice(nextText.length - commonSuff - 4096, nextText.length - commonSuff)
+      current.slice(
+        current.length - commonSuff - 4096,
+        current.length - commonSuff,
+      ) ===
+        nextText.slice(
+          nextText.length - commonSuff - 4096,
+          nextText.length - commonSuff,
+        )
     ) {
       commonSuff += 4096;
     }
@@ -443,24 +449,32 @@ export class YjsCursorDiffEngine {
       }
     }
 
-    const slicedOld = current.slice(baseCharOffset, current.length - suffixChars);
-    const slicedNew = nextText.slice(baseCharOffset, nextText.length - suffixChars);
+    const slicedOld = current.slice(
+      baseCharOffset,
+      current.length - suffixChars,
+    );
+    const slicedNew = nextText.slice(
+      baseCharOffset,
+      nextText.length - suffixChars,
+    );
     if (slicedOld === slicedNew) return [];
 
     const midOld = splitLinesWithNewline(slicedOld);
     const midNew = splitLinesWithNewline(slicedNew);
 
     if (midOld.length <= 1 && midNew.length <= 1) {
-      const single = this.trimSpanToSingleEdit(baseCharOffset, slicedOld, slicedNew);
+      const single = this.trimSpanToSingleEdit(
+        baseCharOffset,
+        slicedOld,
+        slicedNew,
+      );
       return single ? [single] : [];
     }
 
     const edits: YjsCursorPreservingEdit[] = [];
 
     // 2. Bisect huge spans on Patience unique-line anchors so intermediate lines stay untouched
-    if (
-      midOld.length + midNew.length > ANCHOR_BISECT_LINE_SUM_THRESHOLD
-    ) {
+    if (midOld.length + midNew.length > ANCHOR_BISECT_LINE_SUM_THRESHOLD) {
       const anchors = findUniqueAnchorPairs(midOld, midNew);
       if (anchors.length > 0) {
         let curOld = 0;
