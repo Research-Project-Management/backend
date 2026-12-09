@@ -5,7 +5,7 @@
 
 import { PagesDomainError } from '@/modules/pages/core';
 
-export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB (Overleaf Parity)
+export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
 // ============================================================================
 // EXCEPTIONS
@@ -81,4 +81,3 @@ export class FilestoreValidationException extends PagesDomainError {
     });
   }
 }
-

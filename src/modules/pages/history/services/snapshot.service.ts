@@ -139,7 +139,10 @@ export class SnapshotService {
         latestVersion,
         pageId,
       );
-      if (latestSnap && this.areFileMapsIdentical(latestSnap.files, currentFiles)) {
+      if (
+        latestSnap &&
+        this.areFileMapsIdentical(latestSnap.files, currentFiles)
+      ) {
         return { flushed: false, snapshot: null };
       }
     }
@@ -240,10 +243,10 @@ export class SnapshotService {
     );
 
     const baseName =
-      (projectName || 'manuscript')
+      (projectName || 'page')
         .replace(/[^\w\s-]/g, '')
         .trim()
-        .replace(/\s+/g, '_') || 'manuscript';
+        .replace(/\s+/g, '_') || 'page';
     const labelSuffix =
       snapshot.labels && snapshot.labels.length > 0
         ? `-${snapshot.labels[0].label

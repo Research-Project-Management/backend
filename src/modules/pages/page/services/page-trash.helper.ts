@@ -36,7 +36,11 @@ export async function getDeletedFilesInSpace(
     (await resolveProjectIdByEntityId(prisma, pageId));
   if (!projectId) return { files: [] };
 
-  const canonicalPageId = await resolveCanonicalPageId(prisma, projectId, pageId);
+  const canonicalPageId = await resolveCanonicalPageId(
+    prisma,
+    projectId,
+    pageId,
+  );
   const [deletedDocs, deletedFiles] = await Promise.all([
     prisma.pageDoc.findMany({
       where: {
@@ -44,7 +48,12 @@ export async function getDeletedFilesInSpace(
         ...(canonicalPageId ? { pageId: canonicalPageId } : {}),
         deletedAt: { not: null },
       },
-      select: { id: true, lastKnownPath: true, createdAt: true, updatedAt: true },
+      select: {
+        id: true,
+        lastKnownPath: true,
+        createdAt: true,
+        updatedAt: true,
+      },
       orderBy: { updatedAt: 'desc' },
       take: 200,
     }),
@@ -242,22 +251,47 @@ export async function restoreDeletedDocOrFile(
       }),
     ]);
 
-    const restoreTasks: Array<{ rawPath: string; fallbackLeaf: string; type: 'DOC' | 'FILE'; assetId: string }> = [
-      ...pageDocs.map((d) => ({ rawPath: d.lastKnownPath || 'main.tex', fallbackLeaf: 'main.tex', type: 'DOC' as const, assetId: d.id })),
-      ...pageFiles.map((f) => ({ rawPath: f.lastKnownPath || 'restored.bin', fallbackLeaf: 'restored.bin', type: 'FILE' as const, assetId: f.id })),
+    const restoreTasks: Array<{
+      rawPath: string;
+      fallbackLeaf: string;
+      type: 'DOC' | 'FILE';
+      assetId: string;
+    }> = [
+      ...pageDocs.map((d) => ({
+        rawPath: d.lastKnownPath || 'main.tex',
+        fallbackLeaf: 'main.tex',
+        type: 'DOC' as const,
+        assetId: d.id,
+      })),
+      ...pageFiles.map((f) => ({
+        rawPath: f.lastKnownPath || 'restored.bin',
+        fallbackLeaf: 'restored.bin',
+        type: 'FILE' as const,
+        assetId: f.id,
+      })),
     ];
 
     await mapWithConcurrency(restoreTasks, RESTORE_CONCURRENCY, (task) =>
-      ensureRestoredAssetNode(prisma, { projectId: spaceId, pageId: deletedPage.id, ...task }),
+      ensureRestoredAssetNode(prisma, {
+        projectId: spaceId,
+        pageId: deletedPage.id,
+        ...task,
+      }),
     );
 
     eventEmitter?.emit('pages.file-tree.change', {
-      projectId: spaceId, pageId: deletedPage.id, change: { action: 'create', node: { id: deletedPage.id } },
+      projectId: spaceId,
+      pageId: deletedPage.id,
+      change: { action: 'create', node: { id: deletedPage.id } },
     });
 
     return {
       success: true,
-      page: { id: deletedPage.id, title: deletedPage.title, projectId: spaceId },
+      page: {
+        id: deletedPage.id,
+        title: deletedPage.title,
+        projectId: spaceId,
+      },
     };
   }
 
@@ -389,7 +423,9 @@ export async function getTrashPagesInSpace(
   });
 
   const creatorIds = Array.from(
-    new Set(rows.map((p) => p.createdById).filter((id): id is string => Boolean(id))),
+    new Set(
+      rows.map((p) => p.createdById).filter((id): id is string => Boolean(id)),
+    ),
   );
   const creators =
     creatorIds.length > 0 && prisma.user?.findMany
@@ -407,7 +443,9 @@ export async function getTrashPagesInSpace(
   const creatorById = new Map(creators.map((u) => [u.id, u]));
 
   const pages = rows.map((page) => {
-    const creator = page.createdById ? creatorById.get(page.createdById) : undefined;
+    const creator = page.createdById
+      ? creatorById.get(page.createdById)
+      : undefined;
     return {
       id: page.id,
       title: page.title || 'Untitled',
@@ -419,7 +457,8 @@ export async function getTrashPagesInSpace(
       spaceId,
       author: {
         id: creator?.id ?? page.createdById ?? undefined,
-        name: creator?.profile?.name || creator?.email?.split('@')[0] || 'Author',
+        name:
+          creator?.profile?.name || creator?.email?.split('@')[0] || 'Author',
       },
       labels: [],
       deletedAt: page.deletedAt?.toISOString() ?? null,
@@ -469,7 +508,7 @@ export async function purgePagePermanentlyInSpace(
 
   if (pageDocs.length > 0) {
     await domainEventBus.publish({
-      type: 'manuscript.nodes.deleted',
+      type: 'page.nodes.deleted',
       projectId: spaceId,
       deletedDocIds: pageDocs.map((d) => d.id),
       deletedFileIds: pageFiles.map((f) => f.id),

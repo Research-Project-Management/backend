@@ -1,6 +1,6 @@
 /**
  * modules/pages/clsi/services/compile-lock.service.ts
- * Overleaf-parity per-(compileGroup, userId) Compile Lock & Fail-Fast Concurrency Manager.
+ * Distributed per-(compileGroup, userId) Compile Lock & Fail-Fast Concurrency Manager.
  */
 
 import {

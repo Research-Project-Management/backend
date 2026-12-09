@@ -146,8 +146,7 @@ export class PageContentService {
           compiler: (found as { compiler?: string }).compiler || 'pdflatex',
           texlive: (found as { texlive?: string }).texlive || '2025',
           spellLang: (found as { spellLang?: string }).spellLang || 'en_US',
-          rootDocId:
-            (found as { rootDocId?: string | null }).rootDocId ?? null,
+          rootDocId: (found as { rootDocId?: string | null }).rootDocId ?? null,
           deletedAt: (found as { deletedAt?: Date | null }).deletedAt ?? null,
         };
       }
@@ -296,7 +295,10 @@ export class PageContentService {
 
     // Metadata-only updates must NOT hydrate PageDoc.lines or bump PageDoc.version / PageDoc.rev
     if (!hasNewContent) {
-      if (body.expectedRev !== undefined || body.expectedVersion !== undefined) {
+      if (
+        body.expectedRev !== undefined ||
+        body.expectedVersion !== undefined
+      ) {
         const targetProjectId = resolveActiveProjectId(authorizedProjectId);
         const record = targetProjectId
           ? await this.pageScopeRepo.findDocInProject(targetProjectId, docId)
@@ -392,13 +394,14 @@ export class PageContentService {
       body.expectedRev,
     );
 
-    const { cleanTitle, existingRanges } = await applyPageMetadataAndTitleUpdates(
-      this.prisma,
-      docId,
-      record,
-      body,
-      this.eventEmitter,
-    );
+    const { cleanTitle, existingRanges } =
+      await applyPageMetadataAndTitleUpdates(
+        this.prisma,
+        docId,
+        record,
+        body,
+        this.eventEmitter,
+      );
 
     const updatedLines = result.doc.lines || [];
     const content = Array.isArray(updatedLines)
@@ -430,7 +433,7 @@ export class PageContentService {
           ? ({ mode: 'rebase', baseText: previousContent } as const)
           : ({ mode: 'overwrite', reason: 'rest-force' } as const);
       await this.domainEventBus.publish({
-        type: 'manuscript.document.mutated',
+        type: 'page.document.mutated',
         projectId: recordProjectId,
         docId,
         lines: result.doc.lines || [''],

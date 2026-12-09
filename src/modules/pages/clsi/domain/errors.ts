@@ -7,7 +7,7 @@
 import { PagesDomainError } from '@/modules/pages/core';
 
 /**
- * Citation: Overleaf `services/clsi/app/js/LockManager.js` (lines 21-33) &
+ * Covers distributed compile lock contention and status codes for CLSI.
  * `services/clsi/app/js/CompileController.js` (lines 77-80).
  * Thrown when a compile lock is already active for the target `(spaceId, userId)`
  * (`HTTP 423 Locked`, `status: 'compile-in-progress'`), rejecting overlapping compile
@@ -25,7 +25,7 @@ export class AlreadyCompilingError extends PagesDomainError {
 }
 
 /**
- * Citation: Overleaf `services/clsi/app/js/Errors.js` (line 34),
+ * Covers CLSI compile validation and execution error envelopes,
  * `services/clsi/app/js/LockManager.js` (lines 39-51), &
  * `services/clsi/app/js/CompileController.js` (lines 97-101).
  * Thrown immediately (fail-fast, 0ms waiting queue) when active concurrent compiles

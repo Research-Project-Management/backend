@@ -231,7 +231,9 @@ export class SnapshotRestorerAdapter {
         if (list) list.push(folder);
         else foldersByDepth.set(depth, [folder]);
       }
-      const depthsDesc = Array.from(foldersByDepth.keys()).sort((a, b) => b - a);
+      const depthsDesc = Array.from(foldersByDepth.keys()).sort(
+        (a, b) => b - a,
+      );
       for (const depth of depthsDesc) {
         await mapWithConcurrency(
           foldersByDepth.get(depth) ?? [],
@@ -300,11 +302,7 @@ export class SnapshotRestorerAdapter {
           await undeleteDocRecord(this.prisma, projectId, fileVo.docId);
 
           if (existingNode && existingNode.isDoc() && existingNode.docId) {
-            await undeleteDocRecord(
-              this.prisma,
-              projectId,
-              existingNode.docId,
-            );
+            await undeleteDocRecord(this.prisma, projectId, existingNode.docId);
             const updated = await this.docstoreService.updateDoc(
               projectId,
               existingNode.docId,
@@ -415,7 +413,7 @@ export class SnapshotRestorerAdapter {
 
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
-        type: 'manuscript.history.restored',
+        type: 'page.history.restored',
         projectId,
         pageId: targetPageId,
         version: snapshot.version,

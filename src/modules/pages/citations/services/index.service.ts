@@ -1,7 +1,7 @@
 ﻿/**
  * citations/services/index.service.ts
  * L1 In-Memory LRU (15s) -> L2 Redis (5m) -> Docstore fallback cache for listCitations,
- * invalidated via PageDomainEventBus ('manuscript.document.mutated').
+ * invalidated via PageDomainEventBus ('page.document.mutated').
  */
 
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
@@ -39,14 +39,11 @@ export class CitationIndexService implements OnModuleInit {
       this.domainEventBus &&
       typeof this.domainEventBus.subscribe === 'function'
     ) {
-      this.domainEventBus.subscribe(
-        'manuscript.document.mutated',
-        async (event) => {
-          if (event?.projectId) {
-            await this.invalidateSpace(event.projectId);
-          }
-        },
-      );
+      this.domainEventBus.subscribe('page.document.mutated', async (event) => {
+        if (event?.projectId) {
+          await this.invalidateSpace(event.projectId);
+        }
+      });
     }
   }
 
@@ -87,7 +84,9 @@ export class CitationIndexService implements OnModuleInit {
       };
     }
 
-    const matches = entries.filter((entry) => matchesCitationQuery(entry, term));
+    const matches = entries.filter((entry) =>
+      matchesCitationQuery(entry, term),
+    );
 
     return {
       items: matches.slice(0, limit),

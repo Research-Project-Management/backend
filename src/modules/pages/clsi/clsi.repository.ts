@@ -1,6 +1,6 @@
 /**
  * modules/pages/clsi/clsi.repository.ts
- * Repository managing local filesystem scratch workspaces with Overleaf ResourceWriter
+ * Repository managing local filesystem scratch workspaces with atomic resource writing
  * incremental MD5 hashing, multi-target build state mementos, recursive aux recovery,
  * and ScratchLock-guarded atomic artifact persistence.
  */
@@ -425,9 +425,7 @@ export class ClsiRepository {
             writeScratchFileAtomic(
               path.join(
                 scratchDir,
-                isGzip
-                  ? target.synctexGzFilename
-                  : target.synctexPlainFilename,
+                isGzip ? target.synctexGzFilename : target.synctexPlainFilename,
               ),
               synctexBuf,
             ),

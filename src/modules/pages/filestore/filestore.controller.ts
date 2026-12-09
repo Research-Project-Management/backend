@@ -1,6 +1,6 @@
 /**
  * filestore/filestore.controller.ts
- * Inbound HTTP Controller exposing Overleaf-compatible endpoints for binary assets.
+ * Inbound HTTP Controller exposing binary asset endpoints for Pages.
  */
 
 import {
@@ -174,7 +174,7 @@ export class FilestoreController {
       filename,
       dataStream,
       safeMimeType,
-      'manuscript-files',
+      'page-files',
       { pageId },
     );
 

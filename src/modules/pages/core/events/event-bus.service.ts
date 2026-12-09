@@ -30,7 +30,7 @@ type ExplicitPolicyMutationSource =
 export type PageMutationSource = ExplicitPolicyMutationSource | 'yjs-flush';
 
 interface PageDocumentMutatedBase {
-  type: 'manuscript.document.mutated';
+  type: 'page.document.mutated';
   projectId: string;
   docId: string;
   lines: string[];
@@ -50,7 +50,7 @@ export type PageDocumentMutatedEvent =
     });
 
 export interface PageNodesDeletedEvent {
-  type: 'manuscript.nodes.deleted';
+  type: 'page.nodes.deleted';
   projectId: string;
   deletedDocIds: string[];
   deletedFileIds: string[];
@@ -59,7 +59,7 @@ export interface PageNodesDeletedEvent {
 }
 
 export interface PageHistoryRestoredEvent {
-  type: 'manuscript.history.restored';
+  type: 'page.history.restored';
   projectId: string;
   pageId?: string;
   version?: number;
@@ -71,13 +71,11 @@ export interface PageHistoryRestoredEvent {
 }
 
 export type PageDomainEvent =
-  | PageDocumentMutatedEvent
-  | PageNodesDeletedEvent
-  | PageHistoryRestoredEvent;
+  PageDocumentMutatedEvent | PageNodesDeletedEvent | PageHistoryRestoredEvent;
 
-type PageDomainEventHandler<
-  T extends PageDomainEvent = PageDomainEvent,
-> = (event: T) => Promise<void> | void;
+type PageDomainEventHandler<T extends PageDomainEvent = PageDomainEvent> = (
+  event: T,
+) => Promise<void> | void;
 
 @Injectable()
 export class PageDomainEventBus {
@@ -109,7 +107,7 @@ export class PageDomainEventBus {
    */
   private registerDefaultCrossContextHandlers(): void {
     this.subscribe<PageDocumentMutatedEvent>(
-      'manuscript.document.mutated',
+      'page.document.mutated',
       async (event) => {
         if (event.source === 'yjs-flush') return;
         if (typeof this.liveCollab.applyExternalText === 'function') {
@@ -124,7 +122,7 @@ export class PageDomainEventBus {
     );
 
     this.subscribe<PageNodesDeletedEvent>(
-      'manuscript.nodes.deleted',
+      'page.nodes.deleted',
       async (event) => {
         if (event.deletedDocIds.length === 0) return;
         if (typeof this.liveCollab.evictDoc === 'function') {
@@ -138,10 +136,10 @@ export class PageDomainEventBus {
     );
 
     this.subscribe<PageHistoryRestoredEvent>(
-      'manuscript.history.restored',
+      'page.history.restored',
       async (event) => {
         this.logger.debug(
-          `Processed manuscript.history.restored for space ${event.projectId} (v${event.version ?? event.snapshotId}, ${event.restoredDocIds.length} docs)`,
+          `Processed page.history.restored for space ${event.projectId} (v${event.version ?? event.snapshotId}, ${event.restoredDocIds.length} docs)`,
         );
         const docsToEvict = event.evictedDocIds ?? [];
         if (docsToEvict.length === 0) return;

@@ -2,13 +2,13 @@
  * modules/pages/docstore/domain/line-array.ts
  * High-performance line-array manipulation, CRLF normalization, BOM stripping,
  * null-byte defensive guard, and splice operations.
- * Matches Overleaf DocManager and HttpController line processing.
+ * Line-oriented document model for collaborative LaTeX storage.
  */
 
 import { DocTooLargeError, NullByteDetectedError } from './doc.errors';
 
 export class LineArray {
-  public static readonly DEFAULT_MAX_DOC_LENGTH = 2 * 1024 * 1024; // 2MB default text limit (Overleaf parity)
+  public static readonly DEFAULT_MAX_DOC_LENGTH = 2 * 1024 * 1024; // 2MB default text limit
 
   /**
    * Converts raw string to lines array with strict sanitization:

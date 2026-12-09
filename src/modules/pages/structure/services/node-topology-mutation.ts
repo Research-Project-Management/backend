@@ -246,7 +246,7 @@ export async function deleteNodeHelper(
   // while files remain restorable in Trash; reclamation happens strictly on permanent purge.
 
   await ctx.domainEventBus.publish({
-    type: 'manuscript.nodes.deleted',
+    type: 'page.nodes.deleted',
     projectId,
     deletedDocIds: docIds,
     deletedFileIds: fileIds,

@@ -31,7 +31,9 @@ async function bootstrap() {
   );
 
   const corsOrigins = process.env.CORS_ORIGINS
-    ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+    ? process.env.CORS_ORIGINS.split(',')
+        .map((o) => o.trim())
+        .filter(Boolean)
     : process.env.NODE_ENV === 'production'
       ? false
       : true;
@@ -46,10 +48,8 @@ async function bootstrap() {
   app.enableShutdownHooks();
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Flux Manuscripts - CLSI Service')
-    .setDescription(
-      'LaTeX Compilation Engine microservice for Flux Manuscripts',
-    )
+    .setTitle('Flux Pages - CLSI Service')
+    .setDescription('LaTeX Compilation Engine microservice for Flux Pages')
     .setVersion('1.0.0')
     .addTag('CLSI Compilation Engine')
     .build();

@@ -23,8 +23,17 @@ import { StructureService } from '@/modules/pages/structure';
 import { PackAdapter } from '../adapters/pack.adapter';
 import { BlobEntry, GitAuthor, RepoAdapter } from '../adapters/repo.adapter';
 import { GitBridgeError } from '../domain/errors';
-import { hasSideband, PktReportBuilder, splitLines } from '../domain/pack.domain';
-import { DEFAULT_BRANCH, GitService, MAIN_REF, RepoPathVo } from '../domain/policy';
+import {
+  hasSideband,
+  PktReportBuilder,
+  splitLines,
+} from '../domain/pack.domain';
+import {
+  DEFAULT_BRANCH,
+  GitService,
+  MAIN_REF,
+  RepoPathVo,
+} from '../domain/policy';
 import { GitBridgeRepository } from '../git-bridge.repository';
 import {
   type DocSnapshot,
@@ -42,7 +51,10 @@ const LOCK_TTL_MS = 120_000;
 const HEARTBEAT_MS = 30_000;
 const LOCK_WAIT_MS = 15_000;
 
-interface MaterializedNodeOid { readonly sig: string; readonly oid: string }
+interface MaterializedNodeOid {
+  readonly sig: string;
+  readonly oid: string;
+}
 interface MaterializedRepoState {
   readonly fingerprint: string;
   readonly headOid: string;
@@ -64,24 +76,31 @@ function buildNodeSignature(node: FingerprintNode): string | null {
   return `${node.type}|${node.docId ?? ''}|${node.fileId ?? ''}|${node.hash ?? ''}|${node.rev ?? ''}|${node.sizeBytes ?? 0}`;
 }
 
-export function computeWorkspaceFingerprint(nodes: readonly FingerprintNode[]): string {
+export function computeWorkspaceFingerprint(
+  nodes: readonly FingerprintNode[],
+): string {
   let ordered = nodes;
   for (let i = 1; i < nodes.length; i++) {
     if (nodes[i].path < nodes[i - 1].path) {
-      ordered = [...nodes].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      ordered = [...nodes].sort((a, b) =>
+        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+      );
       break;
     }
   }
   const hasher = createHash('sha256');
   for (const n of ordered) {
-    hasher.update(`${n.path}\0${n.type}\0${n.docId ?? ''}\0${n.fileId ?? ''}\0${n.hash ?? ''}\0${n.rev ?? ''}\0${n.sizeBytes ?? 0}\n`);
+    hasher.update(
+      `${n.path}\0${n.type}\0${n.docId ?? ''}\0${n.fileId ?? ''}\0${n.hash ?? ''}\0${n.rev ?? ''}\0${n.sizeBytes ?? 0}\n`,
+    );
   }
   return hasher.digest('hex');
 }
 
 async function readStream(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];
-  for await (const c of stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+  for await (const c of stream)
+    chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
   return Buffer.concat(chunks);
 }
 
@@ -91,11 +110,17 @@ export class SyncService {
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly live: LiveCollaborationPort;
   private readonly eventBus: PageDomainEventBus;
-  private readonly materializedCache = new LRUCache<string, MaterializedRepoState>({
+  private readonly materializedCache = new LRUCache<
+    string,
+    MaterializedRepoState
+  >({
     max: 256,
     ttl: 60 * 60 * 1000,
   });
-  private readonly createStrategies: Record<'doc' | 'file', (ctx: UpsertCtx) => Promise<void>>;
+  private readonly createStrategies: Record<
+    'doc' | 'file',
+    (ctx: UpsertCtx) => Promise<void>
+  >;
 
   constructor(
     private readonly repo: GitBridgeRepository,
@@ -104,7 +129,9 @@ export class SyncService {
     private readonly docstore: DocstoreService,
     private readonly filestore: FilestoreService,
     private readonly structure: StructureService,
-    @Optional() @Inject(LIVE_COLLABORATION_PORT) liveCollab?: LiveCollaborationPort,
+    @Optional()
+    @Inject(LIVE_COLLABORATION_PORT)
+    liveCollab?: LiveCollaborationPort,
     @Optional() eventBus?: PageDomainEventBus,
     @Optional() private readonly distLock?: DistributedLockService,
     @Optional() private readonly snapshots?: SnapshotService,
@@ -113,9 +140,20 @@ export class SyncService {
     this.live = liveCollab ?? NOOP_LIVE_COLLABORATION;
     this.eventBus = eventBus ?? new PageDomainEventBus(this.live);
     this.createStrategies = {
-      doc: async ({ spaceId, pageId, path, parentId, content, nodesByPath }) => {
+      doc: async ({
+        spaceId,
+        pageId,
+        path,
+        parentId,
+        content,
+        nodesByPath,
+      }) => {
         const lines = splitLines(content.toString('utf8'));
-        const doc = await this.docstore.createDoc(spaceId, { path: path.project, lines, pageId });
+        const doc = await this.docstore.createDoc(spaceId, {
+          path: path.project,
+          lines,
+          pageId,
+        });
         const created = await this.structure.createNode(
           spaceId,
           { name: path.name, parentId, type: 'DOC', docId: doc.id, pageId },
@@ -126,7 +164,14 @@ export class SyncService {
           await this.publishDocChange(spaceId, doc.id, lines, doc.version ?? 1);
         }
       },
-      file: async ({ spaceId, pageId, path, parentId, content, nodesByPath }) => {
+      file: async ({
+        spaceId,
+        pageId,
+        path,
+        parentId,
+        content,
+        nodesByPath,
+      }) => {
         const file = await this.filestore.uploadFileFromBuffer(
           spaceId,
           path.repo,
@@ -146,7 +191,9 @@ export class SyncService {
 
   public withLock<T>(repoId: string, task: () => Promise<T>): Promise<T> {
     const prev = this.queues.get(repoId) ?? Promise.resolve();
-    const next = prev.catch(() => undefined).then(() => this.acquireClusterLock(repoId, task));
+    const next = prev
+      .catch(() => undefined)
+      .then(() => this.acquireClusterLock(repoId, task));
     const tail = next.catch(() => undefined);
     this.queues.set(repoId, tail);
     void tail.then(() => {
@@ -155,7 +202,10 @@ export class SyncService {
     return next;
   }
 
-  private async acquireClusterLock<T>(repoId: string, task: () => Promise<T>): Promise<T> {
+  private async acquireClusterLock<T>(
+    repoId: string,
+    task: () => Promise<T>,
+  ): Promise<T> {
     if (!this.distLock) return task();
     const key = `git-repo:${repoId}`;
     const deadline = Date.now() + LOCK_WAIT_MS;
@@ -166,7 +216,10 @@ export class SyncService {
       let out!: T;
       await this.distLock.withLock(key, LOCK_TTL_MS, async ({ heartbeat }) => {
         executed = true;
-        const timer = setInterval(() => void heartbeat().catch(() => false), HEARTBEAT_MS);
+        const timer = setInterval(
+          () => void heartbeat().catch(() => false),
+          HEARTBEAT_MS,
+        );
         timer.unref?.();
         try {
           out = await task();
@@ -193,44 +246,73 @@ export class SyncService {
     });
   }
 
-  public streamUpload(repoId: string, input: Readable, output: Writable, onFirstByte: () => void): Promise<void> {
+  public streamUpload(
+    repoId: string,
+    input: Readable,
+    output: Writable,
+    onFirstByte: () => void,
+  ): Promise<void> {
     return this.withLock(repoId, async () => {
       await this.materialize(repoId);
       await this.pack.streamUpload(repoId, input, output, onFirstByte);
     });
   }
 
-  public receivePush(repoId: string, userId: string, input: Readable): Promise<{ stdout: Buffer }> {
+  public receivePush(
+    repoId: string,
+    userId: string,
+    input: Readable,
+  ): Promise<{ stdout: Buffer }> {
     return this.withLock(repoId, async () => {
       const oldSha = await this.materialize(repoId);
       const rpc = await this.pack.receivePack(repoId, input);
       const sideband = hasSideband(rpc.stdout);
-      const extraRefs = (await this.gitRepo.listRefs(repoId)).filter((r) => r !== MAIN_REF);
+      const extraRefs = (await this.gitRepo.listRefs(repoId)).filter(
+        (r) => r !== MAIN_REF,
+      );
       for (const ref of extraRefs) await this.gitRepo.deleteRef(repoId, ref);
 
       const newSha = await this.gitRepo.resolveRef(repoId);
       if (!newSha) {
         await this.gitRepo.setMainRef(repoId, oldSha);
-        return { stdout: PktReportBuilder.reject(`Deleting branch '${DEFAULT_BRANCH}' is not permitted`, { sideband }) };
+        return {
+          stdout: PktReportBuilder.reject(
+            `Deleting branch '${DEFAULT_BRANCH}' is not permitted`,
+            { sideband },
+          ),
+        };
       }
       if (newSha === oldSha) {
         if (extraRefs.length > 0) {
-          return { stdout: PktReportBuilder.reject(`Only the '${DEFAULT_BRANCH}' branch can be pushed`, { sideband }) };
+          return {
+            stdout: PktReportBuilder.reject(
+              `Only the '${DEFAULT_BRANCH}' branch can be pushed`,
+              { sideband },
+            ),
+          };
         }
         return { stdout: rpc.stdout };
       }
       if (oldSha && !(await this.gitRepo.isAncestor(repoId, oldSha, newSha))) {
         await this.gitRepo.setMainRef(repoId, oldSha);
-        return { stdout: PktReportBuilder.reject('Non-fast-forward push rejected; pull latest changes first', { sideband }) };
+        return {
+          stdout: PktReportBuilder.reject(
+            'Non-fast-forward push rejected; pull latest changes first',
+            { sideband },
+          ),
+        };
       }
 
       try {
         const res = await this.applyPush(repoId, oldSha, newSha, userId);
-        this.logger.log(`git push ${repoId} (${newSha.slice(0, 7)}): +${res.created.length} ~${res.updated.length} -${res.deleted.length}`);
+        this.logger.log(
+          `git push ${repoId} (${newSha.slice(0, 7)}): +${res.created.length} ~${res.updated.length} -${res.deleted.length}`,
+        );
         return { stdout: rpc.stdout };
       } catch (err: unknown) {
         await this.gitRepo.setMainRef(repoId, oldSha).catch(() => undefined);
-        if (err instanceof GitBridgeError) return { stdout: PktReportBuilder.reject(err.message, { sideband }) };
+        if (err instanceof GitBridgeError)
+          return { stdout: PktReportBuilder.reject(err.message, { sideband }) };
         throw err;
       }
     });
@@ -242,16 +324,22 @@ export class SyncService {
     let nodes = await this.structure.getAllNodes(spaceId, undefined, pageId);
 
     const flushed = await this.flushLiveDocs(spaceId, nodes);
-    if (flushed.length > 0) nodes = await this.structure.getAllNodes(spaceId, undefined, pageId);
+    if (flushed.length > 0)
+      nodes = await this.structure.getAllNodes(spaceId, undefined, pageId);
 
     const fingerprint = computeWorkspaceFingerprint(nodes);
     const cached = this.materializedCache.get(repoId);
     const currentHead = cached ? await this.gitRepo.resolveRef(repoId) : null;
-    if (cached && currentHead === cached.headOid && cached.fingerprint === fingerprint) {
+    if (
+      cached &&
+      currentHead === cached.headOid &&
+      cached.fingerprint === fingerprint
+    ) {
       return cached.headOid;
     }
 
-    const prevNodeOids = cached && currentHead === cached.headOid ? cached.nodeOids : null;
+    const prevNodeOids =
+      cached && currentHead === cached.headOid ? cached.nodeOids : null;
     const leaves = nodes.filter((n) => n.type !== 'FOLDER' && n.path !== '/');
     const docsNeeded = leaves.filter((n) => {
       if (!n.docId) return false;
@@ -264,13 +352,18 @@ export class SyncService {
       docsNeeded.length === 0
         ? new Map<string, DocSnapshot>()
         : docsNeeded.length <= 8 && typeof this.docstore.getDoc === 'function'
-          ? await this.fetchSpecificDocs(spaceId, docsNeeded.map((n) => n.docId!))
+          ? await this.fetchSpecificDocs(
+              spaceId,
+              docsNeeded.map((n) => n.docId!),
+            )
           : await this.prefetchDocs(spaceId, pageId);
 
     const items = await mapWithConcurrency(
       leaves,
       FILE_CONCURRENCY,
-      async (node): Promise<{ entry: BlobEntry; sig: string | null } | null> => {
+      async (
+        node,
+      ): Promise<{ entry: BlobEntry; sig: string | null } | null> => {
         let pathVo: RepoPathVo;
         try {
           pathVo = RepoPathVo.fromProject(node.path);
@@ -289,15 +382,24 @@ export class SyncService {
           const doc = docs.get(node.docId);
           if (!doc || doc.deleted) return null;
           return {
-            entry: { path: pathVo, content: Buffer.from(doc.lines.join('\n'), 'utf8') },
+            entry: {
+              path: pathVo,
+              content: Buffer.from(doc.lines.join('\n'), 'utf8'),
+            },
             sig,
           };
         }
 
         if (node.fileId) {
           try {
-            const { stream } = await this.filestore.openReadStream(spaceId, node.fileId);
-            return { entry: { path: pathVo, content: await readStream(stream) }, sig };
+            const { stream } = await this.filestore.openReadStream(
+              spaceId,
+              node.fileId,
+            );
+            return {
+              entry: { path: pathVo, content: await readStream(stream) },
+              sig,
+            };
           } catch (_err: unknown) {
             // Skip unreadable binary blobs during tree materialization
             return null;
@@ -321,10 +423,19 @@ export class SyncService {
     const nextNodeOids = new Map<string, MaterializedNodeOid>();
     for (const item of validItems) {
       const oid = oidsByRepoPath?.get(item.entry.path.repo) ?? item.entry.oid;
-      if (item.sig && oid) nextNodeOids.set(item.entry.path.project, { sig: item.sig, oid });
+      if (item.sig && oid)
+        nextNodeOids.set(item.entry.path.project, { sig: item.sig, oid });
     }
-    this.materializedCache.set(repoId, { fingerprint, headOid, treeOid, nodeOids: nextNodeOids });
-    if (pageId) await this.repo.upsertRepoState(pageId, headOid, treeOid).catch(() => undefined);
+    this.materializedCache.set(repoId, {
+      fingerprint,
+      headOid,
+      treeOid,
+      nodeOids: nextNodeOids,
+    });
+    if (pageId)
+      await this.repo
+        .upsertRepoState(pageId, headOid, treeOid)
+        .catch(() => undefined);
     return headOid;
   }
 
@@ -350,7 +461,13 @@ export class SyncService {
       publishDocChange: (spaceId, docId, lines, version) =>
         this.publishDocChange(spaceId, docId, lines, version),
     };
-    const res = await executeApplyPushHelper(ctx, repoId, oldSha, newSha, userId);
+    const res = await executeApplyPushHelper(
+      ctx,
+      repoId,
+      oldSha,
+      newSha,
+      userId,
+    );
     this.materializedCache.delete(repoId);
     return res;
   }
@@ -360,7 +477,9 @@ export class SyncService {
     nodes: ReadonlyArray<{ docId?: string | null }>,
   ): Promise<string[]> {
     const ids = nodes.filter((n) => Boolean(n.docId)).map((n) => n.docId!);
-    return ids.length === 0 ? [] : this.live.flushDocs(spaceId, ids).catch(() => []);
+    return ids.length === 0
+      ? []
+      : this.live.flushDocs(spaceId, ids).catch(() => []);
   }
 
   private async fetchSpecificDocs(
@@ -369,29 +488,46 @@ export class SyncService {
   ): Promise<Map<string, DocSnapshot>> {
     const map = new Map<string, DocSnapshot>();
     const results = await mapWithConcurrency(docIds, FILE_CONCURRENCY, (id) =>
-      this.docstore.getDoc(spaceId, id, { includeDeleted: true }).catch(() => null),
+      this.docstore
+        .getDoc(spaceId, id, { includeDeleted: true })
+        .catch(() => null),
     );
     for (const doc of results) {
       const id = doc?._id ?? doc?.id;
       if (doc && id) {
-        map.set(id, { lines: doc.lines || [], version: doc.version ?? 1, deleted: Boolean(doc.deleted) });
+        map.set(id, {
+          lines: doc.lines || [],
+          version: doc.version ?? 1,
+          deleted: Boolean(doc.deleted),
+        });
       }
     }
     return map;
   }
 
-  private async prefetchDocs(spaceId: string, pageId?: string): Promise<Map<string, DocSnapshot>> {
+  private async prefetchDocs(
+    spaceId: string,
+    pageId?: string,
+  ): Promise<Map<string, DocSnapshot>> {
     const map = new Map<string, DocSnapshot>();
-    const list = await this.docstore.getAllDocs(spaceId, pageId).catch(() => []);
+    const list = await this.docstore
+      .getAllDocs(spaceId, pageId)
+      .catch(() => []);
     for (const doc of list) {
       if (doc._id) {
-        map.set(doc._id, { lines: doc.lines || [], version: doc.version ?? 1, deleted: Boolean(doc.deleted) });
+        map.set(doc._id, {
+          lines: doc.lines || [],
+          version: doc.version ?? 1,
+          deleted: Boolean(doc.deleted),
+        });
       }
     }
     return map;
   }
 
-  private async resolveAuthor(userId?: string | null): Promise<Partial<GitAuthor> | undefined> {
+  private async resolveAuthor(
+    userId?: string | null,
+  ): Promise<Partial<GitAuthor> | undefined> {
     if (!userId || !this.users) return undefined;
     try {
       const found = (await this.users.resolveUserNames([userId])).get(userId);
@@ -402,9 +538,14 @@ export class SyncService {
     }
   }
 
-  private publishDocChange(spaceId: string, docId: string, lines: string[], version: number): Promise<void> {
+  private publishDocChange(
+    spaceId: string,
+    docId: string,
+    lines: string[],
+    version: number,
+  ): Promise<void> {
     return this.eventBus.publish({
-      type: 'manuscript.document.mutated',
+      type: 'page.document.mutated',
       projectId: spaceId,
       docId,
       lines,

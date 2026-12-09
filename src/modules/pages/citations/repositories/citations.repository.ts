@@ -80,7 +80,7 @@ export class CitationsRepository {
     const policy = { mode: 'rebase', baseText: currentText } as const;
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
-        type: 'manuscript.document.mutated',
+        type: 'page.document.mutated',
         projectId: spaceId,
         docId,
         lines,
@@ -122,7 +122,8 @@ export class CitationsRepository {
       if (resolved) {
         return {
           lockPageId: resolved,
-          effectivePageId: resolved === spaceId && !trimmed ? undefined : resolved,
+          effectivePageId:
+            resolved === spaceId && !trimmed ? undefined : resolved,
         };
       }
     }
@@ -133,17 +134,23 @@ export class CitationsRepository {
         .catch(() => []);
       if (trimmed) {
         const matched = allNodes.find(
-          (n) => n.pageId === trimmed || n.docId === trimmed || n.id === trimmed,
+          (n) =>
+            n.pageId === trimmed || n.docId === trimmed || n.id === trimmed,
         );
         if (matched?.pageId) {
-          return { lockPageId: matched.pageId, effectivePageId: matched.pageId };
+          return {
+            lockPageId: matched.pageId,
+            effectivePageId: matched.pageId,
+          };
         }
         return { lockPageId: trimmed, effectivePageId: trimmed };
       }
       const distinctPageIds = new Set(
         allNodes
           .map((n) => n.pageId)
-          .filter((pid): pid is string => typeof pid === 'string' && pid.length > 0),
+          .filter(
+            (pid): pid is string => typeof pid === 'string' && pid.length > 0,
+          ),
       );
       if (distinctPageIds.size === 1) {
         const [onlyPageId] = distinctPageIds;
@@ -399,7 +406,11 @@ export class CitationsRepository {
         text: updatedText,
         conflicts: batchConflicts,
         resolvedKeys,
-      } = BibtexParser.upsertEntriesBatch(currentText, batchItems, conflictPolicy);
+      } = BibtexParser.upsertEntriesBatch(
+        currentText,
+        batchItems,
+        conflictPolicy,
+      );
       conflicts.push(...batchConflicts);
 
       if (updatedText === currentText) {

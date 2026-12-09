@@ -1,7 +1,7 @@
 /**
  * structure/domain/tree-builder.ts
  * Pure, side-effect-free domain functions for building hierarchical file trees,
- * detecting root compilation documents (Overleaf _rootDocSort), and validating path rules.
+ * detecting root compilation documents (`_rootDocSort`), and validating path rules.
  */
 
 import { PageNodeEntity, SerializedTreeNode } from './node.entity';
@@ -17,7 +17,8 @@ const NAME_COLLATOR = new Intl.Collator();
 const DOCCLASS_MATCH_RE = /\\documentclass\s*(?:\[[\s\S]*?\])?\s*\{([^}]+)\}/i;
 const DOCCLASS_START_RE = /\\documentclass\b/i;
 const BEGIN_DOCUMENT_RE = /\\begin\s*\{\s*document\s*\}/i;
-const CONDITIONAL_TOKEN_RE = /\\(iffalse|iftrue|ifx|ifnum|ifdim|ifmmode|ifcat|ifodd|ifcase|ifeof|ifvoid|ifhbox|ifvbox|fi|newif)\b/g;
+const CONDITIONAL_TOKEN_RE =
+  /\\(iffalse|iftrue|ifx|ifnum|ifdim|ifmmode|ifcat|ifodd|ifcase|ifeof|ifvoid|ifhbox|ifvbox|fi|newif)\b/g;
 
 function stripIffalseOnLine(
   cleanLine: string,
@@ -194,7 +195,7 @@ export class FileTreeBuilder {
   }
 
   /**
-   * Overleaf-grade heuristic algorithm (_rootDocSort) to automatically detect
+   * Deterministic heuristic algorithm (`_rootDocSort`) to automatically detect
    * the main LaTeX compilation document.
    */
   public static detectRootDoc(

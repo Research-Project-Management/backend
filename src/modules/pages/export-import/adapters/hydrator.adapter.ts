@@ -8,10 +8,17 @@ import { Injectable, Optional, Inject } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import { PrismaService, isUuid, mapWithConcurrency } from '@/core';
-import { LIVE_COLLABORATION_PORT, LiveCollaborationPort, PageDomainEventBus } from '@/modules/pages/core';
+import {
+  LIVE_COLLABORATION_PORT,
+  LiveCollaborationPort,
+  PageDomainEventBus,
+} from '@/modules/pages/core';
 import { DocstoreService, type DocRanges } from '@/modules/pages/docstore';
 import { FilestoreService } from '@/modules/pages/filestore';
-import { StructureService, type PageNodeEntity } from '@/modules/pages/structure';
+import {
+  StructureService,
+  type PageNodeEntity,
+} from '@/modules/pages/structure';
 import { ArchiveEntryVo, ImportSummaryVo } from '../domain/archive.domain';
 import {
   countPosixPathDepth,
@@ -48,9 +55,12 @@ export class PageArchiveHydratorAdapter {
     private readonly structureService: StructureService,
     private readonly docstoreService: DocstoreService,
     private readonly filestoreService: FilestoreService,
-    @Optional() @Inject(LIVE_COLLABORATION_PORT) private readonly liveCollab?: LiveCollaborationPort,
+    @Optional()
+    @Inject(LIVE_COLLABORATION_PORT)
+    private readonly liveCollab?: LiveCollaborationPort,
     @Optional() private readonly domainEventBus?: PageDomainEventBus,
-    @Optional() @Inject(PageProvisioningRepository)
+    @Optional()
+    @Inject(PageProvisioningRepository)
     provisioningOrPrisma?: PageProvisioningRepository | PrismaService,
   ) {
     this.pageProvisioning =
@@ -71,11 +81,18 @@ export class PageArchiveHydratorAdapter {
         ? { preferredRootDoc: preferredRootDocOrOptions }
         : (preferredRootDocOrOptions ?? {});
 
-    const canonicalSpaceId = this.pageProvisioning.resolveCanonicalSpaceId(projectId, userId);
+    const canonicalSpaceId = this.pageProvisioning.resolveCanonicalSpaceId(
+      projectId,
+      userId,
+    );
     const explicitPageId = pageId?.trim() || undefined;
     const shouldCreateNewPage =
-      !explicitPageId && Boolean(options.createNewPage || this.pageProvisioning.canProvisionPages());
-    const effectivePageId = explicitPageId || (shouldCreateNewPage ? crypto.randomUUID() : undefined);
+      !explicitPageId &&
+      Boolean(
+        options.createNewPage || this.pageProvisioning.canProvisionPages(),
+      );
+    const effectivePageId =
+      explicitPageId || (shouldCreateNewPage ? crypto.randomUUID() : undefined);
 
     await this.liveCollab?.flushDocs(canonicalSpaceId, []).catch(() => []);
 
@@ -94,41 +111,63 @@ export class PageArchiveHydratorAdapter {
     }
 
     const session = await this.openHydrationSession(
-      canonicalSpaceId, effectivePageId, shouldCreateNewPage, plan.preExtractedTitle, plan.totalFolders,
+      canonicalSpaceId,
+      effectivePageId,
+      shouldCreateNewPage,
+      plan.preExtractedTitle,
+      plan.totalFolders,
     );
     if (options.overwrite && effectivePageId && session.prefetched) {
-      await this.pruneOverwrittenPageNodes(session, plan.tasksByPath, plan.requiredDirs);
+      await this.pruneOverwrittenPageNodes(
+        session,
+        plan.tasksByPath,
+        plan.requiredDirs,
+      );
     }
     for (const dirPath of plan.leafDirs) {
       await this.ensureDirectoryHierarchy(session, dirPath);
     }
 
     // Phase 2: Bounded Parallel File & Document Hydration
-    await mapWithConcurrency([...plan.fileTasks], HYDRATE_CONCURRENCY, async (task) => {
-      const existing = await this.resolveExistingNodeByPath(session, task.normalizedPath);
-      if (task.storageType === 'doc') await this.hydrateDocEntry(session, task, existing);
-      else await this.hydrateFileEntry(session, task, existing);
-    });
+    await mapWithConcurrency(
+      [...plan.fileTasks],
+      HYDRATE_CONCURRENCY,
+      async (task) => {
+        const existing = await this.resolveExistingNodeByPath(
+          session,
+          task.normalizedPath,
+        );
+        if (task.storageType === 'doc')
+          await this.hydrateDocEntry(session, task, existing);
+        else await this.hydrateFileEntry(session, task, existing);
+      },
+    );
 
     // Phase 3: Root Document Configuration & Page Metadata Finalization
     const { rootDocId, rootDocPath, extractedTitle } =
-      await this.resolveAndConfigureRootDoc(session, plan.preferredRootNormalizedPath);
+      await this.resolveAndConfigureRootDoc(
+        session,
+        plan.preferredRootNormalizedPath,
+      );
 
     const candidateDocId =
       plan.candidateRootPath && session.nodesByPath
         ? (session.nodesByPath.get(plan.candidateRootPath)?.docId ?? null)
         : null;
-    const firstDocId = candidateDocId ?? session.docContents.keys().next().value ?? null;
-    const resolvedRootDocId = rootDocId || firstDocId || effectivePageId || canonicalSpaceId;
+    const firstDocId =
+      candidateDocId ?? session.docContents.keys().next().value ?? null;
+    const resolvedRootDocId =
+      rootDocId || firstDocId || effectivePageId || canonicalSpaceId;
 
-    const finalTitle = await this.pageProvisioning.finalizePageAggregateMetadata({
-      spaceId: canonicalSpaceId,
-      pageId: effectivePageId,
-      isNewPage: shouldCreateNewPage,
-      rootDocId: rootDocId || firstDocId,
-      extractedTitle: extractedTitle || plan.preExtractedTitle,
-      defaultTitle: options.defaultTitle,
-    });
+    const finalTitle =
+      await this.pageProvisioning.finalizePageAggregateMetadata({
+        spaceId: canonicalSpaceId,
+        pageId: effectivePageId,
+        isNewPage: shouldCreateNewPage,
+        rootDocId: rootDocId || firstDocId,
+        extractedTitle: extractedTitle || plan.preExtractedTitle,
+        defaultTitle: options.defaultTitle,
+      });
 
     return new ImportSummaryVo({
       pageId: effectivePageId || resolvedRootDocId,
@@ -176,9 +215,18 @@ export class PageArchiveHydratorAdapter {
       }
     }
     return {
-      projectId, pageId, isNewPage, preExtractedTitle, prefetched,
-      createdDirs, nodesByPath, docContents: new Map(), titledDocIds: new Set(),
-      totalDocs: 0, totalFiles: 0, totalFolders,
+      projectId,
+      pageId,
+      isNewPage,
+      preExtractedTitle,
+      prefetched,
+      createdDirs,
+      nodesByPath,
+      docContents: new Map(),
+      titledDocIds: new Set(),
+      totalDocs: 0,
+      totalFiles: 0,
+      totalFolders,
     };
   }
 
@@ -216,13 +264,18 @@ export class PageArchiveHydratorAdapter {
       .sort((a, b) => countPosixPathDepth(b[0]) - countPosixPathDepth(a[0]));
 
     for (const [dirPath, folderNode] of staleFolders) {
-      await this.structureService.deleteNode(session.projectId, folderNode.id).catch(() => undefined);
+      await this.structureService
+        .deleteNode(session.projectId, folderNode.id)
+        .catch(() => undefined);
       session.nodesByPath.delete(dirPath);
       session.createdDirs.delete(dirPath);
     }
   }
 
-  private async ensureDirectoryHierarchy(session: HydrationSession, dirPath: string): Promise<void> {
+  private async ensureDirectoryHierarchy(
+    session: HydrationSession,
+    dirPath: string,
+  ): Promise<void> {
     if (session.createdDirs.has(dirPath)) return;
     await (session.pageId
       ? this.structureService.mkdirp(session.projectId, dirPath, session.pageId)
@@ -234,61 +287,131 @@ export class PageArchiveHydratorAdapter {
     }
   }
 
-  private async resolveExistingNodeByPath(session: HydrationSession, normalizedPath: string): Promise<PageNodeEntity | null> {
-    if (session.prefetched && session.nodesByPath) return session.nodesByPath.get(normalizedPath) ?? null;
-    if (session.nodesByPath?.has(normalizedPath)) return session.nodesByPath.get(normalizedPath) ?? null;
+  private async resolveExistingNodeByPath(
+    session: HydrationSession,
+    normalizedPath: string,
+  ): Promise<PageNodeEntity | null> {
+    if (session.prefetched && session.nodesByPath)
+      return session.nodesByPath.get(normalizedPath) ?? null;
+    if (session.nodesByPath?.has(normalizedPath))
+      return session.nodesByPath.get(normalizedPath) ?? null;
     return session.pageId
-      ? this.structureService.getNodeByPath(session.projectId, normalizedPath, session.pageId)
+      ? this.structureService.getNodeByPath(
+          session.projectId,
+          normalizedPath,
+          session.pageId,
+        )
       : this.structureService.getNodeByPath(session.projectId, normalizedPath);
   }
 
   private createScopedNode(
     session: HydrationSession,
-    dto: { path: string; name: string; type: 'DOC' | 'FILE'; docId?: string; fileId?: string },
+    dto: {
+      path: string;
+      name: string;
+      type: 'DOC' | 'FILE';
+      docId?: string;
+      fileId?: string;
+    },
   ): Promise<PageNodeEntity> {
     return session.pageId
-      ? this.structureService.createNode(session.projectId, { ...dto, pageId: session.pageId }, session.pageId)
+      ? this.structureService.createNode(
+          session.projectId,
+          { ...dto, pageId: session.pageId },
+          session.pageId,
+        )
       : this.structureService.createNode(session.projectId, dto);
   }
 
-  private async removeConflictingNode(session: HydrationSession, existingNode: PageNodeEntity, normalizedPath: string): Promise<void> {
+  private async removeConflictingNode(
+    session: HydrationSession,
+    existingNode: PageNodeEntity,
+    normalizedPath: string,
+  ): Promise<void> {
     if (existingNode.fileId) {
-      await this.filestoreService.deleteFile?.(session.projectId, existingNode.fileId, true).catch(() => undefined);
+      await this.filestoreService
+        .deleteFile?.(session.projectId, existingNode.fileId, true)
+        .catch(() => undefined);
     }
-    await this.structureService.deleteNode(session.projectId, existingNode.id).catch(() => undefined);
+    await this.structureService
+      .deleteNode(session.projectId, existingNode.id)
+      .catch(() => undefined);
     session.nodesByPath?.delete(normalizedPath);
   }
 
-  private async publishDocMutation(projectId: string, docId: string, lines: string[], version: number, fallbackCollab = false): Promise<void> {
+  private async publishDocMutation(
+    projectId: string,
+    docId: string,
+    lines: string[],
+    version: number,
+    fallbackCollab = false,
+  ): Promise<void> {
     const policy = { mode: 'overwrite', reason: 'template-hydration' } as const;
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
-        type: 'manuscript.document.mutated', projectId, docId, lines, version, source: 'template-hydration', policy, occurredAt: Date.now(),
+        type: 'page.document.mutated',
+        projectId,
+        docId,
+        lines,
+        version,
+        source: 'template-hydration',
+        policy,
+        occurredAt: Date.now(),
       });
     } else if (fallbackCollab) {
-      await this.liveCollab?.applyExternalText(projectId, docId, lines.join('\n'), policy).catch(() => undefined);
+      await this.liveCollab
+        ?.applyExternalText(projectId, docId, lines.join('\n'), policy)
+        .catch(() => undefined);
     }
   }
 
-  private async hydrateDocEntry(session: HydrationSession, task: PlannedHydrationTask, existingNode: PageNodeEntity | null): Promise<void> {
+  private async hydrateDocEntry(
+    session: HydrationSession,
+    task: PlannedHydrationTask,
+    existingNode: PageNodeEntity | null,
+  ): Promise<void> {
     const lines = splitNormalizedDocLines(task.entry.decodeText());
-    const initialTitle = task.isCandidateRoot ? session.preExtractedTitle : null;
+    const initialTitle = task.isCandidateRoot
+      ? session.preExtractedTitle
+      : null;
 
     if (existingNode && existingNode.type === 'DOC' && existingNode.docId) {
-      const current = await this.docstoreService.getDoc(session.projectId, existingNode.docId).catch(() => null);
+      const current = await this.docstoreService
+        .getDoc(session.projectId, existingNode.docId)
+        .catch(() => null);
       const nextVersion = (current?.version ?? 0) + 1;
-      const ranges: DocRanges | undefined = initialTitle ? { ...(current?.ranges ?? {}), title: initialTitle } : undefined;
-      await this.docstoreService.updateDoc(session.projectId, existingNode.docId, { lines, version: nextVersion, ...(ranges ? { ranges } : {}) });
+      const ranges: DocRanges | undefined = initialTitle
+        ? { ...(current?.ranges ?? {}), title: initialTitle }
+        : undefined;
+      await this.docstoreService.updateDoc(
+        session.projectId,
+        existingNode.docId,
+        { lines, version: nextVersion, ...(ranges ? { ranges } : {}) },
+      );
       if (initialTitle) session.titledDocIds.add(existingNode.docId);
-      await this.publishDocMutation(session.projectId, existingNode.docId, lines, nextVersion, true);
+      await this.publishDocMutation(
+        session.projectId,
+        existingNode.docId,
+        lines,
+        nextVersion,
+        true,
+      );
       session.docContents.set(existingNode.docId, lines);
       session.totalDocs += 1;
       return;
     }
 
-    if (existingNode) await this.removeConflictingNode(session, existingNode, task.normalizedPath);
+    if (existingNode)
+      await this.removeConflictingNode(
+        session,
+        existingNode,
+        task.normalizedPath,
+      );
 
-    const assignPageId = session.isNewPage && Boolean(session.pageId && isUuid(session.pageId)) && task.isCandidateRoot;
+    const assignPageId =
+      session.isNewPage &&
+      Boolean(session.pageId && isUuid(session.pageId)) &&
+      task.isCandidateRoot;
     const doc = await this.docstoreService.createDoc(session.projectId, {
       ...(assignPageId ? { id: session.pageId } : {}),
       path: task.normalizedPath,
@@ -302,41 +425,106 @@ export class PageArchiveHydratorAdapter {
     }
     if (initialTitle) session.titledDocIds.add(docId);
 
-    const createdNode = await this.createScopedNode(session, { path: task.normalizedPath, name: task.baseName, type: 'DOC', docId });
-    if (createdNode && session.nodesByPath) session.nodesByPath.set(task.normalizedPath, createdNode);
+    const createdNode = await this.createScopedNode(session, {
+      path: task.normalizedPath,
+      name: task.baseName,
+      type: 'DOC',
+      docId,
+    });
+    if (createdNode && session.nodesByPath)
+      session.nodesByPath.set(task.normalizedPath, createdNode);
 
-    await this.publishDocMutation(session.projectId, docId, lines, doc.version ?? 1);
+    await this.publishDocMutation(
+      session.projectId,
+      docId,
+      lines,
+      doc.version ?? 1,
+    );
     session.docContents.set(docId, lines);
     session.totalDocs += 1;
   }
 
-  private async hydrateFileEntry(session: HydrationSession, task: PlannedHydrationTask, existingNode: PageNodeEntity | null): Promise<void> {
+  private async hydrateFileEntry(
+    session: HydrationSession,
+    task: PlannedHydrationTask,
+    existingNode: PageNodeEntity | null,
+  ): Promise<void> {
     const uploadName = task.cleanRelPath || task.baseName;
-    const uploadOpts = session.pageId ? { pageId: session.pageId, syncStructureNode: false } : { syncStructureNode: false };
+    const uploadOpts = session.pageId
+      ? { pageId: session.pageId, syncStructureNode: false }
+      : { syncStructureNode: false };
 
     if (existingNode && existingNode.type === 'FILE') {
       const prevId = existingNode.fileId;
-      const file = await this.filestoreService.uploadFileFromBuffer(session.projectId, uploadName, task.entry.data, task.mimeType, uploadOpts);
+      const file = await this.filestoreService.uploadFileFromBuffer(
+        session.projectId,
+        uploadName,
+        task.entry.data,
+        task.mimeType,
+        uploadOpts,
+      );
       const hash = file.hash?.getValue() ?? String(file.hash);
-      await this.structureService.updateNodeFileId(session.projectId, existingNode.id, file.id, task.entry.data.length, hash).catch(async () => {
-        const recheck = await this.resolveExistingNodeByPath(session, task.normalizedPath);
-        if (recheck) await this.structureService.updateNodeFileId(session.projectId, recheck.id, file.id, task.entry.data.length, hash);
-      });
-      if (prevId && prevId !== file.id) await this.filestoreService.deleteFile?.(session.projectId, prevId, true).catch(() => undefined);
+      await this.structureService
+        .updateNodeFileId(
+          session.projectId,
+          existingNode.id,
+          file.id,
+          task.entry.data.length,
+          hash,
+        )
+        .catch(async () => {
+          const recheck = await this.resolveExistingNodeByPath(
+            session,
+            task.normalizedPath,
+          );
+          if (recheck)
+            await this.structureService.updateNodeFileId(
+              session.projectId,
+              recheck.id,
+              file.id,
+              task.entry.data.length,
+              hash,
+            );
+        });
+      if (prevId && prevId !== file.id)
+        await this.filestoreService
+          .deleteFile?.(session.projectId, prevId, true)
+          .catch(() => undefined);
       session.totalFiles += 1;
       return;
     }
 
-    if (existingNode) await this.removeConflictingNode(session, existingNode, task.normalizedPath);
-    const file = await this.filestoreService.uploadFileFromBuffer(session.projectId, uploadName, task.entry.data, task.mimeType, uploadOpts);
+    if (existingNode)
+      await this.removeConflictingNode(
+        session,
+        existingNode,
+        task.normalizedPath,
+      );
+    const file = await this.filestoreService.uploadFileFromBuffer(
+      session.projectId,
+      uploadName,
+      task.entry.data,
+      task.mimeType,
+      uploadOpts,
+    );
     const alreadyCreated = session.prefetched
       ? null
       : ((await this.resolveExistingNodeByPath(session, task.normalizedPath)) ??
-        (file?.id ? await this.structureService.getNodeById(session.projectId, file.id).catch(() => null) : null));
+        (file?.id
+          ? await this.structureService
+              .getNodeById(session.projectId, file.id)
+              .catch(() => null)
+          : null));
 
     if (!alreadyCreated) {
-      const created = await this.createScopedNode(session, { path: task.normalizedPath, name: task.baseName, type: 'FILE', fileId: file.id }).catch(() => undefined);
-      if (created && session.nodesByPath) session.nodesByPath.set(task.normalizedPath, created);
+      const created = await this.createScopedNode(session, {
+        path: task.normalizedPath,
+        name: task.baseName,
+        type: 'FILE',
+        fileId: file.id,
+      }).catch(() => undefined);
+      if (created && session.nodesByPath)
+        session.nodesByPath.set(task.normalizedPath, created);
     } else if (session.nodesByPath) {
       session.nodesByPath.set(task.normalizedPath, alreadyCreated);
     }
@@ -346,39 +534,71 @@ export class PageArchiveHydratorAdapter {
   private async resolveAndConfigureRootDoc(
     session: HydrationSession,
     preferredRootNormalizedPath: string | null,
-  ): Promise<{ rootDocId: string | null; rootDocPath: string | null; extractedTitle: string | null }> {
+  ): Promise<{
+    rootDocId: string | null;
+    rootDocPath: string | null;
+    extractedTitle: string | null;
+  }> {
     let rootDocId: string | null = null;
     let rootDocPath: string | null = null;
 
     if (preferredRootNormalizedPath) {
-      const match = await this.resolveExistingNodeByPath(session, preferredRootNormalizedPath);
+      const match = await this.resolveExistingNodeByPath(
+        session,
+        preferredRootNormalizedPath,
+      );
       if (match && match.type === 'DOC') {
-        const updated = await this.structureService.setRootDoc(session.projectId, match.id);
+        const updated = await this.structureService.setRootDoc(
+          session.projectId,
+          match.id,
+        );
         rootDocId = updated.docId || updated.id;
         rootDocPath = updated.path;
       }
     }
     if (!rootDocId) {
       const detected = session.pageId
-        ? await this.structureService.autoDetectRootDoc(session.projectId, session.docContents, undefined, session.pageId)
-        : await this.structureService.autoDetectRootDoc(session.projectId, session.docContents);
+        ? await this.structureService.autoDetectRootDoc(
+            session.projectId,
+            session.docContents,
+            undefined,
+            session.pageId,
+          )
+        : await this.structureService.autoDetectRootDoc(
+            session.projectId,
+            session.docContents,
+          );
       if (detected) {
         rootDocId = detected.docId || detected.id;
         rootDocPath = detected.path;
       }
     }
-    if (!rootDocId) return { rootDocId: null, rootDocPath: null, extractedTitle: null };
+    if (!rootDocId)
+      return { rootDocId: null, rootDocPath: null, extractedTitle: null };
 
     const rootLines = session.docContents.get(rootDocId);
-    const extractedTitle = rootLines ? extractLatexTitle(rootLines.join('\n')) : null;
+    const extractedTitle = rootLines
+      ? extractLatexTitle(rootLines.join('\n'))
+      : null;
     if (rootLines && extractedTitle && !session.titledDocIds.has(rootDocId)) {
-      const current = await this.docstoreService.getDoc(session.projectId, rootDocId).catch(() => null);
+      const current = await this.docstoreService
+        .getDoc(session.projectId, rootDocId)
+        .catch(() => null);
       if (current) {
         const nextVersion = (current.version ?? 0) + 1;
-        await this.docstoreService.updateDoc(session.projectId, rootDocId, {
-          lines: rootLines, version: nextVersion, ranges: { ...(current.ranges ?? {}), title: extractedTitle },
-        }).catch(() => undefined);
-        await this.publishDocMutation(session.projectId, rootDocId, rootLines, nextVersion);
+        await this.docstoreService
+          .updateDoc(session.projectId, rootDocId, {
+            lines: rootLines,
+            version: nextVersion,
+            ranges: { ...(current.ranges ?? {}), title: extractedTitle },
+          })
+          .catch(() => undefined);
+        await this.publishDocMutation(
+          session.projectId,
+          rootDocId,
+          rootLines,
+          nextVersion,
+        );
       }
     }
     return { rootDocId, rootDocPath, extractedTitle };

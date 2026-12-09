@@ -1,7 +1,7 @@
 /**
  * modules/pages/docstore/dto/doc.dto.ts
  * Data Transfer Objects for Pages Docstore REST endpoints.
- * Matches Overleaf HttpController request/response schemas.
+ * Request and response DTOs for the Docstore service.
  */
 
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';

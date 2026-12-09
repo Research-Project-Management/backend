@@ -7,11 +7,6 @@
   "texlive": "2025",
   "mainFile": "main.tex",
   "author": "ACM",
-  "description": "ACM Transactions journal manuscript using the acmart acmsmall class.",
-  "tags": [
-    "acm",
-    "journal",
-    "acmart",
-    "computing"
-  ]
+  "description": "ACM Transactions journal article using the acmart acmsmall class.",
+  "tags": ["acm", "journal", "acmart", "computing"]
 }
