@@ -121,7 +121,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
           )) {
             if (
               /^(\.\.\/)+(pages|channels|adapters)(\/|$)/.test(spec) ||
-              /^@\/modules\/(pages|project|chat)(\/|$)/.test(spec)
+              /^@\/modules\/(pages|project|chat|experiments)(\/|$)/.test(spec)
             ) {
               violations.push(`${rel} -> ${spec}`);
             }
@@ -129,7 +129,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         }
       }
 
-      for (const channelName of ['chat', 'work-items', 'call']) {
+      for (const channelName of ['chat', 'work-items', 'call', 'experiments']) {
         for (const filePath of collectTsFiles(
           path.join(REALTIME_ROOT, 'channels', channelName),
         )) {
@@ -141,7 +141,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
           )) {
             if (
               /^(\.\.\/)+adapters(\/|$)/.test(spec) ||
-              /^@\/modules\/(pages|project|chat)(\/|$)/.test(spec)
+              /^@\/modules\/(pages|project|chat|experiments)(\/|$)/.test(spec)
             ) {
               violations.push(`${rel} -> ${spec}`);
             }
@@ -160,6 +160,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         CHAT: '/chat',
         WORK_ITEMS: '/work-items',
         CALL: '/call',
+        EXPERIMENTS: '/experiments',
       });
       expect(formatCallRoom('call-1')).toBe('call:call-1');
       expect(formatProjectRoom('sp-1')).toBe('project:sp-1');

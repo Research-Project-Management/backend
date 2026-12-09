@@ -119,9 +119,9 @@ describe('Library Core — Identifiers, Authors, Text Cleaning, Tags, Regex & Re
           'Karen Simonyan, Andrew Zisserman, A BSTRACT, Visual Geometry Group',
         ),
       ).toEqual(['Karen Simonyan', 'Andrew Zisserman']);
-      expect(
-        splitAuthorString('Vaswani, A., Shazeer, N., Parmar, N.'),
-      ).toEqual(['Vaswani, A.', 'Shazeer, N.', 'Parmar, N.']);
+      expect(splitAuthorString('Vaswani, A., Shazeer, N., Parmar, N.')).toEqual(
+        ['Vaswani, A.', 'Shazeer, N.', 'Parmar, N.'],
+      );
       expect(splitAuthorString('Martin Luther King, Jr.')).toEqual([
         'Martin Luther King, Jr.',
       ]);
@@ -163,10 +163,14 @@ describe('Library Core — Identifiers, Authors, Text Cleaning, Tags, Regex & Re
   describe('Title & Academic Abstract Normalization', () => {
     it('sanitizes HTML/XSS, LaTeX braces, control chars, and OCR spaced hyphens in titles', () => {
       expect(
-        sanitizeItemTitle('<script>alert("xss")</script>Attention Is All You Need'),
+        sanitizeItemTitle(
+          '<script>alert("xss")</script>Attention Is All You Need',
+        ),
       ).toBe('Attention Is All You Need');
       expect(
-        sanitizeItemTitle('{Deep Learning} &amp; {Neural Networks}&#39; Future'),
+        sanitizeItemTitle(
+          '{Deep Learning} &amp; {Neural Networks}&#39; Future',
+        ),
       ).toBe("Deep Learning & Neural Networks' Future");
       expect(
         sanitizeItemTitle(
@@ -238,7 +242,13 @@ describe('Library Core — Identifiers, Authors, Text Cleaning, Tags, Regex & Re
         normalizeTags([
           'TCP/IP; Client/Server architecture | iclr, ICLR • Robotics / RL',
         ]),
-      ).toEqual(['TCP/IP', 'Client/Server architecture', 'ICLR', 'Robotics', 'RL']);
+      ).toEqual([
+        'TCP/IP',
+        'Client/Server architecture',
+        'ICLR',
+        'Robotics',
+        'RL',
+      ]);
 
       expect(stripLatexMarkup('{\\bf Deep Learning}')).toBe('Deep Learning');
       expect(stripTagPrefixes('Keywords: Transformer')).toBe('Transformer');
@@ -298,7 +308,7 @@ describe('Library Core — Identifiers, Authors, Text Cleaning, Tags, Regex & Re
       });
     });
 
-    it('extracts search identifiers, strips diacritics, guards against ReDoS regexes, and formats Zotero 7 filenames & TipTap notes', () => {
+    it('extracts search identifiers, strips diacritics, guards against ReDoS regexes, and formats Library attachment filenames & TipTap notes', () => {
       const extracted = SearchQueryEngine.extractIdentifiers(
         'Find doi:10.1038/nature14539 or arXiv:2303.08774v2 and PMID: 38123456 ISBN 978-0-306-40615-7',
       );

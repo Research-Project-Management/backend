@@ -108,7 +108,10 @@ describe('Pages Structure & Filestore Seam', () => {
         '\\end{comment}',
       ].join('\n');
 
-      const entries = LatexOutlineExtractor.extractFromContent(book, 'book.tex');
+      const entries = LatexOutlineExtractor.extractFromContent(
+        book,
+        'book.tex',
+      );
       expect(entries.map((e) => `${e.level}:${e.title}`)).toEqual([
         'part:Foundations',
         'chapter:Background',
@@ -118,9 +121,9 @@ describe('Pages Structure & Filestore Seam', () => {
 
       const tree = LatexOutlineExtractor.buildOutlineTree(entries);
       expect(tree).toHaveLength(1);
-      expect(
-        tree[0].children?.[0].children?.[0].children?.[0].level,
-      ).toBe('subsection');
+      expect(tree[0].children?.[0].children?.[0].children?.[0].level).toBe(
+        'subsection',
+      );
     });
   });
 
@@ -543,7 +546,7 @@ describe('Pages Structure & Filestore Seam', () => {
         'figures/diagram.png',
         Readable.from(Buffer.alloc(128, 1)),
         'image/png',
-        'manuscript-files',
+        'page-files',
         { pageId: PAGE_ID },
       );
       expect(saved.blobId).toBe(BLOB_OLD_ID);
@@ -634,7 +637,7 @@ describe('Pages Structure & Filestore Seam', () => {
           'main.tex',
           Readable.from(Buffer.from('payload')),
           'application/octet-stream',
-          'manuscript-files',
+          'page-files',
           { pageId: PAGE_ID },
         ),
       ).rejects.toThrow(DuplicateFileException);
@@ -687,7 +690,7 @@ describe('Pages Structure & Filestore Seam', () => {
         'fig.png',
         Readable.from(Buffer.from('new')),
         'image/png',
-        'manuscript-files',
+        'page-files',
         { pageId: PAGE_ID },
       );
       expect(overwritten.blobId).toBe(BLOB_NEW_ID);

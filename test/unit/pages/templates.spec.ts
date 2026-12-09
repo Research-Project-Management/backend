@@ -42,7 +42,7 @@ describe('Pages Templates Seam', () => {
       const logo = TemplateFileVo.fromAssetRef('assets/plots/logo.png', {
         blobId: BLOB_LOGO,
         storageKey: 'cas/ab/cd/logo.png',
-        bucketName: 'manuscript-files',
+        bucketName: 'page-files',
         contentHash: 'a'.repeat(64),
         mimeType: 'image/png',
         sizeBytes: 4096,
@@ -215,7 +215,7 @@ describe('Pages Templates Seam', () => {
                 id: 'f1',
                 blobId: BLOB_LOGO,
                 storageKey: 'cas/plot.png',
-                bucketName: 'manuscript-files',
+                bucketName: 'page-files',
                 hash: 'c'.repeat(64),
                 mimeType: 'image/png',
                 sizeBytes: 8192,

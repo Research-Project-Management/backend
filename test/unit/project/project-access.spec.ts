@@ -56,9 +56,9 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         Permission.LIBRARY_UPLOAD,
         Permission.AI_EXECUTE,
       ];
-      expect(decodeBitmaskToPermissions(encodePermissionsToBitmask(sample))).toEqual(
-        expect.arrayContaining(sample),
-      );
+      expect(
+        decodeBitmaskToPermissions(encodePermissionsToBitmask(sample)),
+      ).toEqual(expect.arrayContaining(sample));
       expect(decodeBitmaskToPermissions(ALL_PERMISSIONS_MASK)).toHaveLength(54);
       expect(decodeBitmaskToPermissions(0n)).toEqual([]);
 
@@ -92,7 +92,10 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       expect(computeEffectivePermissions(Role.OWNER)).toHaveLength(54);
 
       expect(
-        PermissionBitmaskUtil.evaluate(Role.REVIEWER, Permission.LIBRARY_UPLOAD),
+        PermissionBitmaskUtil.evaluate(
+          Role.REVIEWER,
+          Permission.LIBRARY_UPLOAD,
+        ),
       ).toBe(false);
       expect(
         PermissionBitmaskUtil.evaluate(
@@ -103,9 +106,13 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       ).toBe(true);
 
       expect(
-        evaluateMemberPermission(Role.CONTRIBUTOR, Permission.WORK_ITEM_DELETE, {
-          [Permission.WORK_ITEM_DELETE]: false,
-        }),
+        evaluateMemberPermission(
+          Role.CONTRIBUTOR,
+          Permission.WORK_ITEM_DELETE,
+          {
+            [Permission.WORK_ITEM_DELETE]: false,
+          },
+        ),
       ).toBe(false);
 
       const effective = computeEffectivePermissions(Role.CONTRIBUTOR, {
@@ -145,7 +152,10 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
 
   describe('ResourceAccessPolicy (ABAC Ownership, Academic Integrity & Freeze Guards)', () => {
     const policy = new ResourceAccessPolicy();
-    const author: PolicySubject = { userId: 'u-author', role: Role.CONTRIBUTOR };
+    const author: PolicySubject = {
+      userId: 'u-author',
+      role: Role.CONTRIBUTOR,
+    };
     const peer: PolicySubject = { userId: 'u-peer', role: Role.CONTRIBUTOR };
     const owner: PolicySubject = { userId: 'u-owner', role: Role.OWNER };
     const coord: PolicySubject = { userId: 'u-coord', role: Role.COORDINATOR };
@@ -202,7 +212,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       ).not.toThrow();
     });
 
-    it('protects published/frozen manuscripts from contributor deletion while allowing administrative Owner deletion', () => {
+    it('protects published/frozen pages from contributor deletion while allowing administrative Owner deletion', () => {
       const draft = {
         id: 'd-1',
         authorId: 'u-author',
@@ -251,17 +261,19 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         }),
         fromPartial<PrismaService>({}),
         fromPartial<AccessService>({
-          getMemberAccessContext: jest.fn(async (projId: string, uId: string) => {
-            if (projId === projectAId && uId === userAId) {
-              return {
-                role: Role.CONTRIBUTOR,
-                permissionOverrides: {},
-                effectivePermissions: [],
-                effectiveBitmask: ROLE_BASE_BITMASKS[Role.CONTRIBUTOR],
-              };
-            }
-            return null;
-          }),
+          getMemberAccessContext: jest.fn(
+            async (projId: string, uId: string) => {
+              if (projId === projectAId && uId === userAId) {
+                return {
+                  role: Role.CONTRIBUTOR,
+                  permissionOverrides: {},
+                  effectivePermissions: [],
+                  effectiveBitmask: ROLE_BASE_BITMASKS[Role.CONTRIBUTOR],
+                };
+              }
+              return null;
+            },
+          ),
           hasRole: jest.fn().mockReturnValue(true),
           hasPermission: jest.fn().mockReturnValue(true),
         }),

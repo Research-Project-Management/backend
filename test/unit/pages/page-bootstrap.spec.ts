@@ -153,7 +153,7 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
         spaceId: SPACE_ID,
         rootDocId: DOC_MAIN_ID,
         title: 'Deep Learning Paper',
-        description: 'Camera-ready manuscript',
+        description: 'Camera-ready paper',
         compiler: 'pdflatex',
         texlive: '2025',
         spellLang: 'en_US',
@@ -212,7 +212,7 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
           sizeBytes: 4096,
           hash: 'a'.repeat(64),
           storageKey: 'blobs/aa/aa/arch',
-          bucketName: 'manuscript-files',
+          bucketName: 'page-files',
           rev: 1,
           deletedAt: null,
           createdAt: now,
@@ -274,10 +274,12 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
       const mockPrisma = {
         page: {
           findUnique: jest.fn().mockResolvedValue(sourcePage),
-          findMany: jest.fn().mockResolvedValue([
-            { title: 'Deep Learning Paper' },
-            { title: 'Deep Learning Paper (Copy)' },
-          ]),
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              { title: 'Deep Learning Paper' },
+              { title: 'Deep Learning Paper (Copy)' },
+            ]),
         },
         pageDoc: {
           findUnique: jest.fn(async () => makeDocs()[0]),
@@ -295,16 +297,26 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
               },
               pageDoc: {
                 createMany: jest.fn(
-                  async ({ data }: { data: Array<Record<string, unknown>> }) => {
+                  async ({
+                    data,
+                  }: {
+                    data: Array<Record<string, unknown>>;
+                  }) => {
                     createdDocs.push(...data);
                     return { count: data.length };
                   },
                 ),
               },
-              pageFile: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+              pageFile: {
+                createMany: jest.fn().mockResolvedValue({ count: 1 }),
+              },
               pageNode: {
                 createMany: jest.fn(
-                  async ({ data }: { data: Array<Record<string, unknown>> }) => {
+                  async ({
+                    data,
+                  }: {
+                    data: Array<Record<string, unknown>>;
+                  }) => {
                     createdNodes.push(...data);
                     return { count: data.length };
                   },
@@ -376,9 +388,11 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
             update: projectUpdate,
           },
           spaceLabel: {
-            findMany: jest.fn().mockResolvedValue([
-              { id: LABEL_ID, name: 'NeurIPS', color: '#10b981' },
-            ]),
+            findMany: jest
+              .fn()
+              .mockResolvedValue([
+                { id: LABEL_ID, name: 'NeurIPS', color: '#10b981' },
+              ]),
           },
           $transaction: jest.fn(async (cb: (tx: typeof txClient) => unknown) =>
             cb(txClient),

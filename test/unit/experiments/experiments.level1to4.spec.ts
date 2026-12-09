@@ -15,7 +15,7 @@ import {
   suggestNextSweepTrial,
 } from '@/modules/experiments/governance/domain/hpo.domain';
 import { exportRunsToLatex } from '@/modules/experiments/runs/domain/latex-export.domain';
-import { evaluateManuscriptSyncDrift } from '@/modules/experiments/runs/domain/manuscript-drift.domain';
+import { evaluatePageSyncDrift } from '@/modules/experiments/runs/domain/page-drift.domain';
 import {
   isRunStalled,
   normalizeRunTags,
@@ -327,7 +327,7 @@ describe('Experiments Level 1–4 Mathematical & Scientific Domain', () => {
     expect(files['neurips-repro/SHA256SUMS']).toContain('deadbeef00112233');
   });
 
-  it('detects manuscript table drift across trashed runs, modified metrics, and new SOTA runs', () => {
+  it('detects page table drift across trashed runs, modified metrics, and new SOTA runs', () => {
     const baseRun: RunSummary = {
       id: asRunId('r-1'),
       experimentId: asExperimentId('e-1'),
@@ -340,7 +340,7 @@ describe('Experiments Level 1–4 Mathematical & Scientific Domain', () => {
     };
 
     expect(
-      evaluateManuscriptSyncDrift({
+      evaluatePageSyncDrift({
         syncedRunIds: ['r-1'],
         metricKeys: ['f1'],
         syncedContentHash: 'h1',
@@ -351,7 +351,7 @@ describe('Experiments Level 1–4 Mathematical & Scientific Domain', () => {
     ).toBe('up_to_date');
 
     expect(
-      evaluateManuscriptSyncDrift({
+      evaluatePageSyncDrift({
         syncedRunIds: ['r-1'],
         metricKeys: ['f1'],
         syncedContentHash: 'h1',
@@ -362,7 +362,7 @@ describe('Experiments Level 1–4 Mathematical & Scientific Domain', () => {
     ).toBe('trashed_run');
 
     expect(
-      evaluateManuscriptSyncDrift({
+      evaluatePageSyncDrift({
         syncedRunIds: ['r-1'],
         metricKeys: ['f1'],
         syncedContentHash: 'h1',
@@ -377,7 +377,7 @@ describe('Experiments Level 1–4 Mathematical & Scientific Domain', () => {
       id: asRunId('r-2'),
       summaryMetrics: { f1: 0.91 },
     };
-    const newSota = evaluateManuscriptSyncDrift({
+    const newSota = evaluatePageSyncDrift({
       syncedRunIds: ['r-1'],
       metricKeys: ['f1'],
       syncedContentHash: 'h1',
