@@ -16,7 +16,7 @@ model PageFile {
   sizeBytes     Int          @default(0) @map("size_bytes")
   hash          String       @db.VarChar(64)
   storageKey    String       @map("storage_key") @db.VarChar(512)
-  bucketName    String       @default("manuscript-files") @map("bucket_name") @db.VarChar(128)
+  bucketName    String       @default("page-files") @map("bucket_name") @db.VarChar(128)
   rev           Int          @default(0)
 
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)

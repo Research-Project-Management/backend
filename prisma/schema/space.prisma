@@ -53,9 +53,9 @@ model Space {
   experimentProtocols       ExperimentProtocol[]
   experimentSweeps          ExperimentSweep[]
   experimentCapsules        ExperimentCapsule[]
-  experimentTokens          ExperimentToken[]
-  experimentManuscriptSyncs ExperimentManuscriptSync[]
-  experimentEvaluations     ExperimentEvaluation[]
+  experimentTokens    ExperimentToken[]
+  experimentPageSyncs ExperimentPageSync[]
+  experimentEvaluations ExperimentEvaluation[]
   experimentAuditLogs       ExperimentAuditLog[]
 
   // AI & Intelligence Domain Relations

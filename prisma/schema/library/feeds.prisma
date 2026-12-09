@@ -1,6 +1,6 @@
 // ============================================================================
 // Library Shared Kernel: Feeds Sub-Domain
-// Modeled directly after Zotero's proven feeds architecture (feeds & feed_items)
+// Academic RSS/Atom feed architecture (feeds & feed_items)
 // ============================================================================
 
 model Feed {
@@ -67,7 +67,7 @@ model FeedSubscription {
   feed        Feed   @relation(fields: [feedId], references: [id], onDelete: Cascade, map: "fk_feed_subscriptions_feed_id")
 
   customTitle        String? @map("custom_title")
-  cleanupReadAfter   Int     @default(30) @map("cleanup_read_after") // Days to keep read items (Zotero standard)
+  cleanupReadAfter   Int     @default(30) @map("cleanup_read_after") // Days to keep read items
   cleanupUnreadAfter Int     @default(30) @map("cleanup_unread_after") // Days to keep unread items
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
