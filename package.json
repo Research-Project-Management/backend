@@ -75,6 +75,8 @@
     "test:e2e": "jest --config ./test/jest-e2e.json --forceExit",
     "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts",
     "seed:experiments": "ts-node -r tsconfig-paths/register scripts/ops/seed-experiments.ts",
+    "simulate:experiments": "ts-node -r tsconfig-paths/register scripts/ops/simulate-external-experiments.ts",
+    "verify:experiments:usecases": "ts-node -r tsconfig-paths/register scripts/ops/verify-experiment-usecases.ts",
     "seed:retractions": "ts-node -r tsconfig-paths/register scripts/ops/seed-retractions.ts",
     "audit:security": "pnpm audit",
     "prepare": "lefthook install"

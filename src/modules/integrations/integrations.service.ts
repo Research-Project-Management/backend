@@ -168,7 +168,7 @@ export class IntegrationsService {
       github: {
         name: 'GitHub',
         description:
-          'Two-way sync manuscripts with GitHub repositories, branches, and commits.',
+          'Two-way sync pages with GitHub repositories, branches, and commits.',
         category: 'git',
       },
     };
@@ -528,7 +528,7 @@ export class IntegrationsService {
     } as const;
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
-        type: 'manuscript.document.mutated',
+        type: 'page.document.mutated',
         projectId: spaceId,
         docId,
         lines,
@@ -728,5 +728,4 @@ export class IntegrationsService {
       syncedAt: new Date(),
     };
   }
-
 }

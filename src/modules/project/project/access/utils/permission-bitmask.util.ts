@@ -29,7 +29,7 @@ export const ORDERED_PERMISSIONS: readonly Permission[] = [
   Permission.WORK_ITEM_MANAGE_LABELS,
   Permission.WORK_ITEM_MANAGE_CYCLES,
 
-  // 3. Manuscripts & LaTeX Documents (bits 18-25)
+  // 3. Pages & LaTeX Documents (bits 18-25)
   Permission.DOCUMENT_VIEW,
   Permission.DOCUMENT_READ,
   Permission.DOCUMENT_CREATE,
@@ -193,7 +193,7 @@ export const ROLE_BASE_BITMASKS: Record<Role, bigint> = {
     Permission.AI_MANAGE_PROMPTS,
   ]),
 
-  // CONTRIBUTOR: Research member (active work, manuscripts, library uploads; no cycles or project deletion)
+  // CONTRIBUTOR: Research member (active work, pages, library uploads; no cycles or project deletion)
   [Role.CONTRIBUTOR]: encodePermissionsToBitmask([
     Permission.PROJECT_VIEW,
     Permission.PROJECT_READ,

@@ -1,9 +1,5 @@
 export type ProjectStateLifecycleGroup =
-  | 'conception'
-  | 'execution'
-  | 'review'
-  | 'completed'
-  | 'suspended';
+  'conception' | 'execution' | 'review' | 'completed' | 'suspended';
 
 export interface DefaultProjectStateTemplate {
   name: string;
@@ -54,7 +50,7 @@ export const DEFAULT_PROJECT_STATES: DefaultProjectStateTemplate[] = [
   {
     name: 'Drafting',
     description:
-      'Authoring scientific manuscript, structuring findings, preparing figures, and synthesizing arguments.',
+      'Authoring scientific pages, structuring findings, preparing figures, and synthesizing arguments.',
     color: '#2563eb',
     group: 'execution',
     sequence: 3,

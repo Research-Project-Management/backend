@@ -23,7 +23,10 @@ import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { VerifiedEmailGuard } from '@/modules/identity/auth';
 import type { AuthenticatedUser } from '@/modules/identity/identity.facade';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Project Invitations')
 @ApiBearerAuth('JWT-auth')
@@ -120,7 +123,7 @@ export class InvitationController {
     return this.invitationService.revokeInvitation(projectId, invitationId);
   }
 
-  // ─── 3. Overleaf Parity Link Sharing ────────────────────────────────────────
+  // ─── 3. Project Link Sharing ────────────────────────────────────────────────
 
   @Get(':projectId/link-sharing')
   @UseGuards(ProjectAccessGuard)

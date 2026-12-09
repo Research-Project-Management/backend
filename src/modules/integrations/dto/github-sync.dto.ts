@@ -4,7 +4,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 export class CreateGithubRepoDto {
   @ApiProperty({
     description: 'GitHub repository name',
-    example: 'latex-manuscript',
+    example: 'latex-page',
   })
   @IsString()
   @IsNotEmpty()
@@ -52,7 +52,7 @@ export class PushGithubDto {
 
   @ApiPropertyOptional({
     description: 'Commit message',
-    default: 'Update manuscript from Flux',
+    default: 'Update page from Flux',
   })
   @IsString()
   @IsOptional()
@@ -77,12 +77,17 @@ export class PullGithubDto {
 }
 
 export class ImportGithubRepoDto {
-  @ApiPropertyOptional({ description: 'Target Page UUID (when importing into an existing page)' })
+  @ApiPropertyOptional({
+    description: 'Target Page UUID (when importing into an existing page)',
+  })
   @IsOptional()
   @IsString()
   pageId?: string;
 
-  @ApiPropertyOptional({ description: 'Target Space ID (e.g. "personal" or Project UUID when creating a new page)' })
+  @ApiPropertyOptional({
+    description:
+      'Target Space ID (e.g. "personal" or Project UUID when creating a new page)',
+  })
   @IsOptional()
   @IsString()
   spaceId?: string;

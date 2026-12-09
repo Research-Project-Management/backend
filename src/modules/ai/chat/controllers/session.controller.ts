@@ -49,7 +49,7 @@ export class SessionController {
   }
 
   @Get('page/:pageId')
-  @ApiOperation({ summary: 'Get active AI chat session for a manuscript page' })
+  @ApiOperation({ summary: 'Get active AI chat session for a page' })
   async getPageChat(
     @Param('pageId') pageId: string,
     @CurrentUser('id') userId: string,
@@ -58,7 +58,7 @@ export class SessionController {
   }
 
   @Delete('page/:pageId')
-  @ApiOperation({ summary: 'Clear AI chat session for a manuscript page' })
+  @ApiOperation({ summary: 'Clear AI chat session for a page' })
   async clearPageChat(
     @Param('pageId') pageId: string,
     @CurrentUser('id') userId: string,

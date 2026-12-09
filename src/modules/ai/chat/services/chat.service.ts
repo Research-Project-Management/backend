@@ -501,7 +501,7 @@ export class ChatService {
       ),
     );
     return hasEditorPatches
-      ? 'Proposed manuscript edits ready for review.'
+      ? 'Proposed page edits ready for review.'
       : 'Workspace summary ready.';
   }
 
