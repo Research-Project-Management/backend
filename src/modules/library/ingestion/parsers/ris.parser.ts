@@ -6,7 +6,7 @@ import {
 } from '@/modules/library/ingestion/types/metadata.types';
 import {
   cleanAbstractText,
-  mapCslTypeToZoteroItemType,
+  mapCslTypeToCanonicalItemType,
   normalizeDoi,
   parseCreatorString,
 } from '@/modules/library/core';
@@ -521,7 +521,7 @@ export class RisParser {
   }
 
   private mapCslTypeToItemType(cslType: string): string {
-    return mapCslTypeToZoteroItemType(cslType);
+    return mapCslTypeToCanonicalItemType(cslType);
   }
 
   private mapRisTypeToItemType(risType: string): string {

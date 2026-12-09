@@ -19,9 +19,9 @@ import {
 import { getArrayField, getStringField, isRecord } from './type-guards.domain';
 
 /**
- * Zotero-compatible title casing ("Fix ALL CAPS" only).
+ * Scholarly title casing ("Fix ALL CAPS" only).
  *
- * Zotero stores titles verbatim. The only automatic recasing we apply is for
+ * Academic libraries store titles verbatim. The only automatic recasing we apply is for
  * titles that are ENTIRELY uppercase (e.g. "A SURVEY OF DEEP LEARNING"), which
  * are converted to Title Case while preserving known acronyms (BERT, DNA, ...)
  * and mixed-case terms (arXiv, mRNA).
@@ -164,7 +164,7 @@ function collapseFragmentedSmallCapsTokens(title: string): string {
  * 4. Strips LaTeX curly braces
  * 5. Strips control characters
  * 6. Collapses multiple whitespace into a single space and trims
- * 7. Fixes screaming ALL CAPS titles only (Zotero "Fix ALL CAPS"); any other casing is stored verbatim
+ * 7. Fixes screaming ALL CAPS titles only ("Fix ALL CAPS"); any other casing is stored verbatim
  * 8. Enforces maximum length of 1000 characters
  */
 export function sanitizeItemTitle(title?: string | null): string {

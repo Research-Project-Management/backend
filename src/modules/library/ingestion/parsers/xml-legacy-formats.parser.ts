@@ -798,7 +798,7 @@ export class XmlLegacyFormatsParser {
   }
 
   /**
-   * 5. Standardized Bibliographic CSV (Zotero CSV / Generic CSV)
+   * 5. Standardized Bibliographic CSV
    */
   parseCsvBibliography(content: string): ItemMetadata[] {
     return parseCsvBibliographyRecords(content);

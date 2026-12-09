@@ -69,7 +69,7 @@ class LayoutExtractionTier implements IPdfExtractionTier {
 }
 
 /**
- * Local-first deterministic PDF metadata extractor (Zotero recognizePDF.js parity).
+ * Local-first deterministic PDF metadata extractor.
  *
  * Implements the 3-Tier Zero-Network Deterministic Cascade via `PdfExtractionTierContext`:
  *   Tier 1: XmpParser (< 0.5ms) - Reads ISO 16684 binary XML streams.

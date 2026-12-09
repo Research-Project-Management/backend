@@ -478,7 +478,7 @@ export class IdentifyFileResolver {
       }
     }
 
-    // Zero-guesswork abstract policy (Zotero-style):
+    // Zero-guesswork abstract policy:
     // Abstracts must come from authoritative registries, structured authoring XMP metadata,
     // or credible local extraction (matching ExtractionMetadataSynchronizer's high-confidence policy).
     const isUnindexed = !hasAuthoritativeId;

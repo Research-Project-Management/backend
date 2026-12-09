@@ -28,7 +28,7 @@ const syncWorkerProviders = shouldRunWorkerConsumers()
 
 /**
  * Dedicated Sync & Change Data Capture (CDC) Module.
- * Parity with Manuscripts Realtime / Overleaf Delta Sync Architecture.
+ * Parity with Pages Realtime Delta Sync Architecture.
  *
  * Flat, symmetrical architecture:
  * - controllers/

@@ -433,7 +433,7 @@ export class NormalizationPolicy {
       }
     }
 
-    // 10. Tags & Keywords (Zotero tags)
+    // 10. Tags & Keywords
     const rawTagList: string[] = [];
     if (Array.isArray(raw.tags)) rawTagList.push(...toStringArray(raw.tags));
     if (Array.isArray(raw.keywords))
@@ -450,7 +450,7 @@ export class NormalizationPolicy {
       }
     }
 
-    // 11. Notes & Comments (Zotero notes / annote)
+    // 11. Notes & Comments (notes / annote)
     if (Array.isArray(raw.notes) && raw.notes.length > 0) {
       const cleanNotes: Array<{
         content: string;
@@ -481,7 +481,7 @@ export class NormalizationPolicy {
           !isCommentNote &&
           (/<\/?[a-z][\s\S]*>/i.test(trimmedRaw) || trimmedRaw.includes('\n'))
         ) {
-          // Preserve multi-paragraph / Markdown / HTML structure for Zotero notes
+          // Preserve multi-paragraph / Markdown / HTML structure for imported notes
           const md = convertHtmlToMarkdown(trimmedRaw);
           cleanContent = cleanBannedString(md);
         } else {
@@ -527,7 +527,7 @@ export class NormalizationPolicy {
     const citKey = this.cleanString(raw.citationKey || raw.explicitCitationKey);
     if (citKey) result.citationKey = citKey;
 
-    // 13. Extra Zotero & Extended Metadata
+    // 13. Extra & Extended Metadata
     if (raw.language) {
       const cleanLang = this.cleanString(raw.language);
       if (cleanLang) result.language = cleanLang;

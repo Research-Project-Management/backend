@@ -243,7 +243,7 @@ export class MetadataService implements MetadataPort {
     wantsReferences: boolean,
     startedAt: number,
   ): Promise<ResolvedMetadata | null> {
-    // 5. Routing tiers (Zotero-style: single-hit authoritative unless citations/graph explicitly requested)
+    // 5. Routing tiers (single-hit authoritative unless citations/graph explicitly requested)
     const tiers = MetadataRoutingPolicy.getTiers(classified.type, {
       includeCitations: wantsCitations,
       includeReferences: wantsReferences,

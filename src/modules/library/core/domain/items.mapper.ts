@@ -59,7 +59,7 @@ const IGNORED_EXTRA_FIELD_PROMOTION_KEYS = new Set([
   'keywordsList',
   'tags',
   'keywords',
-  'zoteroTags',
+  'typedTags',
 ]);
 
 const FORBIDDEN_PROMOTION_KEYS = new Set([
@@ -108,7 +108,7 @@ function unpackMetadataAndExtraPartial(it: MutableItemPayload): void {
         hasRelationalItemTags &&
         (key === 'tags' ||
           key === 'keywords' ||
-          key === 'zoteroTags' ||
+          key === 'typedTags' ||
           key === 'labels' ||
           key === 'keywordsList')
       ) {
@@ -589,7 +589,7 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
     }
   }
 
-  const buildZoteroTags = (
+  const buildTypedTags = (
     items: unknown[],
     extractEntry: (entry: unknown) => { rawName: string; isAuto: boolean },
   ) => {
@@ -632,7 +632,7 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
       });
       it.tags = tagNames;
       it.keywords = tagNames;
-      it.zoteroTags = buildZoteroTags(itemTagArr, (entry) => {
+      it.typedTags = buildTypedTags(itemTagArr, (entry) => {
         const tagObj = getRecordField(entry, 'tag');
         const entryType = getProp(entry, 'type');
         return {
@@ -651,11 +651,11 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
       const tagNames = normalizeTags(toTagInputs(rawTags));
       it.tags = tagNames;
       it.keywords = tagNames;
-      it.zoteroTags = buildZoteroTags(rawTags, extractRawTagEntry);
+      it.typedTags = buildTypedTags(rawTags, extractRawTagEntry);
     } else {
       it.tags = [];
       it.keywords = [];
-      it.zoteroTags = [];
+      it.typedTags = [];
     }
     if (
       it.metadata &&
@@ -667,7 +667,7 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
       syncedMeta.labels = it.tags;
       syncedMeta.keywords = it.keywords;
       delete syncedMeta.keywordsList;
-      delete syncedMeta.zoteroTags;
+      delete syncedMeta.typedTags;
       it.metadata = syncedMeta;
     }
     if (it.extraFields && typeof it.extraFields === 'object') {
@@ -675,7 +675,7 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
       delete it.extraFields.keywords;
       delete it.extraFields.labels;
       delete it.extraFields.keywordsList;
-      delete it.extraFields.zoteroTags;
+      delete it.extraFields.typedTags;
     }
   } else {
     const metaObj = parseJsonObject(it.metadata) || {};
@@ -698,7 +698,7 @@ function mapTagsCollectionsNotesPartial(it: MutableItemPayload): void {
     const tagNames = normalizeTags(toTagInputs(rawTags));
     it.tags = tagNames;
     it.keywords = tagNames;
-    it.zoteroTags = buildZoteroTags(rawTags, extractRawTagEntry);
+    it.typedTags = buildTypedTags(rawTags, extractRawTagEntry);
   }
   it.labels = it.tags;
   delete it.keywordsList;

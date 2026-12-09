@@ -510,7 +510,7 @@ function parseFeedEntryXml(
 
 /**
  * Parses an RSS 2.0, RDF/RSS 1.0 (PRISM/Dublin Core), or Atom 1.0 XML feed
- * into normalized academic feed entries ready for Zotero feed preview or library promotion.
+ * into normalized academic feed entries ready for feed preview or library promotion.
  */
 export function parseFeedXml(xml: string): ParsedFeed {
   if (!xml || typeof xml !== 'string') {

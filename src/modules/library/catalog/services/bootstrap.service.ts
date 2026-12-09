@@ -62,7 +62,7 @@ interface LibraryBootstrapOptions {
  * Workspace BFF Bootstrap Service for the Library Module.
  *
  * Aggregates initial workspace metadata (counts, permissions, collections,
- * savedSearches, tags, sync sequence, Zotero schema registry, feed subscriptions)
+ * savedSearches, tags, sync sequence, bibliographic schema registry, feed subscriptions)
  * and optional initial items page in a single coalesced request with per-branch
  * fault isolation (avoiding both All-or-Nothing 500 crashes and fake `[]` cache poisoning).
  */

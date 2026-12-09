@@ -599,7 +599,7 @@ export const CslJsonMapper = {
 
     const cslFieldMap = SCHEMA_V42_DATA.cslFieldMap;
     if (cslFieldMap) {
-      for (const [zoteroField, cslField] of Object.entries(cslFieldMap)) {
+      for (const [schemaField, cslField] of Object.entries(cslFieldMap)) {
         if (
           cslField === 'issued' ||
           cslField === 'accessed' ||
@@ -609,7 +609,7 @@ export const CslJsonMapper = {
         ) {
           continue;
         }
-        const rawVal = itemRecord[zoteroField] ?? effectiveExtra[zoteroField];
+        const rawVal = itemRecord[schemaField] ?? effectiveExtra[schemaField];
         if (
           (typeof rawVal === 'string' && rawVal.trim()) ||
           typeof rawVal === 'number'

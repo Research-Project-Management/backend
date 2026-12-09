@@ -2,7 +2,7 @@ import {
   stripLatexBraces,
   normalizeDoi,
   parseCreatorString,
-  mapCslTypeToZoteroItemType,
+  mapCslTypeToCanonicalItemType,
 } from '@/modules/library/core';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
 import type {
@@ -118,7 +118,7 @@ export function cleanBibtexField(text?: string): string {
 
 export function mapBibtexTypeToItemType(bibtexType: string): string {
   const lower = (bibtexType || '').toLowerCase().trim();
-  return BIBTEX_TYPE_MAP[lower] || mapCslTypeToZoteroItemType(lower);
+  return BIBTEX_TYPE_MAP[lower] || mapCslTypeToCanonicalItemType(lower);
 }
 
 /**
@@ -340,7 +340,7 @@ export function buildParsedBibtexEntry(
 
   let itemType = entryTypeLower
     ? mapBibtexTypeToItemType(entryTypeLower)
-    : mapCslTypeToZoteroItemType(csl?.type || 'article-journal');
+    : mapCslTypeToCanonicalItemType(csl?.type || 'article-journal');
   if (
     isArxivPreprint &&
     (itemType === 'webpage' ||

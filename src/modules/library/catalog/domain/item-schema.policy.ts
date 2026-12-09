@@ -70,7 +70,7 @@ const PRIMARY_CREATOR_ROLES = new Set([
 ]);
 
 /**
- * Pure Zotero schema lookup and validation helpers (callable without NestJS DI or Redis).
+ * Pure bibliographic schema lookup and validation helpers (callable without NestJS DI or Redis).
  */
 export function normalizeSchemaTypeKey(
   key: string,
@@ -125,7 +125,7 @@ function validateSchemaItemType(
   const normalized = normalizeCanonicalItemType(rawType, snapshot.itemTypes);
   if (!isSchemaValidItemType(normalized, snapshot)) {
     throw new DomainBadRequestError(
-      `Invalid itemType '${rawType}'. Must be one of registered Zotero schema types.`,
+      `Invalid itemType '${rawType}'. Must be one of the registered bibliographic item types.`,
     );
   }
   return normalized;
@@ -296,7 +296,7 @@ export function validateAndSanitizeSchemaFields(
     }
 
     demotedToExtra[key] = value;
-    const warningMsg = `[SchemaTrace] Field '${key}' is not part of Zotero schema for itemType '${itemType}'; safely demoting to 'extra'`;
+    const warningMsg = `[SchemaTrace] Field '${key}' is not part of the bibliographic schema for itemType '${itemType}'; safely demoting to 'extra'`;
     options?.onWarning?.(warningMsg);
     warnings.push(warningMsg);
 

@@ -263,7 +263,7 @@ export class LibraryFacade implements ILibraryFacade {
 /**
  * Macro Composition Root for the Library Subsystem.
  *
- * Modular Monolith Architecture matching Manuscripts / Overleaf Scale (1M+ Users):
+ * Modular Monolith Architecture matching Pages High-Concurrency Scale (1M+ Users):
  * Consists of 6 Domain Sub-Modules + 1 Core Module + 1 Unified Facade:
  *
  * 1. SyncModule        — CDC, Outbox, Monotonic Sequence, TransactionService
@@ -272,7 +272,7 @@ export class LibraryFacade implements ILibraryFacade {
  * 4. IngestionModule   — CrossRef/arXiv/PubMed Pipeline, Dedup, Retraction Watch
  * 5. SearchModule      — Postgres FTS, Semantic Vector, Event-driven Indexing
  * 6. CitationModule    — CSL Engine, 10k+ Styles, DOI Negotiation, Multi-format Exports
- * 7. LibraryCoreModule — Domain primitives, Zotero schema, resilience, security & middlewares
+ * 7. LibraryCoreModule — Domain primitives, bibliographic schema, resilience, security & middlewares
  */
 @Module({
   imports: [

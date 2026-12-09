@@ -381,8 +381,8 @@ export const ITEM_TYPE_ALIASES: Record<string, string> = {
 };
 
 /**
- * Canonical CSL type → Zotero itemType mapping.
- * Based on zotero-schema.json v42 csl.types crosswalk.
+ * Canonical CSL type → Bibliographic itemType mapping.
+ * Based on bibliographic-schema.json v42 csl.types crosswalk.
  * Single source of truth — replaces duplicate local maps in ris.parser.ts and identify.stage.ts.
  */
 export const CSL_TYPE_TO_ITEM_TYPE: Record<string, string> = {

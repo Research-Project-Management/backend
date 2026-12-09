@@ -310,7 +310,7 @@ export class PipelineSideEffectsService {
 
   /**
    * Automatically downloads & attaches Open-Access PDFs and captures Web Snapshots
-   * during URL or Identifier ingestion (Zotero 7 Connector parity).
+   * during URL or Identifier ingestion.
    */
   async autoCaptureWebAssets(params: {
     userId: string;

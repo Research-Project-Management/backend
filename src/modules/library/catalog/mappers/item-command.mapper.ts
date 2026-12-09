@@ -467,7 +467,7 @@ const SERVER_RESERVED_METADATA_KEYS = new Set([
   'labels',
   'keywordsList',
   'itemTags',
-  'zoteroTags',
+  'typedTags',
   'fieldProvenance',
   'lockedFields',
   'dismissedDuplicateIds',
@@ -899,7 +899,7 @@ export function buildMetadataPartial(params: {
   }
   delete result.labels;
   delete result.keywordsList;
-  delete result.zoteroTags;
+  delete result.typedTags;
   delete result.itemTags;
   if (params.rawTags !== undefined) {
     const sysUpdateKey = '__isSystemUpdate';

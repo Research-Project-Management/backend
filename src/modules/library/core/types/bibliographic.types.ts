@@ -1,6 +1,6 @@
 /**
  * Canonical Bibliographic Types & Constants for Library Shared Kernel.
- * Aligned with Zotero v42 schema and CSL v1.0.2 standards.
+ * Aligned with Bibliographic Schema v42 and CSL v1.0.2 standards.
  */
 import type { Prisma } from '@prisma/client';
 
@@ -232,7 +232,7 @@ export interface CreateItemData {
   year?: number | null;
   doi?: string | null;
   abstract?: string | null;
-  /** Zotero alias for abstract. Either field may be provided; they are kept
+  /** Standard schema alias for abstract. Either field may be provided; they are kept
    *  in sync throughout the stack. Stored in the single DB `abstract` column. */
   abstractNote?: string | null;
   itemType?: string;
@@ -677,7 +677,7 @@ export type MutableItemPayload = Record<string, unknown> & {
   itemTags?: Array<Record<string, unknown>>;
   tags?: unknown;
   keywords?: unknown;
-  zoteroTags?: unknown;
+  typedTags?: unknown;
   collectionItems?: Array<Record<string, unknown>>;
   collectionId?: string | null;
   collectionIds?: string[];

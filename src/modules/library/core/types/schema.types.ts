@@ -32,7 +32,7 @@ export type ProjectId = Brand<string, 'ProjectId'>;
  */
 
 /**
- * All 38 authoritative Zotero/CSL Item Types.
+ * All 38 authoritative Bibliographic/CSL Item Types.
  * Matt Pocock Discriminated Union pattern for canonical bibliographic items.
  */
 export type CanonicalItemType =

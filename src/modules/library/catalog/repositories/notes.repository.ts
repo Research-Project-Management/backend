@@ -81,7 +81,7 @@ export interface ItemFilterOptions {
 }
 
 /**
- * Constructs comprehensive search filters covering Zotero fields:
+ * Constructs comprehensive search filters covering bibliographic fields:
  * - 'title_creator_year': title, year, and contributor names
  * - 'fields_tags': all bibliographic fields + tags
  * - 'everything' (default): all bibliographic fields + tags + notes + attachments + fulltext

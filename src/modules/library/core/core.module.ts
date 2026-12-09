@@ -17,7 +17,7 @@ import { ResilienceRegistryService } from './resilience/resilience-registry.serv
  * Library Core Module — Lean Infrastructure, Domain Primitives & Cross-Cutting Concerns.
  *
  * Provides:
- * - Domain Primitives (Zotero v42 schema, Bibliographic mappings, CSL utilities)
+ * - Domain Primitives (Bibliographic Schema v42, type mappings, CSL utilities)
  * - Resilience (Circuit Breaker, Rate Limiter, Resilience Registry)
  * - Security (SSRF Guard)
  * - 12-Factor Typed Configuration

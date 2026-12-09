@@ -134,7 +134,7 @@ export function stripXmlAndHtmlTags(text: string): string {
 }
 
 /**
- * Converts rich academic/Zotero HTML note content into clean Markdown.
+ * Converts rich academic HTML note content into clean Markdown.
  */
 export function convertHtmlToMarkdown(raw: string): string {
   if (!raw || typeof raw !== 'string') return '';
