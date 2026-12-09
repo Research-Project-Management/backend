@@ -113,9 +113,7 @@ export interface HydrationPlan {
 }
 
 export const HydrationPlanner = {
-  detectSingleWrapperFolder(
-    entries: readonly ArchiveEntryVo[],
-  ): string | null {
+  detectSingleWrapperFolder(entries: readonly ArchiveEntryVo[]): string | null {
     let hasFile = false;
     let commonTopFolder: string | null = null;
     let hasRootTexInsideWrapper = false;
@@ -162,12 +160,29 @@ export const HydrationPlanner = {
   },
 
   /**
+   * Expands every required directory and all of its ancestor directories in O(D_required * depth)
+   * so folder pruning can check membership in O(1) without O(D_existing * D_required) scans.
+   */
+  expandRequiredDirectoryAncestors(
+    requiredDirs: ReadonlySet<string>,
+  ): Set<string> {
+    const requiredDirAndAncestors = new Set<string>();
+    for (const req of requiredDirs) {
+      requiredDirAndAncestors.add(req);
+      let idx = req.lastIndexOf('/');
+      while (idx > 0) {
+        requiredDirAndAncestors.add(req.slice(0, idx));
+        idx = req.lastIndexOf('/', idx - 1);
+      }
+    }
+    return requiredDirAndAncestors;
+  },
+
+  /**
    * Prunes any directory in `requiredDirs` that already has a deeper descendant in `requiredDirs`,
    * sorted deepest-first so `mkdirp` runs strictly on leaf directories.
    */
-  computeLeafDirectories(
-    requiredDirs: ReadonlySet<string>,
-  ): string[] {
+  computeLeafDirectories(requiredDirs: ReadonlySet<string>): string[] {
     const sortedDeepestFirst = Array.from(requiredDirs).sort(
       (a, b) => countPosixPathDepth(b) - countPosixPathDepth(a),
     );
@@ -293,10 +308,7 @@ function selectCandidateRootTask<
     baseName: string;
     storageType: EntryStorageType;
   },
->(
-  tasks: readonly T[],
-  preferredRootNormalizedPath: string | null,
-): T | null {
+>(tasks: readonly T[], preferredRootNormalizedPath: string | null): T | null {
   if (preferredRootNormalizedPath) {
     const exact = tasks.find(
       (t) =>

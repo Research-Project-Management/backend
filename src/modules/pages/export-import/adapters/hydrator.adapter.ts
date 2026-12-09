@@ -242,17 +242,8 @@ export class PageArchiveHydratorAdapter {
         await this.removeConflictingNode(session, node, nodePath);
       }
     }
-    // Pre-compute all required directory prefixes once: O(D_required * depth)
-    // so folder pruning runs in O(D_existing + D_required) instead of O(D_existing * D_required).
-    const requiredDirAndAncestors = new Set<string>();
-    for (const req of requiredDirs) {
-      requiredDirAndAncestors.add(req);
-      let idx = req.lastIndexOf('/');
-      while (idx > 0) {
-        requiredDirAndAncestors.add(req.slice(0, idx));
-        idx = req.lastIndexOf('/', idx - 1);
-      }
-    }
+    const requiredDirAndAncestors =
+      HydrationPlanner.expandRequiredDirectoryAncestors(requiredDirs);
 
     const staleFolders = existingEntries
       .filter(
