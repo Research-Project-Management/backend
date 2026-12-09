@@ -415,7 +415,7 @@ export class RunRepository {
     return (last?.seq ?? 0) + 1;
   }
 
-  upsertManuscriptSync(input: {
+  upsertPageSync(input: {
     spaceId: string;
     experimentId: string | null;
     pageId: string;
@@ -430,7 +430,7 @@ export class RunRepository {
     syncedById: string;
   }) {
     const artifactType = input.artifactType ?? 'table';
-    return this.prisma.experimentManuscriptSync.upsert({
+    return this.prisma.experimentPageSync.upsert({
       where: {
         spaceId_pageId_targetPath: {
           spaceId: input.spaceId,
@@ -468,13 +468,13 @@ export class RunRepository {
     });
   }
 
-  listManuscriptSyncs(params: {
+  listPageSyncs(params: {
     spaceId: string;
     pageId?: string;
     experimentId?: string;
     runId?: string;
   }) {
-    return this.prisma.experimentManuscriptSync.findMany({
+    return this.prisma.experimentPageSync.findMany({
       where: {
         spaceId: params.spaceId,
         ...(params.pageId ? { pageId: params.pageId } : {}),

@@ -24,6 +24,25 @@ export interface PersistIngestedArtifactInput {
 export class IngestionRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  async findExistingCasBlobInSpace(spaceId: string, sha256: string) {
+    const art = await this.prisma.experimentArtifact.findFirst({
+      where: { spaceId, sha256, deletedAt: null, fileNodeId: { not: null } },
+      select: { fileNodeId: true },
+    });
+    if (!art?.fileNodeId) return null;
+    const fn = await this.prisma.fileNode.findFirst({
+      where: {
+        id: art.fileNodeId,
+        spaceId,
+        deletedAt: null,
+        isFolder: false,
+        blobId: { not: null },
+      },
+      include: { blob: true },
+    });
+    return fn?.blob?.status === 'READY' ? fn.blob : null;
+  }
+
   async persistUploadedArtifact(input: PersistIngestedArtifactInput) {
     return this.prisma.$transaction(async (tx) => {
       await tx.fileNode.create({

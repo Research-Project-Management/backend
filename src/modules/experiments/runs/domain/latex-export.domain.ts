@@ -49,8 +49,21 @@ const LATEX_STRATEGIES = {
 
 const SEED_KEYS = new Set(['seed', 'random_seed', 'trial_id']);
 
+const LATEX_ESCAPE_MAP: Readonly<Record<string, string>> = {
+  '\\': '\\textbackslash{}',
+  _: '\\_',
+  '%': '\\%',
+  '&': '\\&',
+  '#': '\\#',
+  $: '\\$',
+  '{': '\\{',
+  '}': '\\}',
+  '~': '\\textasciitilde{}',
+  '^': '\\textasciicircum{}',
+};
+
 function escapeLatex(text: string): string {
-  return text.replace(/([_%&#${}])/g, '\\$1');
+  return text.replace(/[\\_%&#${}~^]/g, (ch) => LATEX_ESCAPE_MAP[ch] ?? ch);
 }
 
 function stripSeedSuffix(name: string): string {

@@ -99,7 +99,7 @@ export class RunFacetsRepository {
       return {
         runCount: 0,
         capsuleCount: 0,
-        manuscriptSyncCount: 0,
+        pageSyncCount: 0,
         affectedPaths: [] as string[],
       };
     }
@@ -108,7 +108,7 @@ export class RunFacetsRepository {
       this.prisma.experimentCapsule.count({
         where: { spaceId, runId: { in: cleanIds } },
       }),
-      this.prisma.experimentManuscriptSync.findMany({
+      this.prisma.experimentPageSync.findMany({
         where: { spaceId, runIds: { hasSome: cleanIds } },
         select: { targetPath: true },
       }),
@@ -117,7 +117,7 @@ export class RunFacetsRepository {
     return {
       runCount: cleanIds.length,
       capsuleCount,
-      manuscriptSyncCount: syncs.length,
+      pageSyncCount: syncs.length,
       affectedPaths: Array.from(new Set(syncs.map((s) => s.targetPath))),
     };
   }

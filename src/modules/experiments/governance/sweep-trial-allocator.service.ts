@@ -3,11 +3,17 @@ import type { Prisma } from '@prisma/client';
 import {
   asExperimentId,
   asRunId,
+  type MetricDirection,
   parseMetricMap,
   parseParamMap,
 } from '../core/types/experiments.type';
+import {
+  computeParetoFrontier,
+  findBestSweepRun,
+} from '../runs/domain/analytics.domain';
 import { normalizeRunTags } from '../runs/domain/run.domain';
 import {
+  evaluateAshaPruner,
   parsePrunerConfig,
   parseSearchSpace,
   suggestNextSweepTrial,
@@ -16,7 +22,10 @@ import {
   parseSecondaryObjectives,
   scalarizeMultiObjectiveRuns,
 } from './domain/hpo-multiobjective.domain';
-import { slugifyCapsuleName } from './domain/governance.domain';
+import {
+  computeParameterImportance,
+  slugifyCapsuleName,
+} from './domain/governance.domain';
 import type { GovernanceRepository } from './governance.repository';
 import type { RunRepository } from '../runs/run.repository';
 import type { RunService } from '../runs/run.service';
@@ -79,9 +88,7 @@ function computeSuggestionForSweep(
     .map(toSummary);
 
   const trialNumber = sweep.runs.length + 1;
-  const secondary = parseSecondaryObjectives(
-    (sweep as { secondaryObjectives?: unknown }).secondaryObjectives,
-  );
+  const secondary = parseSecondaryObjectives(sweep.secondaryObjectives);
   const motpe = scalarizeMultiObjectiveRuns({
     completedRuns: completedSummaries,
     primaryKey: sweep.objectiveKey,
@@ -216,5 +223,139 @@ export async function executeAskSweepTrial(
     objectiveDirection: sweep.objectiveDirection,
     hyperparameters: plan.suggested,
     prunerConfig: plan.prunerConfig,
+  };
+}
+
+export async function executeEvaluateAshaForRun(
+  deps: {
+    repo: GovernanceRepository;
+    runRepo: RunRepository;
+    runService?: RunService;
+  },
+  params: {
+    spaceId: string;
+    sweepId: string;
+    runId: string;
+    metrics: ReadonlyArray<{ key: string; step: number; value: number }>;
+  },
+) {
+  const sweep = await deps.repo.findSweepById(params.spaceId, params.sweepId);
+  if (!sweep) return null;
+  const prunerConfig = parsePrunerConfig(sweep.prunerConfig);
+  if (!prunerConfig.enabled) return null;
+
+  const matching = params.metrics.filter(
+    (m) => m.key === sweep.objectiveKey && Number.isFinite(m.value),
+  );
+  if (matching.length === 0) return null;
+  const latest = matching.reduce((a, b) => (b.step >= a.step ? b : a));
+
+  const peerIds = sweep.runs
+    .map((r) => r.id)
+    .filter((rid) => rid !== params.runId);
+  if (peerIds.length === 0) return null;
+
+  const peerRows = deps.runService
+    ? await deps.runService.listPointsForRuns(
+        peerIds,
+        [sweep.objectiveKey],
+        1000,
+      )
+    : await deps.runRepo.listMetricsForRuns(peerIds, [sweep.objectiveKey]);
+
+  const byPeer = new Map<string, { step: number; value: number }>();
+  for (const row of peerRows) {
+    if (row.step <= latest.step) {
+      const prev = byPeer.get(row.runId);
+      if (!prev || row.step >= prev.step) {
+        byPeer.set(row.runId, { step: row.step, value: row.value });
+      }
+    }
+  }
+
+  return evaluateAshaPruner({
+    config: prunerConfig,
+    direction: sweep.objectiveDirection,
+    currentStep: latest.step,
+    currentValue: latest.value,
+    peerPointsAtStep: Array.from(byPeer.values()),
+  });
+}
+
+export async function executeAnalyzeSweep(
+  repo: GovernanceRepository,
+  spaceId: string,
+  sweepId: string,
+) {
+  const sweep = await repo.findSweepById(spaceId, sweepId);
+  if (!sweep) throw new NotFoundException(`Sweep ${sweepId} not found`);
+
+  const summaries = sweep.runs.map((row) => ({
+    id: asRunId(row.id),
+    experimentId: asExperimentId(row.experimentId),
+    name: row.name,
+    status: row.status,
+    isBaseline: row.isBaseline,
+    isSota: row.isSota,
+    hyperparameters: parseParamMap(row.hyperparameters),
+    summaryMetrics: parseMetricMap(row.summaryMetrics),
+  }));
+
+  const best = findBestSweepRun(
+    summaries,
+    sweep.objectiveKey,
+    sweep.objectiveDirection,
+  );
+  if (best && best.bestRunId !== sweep.bestRunId) {
+    await repo.updateSweep(spaceId, sweepId, {
+      bestRunId: best.bestRunId,
+    });
+  }
+
+  const bestSummary = best
+    ? (summaries.find((item) => item.id === best.bestRunId) ?? null)
+    : null;
+  const parameterImportance = computeParameterImportance(
+    summaries,
+    sweep.objectiveKey,
+  );
+
+  const prunedCount = sweep.runs.filter(
+    (r) => r.exitReason === 'pruned_asha',
+  ).length;
+
+  const secondaryObjectives = parseSecondaryObjectives(
+    sweep.secondaryObjectives,
+  );
+  const dirMap: Record<string, MetricDirection> = {
+    [sweep.objectiveKey]: sweep.objectiveDirection,
+  };
+  for (const sec of secondaryObjectives) dirMap[sec.key] = sec.direction;
+  const paretoOptimalRunIds = computeParetoFrontier(
+    summaries,
+    [sweep.objectiveKey, ...secondaryObjectives.map((s) => s.key)],
+    dirMap,
+  );
+
+  return {
+    sweepId: sweep.id,
+    sweep,
+    searchSpace: parseSearchSpace(sweep.searchSpace),
+    prunerConfig: parsePrunerConfig(sweep.prunerConfig),
+    secondaryObjectives,
+    paretoOptimalRunIds,
+    bestRunId: best?.bestRunId ?? null,
+    bestValue: best?.bestValue ?? null,
+    bestRun:
+      best && bestSummary
+        ? {
+            id: bestSummary.id,
+            name: bestSummary.name,
+            objectiveValue: best.bestValue,
+          }
+        : null,
+    parameterImportance,
+    trialCount: summaries.length,
+    prunedCount,
   };
 }

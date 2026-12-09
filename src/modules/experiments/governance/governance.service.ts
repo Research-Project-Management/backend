@@ -1,30 +1,20 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import {
-  asExperimentId,
-  asRunId,
   type MetricDirection,
   parseMetricMap,
-  parseParamMap,
   type ProtocolStep,
   type SweepMethod,
   type SweepStatus,
 } from '../core/types/experiments.type';
-import {
-  computeParetoFrontier,
-  findBestSweepRun,
-} from '../runs/domain/analytics.domain';
 import { RunRepository } from '../runs/run.repository';
 import { RunService } from '../runs/run.service';
 import {
   buildCapsuleReadme,
-  computeParameterImportance,
   slugifyCapsuleName,
 } from './domain/governance.domain';
-import {
-  evaluateAshaPruner,
-  parsePrunerConfig,
-  parseSearchSpace,
-} from './domain/hpo.domain';
+import { parsePrunerConfig, parseSearchSpace } from './domain/hpo.domain';
 import { parseSecondaryObjectives } from './domain/hpo-multiobjective.domain';
 import { evaluateCapsuleAttestation } from './domain/rocrate-attestation.domain';
 import { ExperimentAuditRepository } from './audit-chain.service';
@@ -45,7 +35,9 @@ import {
 import { GovernanceRepository } from './governance.repository';
 import {
   type AllocateSweepTrialInput,
+  executeAnalyzeSweep,
   executeAskSweepTrial,
+  executeEvaluateAshaForRun,
 } from './sweep-trial-allocator.service';
 
 @Injectable()
@@ -57,13 +49,15 @@ export class GovernanceService {
     private readonly runService?: RunService,
     @Optional()
     private readonly auditRepo?: ExperimentAuditRepository,
+    @Optional()
+    private readonly events?: EventEmitter2,
   ) {}
 
   listProtocols(spaceId: string) {
     return this.repo.listProtocols(spaceId);
   }
 
-  createProtocol(input: {
+  async createProtocol(input: {
     spaceId: string;
     userId: string;
     code: string;
@@ -73,7 +67,7 @@ export class GovernanceService {
     abstract?: string;
     steps?: readonly ProtocolStep[];
   }) {
-    return this.repo.createProtocol({
+    const created = await this.repo.createProtocol({
       spaceId: input.spaceId,
       createdById: input.userId,
       code: input.code.trim().toUpperCase(),
@@ -83,6 +77,12 @@ export class GovernanceService {
       abstract: input.abstract ?? null,
       steps: serializeProtocolSteps(input.steps ?? []),
     });
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.PROTOCOL_CHANGED, {
+      spaceId: input.spaceId,
+      protocolId: created.id,
+      action: 'created',
+    });
+    return created;
   }
 
   async updateProtocolSteps(
@@ -95,13 +95,24 @@ export class GovernanceService {
     });
     if (res.count === 0)
       throw new NotFoundException(`Protocol ${id} not found`);
-    return this.repo.findProtocolById(spaceId, id);
+    const updated = await this.repo.findProtocolById(spaceId, id);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.PROTOCOL_CHANGED, {
+      spaceId,
+      protocolId: id,
+      action: 'updated',
+    });
+    return updated;
   }
 
   async deleteProtocol(spaceId: string, id: string) {
     const res = await this.repo.softDeleteProtocol(spaceId, id);
     if (res.count === 0)
       throw new NotFoundException(`Protocol ${id} not found`);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.PROTOCOL_CHANGED, {
+      spaceId,
+      protocolId: id,
+      action: 'deleted',
+    });
     return { deleted: true };
   }
 
@@ -109,7 +120,7 @@ export class GovernanceService {
     return this.repo.listSweeps(spaceId, experimentId);
   }
 
-  createSweep(input: {
+  async createSweep(input: {
     spaceId: string;
     userId: string;
     experimentId: string;
@@ -126,7 +137,7 @@ export class GovernanceService {
     const cleanPruner = parsePrunerConfig(input.prunerConfig);
     const cleanSecondary = parseSecondaryObjectives(input.secondaryObjectives);
 
-    return this.repo.createSweep({
+    const created = await this.repo.createSweep({
       spaceId: input.spaceId,
       createdById: input.userId,
       experimentId: input.experimentId,
@@ -140,6 +151,13 @@ export class GovernanceService {
       objectiveKey: input.objectiveKey.trim(),
       objectiveDirection: input.objectiveDirection ?? 'maximize',
     });
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.SWEEP_CHANGED, {
+      spaceId: input.spaceId,
+      sweepId: created.id,
+      experimentId: created.experimentId,
+      action: 'created',
+    });
+    return created;
   }
 
   async updateSweep(
@@ -154,11 +172,18 @@ export class GovernanceService {
       ...(input.status !== undefined ? { status: input.status } : {}),
       ...(input.maxTrials !== undefined ? { maxTrials: input.maxTrials } : {}),
     });
-    return this.repo.findSweepById(spaceId, id);
+    const updated = await this.repo.findSweepById(spaceId, id);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.SWEEP_CHANGED, {
+      spaceId,
+      sweepId: id,
+      experimentId: existing.experimentId,
+      action: 'updated',
+    });
+    return updated;
   }
 
   async askSweepTrial(input: AllocateSweepTrialInput) {
-    return executeAskSweepTrial(
+    const allocated = await executeAskSweepTrial(
       {
         repo: this.repo,
         runRepo: this.runRepo,
@@ -166,6 +191,13 @@ export class GovernanceService {
       },
       input,
     );
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.SWEEP_CHANGED, {
+      spaceId: input.spaceId,
+      sweepId: allocated.sweepId,
+      trialRunId: allocated.runId,
+      action: 'trial_allocated',
+    });
+    return allocated;
   }
 
   async evaluateAshaForRun(params: {
@@ -174,126 +206,28 @@ export class GovernanceService {
     runId: string;
     metrics: ReadonlyArray<{ key: string; step: number; value: number }>;
   }) {
-    const sweep = await this.repo.findSweepById(params.spaceId, params.sweepId);
-    if (!sweep) return null;
-    const prunerConfig = parsePrunerConfig(sweep.prunerConfig);
-    if (!prunerConfig.enabled) return null;
-
-    const matching = params.metrics.filter(
-      (m) => m.key === sweep.objectiveKey && Number.isFinite(m.value),
+    return executeEvaluateAshaForRun(
+      {
+        repo: this.repo,
+        runRepo: this.runRepo,
+        runService: this.runService,
+      },
+      params,
     );
-    if (matching.length === 0) return null;
-    const latest = matching.reduce((a, b) => (b.step >= a.step ? b : a));
-
-    const peerIds = sweep.runs
-      .map((r) => r.id)
-      .filter((rid) => rid !== params.runId);
-    if (peerIds.length === 0) return null;
-
-    const peerRows = this.runService
-      ? await this.runService.listPointsForRuns(
-          peerIds,
-          [sweep.objectiveKey],
-          1000,
-        )
-      : await this.runRepo.listMetricsForRuns(peerIds, [sweep.objectiveKey]);
-    // For each peer run, pick the earliest value recorded at or after the rung
-    const byPeer = new Map<string, { step: number; value: number }>();
-    for (const row of peerRows) {
-      if (row.step <= latest.step) {
-        const prev = byPeer.get(row.runId);
-        if (!prev || row.step >= prev.step) {
-          byPeer.set(row.runId, { step: row.step, value: row.value });
-        }
-      }
-    }
-
-    return evaluateAshaPruner({
-      config: prunerConfig,
-      direction: sweep.objectiveDirection,
-      currentStep: latest.step,
-      currentValue: latest.value,
-      peerPointsAtStep: Array.from(byPeer.values()),
-    });
   }
 
   async analyzeSweep(spaceId: string, sweepId: string) {
-    const sweep = await this.repo.findSweepById(spaceId, sweepId);
-    if (!sweep) throw new NotFoundException(`Sweep ${sweepId} not found`);
-
-    const summaries = sweep.runs.map((row) => ({
-      id: asRunId(row.id),
-      experimentId: asExperimentId(row.experimentId),
-      name: row.name,
-      status: row.status,
-      isBaseline: row.isBaseline,
-      isSota: row.isSota,
-      hyperparameters: parseParamMap(row.hyperparameters),
-      summaryMetrics: parseMetricMap(row.summaryMetrics),
-    }));
-
-    const best = findBestSweepRun(
-      summaries,
-      sweep.objectiveKey,
-      sweep.objectiveDirection,
-    );
-    if (best && best.bestRunId !== sweep.bestRunId) {
-      await this.repo.updateSweep(spaceId, sweepId, {
-        bestRunId: best.bestRunId,
-      });
-    }
-
-    const bestSummary = best
-      ? (summaries.find((item) => item.id === best.bestRunId) ?? null)
-      : null;
-    const parameterImportance = computeParameterImportance(
-      summaries,
-      sweep.objectiveKey,
-    );
-
-    const prunedCount = sweep.runs.filter(
-      (r) => r.exitReason === 'pruned_asha',
-    ).length;
-
-    const secondaryObjectives = parseSecondaryObjectives(
-      (sweep as { secondaryObjectives?: unknown }).secondaryObjectives,
-    );
-    const dirMap: Record<string, MetricDirection> = {
-      [sweep.objectiveKey]: sweep.objectiveDirection,
-    };
-    for (const sec of secondaryObjectives) dirMap[sec.key] = sec.direction;
-    const paretoOptimalRunIds = computeParetoFrontier(
-      summaries,
-      [sweep.objectiveKey, ...secondaryObjectives.map((s) => s.key)],
-      dirMap,
-    );
-
-    return {
-      sweepId: sweep.id,
-      sweep,
-      searchSpace: parseSearchSpace(sweep.searchSpace),
-      prunerConfig: parsePrunerConfig(sweep.prunerConfig),
-      secondaryObjectives,
-      paretoOptimalRunIds,
-      bestRunId: best?.bestRunId ?? null,
-      bestValue: best?.bestValue ?? null,
-      bestRun:
-        best && bestSummary
-          ? {
-              id: bestSummary.id,
-              name: bestSummary.name,
-              objectiveValue: best.bestValue,
-            }
-          : null,
-      parameterImportance,
-      trialCount: summaries.length,
-      prunedCount,
-    };
+    return executeAnalyzeSweep(this.repo, spaceId, sweepId);
   }
 
   async deleteSweep(spaceId: string, id: string) {
     const res = await this.repo.deleteSweep(spaceId, id);
     if (res.count === 0) throw new NotFoundException(`Sweep ${id} not found`);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.SWEEP_CHANGED, {
+      spaceId,
+      sweepId: id,
+      action: 'deleted',
+    });
     return { deleted: true };
   }
 
@@ -420,6 +354,13 @@ export class GovernanceService {
       });
     }
 
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.CAPSULE_CHANGED, {
+      spaceId: input.spaceId,
+      capsuleId: created.id,
+      runId: run.id,
+      action: 'created',
+    });
+
     return created;
   }
 
@@ -482,6 +423,13 @@ export class GovernanceService {
       });
     }
 
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.CAPSULE_CHANGED, {
+      spaceId: input.spaceId,
+      capsuleId: capsule.id,
+      status: evalResult.status,
+      action: 'attested',
+    });
+
     return {
       capsuleId: capsule.id,
       ...report,
@@ -503,6 +451,11 @@ export class GovernanceService {
   async deleteCapsule(spaceId: string, id: string) {
     const res = await this.repo.deleteCapsule(spaceId, id);
     if (res.count === 0) throw new NotFoundException(`Capsule ${id} not found`);
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.CAPSULE_CHANGED, {
+      spaceId,
+      capsuleId: id,
+      action: 'deleted',
+    });
     return { deleted: true };
   }
 

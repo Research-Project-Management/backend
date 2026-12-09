@@ -6,8 +6,10 @@ import {
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
+import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import {
   type ArtifactKind,
   type ArtifactRole,
@@ -46,6 +48,8 @@ export class IngestionService {
     private readonly governanceService?: GovernanceService,
     @Optional()
     private readonly evaluationsService?: EvaluationsService,
+    @Optional()
+    private readonly events?: EventEmitter2,
   ) {}
 
   getSdkBundle(filename: string, baseUrl: string) {
@@ -327,7 +331,7 @@ export class IngestionService {
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
-    return presignIngestedArtifact(
+    const res = await presignIngestedArtifact(
       {
         ...ctx,
         runService: this.runService,
@@ -336,6 +340,15 @@ export class IngestionService {
       },
       payload,
     );
+    if (res.deduplicated && 'artifact' in res && res.artifact) {
+      this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+        spaceId: ctx.spaceId,
+        artifactId: res.artifact.id,
+        runId: res.artifact.linkedRunId,
+        action: 'created',
+      });
+    }
+    return res;
   }
 
   async completeArtifact(
@@ -360,7 +373,7 @@ export class IngestionService {
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
-    return completeIngestedArtifact(
+    const artifact = await completeIngestedArtifact(
       {
         ...ctx,
         runService: this.runService,
@@ -369,6 +382,13 @@ export class IngestionService {
       },
       payload,
     );
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId: ctx.spaceId,
+      artifactId: artifact.id,
+      runId: artifact.linkedRunId,
+      action: 'created',
+    });
+    return artifact;
   }
 
   async uploadArtifact(
@@ -381,7 +401,7 @@ export class IngestionService {
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
-    return uploadIngestedArtifactBuffer(
+    const artifact = await uploadIngestedArtifactBuffer(
       {
         ...ctx,
         runService: this.runService,
@@ -390,5 +410,12 @@ export class IngestionService {
       },
       input,
     );
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
+      spaceId: ctx.spaceId,
+      artifactId: artifact.id,
+      runId: artifact.linkedRunId,
+      action: 'created',
+    });
+    return artifact;
   }
 }

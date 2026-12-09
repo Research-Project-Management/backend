@@ -147,7 +147,14 @@ export async function presignIngestedArtifact(
   const sha256 = normalizeSha256(payload.sha256);
 
   if (sha256) {
-    const existing = await cas.filesPort.findBlobByHash(sha256);
+    const existing =
+      (await cas.filesPort.findBlobByHash(sha256)) ??
+      (typeof cas.ingestionRepo.findExistingCasBlobInSpace === 'function'
+        ? await cas.ingestionRepo.findExistingCasBlobInSpace(
+            deps.spaceId,
+            sha256,
+          )
+        : null);
     if (existing) {
       await cas.filesPort.acquireBlob(existing.id);
       const artifact = await persistIngestedBlob(cas, {
@@ -157,7 +164,7 @@ export async function presignIngestedArtifact(
         blobId: existing.id,
         mimeType: existing.mimeType || mimeType,
         sizeBytes: existing.sizeBytes,
-        sha256: existing.contentHashHex || sha256,
+        sha256,
         isDeduplicated: true,
       });
       return { deduplicated: true, mode: 'instant_cas' as const, artifact };
@@ -294,7 +301,11 @@ export async function completeIngestedArtifact(
       filename: done.filename,
       mimeType: done.mimeType || mimeType,
       sizeBytes: done.blob.sizeBytes,
-      sha256: done.blob.contentHashHex || sha256 || '',
+      sha256:
+        (done.blob.checksumVerified ? done.blob.contentHashHex : undefined) ||
+        sha256 ||
+        done.blob.contentHashHex ||
+        '',
       isDeduplicated: done.isDeduplicated,
     });
   }
@@ -321,7 +332,11 @@ export async function completeIngestedArtifact(
     filename: done.cleanFilename,
     mimeType: done.mimeType || mimeType,
     sizeBytes: done.sizeBytes,
-    sha256: done.blob.contentHashHex || sha256 || '',
+    sha256:
+      (done.blob.checksumVerified ? done.blob.contentHashHex : undefined) ||
+      sha256 ||
+      done.blob.contentHashHex ||
+      '',
     isDeduplicated: done.isDeduplicated,
   });
 }

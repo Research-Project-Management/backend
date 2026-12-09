@@ -41,7 +41,7 @@ function sha256Hex(text: string): string {
 }
 
 @Injectable()
-export class ManuscriptMacrosService {
+export class PageMacrosService {
   constructor(
     private readonly runRepo: RunRepository,
     private readonly analyticsService: AnalyticsService,
@@ -74,9 +74,7 @@ export class ManuscriptMacrosService {
     targetPath?: string;
   }) {
     if (!this.pageService || !this.structureService) {
-      throw new BadRequestException(
-        'Pages manuscript integration is unavailable',
-      );
+      throw new BadRequestException('Pages integration is unavailable');
     }
 
     const rows = await this.runRepo.findByIds(params.spaceId, params.runIds);
@@ -122,8 +120,8 @@ export class ManuscriptMacrosService {
             new Set(summaries.flatMap((s) => Object.keys(s.summaryMetrics))),
           );
 
-    if (typeof this.runRepo.upsertManuscriptSync === 'function') {
-      await this.runRepo.upsertManuscriptSync({
+    if (typeof this.runRepo.upsertPageSync === 'function') {
+      await this.runRepo.upsertPageSync({
         spaceId: params.spaceId,
         experimentId: rows[0]?.experimentId ?? null,
         pageId: params.pageId,
@@ -150,17 +148,16 @@ export class ManuscriptMacrosService {
 
   /**
    * Batch 1-click re-sync of every drifted experiment artifact (`table`, `figure`, `macros`)
-   * bound to a manuscript `pageId`.
+   * bound to a `pageId`.
    */
   async syncAllDriftedForPage(params: {
     spaceId: string;
     userId: string;
     pageId: string;
   }) {
-    const syncs = await this.analyticsService.listManuscriptSyncs(
-      params.spaceId,
-      { pageId: params.pageId },
-    );
+    const syncs = await this.analyticsService.listPageSyncs(params.spaceId, {
+      pageId: params.pageId,
+    });
     const drifted = syncs.filter((s) => s.driftStatus !== 'up_to_date');
     const syncedPaths: string[] = [];
 

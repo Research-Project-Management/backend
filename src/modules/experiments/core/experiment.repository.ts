@@ -72,7 +72,7 @@ export class ExperimentRepository {
             where: { spaceId, runId: { in: runIds } },
           })
         : Promise.resolve(0),
-      this.prisma.experimentManuscriptSync.findMany({
+      this.prisma.experimentPageSync.findMany({
         where: {
           spaceId,
           OR: [
@@ -87,7 +87,7 @@ export class ExperimentRepository {
     return {
       runCount: runIds.length,
       capsuleCount,
-      manuscriptSyncCount: syncs.length,
+      pageSyncCount: syncs.length,
       affectedPaths: Array.from(new Set(syncs.map((s) => s.targetPath))),
     };
   }

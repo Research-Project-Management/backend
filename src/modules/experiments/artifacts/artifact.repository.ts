@@ -67,6 +67,16 @@ export class ArtifactRepository {
     });
   }
 
+  async findExistingCasBlobInSpace(spaceId: string, sha256: string) {
+    const rec = await this.prisma.experimentArtifact.findFirst({
+      where: { spaceId, sha256, deletedAt: null, fileNodeId: { not: null } },
+      select: { fileNodeId: true },
+    });
+    if (!rec?.fileNodeId) return null;
+    const node = await this.findFileNodeWithBlob(spaceId, rec.fileNodeId);
+    return node?.blob?.status === 'READY' ? node.blob : null;
+  }
+
   create(data: Prisma.ExperimentArtifactUncheckedCreateInput) {
     return this.prisma.experimentArtifact.create({ data });
   }

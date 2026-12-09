@@ -5,7 +5,7 @@ import { AnalyticsService } from './analytics.service';
 import { EvaluationsController } from './evaluations.controller';
 import { EvaluationsRepository } from './evaluations.repository';
 import { EvaluationsService } from './evaluations.service';
-import { ManuscriptMacrosService } from './manuscript-macros.service';
+import { PageMacrosService } from './page-macros.service';
 import { MetricChunksRepository } from './metric-chunks.service';
 import { RunFacetsRepository } from './run-facets.repository';
 import { RunQueryRepository } from './run-query.service';
@@ -25,7 +25,7 @@ import { RunsController } from './runs.controller';
     RunService,
     EvaluationsService,
     AnalyticsService,
-    ManuscriptMacrosService,
+    PageMacrosService,
   ],
   exports: [
     RunRepository,
@@ -36,7 +36,7 @@ import { RunsController } from './runs.controller';
     RunService,
     EvaluationsService,
     AnalyticsService,
-    ManuscriptMacrosService,
+    PageMacrosService,
   ],
 })
 export class ExperimentsRunsModule {}

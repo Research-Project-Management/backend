@@ -41,6 +41,48 @@ def _cross_process_file_lock(lock_path: Path) -> Iterator[None]:
         fh.close()
 
 
+def _detect_compute_platform() -> dict[str, Any]:
+    forced = os.environ.get("FLUX_SIMULATED_PLATFORM", "").strip().lower()
+    if forced == "google_colab" or any(
+        os.environ.get(k) for k in ("COLAB_RELEASE_TAG", "COLAB_GPU", "COLAB_BACKEND_VERSION")
+    ):
+        return {
+            "provider": "google_colab",
+            "label": "Google Colab",
+            "runtime": os.environ.get("COLAB_RELEASE_TAG") or os.environ.get("COLAB_BACKEND_VERSION") or "colab-runtime",
+            "notebook": os.environ.get("COLAB_NOTEBOOK_NAME") or None,
+        }
+    if forced == "kaggle" or any(
+        os.environ.get(k) for k in ("KAGGLE_KERNEL_RUN_TYPE", "KAGGLE_URL_BASE")
+    ):
+        return {
+            "provider": "kaggle",
+            "label": "Kaggle Kernel",
+            "runType": os.environ.get("KAGGLE_KERNEL_RUN_TYPE") or "Interactive",
+            "kernelSlug": os.environ.get("KAGGLE_KERNEL_SLUG") or None,
+        }
+    if forced == "slurm_hpc" or os.environ.get("SLURM_JOB_ID"):
+        return {
+            "provider": "slurm_hpc",
+            "label": "Slurm HPC",
+            "jobId": os.environ.get("SLURM_JOB_ID") or None,
+            "partition": os.environ.get("SLURM_JOB_PARTITION") or None,
+            "nodelist": os.environ.get("SLURM_NODELIST") or None,
+        }
+    if os.environ.get("LIGHTNING_CLOUD_URL") or os.environ.get("SPACE_ID") or os.environ.get("RUNPOD_POD_ID"):
+        label = (
+            "Lightning Studio"
+            if os.environ.get("LIGHTNING_CLOUD_URL")
+            else ("HF Spaces" if os.environ.get("SPACE_ID") else "RunPod GPU")
+        )
+        return {
+            "provider": "cloud_gpu",
+            "label": label,
+            "instance": os.environ.get("RUNPOD_POD_ID") or os.environ.get("SPACE_ID") or None,
+        }
+    return {"provider": "local", "label": "Local Workstation"}
+
+
 def _run_cmd(cmd: list[str], timeout: float = 3.0) -> str | None:
     try:
         out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=timeout)
@@ -61,7 +103,7 @@ def capture_provenance(capture_diff: bool = True, capture_env: bool = True) -> d
     if env_lock and len(env_lock) > 262_144:
         env_lock = env_lock[:262_144]
 
-    gpu_info = _run_cmd(
+    gpu_info = os.environ.get("FLUX_DEVICE_OVERRIDE") or _run_cmd(
         ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"], timeout=2.5
     )
     device = gpu_info.splitlines()[0].strip() if gpu_info else platform.processor() or platform.machine()
@@ -77,6 +119,7 @@ def capture_provenance(capture_diff: bool = True, capture_env: bool = True) -> d
             "platform": platform.platform(),
             "cpuCount": os.cpu_count() or 1,
             "gpuRaw": gpu_info,
+            "computePlatform": _detect_compute_platform(),
         },
     }
 
@@ -141,7 +184,8 @@ class JsonlOfflineSpool:
 
 class FluxHttpTransport:
     def __init__(self, base_url: str, token: str, timeout: float = 15.0) -> None:
-        self.ingest_url = base_url.rstrip("/") + "/api/v1/experiments/ingest"
+        self.base_url = base_url.rstrip("/")
+        self.ingest_url = self.base_url + "/api/v1/experiments/ingest"
         self.token = token
         self.timeout = timeout
 
@@ -168,11 +212,12 @@ class FluxHttpTransport:
     def put_raw_bytes_with_retry(
         self, url: str, data: bytes, mime_type: str, max_retries: int = 3
     ) -> str:
+        target_url = f"{self.base_url}{url}" if url.startswith("/") else url
         attempt = 0
         while True:
             try:
                 req = urllib.request.Request(
-                    url,
+                    target_url,
                     data=data,
                     method="PUT",
                     headers={"Content-Type": mime_type, "Content-Length": str(len(data))},

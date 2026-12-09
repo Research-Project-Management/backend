@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Prisma } from '@prisma/client';
-import { RealtimeFacade } from '@/modules/realtime/realtime.facade';
+import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import { parseMetricMap, parseParamMap } from '../core/types/experiments.type';
 import {
   computeCalibrationEce,
@@ -113,16 +114,25 @@ function extractSampleRows(raw: unknown): EvalSampleRow[] {
     .filter((item): item is Record<string, unknown> =>
       Boolean(item && typeof item === 'object'),
     )
-    .map((r, idx) => ({
-      sampleId: String(r.sampleId ?? `sample_${idx + 1}`),
-      input: String(r.input ?? ''),
-      target: String(r.target ?? ''),
-      prediction: String(r.prediction ?? ''),
-      ...(typeof r.score === 'number' ? { score: r.score } : {}),
-      ...(typeof r.loss === 'number' ? { loss: r.loss } : {}),
-      ...(typeof r.correct === 'boolean' ? { correct: r.correct } : {}),
-      ...(typeof r.slice === 'string' ? { slice: r.slice } : {}),
-    }));
+    .map((r, idx) => {
+      const rawId = r.sampleId ?? r.id ?? r.sample_id ?? r.sampleKey;
+      const sampleId =
+        typeof rawId === 'string' || typeof rawId === 'number'
+          ? String(rawId).trim() || `sample_${idx + 1}`
+          : `sample_${idx + 1}`;
+      return {
+        sampleId,
+        input: String(r.input ?? r.prompt ?? r.question ?? ''),
+        target: String(r.target ?? r.groundTruth ?? r.expected ?? ''),
+        prediction: String(r.prediction ?? r.output ?? r.predicted ?? ''),
+        ...(typeof r.score === 'number' ? { score: r.score } : {}),
+        ...(typeof r.loss === 'number' ? { loss: r.loss } : {}),
+        ...(typeof r.correct === 'boolean' ? { correct: r.correct } : {}),
+        ...(typeof r.slice === 'string' && r.slice.trim()
+          ? { slice: r.slice.trim() }
+          : {}),
+      };
+    });
 }
 
 @Injectable()
@@ -133,7 +143,7 @@ export class EvaluationsService {
     @Optional()
     private readonly runRepo?: RunRepository,
     @Optional()
-    private readonly realtime?: RealtimeFacade,
+    private readonly events?: EventEmitter2,
   ) {}
 
   async appendEvaluations(
@@ -147,7 +157,7 @@ export class EvaluationsService {
     }>,
   ) {
     const run = await this.runService.getById(spaceId, runId);
-    if ((run as { isFrozen?: boolean }).isFrozen) {
+    if (run.isFrozen) {
       throw new BadRequestException(
         `Run "${run.name}" is frozen and prohibits appending evaluation artifacts`,
       );
@@ -166,12 +176,13 @@ export class EvaluationsService {
     }));
 
     const res = await this.repo.appendMany(formatted);
-    if (formatted.length > 0) {
-      this.realtime?.broadcastEvent(spaceId, 'experiment:updated', {
+    if (res.count > 0) {
+      const kinds = Array.from(new Set(formatted.map((f) => f.kind)));
+      this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_EVALUATIONS_APPENDED, {
         spaceId,
         runId,
-        kind: 'evaluations',
-        timestamp: Date.now(),
+        count: res.count,
+        kinds,
       });
     }
     return { count: res.count };
@@ -337,11 +348,19 @@ export class EvaluationsService {
           (typeof hp.model === 'string' && hp.model.trim()) ||
           r.name.replace(/[-_\s]*(seed|trial)[-_\s]*\d+/i, '').trim() ||
           r.name;
+        const expObj = 'experiment' in r ? r.experiment : undefined;
+        const expCode =
+          typeof expObj === 'object' &&
+          expObj !== null &&
+          'code' in expObj &&
+          typeof expObj.code === 'string'
+            ? expObj.code
+            : undefined;
         const bench =
-          (r as { benchmarkName?: string | null }).benchmarkName?.trim() ||
+          r.benchmarkName?.trim() ||
           (typeof hp.benchmark === 'string' && hp.benchmark.trim()) ||
           (typeof hp.dataset === 'string' && hp.dataset.trim()) ||
-          (r as { experiment?: { code?: string } }).experiment?.code ||
+          expCode ||
           'default';
         return {
           runId: r.id,
