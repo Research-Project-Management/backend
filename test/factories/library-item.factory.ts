@@ -30,7 +30,7 @@ export interface MockLibraryItem {
 }
 
 /**
- * Builds a valid mock Library Item with standard Zotero/BibTeX metadata (Object Mother Pattern).
+ * Builds a valid mock Library Item with standard CSL/BibTeX metadata (Object Mother Pattern).
  */
 export function buildMockLibraryItem(
   overrides: Partial<MockLibraryItem> = {},

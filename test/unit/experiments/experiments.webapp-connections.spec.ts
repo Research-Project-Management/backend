@@ -5,6 +5,7 @@ import type { DomainActivityEvent } from '@/modules/project/insight/activity/eve
 import type { ActivityService } from '@/modules/project/insight/activity/services/activity.service';
 import { computeProjectSummary } from '@/modules/project/insight/analytics/domain/analytics-summary.domain';
 import { buildMessageSnippet } from '@/modules/project/chat/services/chat-message.mapper';
+import { buildPythonFluxSdkSource } from '@/modules/experiments/ingestion/domain/sdk-bundle.domain';
 
 describe('Experiments Cross-Webapp Backend Connections', () => {
   it('routes project-scoped and personal-scoped experiment.* events through ActivityListener and invalidates analytics caches', async () => {
@@ -118,5 +119,14 @@ describe('Experiments Cross-Webapp Backend Connections', () => {
     ]);
 
     expect(snippet).toBe('[Experiment: Llama-3-LoRA-Rank16]');
+  });
+
+  it('embeds Colab, Kaggle, and Slurm HPC auto-detection into the downloadable Python SDK bundle', () => {
+    const source = buildPythonFluxSdkSource('http://127.0.0.1:18300');
+    expect(source).toContain('def _detect_compute_platform');
+    expect(source).toContain('COLAB_RELEASE_TAG');
+    expect(source).toContain('KAGGLE_KERNEL_RUN_TYPE');
+    expect(source).toContain('SLURM_JOB_ID');
+    expect(source).toContain('"computePlatform": _detect_compute_platform()');
   });
 });

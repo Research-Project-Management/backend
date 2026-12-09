@@ -190,7 +190,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     const page = await prisma.page.create({
       data: {
         spaceId: projectSpaceId,
-        title: 'ICML 2027 Manuscript',
+        title: 'ICML 2027 Paper',
         createdById: ownerUserId,
       },
     });
@@ -845,7 +845,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     expect(JSON.parse(restoreGroupRes.body).data.deletedAt).toBeNull();
   });
 
-  it('verifies full Level 1–4 capabilities: SDK download, 0-byte CAS dedup, SQL M4+LTTB, Ask-and-Tell TPE+ASHA, Welch/Bootstrap multi-seed LaTeX, Capsule ZIP, Manuscript Drift & permanent group delete', async () => {
+  it('verifies full Level 1–4 capabilities: SDK download, 0-byte CAS dedup, SQL M4+LTTB, Ask-and-Tell TPE+ASHA, Welch/Bootstrap multi-seed LaTeX, Capsule ZIP, Page Drift & permanent group delete', async () => {
     // 1. Standalone zero-dependency SDK download endpoints
     const pySdkRes = await app.inject({
       method: 'GET',
@@ -1037,7 +1037,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     expect(prunedBatch.statusCode).toBe(201);
     expect(JSON.parse(prunedBatch.body).data.shouldPrune).toBe(true);
 
-    // 5. Multi-seed Welch's t-test + Bootstrap CI + LaTeX \mu \pm \sigma + Living Manuscript Drift
+    // 5. Multi-seed Welch's t-test + Bootstrap CI + LaTeX \mu \pm \sigma + Page Sync Drift
     const seedRunIds: string[] = [];
     for (const s of [1, 2, 3]) {
       const bRes = await app.inject({
@@ -1107,7 +1107,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
 
     const cleanDriftRes = await app.inject({
       method: 'GET',
-      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/manuscript-syncs?pageId=${pageId}`,
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/page-syncs?pageId=${pageId}`,
       headers: { authorization: ownerAuthHeader },
     });
     expect(cleanDriftRes.statusCode).toBe(200);
@@ -1119,7 +1119,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     ).find((s) => s.targetPath === 'tables/multiseed.tex');
     expect(cleanSync?.driftStatus).toBe('up_to_date');
 
-    // Log a brand-new SOTA run (f1 = 0.985) -> manuscript syncs automatically detect new_sota_available!
+    // Log a brand-new SOTA run (f1 = 0.985) -> page syncs automatically detect new_sota_available!
     await app.inject({
       method: 'POST',
       url: `/api/v1/spaces/${projectSpaceId}/experiment-runs`,
@@ -1136,7 +1136,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
 
     const sotaDriftRes = await app.inject({
       method: 'GET',
-      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/manuscript-syncs?pageId=${pageId}`,
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/page-syncs?pageId=${pageId}`,
       headers: { authorization: ownerAuthHeader },
     });
     expect(sotaDriftRes.statusCode).toBe(200);
@@ -1390,7 +1390,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     expect(capsuleBundle.files['reproduce.sh']).toContain('git checkout');
     expect(capsuleBundle.files['CITATION.cff']).toContain('cff-version: 1.2.0');
 
-    // 6. Living Manuscript Figures: export SVG & sync PGFPlots (.tex) to Pages
+    // 6. Synced Page Figures: export SVG & sync PGFPlots (.tex) to Pages
     const exportSvgRes = await app.inject({
       method: 'POST',
       url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/export-figure`,
@@ -1426,7 +1426,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
 
     const figSyncListRes = await app.inject({
       method: 'GET',
-      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/manuscript-syncs?pageId=${pageId}`,
+      url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/page-syncs?pageId=${pageId}`,
       headers: { authorization: ownerAuthHeader },
     });
     expect(figSyncListRes.statusCode).toBe(200);
@@ -1447,7 +1447,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     expect(groupImpactRes.statusCode).toBe(200);
     const groupImpact = JSON.parse(groupImpactRes.body).data;
     expect(groupImpact.capsuleCount).toBeGreaterThanOrEqual(1);
-    expect(groupImpact.manuscriptSyncCount).toBeGreaterThanOrEqual(2);
+    expect(groupImpact.pageSyncCount).toBeGreaterThanOrEqual(2);
 
     const runImpactRes = await app.inject({
       method: 'POST',
@@ -1855,7 +1855,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     expect(auditBody.chainValid).toBe(true);
     expect(auditBody.items.length).toBeGreaterThanOrEqual(2);
 
-    // 7. Living Manuscript Inline LaTeX Prose Macros + 1-click Sync All Page Artifacts
+    // 7. Synced Page Inline LaTeX Prose Macros + 1-click Sync All Page Artifacts
     const syncMacrosRes = await app.inject({
       method: 'POST',
       url: `/api/v1/spaces/${projectSpaceId}/experiment-runs/sync-macros-to-page`,

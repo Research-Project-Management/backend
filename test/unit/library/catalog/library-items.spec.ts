@@ -93,7 +93,9 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
         executeInTransaction: jest
           .fn()
           .mockImplementation(
-            async (cb: (tx: unknown, h: Record<string, unknown>) => unknown) => {
+            async (
+              cb: (tx: unknown, h: Record<string, unknown>) => unknown,
+            ) => {
               const helpers = {
                 appendChange: jest.fn().mockResolvedValue(1n),
                 publishOutbox: jest.fn().mockResolvedValue(undefined),
@@ -193,7 +195,9 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
         expect.anything(),
         undefined,
       );
-      expect(cache.del).toHaveBeenCalledWith(LIBRARY_REDIS_KEYS.item(mockItemId));
+      expect(cache.del).toHaveBeenCalledWith(
+        LIBRARY_REDIS_KEYS.item(mockItemId),
+      );
       expect(cache.del).toHaveBeenCalledWith(
         LIBRARY_REDIS_KEYS.itemFulltext(mockItemId),
       );
@@ -203,15 +207,21 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
 
       cache.del.mockClear();
       await service.deleteItem(mockUserId, mockItemId, 1);
-      expect(cache.del).toHaveBeenCalledWith(LIBRARY_REDIS_KEYS.item(mockItemId));
+      expect(cache.del).toHaveBeenCalledWith(
+        LIBRARY_REDIS_KEYS.item(mockItemId),
+      );
 
       cache.del.mockClear();
       await service.restoreItem(mockUserId, mockItemId, 2);
-      expect(cache.del).toHaveBeenCalledWith(LIBRARY_REDIS_KEYS.item(mockItemId));
+      expect(cache.del).toHaveBeenCalledWith(
+        LIBRARY_REDIS_KEYS.item(mockItemId),
+      );
 
       cache.del.mockClear();
       await service.purgeItem(mockUserId, mockItemId);
-      expect(cache.del).toHaveBeenCalledWith(LIBRARY_REDIS_KEYS.item(mockItemId));
+      expect(cache.del).toHaveBeenCalledWith(
+        LIBRARY_REDIS_KEYS.item(mockItemId),
+      );
     });
 
     it('records CDC + Outbox events and invalidates project list cache on LibraryFacade.updateItemAiMetadata', async () => {
@@ -448,7 +458,7 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
     });
   });
 
-  describe('Zotero Schema v42 Validation, Conversion & Command Mappers', () => {
+  describe('Bibliographic Schema Validation, Conversion & Command Mappers', () => {
     const typesService = new TypesService();
     const validator = new SchemaValidatorService(typesService);
     const transformer = new ItemTransformer(typesService);
