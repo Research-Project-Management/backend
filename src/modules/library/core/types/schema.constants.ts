@@ -1,7 +1,7 @@
 /**
- * Official Zotero Bibliographic Item-Type Definitions — Schema v42
- * Canonical Ground Truth for the Flux Library Domain, dynamically loaded from official
- * api.zotero.org/schema specifications. Eliminates manual maintenance and guesswork.
+ * Canonical Bibliographic Item-Type Definitions — Schema v42
+ * Canonical Ground Truth for the Flux Library Domain, loaded from the bundled
+ * bibliographic schema v42 definitions.
  */
 import {
   SchemaRegistrySnapshot,
@@ -312,16 +312,16 @@ function buildCanonicalSnapshot(): SchemaRegistrySnapshot {
   if (schema.csl?.fields && typeof schema.csl.fields === 'object') {
     for (const [, fieldDict] of Object.entries(schema.csl.fields)) {
       if (fieldDict && typeof fieldDict === 'object') {
-        for (const [cslField, zoteroFields] of Object.entries(fieldDict)) {
-          if (Array.isArray(zoteroFields)) {
-            for (const zf of zoteroFields) {
-              if (typeof zf === 'string' && !cslFieldMap[zf]) {
-                cslFieldMap[zf] = cslField;
+        for (const [cslField, schemaFields] of Object.entries(fieldDict)) {
+          if (Array.isArray(schemaFields)) {
+            for (const sf of schemaFields) {
+              if (typeof sf === 'string' && !cslFieldMap[sf]) {
+                cslFieldMap[sf] = cslField;
               }
             }
-          } else if (typeof zoteroFields === 'string') {
-            if (!cslFieldMap[zoteroFields]) {
-              cslFieldMap[zoteroFields] = cslField;
+          } else if (typeof schemaFields === 'string') {
+            if (!cslFieldMap[schemaFields]) {
+              cslFieldMap[schemaFields] = cslField;
             }
           }
         }

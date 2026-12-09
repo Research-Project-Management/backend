@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   cleanAbstractText,
   extractYearFromDate,
-  mapCslTypeToZoteroItemType,
+  mapCslTypeToCanonicalItemType,
   normalizeArxivId,
   normalizeDoi,
   normalizeIsbn,
@@ -153,7 +153,7 @@ export class CslParser {
       if (!isRecord(item)) continue;
       const csl = item;
 
-      const itemType = mapCslTypeToZoteroItemType(
+      const itemType = mapCslTypeToCanonicalItemType(
         typeof csl.type === 'string' ? csl.type : undefined,
       );
 
@@ -597,7 +597,7 @@ export function parseMedlineNbibRecords(content: string): ItemMetadata[] {
 }
 
 /**
- * Standardized Bibliographic CSV (Zotero CSV / Generic CSV)
+ * Standardized Bibliographic CSV
  */
 export function parseCsvBibliographyRecords(content: string): ItemMetadata[] {
   const rows = parseCsvRows(content);

@@ -303,7 +303,7 @@ function extractPreservedManualTagStrings(
   const seen = new Set<string>();
   const candidates = [
     ...(Array.isArray(existingRec.itemTags) ? existingRec.itemTags : []),
-    ...(Array.isArray(existingRec.zoteroTags) ? existingRec.zoteroTags : []),
+    ...(Array.isArray(existingRec.typedTags) ? existingRec.typedTags : []),
     ...(Array.isArray(existingRec.tags) ? existingRec.tags : []),
   ];
   for (const entry of candidates) {
@@ -1081,7 +1081,7 @@ export function buildReResolvePatch(
     'keywords',
     'labels',
     'itemTags',
-    'zoteroTags',
+    'typedTags',
     'extraFields',
     'notes',
     'provenance',

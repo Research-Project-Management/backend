@@ -243,7 +243,7 @@ export const IGNORED_SYSTEM_KEYS = new Set([
   'tags',
   'labels',
   'itemTags',
-  'zoteroTags',
+  'typedTags',
   'keywords',
   'keywordsList',
   'attachments',

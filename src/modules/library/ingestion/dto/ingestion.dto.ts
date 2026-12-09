@@ -427,7 +427,7 @@ export class CreatorDto {
 
   @IsOptional()
   @IsIn(VALID_CREATOR_ROLES, {
-    message: 'creatorType must be a valid Zotero creator role',
+    message: 'creatorType must be a valid bibliographic creator role',
   })
   creatorType?: string;
 }
@@ -487,7 +487,7 @@ export class ConfirmCapturedUrlDto {
   @IsOptional()
   @IsString()
   @IsIn(VALID_ITEM_TYPES, {
-    message: 'itemType must be a valid Zotero item type',
+    message: 'itemType must be a valid bibliographic item type',
   })
   itemType?: string;
 

@@ -3,14 +3,14 @@ import { decodeHtmlEntities } from '@/modules/library/core/domain/text.domain';
 import { isRecord } from './type-guards.domain';
 
 /**
- * Attachment File Renamer Utility (Zotero 7 Official Standard)
+ * Attachment File Renamer Utility
  *
- * Implements Zotero 7 standard pattern-based attachment file renaming based on
+ * Implements pattern-based attachment file renaming based on
  * parent item metadata (FirstCreator, Creators, Year, Title, PublicationTitle, etc.).
- * Supports official Zotero 7 template variables, modifiers (suffix, prefix, truncate, join),
+ * Supports template variables, modifiers (suffix, prefix, truncate, join),
  * and guarantees cross-platform filesystem safety (Windows, macOS, Linux).
  *
- * Official Zotero 7 Reference:
+ * Default Pattern:
  * Default template: {{ firstCreator suffix=" - " }}{{ year suffix=" - " }}{{ title truncate="100" }}
  */
 
@@ -42,7 +42,7 @@ export interface RenamerItemMetadata {
 }
 
 /**
- * Official Zotero 7 Default Renaming Template.
+ * Default Attachment Renaming Template.
  * @see https://www.zotero.org/support/file_renaming
  */
 export const DEFAULT_RENAME_PATTERN =
@@ -191,7 +191,7 @@ export function resolveFileExtension(
 }
 
 /**
- * Formats an attachment filename according to the official Zotero 7 template engine.
+ * Formats an attachment filename according to the template engine rules.
  */
 export function formatAttachmentFilename(
   pattern: string,
@@ -308,7 +308,7 @@ export function formatAttachmentFilename(
     return `${prefix}${value}${suffix}`;
   };
 
-  // 1. Replace double-brace Zotero 7 tokens: {{ token attr="val" }}
+  // 1. Replace double-brace template tokens: {{ token attr="val" }}
   let formatted = effectivePattern.replace(
     /\{\{\s*([a-zA-Z0-9_]+)([^}]*)\}\}/g,
     (_fullMatch, tokenName: string, rawAttrs: string) =>
@@ -339,7 +339,7 @@ export function formatAttachmentFilename(
 }
 
 /**
- * Shared TipTap / ProseMirror Document Utilities & Zotero Annotation Sort Index Utilities
+ * Shared TipTap / ProseMirror Document Utilities & Annotation Sort Index Utilities
  * Framework-agnostic document format transformers used across Library contexts.
  */
 
@@ -357,8 +357,8 @@ interface ParsedSortIndex {
 }
 
 /**
- * Build a Zotero-compatible annotation sort index string ("PPPP|YYYYY|XXXXX" or "PPPPP|OOOOOO|YYYYY").
- * When charOffset is provided, produces Zotero 7's 2-column reading order format "PPPPP|OOOOOO|YYYYY".
+ * Build a lexicographic annotation sort index string ("PPPP|YYYYY|XXXXX" or "PPPPP|OOOOOO|YYYYY").
+ * When charOffset is provided, produces the 2-column reading order format "PPPPP|OOOOOO|YYYYY".
  */
 export function buildAnnotationSortIndex(
   pageIndex: number,
@@ -397,7 +397,7 @@ export function buildAnnotationSortIndex(
 
 /**
  * Parse a sort index string back into its components.
- * Supports both Flux ("PPPP|YYYYY|XXXXX") and Zotero 7 ("PPPPP|OOOOOO|YYYYY") formats.
+ * Supports both single-column ("PPPP|YYYYY|XXXXX") and 2-column ("PPPPP|OOOOOO|YYYYY") formats.
  * Returns null if the format is invalid.
  */
 export function parseAnnotationSortIndex(

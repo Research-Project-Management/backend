@@ -35,7 +35,7 @@ export class RetractionScannerProvider {
   ) {}
 
   /**
-   * Looks a paper up by DOI and/or PMID only (same matching keys as Zotero).
+   * Looks a paper up by DOI and/or PMID only.
    * Order: local Retraction Watch dataset / in-memory index, then Crossref.
    */
   async lookup(

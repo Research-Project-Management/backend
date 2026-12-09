@@ -39,7 +39,7 @@ interface PositionedTextLine {
 /**
  * Geometric Layout & Font-Size Extractor.
  * Implements titling and author zoning from PDF.js text items
- * (Zotero recognizePDF.js).
+ * from PDF page structure without external OCR.
  *
  * Utilizes unpdf (Mozilla PDF.js) affine transform matrices (including embedded
  * invisible text layers from pre-OCR'd Sandwich PDFs) to determine visual hierarchy:
@@ -53,7 +53,7 @@ export const LayoutExtractor = {
   /**
    * Normalizes a header/footer candidate line by replacing page numbers and dates
    * with canonical placeholders so running headers ("Journal Name - Page 1" vs "Journal Name - Page 2")
-   * match across pages (Zotero recognizePDF.js parity).
+   * match across pages deterministically.
    */
   normalizeHeaderFooterSignature(line: string): string {
     return line

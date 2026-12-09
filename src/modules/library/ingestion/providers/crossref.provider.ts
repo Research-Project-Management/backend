@@ -339,7 +339,7 @@ export class CrossRefProvider extends BaseMetadataProvider {
 
     let year: number | null = null;
     let publicationDate: string | undefined = undefined;
-    // Zotero academic priority: published-print -> published -> published-online -> issued -> created.
+    // Academic date priority: published-print -> published -> published-online -> issued -> created.
     // Once the canonical publication year is anchored by the highest-priority date source,
     // allow a fuller date (with month/day) ONLY if it shares the exact same year.
     const candidateDateParts = [

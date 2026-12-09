@@ -22,7 +22,7 @@ export class SchemaValidatorService {
     const normalized = this.typesService.normalizeItemType(rawType);
     if (!this.typesService.isValidItemType(normalized)) {
       throw new BadRequestException(
-        `Invalid itemType '${rawType}'. Must be one of registered Zotero schema types.`,
+        `Invalid itemType '${rawType}'. Must be one of the registered bibliographic item types.`,
       );
     }
     return normalized;

@@ -1,6 +1,6 @@
 /**
  * Whole-word keywords that mark a creator string as an organization
- * (Zotero single-field creator, fieldMode = 1). Deliberately excludes short
+ * (single-field institutional/mononym creator, fieldMode = 1). Deliberately excludes short
  * tokens that collide with person names (e.g. "who", "mit", "meta").
  */
 const INSTITUTION_KEYWORDS = [

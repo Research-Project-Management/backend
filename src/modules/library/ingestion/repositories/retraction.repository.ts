@@ -128,7 +128,7 @@ export function toInputJsonValue(value: unknown): Prisma.InputJsonValue {
 }
 
 /**
- * Filter matching Zotero's retraction checking constraint:
+ * Filter matching the retraction checking constraint:
  * Only papers with a non-empty DOI or PMID are eligible for retraction audits.
  */
 const RETRACTION_IDENTIFIER_FILTER: Prisma.LibraryItemWhereInput = {

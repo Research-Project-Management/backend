@@ -357,10 +357,10 @@ export function deriveFirstAuthor(data: {
 }
 
 /**
- * Maps a raw CSL type string to the canonical Zotero itemType.
+ * Maps a raw CSL type string to the canonical bibliographic itemType.
  * Falls back to ITEM_TYPE_ALIASES for BibTeX/RIS variants, then 'journalArticle'.
  */
-export function mapCslTypeToZoteroItemType(cslType?: string | null): string {
+export function mapCslTypeToCanonicalItemType(cslType?: string | null): string {
   if (!cslType) return 'journalArticle';
   const trimmed = cslType.trim();
   const lower = trimmed.toLowerCase();

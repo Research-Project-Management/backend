@@ -15,7 +15,7 @@ import {
 
 /**
  * ItemTransformer — Deep Module for item metadata projections and conversions.
- * Delegates pure Zotero schema field lookups, Base Field remapping, and Unmapped Field
+ * Delegates pure bibliographic schema field lookups, Base Field remapping, and Unmapped Field
  * Tombstones (`__unmapped_*` preservation and restoration) to `type-conversion.policy.ts`.
  */
 @Injectable()
@@ -24,7 +24,7 @@ export class ItemTransformer {
 
   /**
    * Retrieves an item's field value taking into account direct properties,
-   * `extraFields`, field aliases, `__unmapped_*` tombstones, and Zotero `Extra` lines.
+   * `extraFields`, field aliases, `__unmapped_*` tombstones, and `Extra` key-value lines.
    */
   getItemFieldValue(item: Record<string, unknown>, key: string): unknown {
     return getItemFieldValueWithTombstones(item, key);

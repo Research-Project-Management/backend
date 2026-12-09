@@ -384,7 +384,7 @@ const DEFAULT_TYPE_CONVERSION_SCHEMA_PORT: ITypeConversionSchemaPort = {
 
 /**
  * Retrieves an item's field value considering top-level properties, `extraFields`,
- * field aliases, `__unmapped_<sourceType>_<field>` tombstones, and Zotero `Extra` lines.
+ * field aliases, `__unmapped_<sourceType>_<field>` tombstones, and `Extra` key-value lines.
  */
 export function getItemFieldValueWithTombstones(
   item: Record<string, unknown>,

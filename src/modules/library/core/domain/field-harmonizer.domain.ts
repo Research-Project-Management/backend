@@ -22,8 +22,8 @@ const CREATOR_ROLE_SYNONYMS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Returns a case-insensitive lookup map (lowercase -> canonical Zotero v42 camelCase)
- * of all 31 global Zotero creator types plus common academic role synonyms.
+ * Returns a case-insensitive lookup map (lowercase -> canonical camelCase)
+ * of all 31 global creator types plus common academic role synonyms.
  */
 function getAllCanonicalCreatorMap(): Map<string, string> {
   if (GLOBAL_CREATOR_MAP_CACHE) {
@@ -44,8 +44,8 @@ function getAllCanonicalCreatorMap(): Map<string, string> {
 }
 
 /**
- * Returns a case-insensitive lookup map (lowercase -> canonical Zotero v42 camelCase)
- * of valid creator types for a specific Zotero itemType.
+ * Returns a case-insensitive lookup map (lowercase -> canonical camelCase)
+ * of valid creator types for a specific bibliographic itemType.
  */
 export function getValidCreatorMapForType(
   itemType: string,
@@ -67,7 +67,7 @@ export function getValidCreatorMapForType(
 }
 
 /**
- * Returns the primary creator type for a given Zotero itemType (e.g., 'author' for journalArticle,
+ * Returns the primary creator type for a given bibliographic itemType (e.g., 'author' for journalArticle,
  * 'artist' for artwork, 'programmer' for computerProgram, 'inventor' for patent).
  */
 export function getPrimaryCreatorRoleForType(itemType?: string): string {
@@ -80,7 +80,7 @@ export function getPrimaryCreatorRoleForType(itemType?: string): string {
 }
 
 /**
- * Resolves any raw creator role string to its canonical Zotero v42 camelCase creatorType.
+ * Resolves any raw creator role string to its canonical camelCase creatorType.
  *
  * - Preserves valid camelCase roles such as `bookAuthor`, `seriesEditor`, `castMember`, `wordsBy`,
  *   `counsel`, `inventor`, `attorneyAgent`, `recipient`, `podcaster`, `cartographer`, etc.
@@ -158,7 +158,7 @@ function getFirstNonEmpty(
 }
 
 /**
- * Canonical field mappings from legacy/alias inputs to canonical Zotero/Flux properties.
+ * Canonical field mappings from legacy/alias inputs to canonical Flux Library properties.
  */
 const CANONICAL_ALIAS_GROUPS: ReadonlyArray<{
   canonical: readonly string[];
@@ -235,7 +235,7 @@ const SUPPLEMENTAL_BASE_FIELD_MAPPINGS: Readonly<
 
 /**
  * Returns the complete base-field-to-type-specific-field mapping for `itemType`,
- * combining Zotero Schema v42 `BASE_FIELD_MAPPINGS` with CSL/Zotero container & place semantics.
+ * combining Schema v42 `BASE_FIELD_MAPPINGS` with CSL container & place semantics.
  */
 export function getEffectiveBaseFieldMap(
   itemType?: string,
@@ -262,7 +262,7 @@ export function getEffectiveReverseBaseFieldMap(
 }
 
 /**
- * Applies Zotero v42 `BASE_FIELD_MAPPINGS` bidirectionally in-place on `record` for the given `itemType`.
+ * Applies Schema v42 `BASE_FIELD_MAPPINGS` bidirectionally in-place on `record` for the given `itemType`.
  */
 export function resolveBidirectionalBaseFields(
   record: Record<string, unknown>,
@@ -406,11 +406,11 @@ interface HarmonizeFieldsOptions {
 }
 
 /**
- * Pure, idempotent Single-Source-of-Truth harmonizer for Zotero v42 fields and aliases.
+ * Pure, idempotent Single-Source-of-Truth harmonizer for bibliographic fields and aliases.
  *
  * Guarantees:
  * 1. Idempotency: `harmonizeBibliographicFields(harmonizeBibliographicFields(x))` is deep-equal to `harmonizeBibliographicFields(x)`.
- * 2. Bidirectional `BASE_FIELD_MAPPINGS` across all 37 Zotero item types.
+ * 2. Bidirectional `BASE_FIELD_MAPPINGS` across all 37 bibliographic item types.
  * 3. Lossless input alias resolution (`DOI` -> `doi`, `ISBN` -> `isbn`, `abstract` <-> `abstractNote`, etc.).
  * 4. Optional synchronization of type-specific mapped fields into `extraFields` when present.
  */
@@ -500,7 +500,7 @@ export function harmonizeBibliographicFields<T extends Record<string, unknown>>(
 }
 
 /**
- * Merges plain-text Zotero `Extra` blocks in priority order, preserving unique `Key: Value`
+ * Merges plain-text `Extra` blocks in priority order, preserving unique `Key: Value`
  * entries and free-form lines without duplicating keys already provided by a higher-trust source.
  */
 export function mergeExtraTextWithStatus(

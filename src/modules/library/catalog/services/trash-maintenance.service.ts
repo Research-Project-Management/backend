@@ -16,7 +16,7 @@ interface TrashMaintenanceResult {
 }
 
 /**
- * TrashMaintenanceService — Background Task Scheduler for Automatic Trash Purge (Parity with Zotero).
+ * TrashMaintenanceService — Background Task Scheduler for Automatic Trash Purge.
  *
  * Automatically purges library items, notes, and collections soft-deleted more than `retentionDays`
  * (default 30 days) along with their unreferenced storage attachments.
@@ -34,7 +34,7 @@ export class TrashMaintenanceService
   private static readonly MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
   // Initial delay of 60 seconds after bootstrap to avoid competing with boot traffic
   private static readonly INITIAL_BOOT_DELAY_MS = 60 * 1000;
-  // Default retention period matching Zotero (30 days)
+  // Default retention period (30 days)
   public static readonly DEFAULT_RETENTION_DAYS = 30;
   public static readonly DEFAULT_BATCH_LIMIT = 500;
 
