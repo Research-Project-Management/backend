@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { shouldRunWorkerConsumers } from '@/core';
+import { FilesModule } from '@/modules/files/files.module';
 import { VerifiedEmailGuard } from '@/modules/identity/auth';
 import { LibraryModule } from '@/modules/library';
 import { AI_KNOWLEDGE_QUEUE } from '../ai.constant';
@@ -22,6 +23,7 @@ const workerProviders = shouldRunWorkerConsumers()
   imports: [
     EngineModule,
     AccessModule,
+    FilesModule,
     LibraryModule,
     BullModule.registerQueue({
       name: AI_KNOWLEDGE_QUEUE,
