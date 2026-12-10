@@ -18,6 +18,7 @@ import {
   sanitizeMessageContent,
   sanitizeMessageRole,
 } from '../mappers/session.mapper';
+import { sanitizeReaderContext } from './reader-context.mapper';
 import { isSafeExternalUrl } from './url.validator';
 
 export { isSafeExternalUrl, isSafeExternalUrl as isSafeByokBaseUrl };
@@ -164,6 +165,10 @@ export function extractClientTurnOptions(
     if (Object.keys(sanitizedExp).length > 0) {
       out.experiments = sanitizedExp;
     }
+  }
+  const readerContext = sanitizeReaderContext(raw.reader_context);
+  if (readerContext) {
+    out.reader_context = readerContext;
   }
   return out;
 }

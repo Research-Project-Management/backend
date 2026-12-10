@@ -129,6 +129,11 @@ export class ClientTurnContextDto {
   @Allow()
   @IsOptional()
   experiments?: Record<string, unknown>;
+
+  @NormalizeNull()
+  @Allow()
+  @IsOptional()
+  reader_context?: Record<string, unknown>;
 }
 
 export class QueryMessageDto {

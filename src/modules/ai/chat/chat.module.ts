@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { FilesModule } from '@/modules/files/files.module';
 import { VerifiedEmailGuard } from '@/modules/identity/auth';
 import { AccessModule } from '../access/access.module';
 import { EngineModule } from '../engine/engine.module';
@@ -14,7 +15,7 @@ import { ThreadService } from './services/thread.service';
 import { TitleService } from './services/title.service';
 
 @Module({
-  imports: [EngineModule, AccessModule],
+  imports: [EngineModule, AccessModule, FilesModule],
   controllers: [
     ChatController,
     PaperController,

@@ -21,6 +21,26 @@ export function sanitizeMessageRole(role?: string): 'user' | 'assistant' {
   return role === 'assistant' ? 'assistant' : 'user';
 }
 
+export function sanitizePersistedAttachments(raw: unknown): unknown {
+  if (!Array.isArray(raw)) return raw;
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return entry;
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(entry)) {
+      out[k] = v;
+    }
+    const fileId = typeof out.fileId === 'string' ? out.fileId.trim() : '';
+    const rawImageUrl =
+      typeof out.imageDataUrl === 'string' ? out.imageDataUrl.trim() : '';
+    if (fileId && rawImageUrl.startsWith('data:image/')) {
+      out.imageDataUrl = `/api/v1/files/${encodeURIComponent(fileId)}/content`;
+    }
+    return out;
+  });
+}
+
 export function formatChatMessage(m: AiMessage): FormattedChatMessage {
   return {
     id: m.id,
