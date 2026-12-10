@@ -9,6 +9,8 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { getErrorMessage, RedisCacheService } from '@/core';
+import { FILES_PORT } from '@/modules/files/files.constant';
+import type { IFilesPort } from '@/modules/files/types/files.type';
 import { AI_ENGINE_PORT, AI_REDIS_KEYS } from '../../ai.constant';
 import { SpaceAccessService } from '../../access/services/space.service';
 import type { ResolvedSpaceScope } from '../../access/types/access.type';
@@ -19,6 +21,7 @@ import {
   formatChatSession,
   sanitizeMessageContent,
   sanitizeMessageRole,
+  sanitizePersistedAttachments,
 } from '../mappers/session.mapper';
 import { sanitizeChatTitle } from '../domain/title.domain';
 import type {
@@ -45,7 +48,27 @@ export class SessionService {
     @Optional()
     @Inject(AI_ENGINE_PORT)
     private readonly engine?: IAiEnginePort,
+    @Optional()
+    @Inject(FILES_PORT)
+    private readonly filesPort?: IFilesPort,
   ) {}
+
+  private async releaseEphemeralFilesForChats(
+    chatIds: string[],
+  ): Promise<void> {
+    if (!chatIds.length) return;
+    const nodeIds = await this.chatRepo
+      .releaseEphemeralChatFileNodes(chatIds)
+      .catch(() => []);
+    if (!nodeIds.length || !this.filesPort?.detachBlobRef) return;
+    await Promise.all(
+      nodeIds.map((nodeId) =>
+        this.filesPort!.detachBlobRef('ai_file_node', nodeId).catch(
+          () => false,
+        ),
+      ),
+    );
+  }
 
   async invalidateCache(
     userId: string,
@@ -156,7 +179,9 @@ export class SessionService {
     }
 
     const rawSkip = Number(options?.skip);
-    const skip = Number.isFinite(rawSkip) ? Math.max(0, Math.trunc(rawSkip)) : 0;
+    const skip = Number.isFinite(rawSkip)
+      ? Math.max(0, Math.trunc(rawSkip))
+      : 0;
     const rawLimit = Number(options?.limit);
     const take =
       Number.isFinite(rawLimit) && rawLimit !== 0
@@ -249,6 +274,7 @@ export class SessionService {
     );
 
     if (result.chatIds.length > 0) {
+      await this.releaseEphemeralFilesForChats(result.chatIds);
       const engine = this.engine;
       await Promise.all([
         ...(engine
@@ -334,7 +360,8 @@ export class SessionService {
     return messages.map((m) => ({
       role: 'user' as const,
       content: sanitizeMessageContent(m.content),
-      sources: m.attachments as Prisma.InputJsonValue | undefined,
+      sources: sanitizePersistedAttachments(m.attachments) as
+        Prisma.InputJsonValue | undefined,
       widgets: undefined,
       selectionContext: m.selectionContext as Prisma.InputJsonValue | undefined,
     }));
@@ -344,9 +371,8 @@ export class SessionService {
     return messages.map((m) => ({
       role: sanitizeMessageRole(m.role),
       content: sanitizeMessageContent(m.content),
-      sources: (m.attachments || m.sources) as
-        | Prisma.InputJsonValue
-        | undefined,
+      sources: sanitizePersistedAttachments(m.attachments || m.sources) as
+        Prisma.InputJsonValue | undefined,
       widgets: m.widgets as Prisma.InputJsonValue | undefined,
       selectionContext: m.selectionContext as Prisma.InputJsonValue | undefined,
     }));
@@ -377,6 +403,7 @@ export class SessionService {
     }
 
     await this.chatRepo.deleteChat(chatId);
+    await this.releaseEphemeralFilesForChats([chatId]);
     await this.engine
       ?.deleteThread(chat.spaceId, chatId)
       .catch(() => undefined);
@@ -389,6 +416,9 @@ export class SessionService {
       spaceId && spaceId !== 'clear' && spaceId !== userId ? spaceId : null;
     const scope = await this.spaceAccess.resolveSpace(userId, rawTarget);
     const deleted = await this.chatRepo.clearUserChats(userId, scope.spaceId);
+    if (deleted.chatIds.length > 0) {
+      await this.releaseEphemeralFilesForChats(deleted.chatIds);
+    }
 
     const engine = this.engine;
     if (scope.projectId === null && engine) {

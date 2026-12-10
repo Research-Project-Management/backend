@@ -213,7 +213,10 @@ export class ChatRepository {
     chatId: string,
     keepCount: number,
   ): Promise<number> {
-    if (!this.prisma.aiMessage?.findMany || !this.prisma.aiMessage?.deleteMany) {
+    if (
+      !this.prisma.aiMessage?.findMany ||
+      !this.prisma.aiMessage?.deleteMany
+    ) {
       return 0;
     }
     const safeKeep = Math.max(0, Math.trunc(keepCount));
@@ -268,6 +271,48 @@ export class ChatRepository {
 
     const deleted = await this.prisma.aiChat.deleteMany({ where });
     return { count: deleted.count, chatIds };
+  }
+
+  async releaseEphemeralChatFileNodes(chatIds: string[]): Promise<string[]> {
+    if (!chatIds.length || !this.prisma.fileNode?.findMany) {
+      return [];
+    }
+    const rows = await this.prisma.fileNode
+      .findMany({
+        where: {
+          linkedToType: 'ai_chat',
+          linkedToId: { in: chatIds },
+          deletedAt: null,
+        },
+        select: { id: true, metadata: true },
+      })
+      .catch(() => []);
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return [];
+    }
+
+    const ephemeralIds = rows
+      .filter((row) => {
+        const meta =
+          row.metadata &&
+          typeof row.metadata === 'object' &&
+          !Array.isArray(row.metadata)
+            ? (row.metadata as Record<string, unknown>)
+            : {};
+        return meta.ragStatus !== 'indexed';
+      })
+      .map((row) => row.id);
+
+    if (ephemeralIds.length > 0 && this.prisma.fileNode?.updateMany) {
+      await this.prisma.fileNode
+        .updateMany({
+          where: { id: { in: ephemeralIds } },
+          data: { deletedAt: new Date(), blobId: null },
+        })
+        .catch(() => undefined);
+    }
+
+    return ephemeralIds;
   }
 
   async findFirstDocumentFilename(
