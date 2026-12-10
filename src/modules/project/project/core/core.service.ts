@@ -201,19 +201,21 @@ export class CoreService {
     userId: string,
     dto: CreateProjectDto,
   ): Promise<{ project: ProjectWithMembers }> {
-    // Progressive Gating: Unverified users can create at most 1 sandbox project
-    const userMeta =
-      await this.projectRepo.getUserStatusAndOwnedProjectCount(userId);
-    if (
-      userMeta &&
-      userMeta.status === 'pending_verification' &&
-      userMeta.ownedProjectCount >= 1
-    ) {
-      throw new ForbiddenException({
-        code: 'EMAIL_VERIFICATION_REQUIRED',
-        message:
-          'Please verify your email address to create additional projects. Unverified accounts are limited to 1 sandbox project.',
-      });
+    // Progressive Gating: Unverified users can create at most 1 sandbox project when email verification is enabled
+    if (process.env.REQUIRE_EMAIL_VERIFICATION === 'true') {
+      const userMeta =
+        await this.projectRepo.getUserStatusAndOwnedProjectCount(userId);
+      if (
+        userMeta &&
+        userMeta.status === 'pending_verification' &&
+        userMeta.ownedProjectCount >= 1
+      ) {
+        throw new ForbiddenException({
+          code: 'EMAIL_VERIFICATION_REQUIRED',
+          message:
+            'Please verify your email address to create additional projects. Unverified accounts are limited to 1 sandbox project.',
+        });
+      }
     }
 
     const rawIdentifier = dto.identifier?.trim().toUpperCase();

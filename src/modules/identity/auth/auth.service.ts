@@ -711,14 +711,14 @@ export class AuthService {
       throw new BadRequestException('Email is already registered');
     }
 
+    const requireEmailVerification =
+      process.env.REQUIRE_EMAIL_VERIFICATION === 'true';
     const hashedPassword = await bcrypt.hash(dto.password, 10);
     const user = await this.authnRepo.createUser({
       email: dto.email.toLowerCase().trim(),
       password: hashedPassword,
-      status: 'pending_verification',
-      settings: {
-        create: {},
-      },
+      status: requireEmailVerification ? 'pending_verification' : 'active',
+      settings: { create: {} },
       profile: {
         create: {
           name: dto.name || 'User',
@@ -727,31 +727,28 @@ export class AuthService {
       },
     });
 
-    // Generate cryptographic email verification token
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = this.hashToken(rawToken);
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+    if (requireEmailVerification) {
+      const tokenHash = this.hashToken(crypto.randomBytes(32).toString('hex'));
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      await this.prisma.verificationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          type: 'email_verification',
+          expiresAt,
+        },
+      });
+      await this.auditService.record({
+        actorId: user.id,
+        action: AUDIT_ACTIONS.AUTH_EMAIL_VERIFICATION_REQUESTED,
+        outcome: AuditOutcome.success,
+        severity: AuditSeverity.info,
+        targetType: 'user',
+        targetId: user.id,
+        metadata: { method: 'local_registration' },
+      });
+    }
 
-    await this.prisma.verificationToken.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        type: 'email_verification',
-        expiresAt,
-      },
-    });
-
-    await this.auditService.record({
-      actorId: user.id,
-      action: AUDIT_ACTIONS.AUTH_EMAIL_VERIFICATION_REQUESTED,
-      outcome: AuditOutcome.success,
-      severity: AuditSeverity.info,
-      targetType: 'user',
-      targetId: user.id,
-      metadata: { method: 'local_registration' },
-    });
-
-    // Soft Onboarding: Mint session tokens on registration so user can explore app immediately
     const tokens = await this.generateTokens(user);
 
     return {
