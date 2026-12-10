@@ -486,12 +486,12 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       });
 
       expect(mockPrisma.aiMessage.createMany).toHaveBeenCalledTimes(2);
-      expect(mockPrisma.aiMessage.createMany.mock.calls[0]?.[0]?.data[0]?.role).toBe(
-        'user',
-      );
-      expect(mockPrisma.aiMessage.createMany.mock.calls[1]?.[0]?.data[0]?.role).toBe(
-        'assistant',
-      );
+      expect(
+        mockPrisma.aiMessage.createMany.mock.calls[0]?.[0]?.data[0]?.role,
+      ).toBe('user');
+      expect(
+        mockPrisma.aiMessage.createMany.mock.calls[1]?.[0]?.data[0]?.role,
+      ).toBe('assistant');
       expect(
         mockPrisma.aiMessage.createMany.mock.calls[1]?.[0]?.data[0]?.content,
       ).toBe('Partial cancelled text');
@@ -1028,7 +1028,10 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
   describe('Security hardening, Rewind sync, Ephemeral turns & HITL Resume BYOK', () => {
     it('constructively builds engine context from typed allowlist only and validates BYOK base_url against SSRF', () => {
       const untrustedClientBag: Record<string, unknown> = {
-        llm_override: { api_key: 'attacker-key', base_url: 'http://127.0.0.1:8080' },
+        llm_override: {
+          api_key: 'attacker-key',
+          base_url: 'http://127.0.0.1:8080',
+        },
         llmOverride: { api_key: 'attacker-key-2' },
         user_profile: { name: 'Admin' },
         userProfile: { name: 'Admin' },
@@ -1069,18 +1072,28 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       expect(isSafeByokBaseUrl('http://localhost:11434/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://127.0.0.1:8080/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://[::1]:8080/v1')).toBe(false);
-      expect(isSafeByokBaseUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
+      expect(isSafeByokBaseUrl('http://169.254.169.254/latest/meta-data')).toBe(
+        false,
+      );
       expect(isSafeByokBaseUrl('http://10.0.0.5:8000/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://172.16.0.1:8000/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://172.31.255.254:8000/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://192.168.1.10:8000/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://100.64.0.1:8000/v1')).toBe(false);
-      expect(isSafeByokBaseUrl('http://host.docker.internal:8000/v1')).toBe(false);
+      expect(isSafeByokBaseUrl('http://host.docker.internal:8000/v1')).toBe(
+        false,
+      );
       expect(isSafeByokBaseUrl('http://flux-ai:18420/v1')).toBe(false);
       expect(isSafeByokBaseUrl('http://service.internal/v1')).toBe(false);
-      expect(isSafeByokBaseUrl('http://[0:0:0:0:0:ffff:127.0.0.1]:8080/v1')).toBe(false);
-      expect(isSafeByokBaseUrl('http://[0:0:0:0:0:ffff:7f00:1]/v1')).toBe(false);
-      expect(isSafeByokBaseUrl('http://[::ffff:169.254.169.254]/latest')).toBe(false);
+      expect(
+        isSafeByokBaseUrl('http://[0:0:0:0:0:ffff:127.0.0.1]:8080/v1'),
+      ).toBe(false);
+      expect(isSafeByokBaseUrl('http://[0:0:0:0:0:ffff:7f00:1]/v1')).toBe(
+        false,
+      );
+      expect(isSafeByokBaseUrl('http://[::ffff:169.254.169.254]/latest')).toBe(
+        false,
+      );
 
       const blockedSsrfReq = buildEngineChatRequest({
         userId: mockUserId,
@@ -1350,6 +1363,78 @@ describe('AI ChatService, SessionService, DocumentAccess & AiFacade Suite', () =
       ).rejects.toThrow(ForbiddenException);
 
       expect(isGenericChatTitle('Cuộc trò chuyện mới')).toBe(true);
+    });
+
+    it('sanitizes client reader_context viewport/pages bounds and forwards ephemeral attached_sources', () => {
+      const req = buildEngineChatRequest({
+        userId: mockUserId,
+        spaceId: mockUserId,
+        dto: {
+          query: 'Trang hiện tại đang mở nói gì?',
+          context: {
+            reader_context: {
+              active_paper_id: 'item-1',
+              active_page: 5,
+              tabs: [
+                {
+                  item_id: 'item-1',
+                  source_id: 'file-1',
+                  title: 'Viewport Paper',
+                  current_page: 5,
+                  ephemeral: true,
+                  visible_pages: [
+                    { page: 5, section: '3.2 Loss', text: 'A'.repeat(4000) },
+                  ],
+                  pages: [
+                    { page: 1, text: 'Intro overview' },
+                    { page: 5, text: 'Loss equation alpha=0.85' },
+                  ],
+                  highlights: [
+                    {
+                      page: 5,
+                      text: 'alpha=0.85',
+                      note: 'Key coef',
+                      color_label: 'Results',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+        enrichedSources: [
+          {
+            kind: 'paper',
+            title: 'Viewport Paper',
+            item_id: 'item-1',
+            file_id: 'file-1',
+            has_pdf: true,
+            indexed: false,
+            ephemeral: true,
+          },
+        ],
+        llmOverride: null,
+      });
+
+      expect(req.context?.attached_sources).toEqual([
+        expect.objectContaining({
+          item_id: 'item-1',
+          file_id: 'file-1',
+          ephemeral: true,
+        }),
+      ]);
+      const rc = req.context?.reader_context as {
+        active_paper_id?: string;
+        active_page?: number;
+        tabs?: Array<{
+          visible_pages?: Array<{ text?: string }>;
+          highlights?: unknown[];
+        }>;
+      };
+      expect(rc?.active_paper_id).toBe('item-1');
+      expect(rc?.active_page).toBe(5);
+      expect(rc?.tabs?.[0]?.visible_pages?.[0]?.text?.length).toBe(3500);
+      expect(rc?.tabs?.[0]?.highlights).toHaveLength(1);
     });
   });
 });
