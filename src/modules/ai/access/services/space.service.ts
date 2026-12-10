@@ -26,6 +26,7 @@ export class SpaceAccessService {
       return {
         spaceId: personalSpace?.id || userId,
         projectId: null,
+        projectRole: null,
       };
     }
 
@@ -33,7 +34,7 @@ export class SpaceAccessService {
     if (space) {
       if (space.type === 'personal') {
         assertPersonalSpaceOwnership(space, userId);
-        return { spaceId: space.id, projectId: null };
+        return { spaceId: space.id, projectId: null, projectRole: null };
       }
       if (space.projectId) {
         const project = await this.repo.findAccessibleProject(
@@ -45,7 +46,11 @@ export class SpaceAccessService {
             'You do not have access to this project',
           );
         }
-        return { spaceId: space.id, projectId: project.id };
+        return {
+          spaceId: space.id,
+          projectId: project.id,
+          projectRole: project.role,
+        };
       }
     }
 
@@ -57,6 +62,7 @@ export class SpaceAccessService {
     return {
       spaceId: project.spaceId || project.id,
       projectId: project.id,
+      projectRole: project.role,
     };
   }
 
@@ -78,6 +84,7 @@ export class SpaceAccessService {
       canonicalPageId,
       spaceId: resolvedSpace.spaceId,
       projectId: resolvedSpace.projectId,
+      projectRole: resolvedSpace.projectRole ?? null,
       titleHint: record?.titleHint ?? null,
     };
   }

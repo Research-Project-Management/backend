@@ -1,6 +1,10 @@
+export type ProjectMemberRole =
+  'owner' | 'coordinator' | 'contributor' | 'reviewer';
+
 export interface ResolvedSpaceScope {
   spaceId: string;
   projectId: string | null;
+  projectRole?: ProjectMemberRole | null;
 }
 
 export interface ResolvedPageScope extends ResolvedSpaceScope {
@@ -62,6 +66,7 @@ export interface EnrichedAttachedSource {
   file_id: string | null;
   has_pdf: boolean;
   indexed: boolean;
+  ephemeral?: boolean;
 }
 
 export interface ResolvedPaperTarget {

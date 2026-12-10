@@ -8,20 +8,22 @@ import {
   extractRagDocIdFromMetadata,
   hasDirectFileOwnership,
 } from '../domain/access.policy';
+import {
+  buildEnrichedAttachedSources,
+  type ResolvedLibrarySourceInfo,
+  type ResolvedUploadFileInfo,
+} from '../domain/source-enrichment.mapper';
 import type {
   DocumentAccessScope,
-  EnrichedAttachedSource,
   ResolvedChatDocuments,
   ResolvedPaperTarget,
 } from '../types/access.type';
 import { SpaceAccessService } from './space.service';
 
-interface ResolvedLibrarySourceInfo {
-  itemId: string;
-  title: string;
-  fileId: string | null;
-  ragDocId: string | null;
-  hasPdf: boolean;
+function toMetaObj(raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
 }
 
 function readTrimmedString(value: unknown): string | null {
@@ -130,7 +132,8 @@ export class DocumentAccessService {
       const resolved = primaryAttByItem.get(item.id);
       const fileId = resolved?.fileId ?? null;
       const ragDocId =
-        resolved?.ragDocId ?? (fileId ? (fileMetaById.get(fileId) ?? null) : null);
+        resolved?.ragDocId ??
+        (fileId ? (fileMetaById.get(fileId) ?? null) : null);
 
       const itemTitle =
         typeof (item as { title?: unknown }).title === 'string'
@@ -161,22 +164,84 @@ export class DocumentAccessService {
     if (!scope?.userId || !scope?.spaceId) {
       return { resolvedDocumentIds: [], enrichedSources: [] };
     }
+    const isPersonalScope =
+      scope.isPersonalScope ?? scope.spaceId === scope.userId;
 
     const docMap = new Map<string, string>();
     const foundFileIds = new Set<string>();
     const knownFileRagIds = new Map<string, string | null>();
+    const uploadFileMap = new Map<string, ResolvedUploadFileInfo>();
 
-    if (documentIds.length > 0) {
+    const lookupIds = new Set<string>();
+    for (const rawId of documentIds) {
+      const cleanId = readTrimmedString(rawId);
+      if (cleanId) lookupIds.add(cleanId);
+    }
+    for (const entry of rawList) {
+      if (!entry || typeof entry !== 'object') continue;
+      const rec = entry as Record<string, unknown>;
+      const kind = readTrimmedString(rec.kind);
+      if (kind && kind !== 'upload') continue;
+      for (const field of [
+        'source_id',
+        'sourceId',
+        'file_id',
+        'fileId',
+        'id',
+      ]) {
+        const candidate = readTrimmedString(rec[field]);
+        if (candidate) lookupIds.add(candidate);
+      }
+    }
+
+    if (lookupIds.size > 0) {
       const files = await this.repo.findStorageFilesMetadata(
-        documentIds,
+        Array.from(lookupIds),
         scope,
       );
       for (const file of files) {
-        foundFileIds.add(file.id);
+        const meta = toMetaObj(file.metadata);
         const ragDocId = extractRagDocIdFromMetadata(file.metadata);
-        knownFileRagIds.set(file.id, ragDocId);
-        if (ragDocId) {
-          docMap.set(file.id, ragDocId);
+        const metaBlob = readTrimmedString(meta.blobId);
+        const blobId = readTrimmedString(file.blobId) ?? metaBlob;
+        const ragStatus = readTrimmedString(meta.ragStatus);
+        const isAiTrackedUpload =
+          meta.aiUploaded === true ||
+          ragStatus === 'ephemeral' ||
+          ragStatus === 'media';
+        const isSharedKb =
+          ragStatus === 'indexed' ||
+          (Boolean(ragDocId) &&
+            ragStatus !== 'ephemeral' &&
+            ragStatus !== 'media');
+        if (
+          !isPersonalScope &&
+          isAiTrackedUpload &&
+          !isSharedKb &&
+          file.createdById &&
+          file.createdById !== scope.userId
+        ) {
+          continue;
+        }
+
+        foundFileIds.add(file.id);
+        const canonicalId = ragDocId ?? blobId;
+
+        knownFileRagIds.set(file.id, canonicalId);
+        if (canonicalId) {
+          docMap.set(file.id, canonicalId);
+          if (blobId) docMap.set(blobId, canonicalId);
+        }
+        if (isAiTrackedUpload) {
+          const info: ResolvedUploadFileInfo = {
+            id: file.id,
+            blobId,
+            filename: readTrimmedString(file.filename),
+            ragDocId,
+            ragStatus,
+          };
+          uploadFileMap.set(file.id, info);
+          if (blobId) uploadFileMap.set(blobId, info);
         }
       }
     }
@@ -194,7 +259,13 @@ export class DocumentAccessService {
       const rec = entry as Record<string, unknown>;
       const kind = readTrimmedString(rec.kind);
       if (kind && kind !== 'paper' && kind !== 'library') continue;
-      for (const field of ['item_id', 'itemId', 'source_id', 'sourceId', 'id']) {
+      for (const field of [
+        'item_id',
+        'itemId',
+        'source_id',
+        'sourceId',
+        'id',
+      ]) {
         const candidate = readTrimmedString(rec[field]);
         if (candidate && !foundFileIds.has(candidate)) {
           candidateIdSet.add(candidate);
@@ -231,10 +302,11 @@ export class DocumentAccessService {
       }
     }
 
-    const enrichedSources = this.buildEnrichedSources(
+    const enrichedSources = buildEnrichedAttachedSources(
       rawList,
       documentIds,
       itemInfoMap,
+      uploadFileMap,
     );
 
     return { resolvedDocumentIds, enrichedSources };
@@ -258,7 +330,10 @@ export class DocumentAccessService {
         primaryAtt,
         fileId: primaryFileId,
         ragDocId: inlineRagDocId,
-      } = this.resolvePrimaryAttachmentAndRagId(item.metadata, item.attachments);
+      } = this.resolvePrimaryAttachmentAndRagId(
+        item.metadata,
+        item.attachments,
+      );
       let ragDocId = inlineRagDocId;
 
       if (!ragDocId && primaryFileId) {
@@ -378,123 +453,5 @@ export class DocumentAccessService {
     throw new NotFoundException(
       `Paper or scientific file with ID ${paperOrFileId} not found`,
     );
-  }
-
-  private buildEnrichedSources(
-    rawList: unknown[],
-    documentIds: string[],
-    itemInfoMap: ReadonlyMap<string, ResolvedLibrarySourceInfo>,
-  ): EnrichedAttachedSource[] {
-    const enriched: EnrichedAttachedSource[] = [];
-    for (const entry of rawList) {
-      if (!entry || typeof entry !== 'object') continue;
-      const rec = entry as Record<string, unknown>;
-      const rawKind = readTrimmedString(rec.kind);
-      const kind: 'library' | 'upload' | 'paper' =
-        rawKind === 'library'
-          ? 'library'
-          : rawKind === 'paper'
-            ? 'paper'
-            : 'upload';
-
-      let matched: ResolvedLibrarySourceInfo | undefined;
-      if (kind !== 'upload') {
-        for (const field of ['item_id', 'itemId', 'source_id', 'sourceId', 'id']) {
-          const candidate = readTrimmedString(rec[field]);
-          if (candidate && itemInfoMap.has(candidate)) {
-            matched = itemInfoMap.get(candidate);
-            break;
-          }
-        }
-      }
-
-      if (matched) {
-        enriched.push({
-          kind: rawKind === 'library' ? 'library' : 'paper',
-          title: readTrimmedString(rec.title) || matched.title,
-          source_id: matched.ragDocId || matched.fileId,
-          source_type: 'file',
-          item_id: matched.itemId,
-          file_id: matched.fileId,
-          has_pdf: matched.hasPdf,
-          indexed: Boolean(matched.ragDocId),
-        });
-        continue;
-      }
-
-      const sourceId =
-        readTrimmedString(rec.source_id) ?? readTrimmedString(rec.sourceId);
-      const itemId =
-        readTrimmedString(rec.item_id) ?? readTrimmedString(rec.itemId);
-      const fileId =
-        readTrimmedString(rec.file_id) ?? readTrimmedString(rec.fileId);
-      const title = readTrimmedString(rec.title) ?? '';
-      if (kind !== 'upload' && !sourceId) continue;
-      if (!sourceId && !itemId && !fileId && !title) continue;
-
-      const rawSourceType =
-        readTrimmedString(rec.source_type) ??
-        readTrimmedString(rec.sourceType);
-      const sourceType: 'upload' | 'file' | null =
-        rawSourceType === 'upload'
-          ? 'upload'
-          : rawSourceType === 'file'
-            ? 'file'
-            : null;
-      const hasPdf =
-        typeof rec.has_pdf === 'boolean'
-          ? rec.has_pdf
-          : typeof rec.hasPdf === 'boolean'
-            ? rec.hasPdf
-            : Boolean(fileId);
-      const indexed =
-        typeof rec.indexed === 'boolean' ? rec.indexed : false;
-
-      enriched.push({
-        kind,
-        title,
-        source_id: sourceId,
-        source_type: sourceType,
-        item_id: itemId,
-        file_id: fileId,
-        has_pdf: hasPdf,
-        indexed,
-      });
-    }
-
-    for (const rawDocId of documentIds) {
-      const docId = readTrimmedString(rawDocId);
-      if (!docId) continue;
-      const info = itemInfoMap.get(docId);
-      if (!info) continue;
-      const alreadyIncluded = enriched.some(
-        (s) =>
-          s.item_id === info.itemId ||
-          (info.ragDocId && s.source_id === info.ragDocId) ||
-          (info.fileId && s.file_id === info.fileId),
-      );
-      if (!alreadyIncluded) {
-        enriched.push({
-          kind: 'paper',
-          title: info.title,
-          source_id: info.ragDocId || info.fileId,
-          source_type: 'file',
-          item_id: info.itemId,
-          file_id: info.fileId,
-          has_pdf: info.hasPdf,
-          indexed: Boolean(info.ragDocId),
-        });
-      }
-    }
-
-    const deduped: EnrichedAttachedSource[] = [];
-    const seenKeys = new Set<string>();
-    for (const item of enriched) {
-      const key = `${item.kind}:${item.item_id ?? ''}:${item.file_id ?? ''}:${item.source_id ?? ''}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      deduped.push(item);
-    }
-    return deduped;
   }
 }
