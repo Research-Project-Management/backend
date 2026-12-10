@@ -37,6 +37,10 @@ export class VerifiedEmailGuard implements CanActivate {
       throw new UnauthorizedException('Authentication required');
     }
 
+    if (process.env.REQUIRE_EMAIL_VERIFICATION !== 'true') {
+      return true;
+    }
+
     // Bypass for trusted inter-service calls
     if (user.isInternalService === true) {
       return true;

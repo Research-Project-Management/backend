@@ -63,7 +63,10 @@ export class UserRepository {
         data: {
           email: data.email.toLowerCase().trim(),
           password: data.passwordHash,
-          status: 'pending_verification',
+          status:
+            process.env.REQUIRE_EMAIL_VERIFICATION === 'true'
+              ? 'pending_verification'
+              : 'active',
           settings: {
             create: {},
           },
