@@ -1,11 +1,19 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
 import { AuditService } from '@/modules/identity/audit/audit.service';
-import { AuthGuard, AuthService } from '@/modules/identity/auth';
+import {
+  AuthGuard,
+  AuthService,
+  VerifiedEmailGuard,
+} from '@/modules/identity/auth';
 import { AuthRepository } from '@/modules/identity/auth/auth.repository';
 import { IDENTITY_REDIS_KEYS } from '@/modules/identity/core/constants/identity.constant';
 import { UserService } from '@/modules/identity/user/user.service';
@@ -257,7 +265,11 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
       mockAuthRepo.findRefreshToken
         .mockResolvedValueOnce(fromPartial(activeToken))
         .mockResolvedValueOnce(
-          fromPartial({ ...activeToken, isRevoked: true, revokedAt: new Date() }),
+          fromPartial({
+            ...activeToken,
+            isRevoked: true,
+            revokedAt: new Date(),
+          }),
         );
       mockAuthRepo.rotateToken.mockRejectedValueOnce(
         new Error('Refresh token already used'),
@@ -326,6 +338,49 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
         expect.any(Number),
         3600,
       );
+    });
+  });
+
+  describe('VerifiedEmailGuard - Env-Gated Verification Bypass', () => {
+    const prevEnv = process.env.REQUIRE_EMAIL_VERIFICATION;
+    const makeCtx = (user?: Record<string, unknown>): ExecutionContext =>
+      fromPartial<ExecutionContext>({
+        getHandler: () => (() => undefined) as never,
+        getClass: () => class Dummy {} as never,
+        switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      });
+
+    afterEach(() => {
+      if (prevEnv === undefined) {
+        delete process.env.REQUIRE_EMAIL_VERIFICATION;
+      } else {
+        process.env.REQUIRE_EMAIL_VERIFICATION = prevEnv;
+      }
+    });
+
+    it('allows pending_verification users when REQUIRE_EMAIL_VERIFICATION is disabled (default) and enforces when enabled', () => {
+      const guard = new VerifiedEmailGuard();
+      const unverifiedUser = {
+        userId: 'u-pending',
+        status: 'pending_verification',
+        isVerified: false,
+      };
+
+      delete process.env.REQUIRE_EMAIL_VERIFICATION;
+      expect(() => guard.canActivate(makeCtx(undefined))).toThrow(
+        UnauthorizedException,
+      );
+      expect(guard.canActivate(makeCtx(unverifiedUser))).toBe(true);
+
+      process.env.REQUIRE_EMAIL_VERIFICATION = 'true';
+      expect(() => guard.canActivate(makeCtx(unverifiedUser))).toThrow(
+        ForbiddenException,
+      );
+      expect(
+        guard.canActivate(
+          makeCtx({ userId: 'u-active', status: 'active', isVerified: true }),
+        ),
+      ).toBe(true);
     });
   });
 });
