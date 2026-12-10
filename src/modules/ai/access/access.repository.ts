@@ -7,9 +7,22 @@ import type {
   DocumentAccessScope,
   LlmOverridePayload,
   PageLookupRecord,
+  ProjectMemberRole,
   SpaceRecord,
   UserProfileContext,
 } from './types/access.type';
+
+function normalizeProjectRole(raw: unknown): ProjectMemberRole | null {
+  if (
+    raw === 'owner' ||
+    raw === 'coordinator' ||
+    raw === 'contributor' ||
+    raw === 'reviewer'
+  ) {
+    return raw;
+  }
+  return null;
+}
 
 function buildScopeOwnershipFilter(scope: DocumentAccessScope) {
   const isPersonalScope =
@@ -73,7 +86,11 @@ export class AccessRepository {
   async findAccessibleProject(
     aliasOrId: string,
     userId: string,
-  ): Promise<{ id: string; spaceId: string | null } | null> {
+  ): Promise<{
+    id: string;
+    spaceId: string | null;
+    role: ProjectMemberRole | null;
+  } | null> {
     if (!this.prisma.project?.findFirst) return null;
     const isUuid = isValidUuid(aliasOrId);
     const project = await this.prisma.project.findFirst({
@@ -88,14 +105,25 @@ export class AccessRepository {
       },
       select: {
         id: true,
+        createdById: true,
         space: { select: { id: true } },
+        members: {
+          where: { userId },
+          select: { role: true },
+          take: 1,
+        },
       },
     });
 
     if (!project) return null;
+    const role: ProjectMemberRole | null =
+      project.createdById === userId
+        ? 'owner'
+        : normalizeProjectRole(project.members?.[0]?.role);
     return {
       id: project.id,
       spaceId: project.space?.id ?? null,
+      role,
     };
   }
 
@@ -159,7 +187,15 @@ export class AccessRepository {
   async findStorageFilesMetadata(
     ids: string[],
     scope: DocumentAccessScope,
-  ): Promise<Array<{ id: string; metadata: unknown }>> {
+  ): Promise<
+    Array<{
+      id: string;
+      blobId?: string | null;
+      filename?: string | null;
+      createdById?: string | null;
+      metadata: unknown;
+    }>
+  > {
     if (!ids.length || !this.prisma.fileNode?.findMany) return [];
     const { isPersonalScope, ownershipFilter } =
       buildScopeOwnershipFilter(scope);
@@ -172,6 +208,8 @@ export class AccessRepository {
       },
       select: {
         id: true,
+        blobId: true,
+        filename: true,
         metadata: true,
         spaceId: true,
         createdById: true,
@@ -181,7 +219,13 @@ export class AccessRepository {
     if (!Array.isArray(rows)) return [];
     return rows
       .filter((row) => matchesScopedRecord(row, scope, isPersonalScope))
-      .map((row) => ({ id: row.id, metadata: row.metadata }));
+      .map((row) => ({
+        id: row.id,
+        blobId: row.blobId ?? null,
+        filename: row.filename ?? null,
+        createdById: row.createdById ?? null,
+        metadata: row.metadata,
+      }));
   }
 
   async findLibraryItemsWithAttachments(
