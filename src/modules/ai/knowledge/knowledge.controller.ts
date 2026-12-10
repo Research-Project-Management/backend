@@ -71,6 +71,8 @@ export class KnowledgeController {
 
     const spaceId = normalizeScopeAlias(fields.spaceId || fields.space_id);
     const chatId = fields.chatId || fields.chat_id;
+    const promoteToKb =
+      fields.promoteToKb === 'true' || fields.promote_to_kb === 'true';
 
     return this.ingestService.ingestUploadedBuffer(
       userId,
@@ -82,8 +84,20 @@ export class KnowledgeController {
         chatId: chatId || undefined,
         title: fields.title || undefined,
         tags: fields.tags || undefined,
+        promoteToKb,
       },
     );
+  }
+
+  @Get('quota')
+  @ApiOperation({
+    summary: 'Get file storage and Knowledge Base vector quota summary',
+  })
+  async getQuotaSummary(
+    @CurrentUser('id') userId: string,
+    @Query('spaceId') spaceId?: string,
+  ) {
+    return this.knowledgeService.getQuotaSummary(userId, spaceId);
   }
 
   @Post('bulk')
@@ -119,8 +133,36 @@ export class KnowledgeController {
     return this.knowledgeService.getDocumentContent(userId, docId, spaceId);
   }
 
+  @Post(':docId/index')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Promote uploaded document into persistent Knowledge Base',
+  })
+  async promoteDocumentToKb(
+    @CurrentUser('id') userId: string,
+    @Param('docId') docId: string,
+    @Query('spaceId') spaceId?: string,
+  ) {
+    return this.ingestService.promoteToKnowledgeBase(userId, docId, spaceId);
+  }
+
+  @Delete(':docId/index')
+  @ApiOperation({
+    summary:
+      'Remove document vectors from Knowledge Base while keeping physical file',
+  })
+  async removeDocumentFromKb(
+    @CurrentUser('id') userId: string,
+    @Param('docId') docId: string,
+    @Query('spaceId') spaceId?: string,
+  ) {
+    return this.ingestService.removeFromKnowledgeBase(userId, docId, spaceId);
+  }
+
   @Delete(':docId')
-  @ApiOperation({ summary: 'Delete knowledge document from vector store' })
+  @ApiOperation({
+    summary: 'Delete uploaded file from storage and Knowledge Base vectors',
+  })
   async deleteDocument(
     @CurrentUser('id') userId: string,
     @Param('docId') docId: string,

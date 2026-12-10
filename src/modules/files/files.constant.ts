@@ -13,7 +13,7 @@ export const FILE_JOBS = {
   SWEEP_STAGING: 'sweep-staging',
 } as const;
 
-export const DEFAULT_STORAGE_QUOTA_BYTES = 5n * 1024n * 1024n * 1024n; // 5 GB
+export const DEFAULT_STORAGE_QUOTA_BYTES = 500n * 1024n * 1024n; // 500 MB
 export const DEFAULT_PRESIGN_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_PDF_THUMBNAIL_BYTES = 25n * 1024n * 1024n; // 25 MB
 

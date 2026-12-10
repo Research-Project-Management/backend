@@ -29,6 +29,73 @@ export class KnowledgeRepository {
     });
   }
 
+  async createAiFileNode(input: {
+    id: string;
+    spaceId: string;
+    createdById: string;
+    filename: string;
+    mimeType: string;
+    size: bigint;
+    blobId: string | null;
+    linkedToType?: string | null;
+    linkedToId?: string | null;
+    metadata: Record<string, unknown>;
+  }): Promise<StorageFileKnowledgeRow | null> {
+    if (!this.prisma.fileNode?.create) return null;
+    return this.prisma.fileNode
+      .create({
+        data: {
+          id: input.id,
+          spaceId: input.spaceId,
+          createdById: input.createdById,
+          filename: input.filename,
+          mimeType: input.mimeType,
+          size: input.size,
+          isFolder: false,
+          blobId: input.blobId,
+          linkedToType: input.linkedToType ?? null,
+          linkedToId: input.linkedToId ?? null,
+          metadata: input.metadata as Prisma.InputJsonValue,
+        },
+        select: {
+          id: true,
+          spaceId: true,
+          createdById: true,
+          filename: true,
+          mimeType: true,
+          size: true,
+          blobId: true,
+          metadata: true,
+          createdAt: true,
+        },
+      })
+      .catch(() => null);
+  }
+
+  async softDeleteFileNode(fileId: string): Promise<void> {
+    if (!this.prisma.fileNode?.update) return;
+    await this.prisma.fileNode
+      .update({
+        where: { id: fileId },
+        data: { deletedAt: new Date(), blobId: null },
+      })
+      .catch(() => undefined);
+  }
+
+  async countChatFiles(chatId: string, spaceId: string): Promise<number> {
+    if (!this.prisma.fileNode?.count) return 0;
+    return this.prisma.fileNode
+      .count({
+        where: {
+          spaceId,
+          linkedToType: 'ai_chat',
+          linkedToId: chatId,
+          deletedAt: null,
+        },
+      })
+      .catch(() => 0);
+  }
+
   async listSpaceFiles(spaceId: string): Promise<StorageFileKnowledgeRow[]> {
     if (!this.prisma.fileNode?.findMany) return [];
     const rows = await this.prisma.fileNode
@@ -45,6 +112,7 @@ export class KnowledgeRepository {
           filename: true,
           mimeType: true,
           size: true,
+          blobId: true,
           metadata: true,
           createdAt: true,
         },
@@ -73,6 +141,7 @@ export class KnowledgeRepository {
           filename: true,
           mimeType: true,
           size: true,
+          blobId: true,
           metadata: true,
           createdAt: true,
         },
@@ -93,6 +162,7 @@ export class KnowledgeRepository {
           deletedAt: null,
           OR: [
             { id: docId },
+            { blobId: docId },
             { metadata: { path: ['ragDocId'], equals: docId } },
           ],
         },
@@ -103,6 +173,7 @@ export class KnowledgeRepository {
           filename: true,
           mimeType: true,
           size: true,
+          blobId: true,
           metadata: true,
           createdAt: true,
         },
