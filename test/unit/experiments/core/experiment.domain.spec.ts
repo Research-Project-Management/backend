@@ -10,6 +10,7 @@ import {
   type RunSummary,
 } from '@/modules/experiments/core/types/experiments.type';
 import { resolveMetricDirection } from '@/modules/experiments/runs/domain/metric-direction.domain';
+import { parseDynamicSortBy } from '@/modules/experiments/runs/domain/run-query.domain';
 import { canTransitionRunStatus } from '@/modules/experiments/runs/domain/run.domain';
 
 describe('Experiments Core Domain & Taxonomy', () => {
@@ -59,5 +60,24 @@ describe('Experiments Core Domain & Taxonomy', () => {
       summaryMetrics: {},
     };
     expect(sample.id).toBe('run-brand');
+  });
+
+  it('parses dynamic run sortBy fields including status, metric:*, and param:*', () => {
+    expect(parseDynamicSortBy('status')).toEqual({
+      kind: 'column',
+      field: 'status',
+    });
+    expect(parseDynamicSortBy('metric:val_loss')).toEqual({
+      kind: 'metric',
+      key: 'val_loss',
+    });
+    expect(parseDynamicSortBy('param:lr')).toEqual({
+      kind: 'param',
+      key: 'lr',
+    });
+    expect(parseDynamicSortBy('unknown_field')).toEqual({
+      kind: 'column',
+      field: 'createdAt',
+    });
   });
 });

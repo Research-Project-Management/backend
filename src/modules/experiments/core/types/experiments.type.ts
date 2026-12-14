@@ -92,6 +92,7 @@ export type RunSortField =
   | 'updatedAt'
   | 'durationMs'
   | 'name'
+  | 'status'
   | `metric:${string}`
   | `param:${string}`;
 export type SortDirection = 'asc' | 'desc';
@@ -110,6 +111,8 @@ export interface ListRunsQuery {
   benchmarkName?: string;
   isStalled?: boolean;
   onlyStarred?: boolean;
+  onlyBaseline?: boolean;
+  onlySota?: boolean;
   onlyBenchmarks?: boolean;
   onlyTrashed?: boolean;
   sortBy?: RunSortField;

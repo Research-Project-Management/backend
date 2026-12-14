@@ -30,6 +30,8 @@ export class RunFacetsRepository {
       stalledCount,
       deviceRows,
       tagRows,
+      metricKeyRows,
+      paramKeyRows,
     ] = await Promise.all([
       this.prisma.experimentRun.count({ where: activeScope }),
       this.prisma.experimentRun.count({
@@ -73,6 +75,30 @@ export class RunFacetsRepository {
           ${expClause}
         ORDER BY tag ASC
       `),
+      this.prisma.$queryRaw<Array<{ key: string }>>(Prisma.sql`
+        SELECT DISTINCT jsonb_object_keys(r.summary_metrics) AS key
+        FROM experiment_runs r
+        INNER JOIN experiments e ON e.id = r.experiment_id
+        WHERE r.space_id = ${spaceId}::uuid
+          AND r.deleted_at IS NULL
+          AND e.deleted_at IS NULL
+          ${expClause}
+          AND jsonb_typeof(r.summary_metrics) = 'object'
+        ORDER BY key ASC
+        LIMIT 200
+      `),
+      this.prisma.$queryRaw<Array<{ key: string }>>(Prisma.sql`
+        SELECT DISTINCT jsonb_object_keys(r.hyperparameters) AS key
+        FROM experiment_runs r
+        INNER JOIN experiments e ON e.id = r.experiment_id
+        WHERE r.space_id = ${spaceId}::uuid
+          AND r.deleted_at IS NULL
+          AND e.deleted_at IS NULL
+          ${expClause}
+          AND jsonb_typeof(r.hyperparameters) = 'object'
+        ORDER BY key ASC
+        LIMIT 200
+      `),
     ]);
 
     const devices = deviceRows
@@ -84,6 +110,14 @@ export class RunFacetsRepository {
       .map((r) => r.tag?.trim())
       .filter((t): t is string => Boolean(t));
 
+    const metricKeys = metricKeyRows
+      .map((r) => r.key?.trim())
+      .filter((k): k is string => Boolean(k));
+
+    const paramKeys = paramKeyRows
+      .map((r) => r.key?.trim())
+      .filter((k): k is string => Boolean(k));
+
     return {
       counts: {
         all: allCount,
@@ -94,6 +128,8 @@ export class RunFacetsRepository {
       },
       devices,
       tags,
+      metricKeys,
+      paramKeys,
     };
   }
 

@@ -105,6 +105,9 @@ function buildOrderBySql(
     return Prisma.sql`r.duration_ms ${dir} NULLS LAST, r.created_at DESC`;
   }
   if (spec.field === 'name') return Prisma.sql`r.name ${dir}`;
+  if (spec.field === 'status') {
+    return Prisma.sql`r.status::text ${dir}, r.created_at DESC`;
+  }
   return Prisma.sql`r.created_at ${dir}`;
 }
 
@@ -114,7 +117,7 @@ export class RunQueryRepository {
 
   needsAdvancedSql(query: ListRunsQuery): boolean {
     const sortSpec = parseDynamicSortBy(query.sortBy);
-    if (sortSpec.kind !== 'column') return true;
+    if (sortSpec.kind !== 'column' || sortSpec.field === 'status') return true;
     if (
       query.filterExpr &&
       parseRunFilterExpression(query.filterExpr).length > 0
@@ -169,6 +172,12 @@ export class RunQueryRepository {
     }
     if (query.onlyStarred) {
       clauses.push(Prisma.sql`r.is_starred = TRUE`);
+    }
+    if (query.onlyBaseline) {
+      clauses.push(Prisma.sql`r.is_baseline = TRUE`);
+    }
+    if (query.onlySota) {
+      clauses.push(Prisma.sql`r.is_sota = TRUE`);
     }
     if (query.onlyBenchmarks) {
       clauses.push(Prisma.sql`(r.is_baseline = TRUE OR r.is_sota = TRUE)`);

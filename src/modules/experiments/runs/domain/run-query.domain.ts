@@ -14,7 +14,8 @@ const SAFE_JSON_KEY_RE = /^[a-zA-Z0-9_./-]{1,64}$/;
 export type DynamicRunSortSpec =
   | {
       readonly kind: 'column';
-      readonly field: 'createdAt' | 'updatedAt' | 'durationMs' | 'name';
+      readonly field:
+        'createdAt' | 'updatedAt' | 'durationMs' | 'name' | 'status';
     }
   | { readonly kind: 'metric'; readonly key: string }
   | { readonly kind: 'param'; readonly key: string };
@@ -25,6 +26,7 @@ export function parseDynamicSortBy(raw?: string): DynamicRunSortSpec {
     trimmed === 'updatedAt' ||
     trimmed === 'durationMs' ||
     trimmed === 'name' ||
+    trimmed === 'status' ||
     trimmed === 'createdAt'
   ) {
     return { kind: 'column', field: trimmed };

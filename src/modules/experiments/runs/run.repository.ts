@@ -80,6 +80,8 @@ export class RunRepository {
       ...(cleanDevice ? { device: cleanDevice } : {}),
       ...(cleanTag ? { tags: { has: cleanTag } } : {}),
       ...(query.onlyStarred ? { isStarred: true } : {}),
+      ...(query.onlyBaseline ? { isBaseline: true } : {}),
+      ...(query.onlySota ? { isSota: true } : {}),
       ...(andClauses.length > 0 ? { AND: andClauses } : {}),
     };
 

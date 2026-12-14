@@ -77,6 +77,8 @@ export class RunService {
         counts: { all: 0, starred: 0, benchmarks: 0, trash: 0, stalled: 0 },
         devices: [],
         tags: [],
+        metricKeys: [],
+        paramKeys: [],
       };
     }
     const facetsRepo = this.facetsRepo;
