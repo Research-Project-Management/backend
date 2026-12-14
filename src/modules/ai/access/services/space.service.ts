@@ -108,7 +108,7 @@ export class SpaceAccessService {
         : expectedSpace?.spaceId;
     if (resolvedSpaceId && chat.spaceId !== resolvedSpaceId) {
       throw new ForbiddenException(
-        'Chat session does not belong to the target workspace',
+        'Chat session does not belong to the target space',
       );
     }
     return chat;

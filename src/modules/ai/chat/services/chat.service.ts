@@ -502,7 +502,7 @@ export class ChatService {
     );
     return hasEditorPatches
       ? 'Proposed page edits ready for review.'
-      : 'Workspace summary ready.';
+      : 'Space summary ready.';
   }
 
   private async resolveOrEstablishChat(params: {

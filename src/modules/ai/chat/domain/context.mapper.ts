@@ -53,6 +53,10 @@ export function sanitizeLlmOverride(
 
   return {
     api_key: apiKey,
+    ...(typeof override.credential_id === 'string' &&
+    override.credential_id.trim()
+      ? { credential_id: override.credential_id.trim() }
+      : {}),
     ...(model ? { model } : {}),
     ...(rawBaseUrl ? { base_url: rawBaseUrl } : {}),
   };

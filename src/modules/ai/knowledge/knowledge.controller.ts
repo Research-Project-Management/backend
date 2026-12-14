@@ -123,7 +123,7 @@ export class KnowledgeController {
     return this.knowledgeService.getDocuments(userId, spaceId);
   }
 
-  @Get([':docId', ':docId/content'])
+  @Get(':docId/content')
   @ApiOperation({ summary: 'Retrieve knowledge document content/chunks' })
   async getDocument(
     @CurrentUser('id') userId: string,

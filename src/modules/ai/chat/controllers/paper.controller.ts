@@ -27,7 +27,7 @@ import { PaperChatService } from '../services/paper.service';
 export class PaperController {
   constructor(private readonly paperChatService: PaperChatService) {}
 
-  @Post(['papers/:paperId/chat', 'files/:paperId/chat'])
+  @Post('papers/:paperId/chat')
   @UseGuards(VerifiedEmailGuard)
   @BypassEnvelope()
   @ApiOperation({ summary: 'Stream paper/file-scoped RAG responses via SSE' })
@@ -47,7 +47,7 @@ export class PaperController {
     );
   }
 
-  @Post(['papers/:paperId/chat/sync', 'files/:paperId/chat/sync'])
+  @Post('papers/:paperId/chat/sync')
   @UseGuards(VerifiedEmailGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Synchronous paper/file-scoped RAG query' })

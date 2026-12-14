@@ -4,7 +4,7 @@ import type { SpaceRecord } from '../types/access.type';
 export function assertPersonalSpaceOwnership(
   space: SpaceRecord,
   userId: string,
-  errorMessage = 'You do not have access to this workspace',
+  errorMessage = 'You do not have access to this space',
 ): void {
   if (
     space.type === 'personal' &&

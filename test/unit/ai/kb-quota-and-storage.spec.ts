@@ -3,6 +3,7 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
 import type { IFilesPort } from '@/modules/files/types/files.type';
 import { AccessRepository } from '@/modules/ai/access/access.repository';
+import { AccessService } from '@/modules/ai/access/services/access.service';
 import { DocumentAccessService } from '@/modules/ai/access/services/document.service';
 import { SpaceAccessService } from '@/modules/ai/access/services/space.service';
 import { ChatRepository } from '@/modules/ai/chat/chat.repository';
@@ -143,7 +144,7 @@ describe('Dual-Scope File Storage Vault vs Knowledge Base Vector Quota', () => {
       detachBlobRef: jest.fn().mockResolvedValue(true),
     });
 
-    const mockAccess = fromPartial<SpaceAccessService>({
+    const mockAccess = fromPartial<AccessService>({
       resolveSpace: jest.fn().mockResolvedValue({
         spaceId,
         projectId: null,
@@ -312,7 +313,7 @@ describe('Dual-Scope File Storage Vault vs Knowledge Base Vector Quota', () => {
         buffer: Buffer.from('%PDF-1.4'),
       }),
     });
-    const mockAccess = fromPartial<SpaceAccessService>({
+    const mockAccess = fromPartial<AccessService>({
       resolveSpace: jest.fn().mockResolvedValue({
         spaceId,
         projectId: null,
@@ -616,10 +617,11 @@ describe('Dual-Scope File Storage Vault vs Knowledge Base Vector Quota', () => {
       })),
       detachBlobRef: jest.fn().mockResolvedValue(true),
     });
+    const accessService = new AccessService(spaceAccess, docAccess, accessRepo);
     const ingestService = new KnowledgeIngestService(
       mockRepo,
       mockEngine,
-      spaceAccess,
+      accessService,
       undefined,
       undefined,
       mockFilesPort,
@@ -627,7 +629,7 @@ describe('Dual-Scope File Storage Vault vs Knowledge Base Vector Quota', () => {
     const knowledgeService = new KnowledgeService(
       mockRepo,
       mockEngine,
-      spaceAccess,
+      accessService,
       mockFilesPort,
     );
 

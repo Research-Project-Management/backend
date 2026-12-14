@@ -21,6 +21,7 @@ export interface ChatOwnershipRecord {
 
 export interface LlmOverridePayload {
   api_key: string;
+  credential_id?: string;
   model?: string;
   base_url?: string;
 }

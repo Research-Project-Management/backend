@@ -81,7 +81,7 @@ export function sanitizeClientErrorMessage(
     ) {
       return trimmed;
     }
-    return 'Workspace AI token quota exhausted. Please try again later.';
+    return 'Space AI token quota exhausted. Please try again later.';
   }
   if (/rate[_-\s]*limit|too many requests|\b429\b/i.test(trimmed)) {
     if (
@@ -160,6 +160,10 @@ export function mapCitationToSourceItem(
   const item: FrontendSourceItem = {
     source: sourceLabel,
   };
+  if (cite.evidence_id) item.evidence_id = cite.evidence_id;
+  if (cite.source_version) item.source_version = cite.source_version;
+  if (cite.locator) item.locator = cite.locator;
+  if (cite.evidence_type) item.evidence_type = cite.evidence_type;
   if (
     typeof cite.index === 'number' &&
     Number.isInteger(cite.index) &&
@@ -204,6 +208,17 @@ export function normalizeRawCitations(raw: unknown): EngineCitation[] {
           ? record.index
           : undefined,
       source_id: sourceId,
+      evidence_id:
+        typeof record.evidence_id === 'string' ? record.evidence_id : undefined,
+      source_version:
+        typeof record.source_version === 'string'
+          ? record.source_version
+          : undefined,
+      locator: typeof record.locator === 'string' ? record.locator : undefined,
+      evidence_type:
+        typeof record.evidence_type === 'string'
+          ? record.evidence_type
+          : undefined,
       source_type:
         typeof record.source_type === 'string' ? record.source_type : undefined,
       title: typeof record.title === 'string' ? record.title : undefined,

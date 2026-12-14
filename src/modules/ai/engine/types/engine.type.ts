@@ -34,6 +34,10 @@ export interface EngineResumeRequest {
 export interface EngineCitation {
   index?: number;
   source_id: string;
+  evidence_id?: string;
+  source_version?: string;
+  locator?: string;
+  evidence_type?: string;
   source_type?: string;
   title?: string;
   url?: string | null;
@@ -43,6 +47,10 @@ export interface EngineCitation {
 
 export interface FrontendSourceItem {
   index?: number;
+  evidence_id?: string;
+  source_version?: string;
+  locator?: string;
+  evidence_type?: string;
   source?: string;
   title?: string;
   snippet?: string;
@@ -404,10 +412,7 @@ export type AgentStopReason =
   | 'error';
 
 export type AgentErrorSource =
-  | 'upstream_llm'
-  | 'backend_api'
-  | 'tool'
-  | 'internal';
+  'upstream_llm' | 'backend_api' | 'tool' | 'internal';
 
 export interface ToolSpillMeta {
   spillId: string;

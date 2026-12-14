@@ -77,7 +77,9 @@ export class ChatController {
 
   @Post('byok/test')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Pre-flight test a personal BYOK API key and model' })
+  @ApiOperation({
+    summary: 'Pre-flight test a personal BYOK API key and model',
+  })
   async testByokConnection(
     @Body()
     body: {
@@ -146,7 +148,8 @@ export class ChatController {
         return {
           ok: false,
           code: 'byok_invalid_key',
-          message: 'API key was rejected (401). Check for typos or generate a new key.',
+          message:
+            'API key was rejected (401). Check for typos or generate a new key.',
         };
       }
       if (
@@ -201,7 +204,7 @@ export class ChatController {
     }
   }
 
-  @Post(['chat', 'editor-chat'])
+  @Post('chat')
   @UseGuards(VerifiedEmailGuard)
   @BypassEnvelope()
   @ApiOperation({ summary: 'Stream unified AI execution via SSE' })
@@ -214,7 +217,7 @@ export class ChatController {
     return this.chatService.stream(userId, dto, reply, authorization);
   }
 
-  @Post(['chat/sync', 'editor-chat/sync'])
+  @Post('chat/sync')
   @UseGuards(VerifiedEmailGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Synchronous unified AI execution' })
@@ -252,7 +255,9 @@ export class ChatController {
   }
 
   @Get('chat/:chatId/state')
-  @ApiOperation({ summary: 'Get active run state and sequence cursor for an AI chat thread' })
+  @ApiOperation({
+    summary: 'Get active run state and sequence cursor for an AI chat thread',
+  })
   async getThreadState(
     @CurrentUser('id') userId: string,
     @Param('chatId') chatId: string,
@@ -263,7 +268,9 @@ export class ChatController {
 
   @Get('chat/:chatId/events')
   @BypassEnvelope()
-  @ApiOperation({ summary: 'Attach to an active or recently settled AI run stream via SSE' })
+  @ApiOperation({
+    summary: 'Attach to an active or recently settled AI run stream via SSE',
+  })
   async followEvents(
     @CurrentUser('id') userId: string,
     @Param('chatId') chatId: string,
@@ -353,11 +360,11 @@ export class ChatController {
     );
   }
 
-  @Delete(['memory/:spaceId', 'memory'])
+  @Delete('memory/:spaceId')
   @ApiOperation({ summary: 'Clear AI chat memory for user in space' })
   async clearMemory(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
     return this.sessionService.clearMemory(userId, spaceId);
   }
