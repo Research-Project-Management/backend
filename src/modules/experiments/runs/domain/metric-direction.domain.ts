@@ -14,6 +14,14 @@ const BASE_MINIMIZE_KEYS: ReadonlySet<string> = new Set([
   'latency',
   'time',
   'memory',
+  'vram',
+  'vram_gb',
+  'vram_mb',
+  'ram',
+  'ram_gb',
+  'ram_mb',
+  'gpu_memory',
+  'peak_memory',
 ]);
 
 const DEFAULT_MINIMIZE_SUFFIXES: readonly string[] = [
@@ -35,6 +43,15 @@ const DEFAULT_MINIMIZE_SUFFIXES: readonly string[] = [
   '_loss_pct',
   '_error_rate',
   '_memory',
+  '_vram',
+  '_vram_gb',
+  '_vram_mb',
+  '_ram_gb',
+  '_ram_mb',
+  '_memory_mb',
+  '_memory_gb',
+  '_mem_mb',
+  '_mem_gb',
 ];
 
 export function resolveMetricDirection(

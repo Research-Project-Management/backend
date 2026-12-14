@@ -110,8 +110,9 @@ def log_matplotlib_figure(
     import tempfile
 
     ext = "pdf" if fmt.lower() == "pdf" else "svg"
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", name).strip("._") or "figure"
     with tempfile.TemporaryDirectory() as tmp:
-        out_path = Path(tmp) / f"{name}.{ext}"
+        out_path = Path(tmp) / f"{safe_name}.{ext}"
         figure.savefig(out_path, format=ext, bbox_inches="tight")
         return run.log_artifact(out_path, name=name, kind="output", version=version)
 `;

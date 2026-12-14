@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Inject,
   Injectable,
   NotFoundException,
@@ -7,10 +8,12 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { type ILibraryFacade, LIBRARY_FACADE } from '@/modules/library';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
+import { EXPERIMENTS_REDIS_KEYS } from './types/redis-keys.type';
 import {
   ACM_DOMAIN_SPECS,
   normalizeExperimentCode,
 } from './domain/experiment.domain';
+import { ExperimentsCacheService } from './experiments-cache.service';
 import { ExperimentRepository } from './experiment.repository';
 import type { AcmDomain, ConclusionStatus } from './types/experiments.type';
 
@@ -23,6 +26,8 @@ export class ExperimentService {
     private readonly libraryFacade?: ILibraryFacade,
     @Optional()
     private readonly events?: EventEmitter2,
+    @Optional()
+    private readonly expCache?: ExperimentsCacheService,
   ) {}
 
   listDomainSpecs() {
@@ -30,13 +35,54 @@ export class ExperimentService {
   }
 
   list(spaceId: string, includeDeleted = false, paperRefId?: string) {
-    return this.repo.listBySpace(spaceId, includeDeleted, paperRefId);
+    if (!this.expCache) {
+      return this.repo.listBySpace(spaceId, includeDeleted, paperRefId);
+    }
+    return this.expCache.getOrCompute(
+      EXPERIMENTS_REDIS_KEYS.groups(spaceId, includeDeleted, paperRefId),
+      EXPERIMENTS_REDIS_KEYS.groupsTtlSeconds,
+      () => this.repo.listBySpace(spaceId, includeDeleted, paperRefId),
+    );
   }
 
   async getById(spaceId: string, id: string) {
     const exp = await this.repo.findById(spaceId, id);
     if (!exp) throw new NotFoundException(`Experiment ${id} not found`);
     return exp;
+  }
+
+  private async assertOptionalSpaceRefs(
+    spaceId: string,
+    refs: { protocolId?: string | null; paperRefId?: string | null },
+  ) {
+    if (
+      refs.protocolId &&
+      typeof this.repo.findProtocolInSpace === 'function'
+    ) {
+      const proto = await this.repo.findProtocolInSpace(
+        spaceId,
+        refs.protocolId,
+      );
+      if (!proto) {
+        throw new NotFoundException(
+          `Protocol ${refs.protocolId} not found in space`,
+        );
+      }
+    }
+    if (
+      refs.paperRefId &&
+      typeof this.repo.findLibraryItemInSpace === 'function'
+    ) {
+      const paper = await this.repo.findLibraryItemInSpace(
+        spaceId,
+        refs.paperRefId,
+      );
+      if (!paper) {
+        throw new NotFoundException(
+          `Library item ${refs.paperRefId} not found in space`,
+        );
+      }
+    }
   }
 
   async create(input: {
@@ -51,6 +97,10 @@ export class ExperimentService {
     paperRefId?: string;
     protocolId?: string;
   }) {
+    await this.assertOptionalSpaceRefs(input.spaceId, {
+      protocolId: input.protocolId,
+      paperRefId: input.paperRefId,
+    });
     const created = await this.repo.create({
       spaceId: input.spaceId,
       createdById: input.userId,
@@ -92,6 +142,10 @@ export class ExperimentService {
       protocolId?: string | null;
     },
   ) {
+    await this.assertOptionalSpaceRefs(spaceId, {
+      protocolId: input.protocolId,
+      paperRefId: input.paperRefId,
+    });
     const res = await this.repo.update(spaceId, id, {
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
       ...(input.domain !== undefined ? { domain: input.domain } : {}),
@@ -136,6 +190,14 @@ export class ExperimentService {
   }
 
   async softDelete(spaceId: string, id: string) {
+    if (
+      typeof this.repo.hasFrozenRunsInExperiment === 'function' &&
+      (await this.repo.hasFrozenRunsInExperiment(spaceId, id))
+    ) {
+      throw new BadRequestException(
+        'Cannot trash an experiment group containing camera-ready frozen runs',
+      );
+    }
     const res = await this.repo.softDelete(spaceId, id);
     if (res.count === 0)
       throw new NotFoundException(`Experiment ${id} not found`);
@@ -216,25 +278,60 @@ export class ExperimentService {
       );
     }
 
+    let resolvedKind: 'run' | 'experiment' = input.runId ? 'run' : 'experiment';
+    if (typeof this.repo.findExperimentOrRunInSpace === 'function') {
+      const target = await this.repo.findExperimentOrRunInSpace(
+        spaceId,
+        input.entityId,
+      );
+      if (!target) {
+        throw new NotFoundException(
+          `Experiment entity ${input.entityId} not found in space`,
+        );
+      }
+      if (target.kind === 'run' && target.run.isFrozen) {
+        throw new BadRequestException(
+          'Cannot modify work-item links on a camera-ready frozen run',
+        );
+      }
+      resolvedKind = target.kind;
+    }
+
     return this.repo.upsertWorkItemLink({
       workItemId: workItem.id,
       entityId: input.entityId,
       title: input.title.trim(),
       metadata: {
-        kind: input.runId ? 'run' : 'experiment',
+        kind: resolvedKind,
         experimentId: input.experimentId ?? null,
-        runId: input.runId ?? null,
+        runId: input.runId ?? (resolvedKind === 'run' ? input.entityId : null),
         title: input.title.trim(),
       },
     });
   }
 
   async unlinkWorkItem(spaceId: string, workItemId: string, entityId: string) {
+    if (!workItemId?.trim() || !entityId?.trim()) {
+      throw new BadRequestException(
+        'workItemId and entityId are required to unlink',
+      );
+    }
     const workItem = await this.repo.findWorkItemInProject(spaceId, workItemId);
     if (!workItem) {
       throw new NotFoundException(
         `Work item ${workItemId} not found in project`,
       );
+    }
+    if (typeof this.repo.findExperimentOrRunInSpace === 'function') {
+      const target = await this.repo.findExperimentOrRunInSpace(
+        spaceId,
+        entityId,
+      );
+      if (target?.kind === 'run' && target.run.isFrozen) {
+        throw new BadRequestException(
+          'Cannot unlink work item from a camera-ready frozen run',
+        );
+      }
     }
     await this.repo.deleteWorkItemLink(workItem.id, entityId);
     return { unlinked: true };

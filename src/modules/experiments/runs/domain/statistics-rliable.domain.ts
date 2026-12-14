@@ -54,8 +54,8 @@ function normalizeToBaselineRatio(
 ): number {
   const denom = Math.abs(baselineMean) > 1e-9 ? Math.abs(baselineMean) : 1;
   if (direction === 'minimize') {
-    const safeScore = Math.abs(score) > 1e-9 ? Math.abs(score) : 1e-9;
-    return baselineMean > 0 && score > 0
+    const safeScore = Math.max(1e-6, Math.abs(score));
+    return baselineMean > 0 && score >= 0
       ? baselineMean / safeScore
       : 1 + (baselineMean - score) / denom;
   }

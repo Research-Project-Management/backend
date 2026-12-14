@@ -136,10 +136,11 @@ export async function executeAskSweepTrial(
           typeof sweep.maxTrials === 'number' &&
           sweep.runs.length >= sweep.maxTrials
         ) {
-          await tx.experimentSweep.updateMany({
-            where: { id: sweep.id, spaceId: input.spaceId },
-            data: { status: 'completed' },
-          });
+          return {
+            limitReached: true as const,
+            maxTrials: sweep.maxTrials,
+            sweepId: sweep.id,
+          };
         }
         const plan = computeSuggestionForSweep(sweep, input);
         const now = new Date();
@@ -161,8 +162,10 @@ export async function executeAskSweepTrial(
           },
         });
         return {
+          limitReached: false as const,
           trialNumber: plan.trialNumber,
           sweepId: sweep.id,
+          experimentId: sweep.experimentId,
           runId: createdRun.id,
           runName: createdRun.name,
           objectiveKey: sweep.objectiveKey,
@@ -175,7 +178,25 @@ export async function executeAskSweepTrial(
     if (!allocated) {
       throw new NotFoundException(`Sweep ${input.sweepId} not found`);
     }
-    return allocated;
+    if (allocated.limitReached) {
+      await deps.repo.updateSweep(input.spaceId, allocated.sweepId, {
+        status: 'completed',
+      });
+      throw new BadRequestException(
+        `Sweep reached maxTrials limit (${allocated.maxTrials})`,
+      );
+    }
+    return {
+      trialNumber: allocated.trialNumber,
+      sweepId: allocated.sweepId,
+      experimentId: allocated.experimentId,
+      runId: allocated.runId,
+      runName: allocated.runName,
+      objectiveKey: allocated.objectiveKey,
+      objectiveDirection: allocated.objectiveDirection,
+      hyperparameters: allocated.hyperparameters,
+      prunerConfig: allocated.prunerConfig,
+    };
   }
 
   // Fallback for lightweight unit-test mocks without Prisma $transaction
@@ -217,6 +238,7 @@ export async function executeAskSweepTrial(
   return {
     trialNumber: plan.trialNumber,
     sweepId: sweep.id,
+    experimentId: sweep.experimentId,
     runId: createdRun.id,
     runName: createdRun.name,
     objectiveKey: sweep.objectiveKey,
@@ -301,16 +323,12 @@ export async function executeAnalyzeSweep(
     summaryMetrics: parseMetricMap(row.summaryMetrics),
   }));
 
+  const completedSummaries = summaries.filter((s) => s.status === 'completed');
   const best = findBestSweepRun(
-    summaries,
+    completedSummaries.length > 0 ? completedSummaries : summaries,
     sweep.objectiveKey,
     sweep.objectiveDirection,
   );
-  if (best && best.bestRunId !== sweep.bestRunId) {
-    await repo.updateSweep(spaceId, sweepId, {
-      bestRunId: best.bestRunId,
-    });
-  }
 
   const bestSummary = best
     ? (summaries.find((item) => item.id === best.bestRunId) ?? null)

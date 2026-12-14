@@ -16,6 +16,10 @@ import type {
 import { FILES_PORT } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
+import {
+  isBlockedArtifactExtension,
+  sanitizeArtifactFilename,
+} from '../core/types/experiments.type';
 import { ArtifactRepository } from './artifact.repository';
 import {
   ARTIFACT_BLOB_OWNER_TYPE,
@@ -122,6 +126,20 @@ export class ArtifactService {
     return serialized;
   }
 
+  private async assertWritableRunInSpace(spaceId: string, runId: string) {
+    if (typeof this.repo.findRunInSpace === 'function') {
+      const run = await this.repo.findRunInSpace(spaceId, runId);
+      if (!run) {
+        throw new NotFoundException(`Run ${runId} not found in space`);
+      }
+      if (run.isFrozen) {
+        throw new BadRequestException(
+          `Run "${run.name}" is camera-ready frozen and prohibits modifying linked artifacts`,
+        );
+      }
+    }
+  }
+
   private async finalizeBlobArtifact(params: {
     spaceId: string;
     userId: string;
@@ -139,27 +157,38 @@ export class ArtifactService {
     runId?: string;
     role?: ArtifactRole;
   }) {
+    const cleanFilename = sanitizeArtifactFilename(params.filename);
+    const cleanRunId = params.runId?.trim() || null;
+    if (cleanRunId) {
+      await this.assertWritableRunInSpace(params.spaceId, cleanRunId);
+    }
     const fileNodeId = crypto.randomUUID();
     const artifact = await this.repo.persistCasArtifact({
       spaceId: params.spaceId,
       userId: params.userId,
       fileNodeId,
       blobId: params.blobId,
-      filename: params.filename,
+      filename: cleanFilename,
       mimeType: params.mimeType,
       sizeBytes: params.sizeBytes,
       sha256: params.sha256,
       kind: params.kind,
-      name: params.name?.trim() || inferStem(params.filename) || 'artifact',
+      name: params.name?.trim() || inferStem(cleanFilename) || 'artifact',
       version: params.version?.trim() || 'v1',
-      format: params.format?.trim() || inferExtension(params.filename),
+      format: params.format?.trim() || inferExtension(cleanFilename),
       stage: params.stage ?? 'staging',
       description: params.description ?? null,
-      runId: params.runId?.trim() || null,
+      runId: cleanRunId,
       role: params.role ?? 'output',
     });
 
     if (this.filesPort) {
+      if (typeof this.filesPort.detachBlobRef === 'function') {
+        await this.filesPort.detachBlobRef(
+          ARTIFACT_BLOB_OWNER_TYPE,
+          artifact.id,
+        );
+      }
       await this.filesPort.attachBlobRef({
         blobId: params.blobId,
         spaceId: params.spaceId,
@@ -173,94 +202,120 @@ export class ArtifactService {
     this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
       spaceId: params.spaceId,
       artifactId: artifact.id,
-      runId: params.runId?.trim() || null,
+      runId: cleanRunId,
       action: 'created',
     });
     return serialized;
   }
 
-  async presignUpload(input: PresignArtifactInput) {
+  private async assertUploadPreconditions(
+    spaceId: string,
+    filename: string,
+    runId?: string,
+  ): Promise<string> {
     if (!this.filesPort) {
       throw new BadRequestException('CAS storage port is not configured');
     }
+    const cleanFilename = sanitizeArtifactFilename(filename);
+    if (isBlockedArtifactExtension(cleanFilename)) {
+      throw new BadRequestException(
+        'Artifact filename extension is prohibited for security reasons',
+      );
+    }
+    if (runId?.trim()) {
+      await this.assertWritableRunInSpace(spaceId, runId.trim());
+    }
+    return cleanFilename;
+  }
 
+  private async finalizeInputBlob(
+    input: PresignArtifactInput | CompleteArtifactInput,
+    blob: {
+      blobId: string;
+      filename: string;
+      mimeType: string;
+      sizeBytes: bigint;
+      sha256: string | null;
+    },
+  ) {
+    return this.finalizeBlobArtifact({
+      spaceId: input.spaceId,
+      userId: input.userId,
+      ...blob,
+      kind: input.kind,
+      name: input.name,
+      version: input.version,
+      format: input.format,
+      stage: input.stage,
+      description: input.description,
+      runId: input.runId,
+      role: input.role,
+    });
+  }
+
+  async presignUpload(input: PresignArtifactInput) {
+    const cleanFilename = await this.assertUploadPreconditions(
+      input.spaceId,
+      input.filename,
+      input.runId,
+    );
+    const filesPort = this.filesPort!;
     const mimeType = input.mimeType?.trim() || 'application/octet-stream';
     const sha256 = normalizeSha256(input.sha256);
 
-    // 0-byte Pre-flight CAS Deduplication
     if (sha256) {
       const existing =
-        (await this.filesPort.findBlobByHash(sha256)) ??
-        (typeof this.repo.findExistingCasBlobInSpace === 'function'
+        typeof this.repo.findExistingCasBlobInSpace === 'function'
           ? await this.repo.findExistingCasBlobInSpace(input.spaceId, sha256)
-          : null);
-      if (existing) {
-        await this.filesPort.acquireBlob(existing.id);
-        const artifact = await this.finalizeBlobArtifact({
-          spaceId: input.spaceId,
-          userId: input.userId,
+          : null;
+      if (
+        existing &&
+        (existing.status === undefined || existing.status === 'READY')
+      ) {
+        await filesPort.acquireBlob(existing.id);
+        const artifact = await this.finalizeInputBlob(input, {
           blobId: existing.id,
-          filename: input.filename,
+          filename: cleanFilename,
           mimeType: existing.mimeType || mimeType,
           sizeBytes: existing.sizeBytes,
           sha256,
-          kind: input.kind,
-          name: input.name,
-          version: input.version,
-          format: input.format,
-          stage: input.stage,
-          description: input.description,
-          runId: input.runId,
-          role: input.role,
         });
-        return {
-          deduplicated: true,
-          mode: 'instant_cas' as const,
-          artifact,
-        };
+        return { deduplicated: true, mode: 'instant_cas' as const, artifact };
       }
     }
 
     if (input.sizeBytes > MULTIPART_THRESHOLD_BYTES) {
-      const init = await this.filesPort.initiateMultipart({
+      const init = await filesPort.initiateMultipart({
         userId: input.userId,
         spaceId: input.spaceId,
-        filename: input.filename,
+        filename: cleanFilename,
         mimeType,
         totalSize: input.sizeBytes,
         expectedHash: sha256,
       });
       if (init.deduplicated && init.blob) {
-        const artifact = await this.finalizeBlobArtifact({
-          spaceId: input.spaceId,
-          userId: input.userId,
+        const artifact = await this.finalizeInputBlob(input, {
           blobId: init.blob.id,
           filename: init.cleanFilename,
           mimeType: init.blob.mimeType || mimeType,
           sizeBytes: init.blob.sizeBytes,
           sha256: init.blob.contentHashHex || sha256 || null,
-          kind: input.kind,
-          name: input.name,
-          version: input.version,
-          format: input.format,
-          stage: input.stage,
-          description: input.description,
-          runId: input.runId,
-          role: input.role,
         });
         return { deduplicated: true, mode: 'instant_cas' as const, artifact };
       }
 
       const partNumbers = Array.from(
         { length: init.totalParts },
-        (_, idx) => idx + 1,
+        (_, i) => i + 1,
       );
-      const parts = await this.filesPort.presignMultipartParts(
+      const parts = await filesPort.presignMultipartParts(
         init.sessionId,
         partNumbers,
-        { userId: input.userId, spaceId: input.spaceId },
+        {
+          userId: input.userId,
+          spaceId: input.spaceId,
+        },
       );
-
       return {
         deduplicated: false,
         mode: 'multipart' as const,
@@ -273,36 +328,24 @@ export class ArtifactService {
       };
     }
 
-    const presigned = await this.filesPort.presignUpload({
+    const presigned = await filesPort.presignUpload({
       userId: input.userId,
       spaceId: input.spaceId,
-      filename: input.filename,
+      filename: cleanFilename,
       mimeType,
       sizeBytes: input.sizeBytes,
       contentHash: sha256,
     });
-
     if (presigned.deduplicated && presigned.blob) {
-      const artifact = await this.finalizeBlobArtifact({
-        spaceId: input.spaceId,
-        userId: input.userId,
+      const artifact = await this.finalizeInputBlob(input, {
         blobId: presigned.blob.id,
         filename: presigned.cleanFilename,
         mimeType: presigned.blob.mimeType || mimeType,
         sizeBytes: presigned.blob.sizeBytes,
         sha256: presigned.blob.contentHashHex || sha256 || null,
-        kind: input.kind,
-        name: input.name,
-        version: input.version,
-        format: input.format,
-        stage: input.stage,
-        description: input.description,
-        runId: input.runId,
-        role: input.role,
       });
       return { deduplicated: true, mode: 'instant_cas' as const, artifact };
     }
-
     return {
       deduplicated: false,
       mode: 'single' as const,
@@ -313,10 +356,12 @@ export class ArtifactService {
   }
 
   async completeUpload(input: CompleteArtifactInput) {
-    if (!this.filesPort) {
-      throw new BadRequestException('CAS storage port is not configured');
-    }
-
+    const cleanFilename = await this.assertUploadPreconditions(
+      input.spaceId,
+      input.filename,
+      input.runId,
+    );
+    const filesPort = this.filesPort!;
     const sha256 = normalizeSha256(input.sha256);
     const mimeType = input.mimeType?.trim() || 'application/octet-stream';
 
@@ -326,7 +371,7 @@ export class ArtifactService {
           'Multipart completion requires sessionId and uploaded parts',
         );
       }
-      const completed = await this.filesPort.completeMultipart({
+      const completed = await filesPort.completeMultipart({
         sessionId: input.sessionId,
         parts: input.parts.map((p) => ({
           partNumber: p.partNumber,
@@ -334,10 +379,7 @@ export class ArtifactService {
         })),
         actor: { userId: input.userId, spaceId: input.spaceId },
       });
-
-      const artifact = await this.finalizeBlobArtifact({
-        spaceId: input.spaceId,
-        userId: input.userId,
+      const artifact = await this.finalizeInputBlob(input, {
         blobId: completed.blobId,
         filename: completed.filename,
         mimeType: completed.mimeType || mimeType,
@@ -349,19 +391,8 @@ export class ArtifactService {
           sha256 ||
           completed.blob.contentHashHex ||
           null,
-        kind: input.kind,
-        name: input.name,
-        version: input.version,
-        format: input.format,
-        stage: input.stage,
-        description: input.description,
-        runId: input.runId,
-        role: input.role,
       });
-      return {
-        artifact,
-        isDeduplicated: completed.isDeduplicated,
-      };
+      return { artifact, isDeduplicated: completed.isDeduplicated };
     }
 
     if (!input.storageKey) {
@@ -369,20 +400,16 @@ export class ArtifactService {
         'Single presigned completion requires storageKey',
       );
     }
-
-    const completed = await this.filesPort.completePresignedUpload({
+    const completed = await filesPort.completePresignedUpload({
       userId: input.userId,
       spaceId: input.spaceId,
       storageKey: input.storageKey,
-      filename: input.filename,
+      filename: cleanFilename,
       sizeBytes: input.sizeBytes,
       mimeType,
       contentHash: sha256,
     });
-
-    const artifact = await this.finalizeBlobArtifact({
-      spaceId: input.spaceId,
-      userId: input.userId,
+    const artifact = await this.finalizeInputBlob(input, {
       blobId: completed.blobId,
       filename: completed.cleanFilename,
       mimeType: completed.mimeType || mimeType,
@@ -394,20 +421,8 @@ export class ArtifactService {
         sha256 ||
         completed.blob.contentHashHex ||
         null,
-      kind: input.kind,
-      name: input.name,
-      version: input.version,
-      format: input.format,
-      stage: input.stage,
-      description: input.description,
-      runId: input.runId,
-      role: input.role,
     });
-
-    return {
-      artifact,
-      isDeduplicated: completed.isDeduplicated,
-    };
+    return { artifact, isDeduplicated: completed.isDeduplicated };
   }
 
   async getDownloadInfo(spaceId: string, id: string) {
@@ -433,7 +448,9 @@ export class ArtifactService {
             filename: fileNode.filename,
             download: true,
           })
-        : `/api/v1/files/${encodeURIComponent(fileNode.id)}/download`;
+        : fileNode.blobId
+          ? `/api/v1/files/${encodeURIComponent(fileNode.blobId)}/content`
+          : `/api/v1/files/${encodeURIComponent(fileNode.id)}/download`;
 
     return {
       url,
@@ -461,7 +478,7 @@ export class ArtifactService {
     const res = await this.repo.softDelete(spaceId, id);
     if (res.count === 0)
       throw new NotFoundException(`Artifact ${id} not found`);
-    if (this.filesPort) {
+    if (this.filesPort && typeof this.filesPort.detachBlobRef === 'function') {
       await this.filesPort.detachBlobRef(ARTIFACT_BLOB_OWNER_TYPE, id);
     }
     this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
@@ -479,6 +496,7 @@ export class ArtifactService {
     role: ArtifactRole,
   ) {
     await this.getById(spaceId, artifactId);
+    await this.assertWritableRunInSpace(spaceId, runId);
     const linked = await this.repo.linkToRun(runId, artifactId, role);
     this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
       spaceId,
@@ -497,6 +515,7 @@ export class ArtifactService {
     role: ArtifactRole,
   ) {
     await this.getById(spaceId, artifactId);
+    await this.assertWritableRunInSpace(spaceId, runId);
     await this.repo.unlinkFromRun(runId, artifactId, role);
     this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.ARTIFACT_CHANGED, {
       spaceId,

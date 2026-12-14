@@ -1,13 +1,77 @@
+import { ForbiddenException } from '@nestjs/common';
 import { MessageType } from '@prisma/client';
-import type { RedisCacheService } from '@/core';
-import { ActivityListener } from '@/modules/project/insight/activity/listeners/activity.listener';
+import { fromPartial } from '@total-typescript/shoehorn';
+import type { PrismaService, RedisCacheService } from '@/core';
+import { ExperimentsAccessService } from '@/modules/experiments/core/access.service';
+import type { ExperimentRepository } from '@/modules/experiments/core/experiment.repository';
+import { ExperimentService } from '@/modules/experiments/core/experiment.service';
 import type { DomainActivityEvent } from '@/modules/project/insight/activity/events/activity.events';
+import { ActivityListener } from '@/modules/project/insight/activity/listeners/activity.listener';
 import type { ActivityService } from '@/modules/project/insight/activity/services/activity.service';
 import { computeProjectSummary } from '@/modules/project/insight/analytics/domain/analytics-summary.domain';
 import { buildMessageSnippet } from '@/modules/project/chat/services/chat-message.mapper';
-import { buildPythonFluxSdkSource } from '@/modules/experiments/ingestion/domain/sdk-bundle.domain';
 
-describe('Experiments Cross-Webapp Backend Connections', () => {
+describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
+  describe('ExperimentsAccessService', () => {
+    it('resolves "personal" alias to userId and upserts personal space', async () => {
+      const upsert = jest
+        .fn()
+        .mockResolvedValue({ id: 'u-1', ownerUserId: 'u-1' });
+      const prismaMock = fromPartial<PrismaService>({ space: { upsert } });
+      const service = new ExperimentsAccessService(prismaMock);
+
+      const resolved = await service.resolveSpaceAccess(
+        'u-1',
+        'personal',
+        'write',
+      );
+      expect(resolved).toBe('u-1');
+      expect(upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'u-1' } }),
+      );
+    });
+
+    it('blocks project viewer from write operations', async () => {
+      const prismaMock = fromPartial<PrismaService>({
+        space: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 's-proj',
+            type: 'project',
+            ownerUserId: null,
+            projectId: 'p-1',
+          }),
+        },
+        projectMember: {
+          findFirst: jest.fn().mockResolvedValue({ role: 'viewer' }),
+        },
+      });
+      const service = new ExperimentsAccessService(prismaMock);
+
+      await expect(
+        service.resolveSpaceAccess('u-viewer', 'p-1', 'write'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('ExperimentService (Library Paper Backlink Filter)', () => {
+    it('forwards paperRefId filter to ExperimentRepository.listBySpace', async () => {
+      const listBySpace = jest.fn().mockResolvedValue([
+        {
+          id: 'exp-1',
+          code: 'EXP-VIT',
+          name: 'ViT Scaling',
+          paperRefId: 'paper-42',
+        },
+      ]);
+      const repoMock = fromPartial<ExperimentRepository>({ listBySpace });
+      const service = new ExperimentService(repoMock);
+
+      const res = await service.list('space-1', false, 'paper-42');
+      expect(res).toHaveLength(1);
+      expect(listBySpace).toHaveBeenCalledWith('space-1', false, 'paper-42');
+    });
+  });
+
   it('routes project-scoped and personal-scoped experiment.* events through ActivityListener and invalidates analytics caches', async () => {
     const recorded: Array<Record<string, string | null | undefined>> = [];
     const invalidatedKeys: string[] = [];
@@ -23,7 +87,7 @@ describe('Experiments Cross-Webapp Backend Connections', () => {
           field: event.field,
           newValue: event.newValue,
         });
-        return undefined;
+        return null;
       },
     };
 
@@ -119,14 +183,5 @@ describe('Experiments Cross-Webapp Backend Connections', () => {
     ]);
 
     expect(snippet).toBe('[Experiment: Llama-3-LoRA-Rank16]');
-  });
-
-  it('embeds Colab, Kaggle, and Slurm HPC auto-detection into the downloadable Python SDK bundle', () => {
-    const source = buildPythonFluxSdkSource('http://127.0.0.1:18300');
-    expect(source).toContain('def _detect_compute_platform');
-    expect(source).toContain('COLAB_RELEASE_TAG');
-    expect(source).toContain('KAGGLE_KERNEL_RUN_TYPE');
-    expect(source).toContain('SLURM_JOB_ID');
-    expect(source).toContain('"computePlatform": _detect_compute_platform()');
   });
 });

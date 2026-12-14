@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Prisma } from '@prisma/client';
+import { mean, sampleStandardDeviation } from 'simple-statistics';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import { parseMetricMap, parseParamMap } from '../core/types/experiments.type';
 import {
@@ -102,6 +103,12 @@ function enrichEvaluationPayload(
   return payload;
 }
 
+function formatSampleCellValue(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'object') return JSON.stringify(raw);
+  return String(raw);
+}
+
 function extractSampleRows(raw: unknown): EvalSampleRow[] {
   if (!raw || typeof raw !== 'object') return [];
   const obj = raw as Record<string, unknown>;
@@ -122,9 +129,11 @@ function extractSampleRows(raw: unknown): EvalSampleRow[] {
           : `sample_${idx + 1}`;
       return {
         sampleId,
-        input: String(r.input ?? r.prompt ?? r.question ?? ''),
-        target: String(r.target ?? r.groundTruth ?? r.expected ?? ''),
-        prediction: String(r.prediction ?? r.output ?? r.predicted ?? ''),
+        input: formatSampleCellValue(r.input ?? r.prompt ?? r.question),
+        target: formatSampleCellValue(r.target ?? r.groundTruth ?? r.expected),
+        prediction: formatSampleCellValue(
+          r.prediction ?? r.output ?? r.predicted,
+        ),
         ...(typeof r.score === 'number' ? { score: r.score } : {}),
         ...(typeof r.loss === 'number' ? { loss: r.loss } : {}),
         ...(typeof r.correct === 'boolean' ? { correct: r.correct } : {}),
@@ -265,8 +274,10 @@ export class EvaluationsService {
       const val = metrics[params.metricKey];
       if (typeof val !== 'number' || !Number.isFinite(val)) continue;
       const cleanParams: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(parseParamMap(r.hyperparameters))) {
-        if (!seedKeys.has(k)) cleanParams[k] = v;
+      for (const [k, v] of Object.entries(
+        parseParamMap(r.hyperparameters),
+      ).sort(([a], [b]) => a.localeCompare(b))) {
+        if (!seedKeys.has(k.toLowerCase())) cleanParams[k] = v;
       }
       const sig = JSON.stringify(cleanParams);
       const cur = groups.get(sig) ?? {
@@ -290,6 +301,14 @@ export class EvaluationsService {
       };
     }
 
+    const sampleMean = (vals: readonly number[]) =>
+      vals.length > 0 ? mean([...vals]) : 0;
+    const sampleStd = (vals: readonly number[]) =>
+      vals.length >= 2 ? sampleStandardDeviation([...vals]) : 0;
+
+    const baseMean = sampleMean(baseline.values);
+    const baseStd = sampleStd(baseline.values);
+
     const comparisons = entries
       .filter((g) => g !== baseline)
       .map((cand) => {
@@ -298,7 +317,13 @@ export class EvaluationsService {
           baselineValues: baseline.values,
           relativeMarginPct: params.relativeMarginPct,
         });
+        const candMean = sampleMean(cand.values);
+        const candStd = sampleStd(cand.values);
+        const pooledStd = Math.sqrt((candStd ** 2 + baseStd ** 2) / 2);
+        const delta = Math.abs(candMean - baseMean);
         const power = estimateRequiredSeedsPower({
+          minDetectableDelta: delta > 0 ? delta : undefined,
+          observedStd: pooledStd > 1e-12 ? pooledStd : undefined,
           currentSeeds: Math.min(cand.values.length, baseline.values.length),
           targetPower: params.targetPower,
         });
@@ -311,12 +336,17 @@ export class EvaluationsService {
         };
       });
 
-    return {
-      baselineLabel: baseline.label,
-      power: estimateRequiredSeedsPower({
+    const primaryPower =
+      comparisons[0]?.power ??
+      estimateRequiredSeedsPower({
+        observedStd: baseStd > 1e-12 ? baseStd : undefined,
         currentSeeds: baseline.values.length,
         targetPower: params.targetPower,
-      }),
+      });
+
+    return {
+      baselineLabel: baseline.label,
+      power: primaryPower,
       comparisons,
     };
   }

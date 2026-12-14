@@ -1,0 +1,63 @@
+import {
+  ACM_DOMAIN_SPECS,
+  normalizeExperimentCode,
+} from '@/modules/experiments/core/domain/experiment.domain';
+import {
+  asExperimentId,
+  asRunId,
+  parseMetricMap,
+  parseParamMap,
+  type RunSummary,
+} from '@/modules/experiments/core/types/experiments.type';
+import { resolveMetricDirection } from '@/modules/experiments/runs/domain/metric-direction.domain';
+import { canTransitionRunStatus } from '@/modules/experiments/runs/domain/run.domain';
+
+describe('Experiments Core Domain & Taxonomy', () => {
+  it('parses param and metric maps safely without throwing', () => {
+    expect(
+      parseParamMap({ lr: 1e-4, bad: { nested: true }, ok: 'adam' }),
+    ).toEqual({
+      lr: 1e-4,
+      ok: 'adam',
+    });
+    expect(parseMetricMap({ f1: 0.9, nan: Number.NaN, str: 'x' })).toEqual({
+      f1: 0.9,
+    });
+  });
+
+  it('enforces run lifecycle transitions and normalizes experiment code', () => {
+    expect(canTransitionRunStatus('running', 'completed')).toBe(true);
+    expect(canTransitionRunStatus('completed', 'running')).toBe(false);
+    expect(normalizeExperimentCode(' exp 01/v2 ')).toBe('EXP-01-V2');
+  });
+
+  it('registers all 6 ACM CCS IT domains and infers minimize directions across domains', () => {
+    expect(Object.keys(ACM_DOMAIN_SPECS)).toEqual([
+      'ai-ml',
+      'systems',
+      'networks',
+      'databases',
+      'security',
+      'software-eng',
+    ]);
+    expect(resolveMetricDirection('p95_latency_ms')).toBe('minimize');
+    expect(resolveMetricDirection('avg_rtt_ms')).toBe('minimize');
+    expect(resolveMetricDirection('packet_loss_pct')).toBe('minimize');
+    expect(resolveMetricDirection('false_positive_rate')).toBe('minimize');
+    expect(resolveMetricDirection('recall_at_10')).toBe('maximize');
+  });
+
+  it('constructs branded RunSummary identifiers cleanly', () => {
+    const sample: RunSummary = {
+      id: asRunId('run-brand'),
+      experimentId: asExperimentId('exp-brand'),
+      name: 'branded',
+      status: 'completed',
+      isBaseline: false,
+      isSota: false,
+      hyperparameters: {},
+      summaryMetrics: {},
+    };
+    expect(sample.id).toBe('run-brand');
+  });
+});

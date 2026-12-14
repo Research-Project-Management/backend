@@ -36,6 +36,7 @@ export class ArtifactRepository {
       include: {
         _count: { select: { runLinks: true } },
         runLinks: {
+          where: { run: { spaceId, deletedAt: null } },
           select: {
             id: true,
             runId: true,
@@ -54,9 +55,17 @@ export class ArtifactRepository {
       include: {
         _count: { select: { runLinks: true } },
         runLinks: {
+          where: { run: { spaceId, deletedAt: null } },
           include: { run: { select: { id: true, name: true, status: true } } },
         },
       },
+    });
+  }
+
+  findRunInSpace(spaceId: string, runId: string) {
+    return this.prisma.experimentRun.findFirst({
+      where: { id: runId, spaceId, deletedAt: null },
+      select: { id: true, name: true, isFrozen: true },
     });
   }
 
@@ -83,6 +92,30 @@ export class ArtifactRepository {
 
   persistCasArtifact(input: PersistCasArtifactInput) {
     return this.prisma.$transaction(async (tx) => {
+      const prevArtifact = await tx.experimentArtifact.findUnique({
+        where: {
+          spaceId_kind_name_version: {
+            spaceId: input.spaceId,
+            kind: input.kind,
+            name: input.name,
+            version: input.version,
+          },
+        },
+        select: { id: true, fileNodeId: true },
+      });
+
+      if (prevArtifact?.fileNodeId) {
+        await tx.fileNode.updateMany({
+          where: {
+            id: prevArtifact.fileNodeId,
+            spaceId: input.spaceId,
+            linkedToType: 'experiment',
+            deletedAt: null,
+          },
+          data: { deletedAt: new Date() },
+        });
+      }
+
       await tx.fileNode.create({
         data: {
           id: input.fileNodeId,
@@ -164,10 +197,28 @@ export class ArtifactRepository {
     });
   }
 
-  softDelete(spaceId: string, id: string) {
-    return this.prisma.experimentArtifact.updateMany({
-      where: { id, spaceId, deletedAt: null },
-      data: { deletedAt: new Date() },
+  async softDelete(spaceId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const target = await tx.experimentArtifact.findFirst({
+        where: { id, spaceId, deletedAt: null },
+        select: { fileNodeId: true },
+      });
+      const res = await tx.experimentArtifact.updateMany({
+        where: { id, spaceId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+      if (res.count > 0 && target?.fileNodeId) {
+        await tx.fileNode.updateMany({
+          where: {
+            id: target.fileNodeId,
+            spaceId,
+            linkedToType: 'experiment',
+            deletedAt: null,
+          },
+          data: { deletedAt: new Date() },
+        });
+      }
+      return res;
     });
   }
 

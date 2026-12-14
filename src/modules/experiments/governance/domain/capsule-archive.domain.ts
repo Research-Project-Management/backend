@@ -109,25 +109,63 @@ export function evaluateAcmCapsuleRubric(params: {
   };
 }
 
+const SAFE_GIT_REF_RE = /^[a-zA-Z0-9][a-zA-Z0-9._/@^-]{2,63}$/;
+const SHA256_HEX_RE = /^[a-fA-F0-9]{8,128}$/;
+
+function stripControlChars(raw: string, replacement: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    out += code < 32 || code === 127 ? replacement : raw[i];
+  }
+  return out;
+}
+
+function posixSingleQuote(raw: string): string {
+  const oneLine = stripControlChars(raw, ' ');
+  return `'${oneLine.replace(/'/g, `'\\''`)}'`;
+}
+
+function sanitizeArchiveSegment(raw: string): string {
+  return (
+    stripControlChars(raw, '_')
+      .replace(/[/\\]/g, '_')
+      .replace(/\.\./g, '_')
+      .trim() || 'artifact'
+  );
+}
+
 export function buildCapsuleArchiveFileMap(
   input: BuildCapsuleArchiveFilesInput,
 ): Readonly<Record<string, string>> {
   const { manifest, capsuleName, filenameSlug } = input;
-  const gitCommit = manifest.code.gitCommit;
-  const baseImage = manifest.environment.baseImage;
+  const rawCommit = manifest.code.gitCommit?.trim() ?? '';
+  const gitCommit =
+    rawCommit && SAFE_GIT_REF_RE.test(rawCommit) && !rawCommit.startsWith('-')
+      ? rawCommit
+      : null;
+  const baseImage = manifest.environment.baseImage
+    ? stripControlChars(manifest.environment.baseImage, ' ')
+    : null;
   const command =
     input.reproCommand?.trim() ||
-    `python train.py --run-name "${manifest.run.name}"`;
+    `python train.py --run-name ${posixSingleQuote(manifest.run.name)}`;
 
   const shaLines = manifest.artifacts
-    .filter((a) => typeof a.sha256 === 'string' && a.sha256.length > 0)
-    .map((a) => `${a.sha256}  artifacts/${a.name}-${a.version}`);
+    .filter(
+      (a) =>
+        typeof a.sha256 === 'string' && SHA256_HEX_RE.test(a.sha256.trim()),
+    )
+    .map(
+      (a) =>
+        `${a.sha256!.trim().toLowerCase()}  artifacts/${sanitizeArchiveSegment(a.name)}-${sanitizeArchiveSegment(a.version)}`,
+    );
 
   const reproduceScript = [
     '#!/usr/bin/env bash',
     'set -euo pipefail',
-    `echo "==> Reproducing Flux Capsule: ${capsuleName}"`,
-    ...(gitCommit ? [`git checkout ${gitCommit}`] : []),
+    `echo ${posixSingleQuote(`==> Reproducing Flux Capsule: ${capsuleName}`)}`,
+    ...(gitCommit ? [`git checkout -- ${posixSingleQuote(gitCommit)}`] : []),
     ...(input.gitDiffPatch?.trim()
       ? [
           'if [ -f git.patch ]; then git apply --check git.patch && git apply git.patch; fi',
@@ -145,7 +183,7 @@ export function buildCapsuleArchiveFileMap(
       : []),
     ...(baseImage
       ? [
-          `# Optional container execution: docker run --rm --gpus all -v "$PWD":/workspace -w /workspace ${baseImage} ${command}`,
+          `# Optional container execution: docker run --rm --gpus all -v "$PWD":/workspace -w /workspace ${posixSingleQuote(baseImage)}`,
         ]
       : []),
     `echo "==> Executing reproduction command"`,

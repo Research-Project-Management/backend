@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -11,8 +12,39 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { RunStatus } from '@prisma/client';
+import { isUUID } from 'class-validator';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from '../core/access.service';
+
+const INT4_MAX = 2_147_483_647;
+
+function parseOptionalIntQuery(
+  raw: string | undefined,
+  field: string,
+): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 0 || num > INT4_MAX) {
+    throw new BadRequestException(
+      `Query param "${field}" must be a non-negative 32-bit integer`,
+    );
+  }
+  return num;
+}
+
+function parseOptionalUuidQuery(
+  raw: string | undefined,
+  field: string,
+): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (!isUUID(trimmed)) {
+    throw new BadRequestException(
+      `Query param "${field}" must be a valid UUID`,
+    );
+  }
+  return trimmed;
+}
 import { AnalyticsService } from './analytics.service';
 import {
   AppendLogsDto,
@@ -27,10 +59,11 @@ import {
   SyncLatexToPageDto,
   UpdateRunDto,
 } from './run.dto';
-import type {
-  ListRunsQuery,
-  RunSortField,
-  SortDirection,
+import {
+  RUN_STATUSES,
+  type ListRunsQuery,
+  type RunSortField,
+  type SortDirection,
 } from '../core/types/experiments.type';
 import { RunService } from './run.service';
 
@@ -68,6 +101,13 @@ export class RunsController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
+    const cleanStatus = status
+      ? (RUN_STATUSES as readonly string[]).includes(status)
+        ? status
+        : (() => {
+            throw new BadRequestException(`Invalid run status "${status}"`);
+          })()
+      : undefined;
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
@@ -75,9 +115,9 @@ export class RunsController {
     );
     const query: ListRunsQuery = {
       spaceId: resolved,
-      experimentId,
-      sweepId,
-      status,
+      experimentId: parseOptionalUuidQuery(experimentId, 'experimentId'),
+      sweepId: parseOptionalUuidQuery(sweepId, 'sweepId'),
+      status: cleanStatus,
       device: device?.trim() || undefined,
       tag: tag?.trim() || undefined,
       search: search?.trim() || undefined,
@@ -91,8 +131,8 @@ export class RunsController {
       onlyTrashed: trashed === 'true',
       sortBy,
       sortDir,
-      limit: limit ? Number(limit) : undefined,
-      offset: offset ? Number(offset) : undefined,
+      limit: parseOptionalIntQuery(limit, 'limit'),
+      offset: parseOptionalIntQuery(offset, 'offset'),
     };
     return this.runService.list(query);
   }
@@ -103,15 +143,13 @@ export class RunsController {
     @Param('spaceId') spaceId: string,
     @Query('experimentId') experimentId?: string,
   ) {
+    const cleanExpId = parseOptionalUuidQuery(experimentId, 'experimentId');
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
       'read',
     );
-    return this.runService.getFacets(
-      resolved,
-      experimentId?.trim() || undefined,
-    );
+    return this.runService.getFacets(resolved, cleanExpId);
   }
 
   @Post('impact')
@@ -418,12 +456,12 @@ export class RunsController {
       spaceId,
       'read',
     );
-    const parsedMax = maxPoints ? Number(maxPoints) : undefined;
+    const parsedMax = parseOptionalIntQuery(maxPoints, 'maxPoints');
     return this.runService.listMetrics(
       resolved,
       id,
       key,
-      parsedMax && Number.isFinite(parsedMax) ? parsedMax : 500,
+      parsedMax !== undefined ? parsedMax : 500,
     );
   }
 
@@ -462,8 +500,8 @@ export class RunsController {
       level: level?.trim() || undefined,
       search: search?.trim() || undefined,
       afterId: afterId?.trim() || undefined,
-      afterSeq: afterSeq ? Number(afterSeq) : undefined,
-      limit: limit ? Number(limit) : undefined,
+      afterSeq: parseOptionalIntQuery(afterSeq, 'afterSeq'),
+      limit: parseOptionalIntQuery(limit, 'limit'),
     });
   }
 

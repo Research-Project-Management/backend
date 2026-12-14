@@ -42,7 +42,8 @@ export function summarizeConfusionMatrix(
   for (let r = 0; r < k; r++) {
     const row = payload.matrix[r] ?? [];
     for (let c = 0; c < k; c++) {
-      const val = Math.max(0, Number(row[c] ?? 0));
+      const num = Number(row[c] ?? 0);
+      const val = Number.isFinite(num) ? Math.max(0, num) : 0;
       rowSums[r] += val;
       colSums[c] += val;
       total += val;
@@ -52,7 +53,8 @@ export function summarizeConfusionMatrix(
 
   let f1Sum = 0;
   const perClass = payload.labels.map((label, idx) => {
-    const tp = Math.max(0, Number(payload.matrix[idx]?.[idx] ?? 0));
+    const rawTp = Number(payload.matrix[idx]?.[idx] ?? 0);
+    const tp = Number.isFinite(rawTp) ? Math.max(0, rawTp) : 0;
     const precision = colSums[idx] > 0 ? tp / colSums[idx] : 0;
     const recall = rowSums[idx] > 0 ? tp / rowSums[idx] : 0;
     const f1 =

@@ -3,6 +3,7 @@
 // Multi-Seed \mu \pm \sigma, siunitx & Welch/Bootstrap Significance Markers)
 // ============================================================================
 
+import { mean, sampleStandardDeviation } from 'simple-statistics';
 import type {
   MetricDirection,
   ParamMap,
@@ -86,11 +87,10 @@ function nonSeedSignature(params: ParamMap): string {
 function meanAndStd(vals: readonly number[]): { mean: number; std: number } {
   const n = vals.length;
   if (n === 0) return { mean: 0, std: 0 };
-  const mean = vals.reduce((a, b) => a + b, 0) / n;
-  if (n < 2) return { mean, std: 0 };
-  const variance =
-    vals.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / (n - 1);
-  return { mean, std: Math.sqrt(Math.max(0, variance)) };
+  const mutable = [...vals];
+  const avg = mean(mutable);
+  if (n < 2) return { mean: avg, std: 0 };
+  return { mean: avg, std: sampleStandardDeviation(mutable) };
 }
 
 function resolveKeyDirection(
@@ -133,7 +133,10 @@ function formatMeanStdCell(params: {
     : params.isSecondBest
       ? `\\underline{${mStr}}${params.n > 1 ? ` \\pm ${sStr}` : ''}`
       : core;
-  return params.n > 1 || params.isBest || params.sigMarker
+  return params.n > 1 ||
+    params.isBest ||
+    params.isSecondBest ||
+    params.sigMarker
     ? `$${styled}${params.sigMarker ? `^{${params.sigMarker}}` : ''}$`
     : mStr;
 }
@@ -272,7 +275,10 @@ function exportSeedGroupedLatex(
   const caption = escapeLatex(
     options.caption ?? 'Multi-Seed Experiment Results',
   );
-  const label = options.label ?? 'tab:experiment-results';
+  const label = (options.label ?? 'tab:experiment-results').replace(
+    /[\\{}\r\n%$&#_^~\s]+/g,
+    '_',
+  );
 
   return [
     ...(options.useSiunitx ? ['% Requires \\usepackage{siunitx}'] : []),
@@ -349,7 +355,10 @@ export function exportRunsToLatex(
   });
 
   const caption = escapeLatex(options.caption ?? 'Experiment Results');
-  const label = options.label ?? 'tab:experiment-results';
+  const label = (options.label ?? 'tab:experiment-results').replace(
+    /[\\{}\r\n%$&#_^~\s]+/g,
+    '_',
+  );
 
   return [
     ...(options.useSiunitx ? ['% Requires \\usepackage{siunitx}'] : []),

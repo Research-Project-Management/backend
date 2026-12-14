@@ -1,4 +1,11 @@
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 import {
   ACM_DOMAINS,
   CONCLUSION_STATUSES,
@@ -8,10 +15,12 @@ import {
 
 export class CreateExperimentDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(32)
   code!: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   name!: string;
 

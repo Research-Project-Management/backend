@@ -3,6 +3,8 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
+  IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
@@ -47,10 +49,12 @@ export class ProtocolStepDto {
 
 export class CreateProtocolDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(32)
   code!: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   title!: string;
 
@@ -100,6 +104,7 @@ export class CreateSweepDto {
   experimentId!: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   name!: string;
 
@@ -108,6 +113,7 @@ export class CreateSweepDto {
   method?: SweepMethod;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(128)
   objectiveKey!: string;
 
@@ -173,6 +179,7 @@ export class CreateCapsuleDto {
   runId!: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   name!: string;
 
@@ -215,8 +222,13 @@ export class CreateCapsuleDto {
 
 export class IssueTokenDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(128)
   name!: string;
+
+  @IsOptional()
+  @IsISO8601()
+  expiresAt?: string;
 }
 
 export class AttestCapsuleDto {

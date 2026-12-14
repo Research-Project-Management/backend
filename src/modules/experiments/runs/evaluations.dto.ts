@@ -3,12 +3,15 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -21,11 +24,14 @@ export class EvaluationEntryDto {
   kind!: EvaluationKind;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(128)
   key!: string;
 
   @IsOptional()
   @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
   step?: number;
 
   @IsObject()

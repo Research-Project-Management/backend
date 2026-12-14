@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { isUUID } from 'class-validator';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from './access.service';
 import {
@@ -109,9 +111,14 @@ export class ExperimentsController {
   async unlinkWorkItem(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
-    @Query('workItemId') workItemId: string,
-    @Query('entityId') entityId: string,
+    @Query('workItemId') workItemId?: string,
+    @Query('entityId') entityId?: string,
   ) {
+    if (!workItemId || !entityId || !isUUID(workItemId) || !isUUID(entityId)) {
+      throw new BadRequestException(
+        'Query params workItemId and entityId must be valid UUIDs',
+      );
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,

@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { ExperimentToken, Prisma } from '@prisma/client';
 import { LRUCache } from 'lru-cache';
-import { PrismaService } from '@/core';
+import { PrismaService, RedisCacheService } from '@/core';
+import { EXPERIMENTS_REDIS_KEYS } from '../core/types/redis-keys.type';
 
 const TOKEN_AUTH_CACHE_TTL_MS = 60_000;
 const TOKEN_LAST_USED_THROTTLE_MS = 5 * 60_000;
@@ -18,7 +19,10 @@ export class GovernanceRepository {
     ttl: TOKEN_LAST_USED_THROTTLE_MS,
   });
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redisCache?: RedisCacheService,
+  ) {}
 
   listProtocols(spaceId: string) {
     return this.prisma.experimentProtocol.findMany({
@@ -67,8 +71,18 @@ export class GovernanceRepository {
     return this.prisma.experimentSweep.findFirst({
       where: { id, spaceId },
       include: {
-        runs: { where: { deletedAt: null }, orderBy: { createdAt: 'asc' } },
+        runs: {
+          where: { spaceId, deletedAt: null },
+          orderBy: { createdAt: 'asc' },
+        },
       },
+    });
+  }
+
+  findExperimentInSpace(spaceId: string, experimentId: string) {
+    return this.prisma.experiment.findFirst({
+      where: { id: experimentId, spaceId, deletedAt: null },
+      select: { id: true },
     });
   }
 
@@ -99,7 +113,10 @@ export class GovernanceRepository {
       const sweep = await tx.experimentSweep.findFirst({
         where: { id: sweepId, spaceId },
         include: {
-          runs: { where: { deletedAt: null }, orderBy: { createdAt: 'asc' } },
+          runs: {
+            where: { spaceId, deletedAt: null },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       });
       if (!sweep) return null;
@@ -179,13 +196,43 @@ export class GovernanceRepository {
     return this.prisma.experimentToken.create({ data });
   }
 
+  private isTokenActive(token: ExperimentToken): boolean {
+    if (token.revokedAt) return false;
+    if (!token.expiresAt) return true;
+    const expiresMs =
+      token.expiresAt instanceof Date
+        ? token.expiresAt.getTime()
+        : new Date(token.expiresAt).getTime();
+    return expiresMs > Date.now();
+  }
+
   async findActiveTokenByHash(tokenHash: string) {
-    const cached = this.tokenCache.get(tokenHash);
-    if (cached) {
-      if (!cached.expiresAt || cached.expiresAt.getTime() > Date.now()) {
-        return cached;
+    const cacheKey = EXPERIMENTS_REDIS_KEYS.token(tokenHash);
+    if (this.redisCache) {
+      let redisToken: ExperimentToken | null | undefined;
+      try {
+        redisToken = await this.redisCache.get<ExperimentToken>(cacheKey);
+      } catch (_err) {
+        // Fallback to L1/DB when Redis read fails
       }
-      this.tokenCache.delete(tokenHash);
+      if (redisToken) {
+        if (this.isTokenActive(redisToken)) {
+          return redisToken;
+        }
+        try {
+          await this.redisCache.del(cacheKey);
+        } catch (_err) {
+          // Best-effort stale token delete
+        }
+      }
+    } else {
+      const cached = this.tokenCache.get(tokenHash);
+      if (cached) {
+        if (this.isTokenActive(cached)) {
+          return cached;
+        }
+        this.tokenCache.delete(tokenHash);
+      }
     }
 
     const found = await this.prisma.experimentToken.findFirst({
@@ -197,31 +244,89 @@ export class GovernanceRepository {
     });
     if (found) {
       this.tokenCache.set(tokenHash, found);
+      if (this.redisCache) {
+        try {
+          await this.redisCache.set(
+            cacheKey,
+            found,
+            EXPERIMENTS_REDIS_KEYS.tokenTtlSeconds,
+          );
+        } catch (_err) {
+          // Best-effort Redis cache write
+        }
+      }
     }
     return found;
   }
 
-  touchTokenLastUsed(id: string) {
-    if (this.lastTouchedAt.has(id)) {
-      return Promise.resolve(null);
+  async touchTokenLastUsed(id: string) {
+    const touchedKey = EXPERIMENTS_REDIS_KEYS.tokenTouched(id);
+    if (this.redisCache) {
+      try {
+        const touched = await this.redisCache.get<number>(touchedKey);
+        if (touched !== null && touched !== undefined) {
+          return null;
+        }
+        await this.redisCache.set(
+          touchedKey,
+          Date.now(),
+          EXPERIMENTS_REDIS_KEYS.tokenTouchedTtlSeconds,
+        );
+      } catch (_err) {
+        if (this.lastTouchedAt.has(id)) {
+          return null;
+        }
+      }
+    } else if (this.lastTouchedAt.has(id)) {
+      return null;
     }
+
     this.lastTouchedAt.set(id, Date.now());
-    return this.prisma.experimentToken.update({
-      where: { id },
+    return this.prisma.experimentToken.updateMany({
+      where: { id, revokedAt: null },
       data: { lastUsedAt: new Date() },
     });
   }
 
   async revokeToken(spaceId: string, id: string) {
+    const existing =
+      typeof this.prisma.experimentToken.findFirst === 'function'
+        ? await this.prisma.experimentToken.findFirst({
+            where: { id, spaceId },
+            select: { tokenHash: true },
+          })
+        : null;
+
+    const res = await this.prisma.experimentToken.updateMany({
+      where: { id, spaceId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    const hashesToEvict = new Set<string>();
+    if (existing?.tokenHash) {
+      hashesToEvict.add(existing.tokenHash);
+    }
     for (const [hash, entry] of this.tokenCache.entries()) {
       if (entry.id === id) {
+        hashesToEvict.add(hash);
         this.tokenCache.delete(hash);
       }
     }
     this.lastTouchedAt.delete(id);
-    return this.prisma.experimentToken.updateMany({
-      where: { id, spaceId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+
+    if (this.redisCache) {
+      try {
+        await Promise.all([
+          this.redisCache.del(EXPERIMENTS_REDIS_KEYS.tokenTouched(id)),
+          ...Array.from(hashesToEvict, (hash) =>
+            this.redisCache!.del(EXPERIMENTS_REDIS_KEYS.token(hash)),
+          ),
+        ]);
+      } catch (_err) {
+        // Best-effort Redis eviction
+      }
+    }
+
+    return res;
   }
 }

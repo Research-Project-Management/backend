@@ -1,39 +1,33 @@
-import { fromPartial } from '@total-typescript/shoehorn';
 import {
-  downsampleByMetricKey,
-  downsampleLttb,
-} from '@/modules/experiments/runs/domain/lttb.domain';
-import {
-  ACM_DOMAIN_SPECS,
-  normalizeExperimentCode,
-} from '@/modules/experiments/core/domain/experiment.domain';
-import {
-  buildCapsuleReadme,
-  CapsuleManifestBuilder,
-  computeParameterImportance,
-  slugifyCapsuleName,
-} from '@/modules/experiments/governance/domain/governance.domain';
+  asExperimentId,
+  asRunId,
+  type RunSummary,
+} from '@/modules/experiments/core/types/experiments.type';
 import {
   compareRuns,
   computeExperimentComparisonMatrix,
   computeParetoFrontier,
-  findBestSweepRun,
 } from '@/modules/experiments/runs/domain/analytics.domain';
-import { exportRunsToLatex } from '@/modules/experiments/runs/domain/latex-export.domain';
 import { resolveMetricDirection } from '@/modules/experiments/runs/domain/metric-direction.domain';
-import { buildRunMetricsMatrix } from '@/modules/experiments/runs/domain/metrics-matrix.domain';
-import { canTransitionRunStatus } from '@/modules/experiments/runs/domain/run.domain';
-import { RunRepository } from '@/modules/experiments/runs/run.repository';
-import { RunService } from '@/modules/experiments/runs/run.service';
 import {
-  asExperimentId,
-  asRunId,
-  parseMetricMap,
-  parseParamMap,
-  type RunSummary,
-} from '@/modules/experiments/core/types/experiments.type';
+  applyHolmBonferroni,
+  computeHedgesG,
+  WelfordOnlineStats,
+} from '@/modules/experiments/runs/domain/statistics-effect.domain';
+import {
+  computeTostEquivalence,
+  estimateRequiredSeedsPower,
+} from '@/modules/experiments/runs/domain/statistics-power-tost.domain';
+import { computeRliableMultiBenchmarkReport } from '@/modules/experiments/runs/domain/statistics-rliable.domain';
+import {
+  buildGroupStatisticalTests,
+  compareSeedDistributions,
+  computeBootstrapDeltaCi,
+  computeInterquartileMean,
+  computeWelchTTest,
+} from '@/modules/experiments/runs/domain/statistics.domain';
 
-describe('Experiments Pure Domain', () => {
+describe('Experiment Statistical Comparison, Effect Sizes & Equivalence', () => {
   const runs: RunSummary[] = [
     {
       id: asRunId('run-1'),
@@ -56,24 +50,6 @@ describe('Experiments Pure Domain', () => {
       summaryMetrics: { f1: 0.89, loss: 0.31 },
     },
   ];
-
-  it('parses param and metric maps safely without throwing', () => {
-    expect(
-      parseParamMap({ lr: 1e-4, bad: { nested: true }, ok: 'adam' }),
-    ).toEqual({
-      lr: 1e-4,
-      ok: 'adam',
-    });
-    expect(parseMetricMap({ f1: 0.9, nan: Number.NaN, str: 'x' })).toEqual({
-      f1: 0.9,
-    });
-  });
-
-  it('enforces run lifecycle transitions and normalizes experiment code', () => {
-    expect(canTransitionRunStatus('running', 'completed')).toBe(true);
-    expect(canTransitionRunStatus('completed', 'running')).toBe(false);
-    expect(normalizeExperimentCode(' exp 01/v2 ')).toBe('EXP-01-V2');
-  });
 
   it('resolves metric direction accurately with defaults and explicit overrides', () => {
     for (const minKey of [
@@ -322,202 +298,203 @@ describe('Experiments Pure Domain', () => {
     ]);
   });
 
-  it('finds best sweep run for maximize and minimize objectives and computes parameter correlation', () => {
-    expect(findBestSweepRun(runs, 'f1', 'maximize')?.bestRunId).toBe('run-2');
-    expect(findBestSweepRun(runs, 'loss', 'minimize')?.bestRunId).toBe('run-2');
+  it('computes exact Welch t-test p-values, Bootstrap 95% CIs, IQM, and enforces n>=3 Dror guardrail', () => {
+    // Known equal samples -> t = 0, p = 1
+    const eq = computeWelchTTest([0.85, 0.86, 0.84], [0.85, 0.86, 0.84]);
+    expect(eq?.tStat).toBe(0);
+    expect(eq?.pValue).toBeCloseTo(1, 6);
 
-    const importance = computeParameterImportance(
-      [
-        ...runs,
+    // Clearly separated 5-seed distributions -> p < 1e-5
+    const cand = [0.921, 0.925, 0.919, 0.923, 0.922];
+    const base = [0.841, 0.838, 0.844, 0.84, 0.842];
+    const welch = computeWelchTTest(cand, base);
+    expect(welch).not.toBeNull();
+    expect(welch!.tStat).toBeGreaterThan(45);
+    expect(welch!.pValue).toBeLessThan(1e-6);
+
+    const boot = computeBootstrapDeltaCi(cand, base, 2000, 42);
+    expect(boot).not.toBeNull();
+    expect(boot!.ci95Low).toBeGreaterThan(0.075);
+    expect(boot!.ci95High).toBeLessThan(0.086);
+
+    // IQM trims extreme outlier seeds
+    expect(
+      computeInterquartileMean([0.1, 0.9, 0.91, 0.92, 0.91, 0.9, 0.92, 0.99]),
+    ).toBeCloseTo(0.91, 2);
+
+    // Guardrail when n < 3
+    const underpowered = compareSeedDistributions({
+      metricKey: 'f1',
+      direction: 'maximize',
+      candidateValues: [0.95, 0.96],
+      baselineValues: [0.8, 0.81],
+    });
+    expect(underpowered.significanceTier).toBe('insufficient_seeds');
+    expect(underpowered.isSignificant).toBe(false);
+
+    const rigorous = compareSeedDistributions({
+      metricKey: 'f1',
+      direction: 'maximize',
+      candidateValues: cand,
+      baselineValues: base,
+    });
+    expect(rigorous.isSignificant).toBe(true);
+    expect(rigorous.significanceTier).toBe('p<0.01');
+  });
+
+  it('computes Welford online variance, small-sample Hedges g, and Holm-Bonferroni FWER adjustment', () => {
+    const welford = new WelfordOnlineStats();
+    for (const v of [0.8, 0.85, 0.9]) welford.push(v);
+    const stats = welford.finalize();
+    expect(stats).toEqual({
+      mean: 0.85,
+      std: 0.05,
+      n: 3,
+      min: 0.8,
+      max: 0.9,
+    });
+
+    // Hedges' g applies exact small-sample bias correction J(df) = 1 - 3 / (4*df - 1)
+    const cand = [0.92, 0.93, 0.94];
+    const base = [0.8, 0.81, 0.82];
+    // Pooled std = 0.01 -> Cohen's d = (0.93 - 0.81) / 0.01 = 12.0
+    // df = 3 + 3 - 2 = 4 -> J(4) = 1 - 3/15 = 0.8 -> Hedges' g = 9.6
+    expect(computeHedgesG(cand, base)).toBeCloseTo(9.6, 4);
+    expect(computeHedgesG([0.9], [0.8])).toBeNull();
+
+    // Holm-Bonferroni step-down monotone adjustment across m = 3 hypotheses
+    const holm = applyHolmBonferroni({
+      modelA: 0.004,
+      modelB: 0.02,
+      modelC: 0.04,
+      underpowered: null,
+    });
+    // Sorted: modelA (0.004 * 3 = 0.012), modelB (max(0.012, 0.02 * 2) = 0.04), modelC (max(0.04, 0.04 * 1) = 0.04)
+    expect(holm.modelA).toBeCloseTo(0.012, 6);
+    expect(holm.modelB).toBeCloseTo(0.04, 6);
+    expect(holm.modelC).toBeCloseTo(0.04, 6);
+    expect(holm.underpowered).toBeNull();
+
+    // Multi-group buildGroupStatisticalTests wires adjustedPValue & hedgesG cleanly
+    const groupTests = buildGroupStatisticalTests({
+      seedBuckets: [
         {
-          id: asRunId('run-3'),
-          experimentId: asExperimentId('exp-1'),
-          name: 'high_lr',
-          status: 'completed',
-          isBaseline: false,
-          isSota: false,
-          hyperparameters: { lr: 0.0003, batchSize: 16, seed: 99 },
-          summaryMetrics: { f1: 0.96, loss: 0.21 },
+          groupKey: 'base',
+          runIds: ['b1', 'b2', 'b3'],
+          valuesByMetric: { f1: [0.8, 0.81, 0.82] },
+        },
+        {
+          groupKey: 'cand-strong',
+          runIds: ['c1', 'c2', 'c3'],
+          valuesByMetric: { f1: [0.92, 0.93, 0.94] },
+        },
+        {
+          groupKey: 'cand-marginal',
+          runIds: ['m1', 'm2', 'm3'],
+          valuesByMetric: { f1: [0.835, 0.845, 0.855] },
         },
       ],
-      'f1',
-    );
-    expect(importance).toEqual([{ key: 'lr', correlation: 1 }]);
+      baselineRunId: 'b1',
+      metricKeys: ['f1'],
+      metricDirections: { f1: 'maximize' },
+    });
+    expect(groupTests['cand-strong']?.f1.hedgesG).toBeCloseTo(9.6, 3);
+    expect(groupTests['cand-strong']?.f1.adjustedPValue).toBeDefined();
+    expect(
+      groupTests['cand-strong']?.f1.adjustedPValue ?? -1,
+    ).toBeGreaterThanOrEqual(groupTests['cand-strong']?.f1.pValue ?? 0);
   });
 
-  it('exports LaTeX table highlighting best (\\textbf) and runner-up (\\underline) respecting metric direction', () => {
-    const threeRuns: RunSummary[] = [
-      ...runs,
-      {
-        id: asRunId('run-3'),
-        experimentId: asExperimentId('exp-1'),
-        name: 'runner_up_adapter',
-        status: 'completed',
-        isBaseline: false,
-        isSota: false,
-        hyperparameters: { lr: 0.00015, batchSize: 16 },
-        summaryMetrics: { f1: 0.86, val_loss: 0.35, loss: 0.36 },
-      },
-    ];
-    const enrichedRuns: RunSummary[] = [
-      {
-        ...threeRuns[0],
-        summaryMetrics: { f1: 0.82, val_loss: 0.48, loss: 0.45 },
-      },
-      {
-        ...threeRuns[1],
-        summaryMetrics: { f1: 0.89, val_loss: 0.29, loss: 0.31 },
-      },
-      threeRuns[2],
-    ];
+  it('enforces n >= 3 guard and zero-variance boundary in TOST equivalence testing', () => {
+    expect(
+      computeTostEquivalence({
+        candidateValues: [0.9, 0.91],
+        baselineValues: [0.9, 0.9, 0.91],
+      }),
+    ).toBeNull();
 
-    const latex = exportRunsToLatex(enrichedRuns, {
-      style: 'booktabs',
-      metricKeys: ['f1', 'val_loss'],
-      caption: 'Main Results',
+    const insideZeroVar = computeTostEquivalence({
+      candidateValues: [0.9, 0.9, 0.9],
+      baselineValues: [0.895, 0.895, 0.895],
+      relativeMarginPct: 0.02,
     });
-    expect(latex).toContain('\\toprule');
-    // f1 (maximize): best 0.8900 -> \textbf, secondBest 0.8600 -> \underline, third 0.8200 plain
-    expect(latex).toContain('\\textbf{0.8900}');
-    expect(latex).toContain('\\underline{0.8600}');
-    expect(latex).toContain('0.8200');
-    // val_loss (minimize): best 0.2900 -> \textbf, secondBest 0.3500 -> \underline, third 0.4800 plain
-    expect(latex).toContain('\\textbf{0.2900}');
-    expect(latex).toContain('\\underline{0.3500}');
+    expect(insideZeroVar?.isEquivalent).toBe(true);
+
+    const outsideZeroVar = computeTostEquivalence({
+      candidateValues: [0.95, 0.95, 0.95],
+      baselineValues: [0.85, 0.85, 0.85],
+      relativeMarginPct: 0.02,
+    });
+    expect(outsideZeroVar?.isEquivalent).toBe(false);
   });
 
-  it('projects multi-run Step × (RunId × MetricKey) matrix in 2 queries without N+1', async () => {
-    const findByIds = jest.fn().mockResolvedValue([
-      { id: 'r-1', spaceId: 'sp-1' },
-      { id: 'r-2', spaceId: 'sp-1' },
-    ]);
-    const listMetricsForRuns = jest.fn().mockResolvedValue([
-      { runId: 'r-1', key: 'loss', step: 1, value: 0.9 },
-      { runId: 'r-1', key: 'loss', step: 2, value: 0.5 },
-      { runId: 'r-2', key: 'loss', step: 1, value: 0.8 },
-      { runId: 'r-2', key: 'loss', step: 2, value: 0.3 },
-      { runId: 'r-2', key: 'f1', step: 2, value: 0.91 },
-    ]);
-
-    const repo = fromPartial<RunRepository>({
-      findByIds,
-      listMetricsForRuns,
+  it('normalizes percentage relativeMarginPct (> 1) identically to decimal fractions in TOST', () => {
+    const asPercent = computeTostEquivalence({
+      candidateValues: [0.801, 0.802, 0.799, 0.8],
+      baselineValues: [0.8, 0.801, 0.799, 0.8],
+      relativeMarginPct: 2,
     });
-    const service = new RunService(repo);
-    const matrix = await service.getMetricsMatrix('sp-1', [
-      'r-1',
-      'r-2',
-      'r-deleted',
-    ]);
-
-    expect(findByIds).toHaveBeenCalledTimes(1);
-    expect(listMetricsForRuns).toHaveBeenCalledTimes(1);
-    expect(listMetricsForRuns).toHaveBeenCalledWith(['r-1', 'r-2'], undefined);
-
-    expect(matrix.runIds).toEqual(['r-1', 'r-2']);
-    expect(matrix.metricKeys).toEqual(['f1', 'loss']);
-    expect(matrix.steps).toEqual([
-      { step: 1, values: { 'r-1': { loss: 0.9 }, 'r-2': { loss: 0.8 } } },
-      {
-        step: 2,
-        values: { 'r-1': { loss: 0.5 }, 'r-2': { loss: 0.3, f1: 0.91 } },
-      },
-    ]);
-    expect(matrix.summaries['r-1'].loss).toEqual({
-      min: 0.5,
-      max: 0.9,
-      lastValue: 0.5,
-      lastStep: 2,
-      count: 2,
+    const asFraction = computeTostEquivalence({
+      candidateValues: [0.801, 0.802, 0.799, 0.8],
+      baselineValues: [0.8, 0.801, 0.799, 0.8],
+      relativeMarginPct: 0.02,
     });
-    expect(matrix.summaries['r-2'].loss).toEqual({
-      min: 0.3,
-      max: 0.8,
-      lastValue: 0.3,
-      lastStep: 2,
-      count: 2,
-    });
-    expect(buildRunMetricsMatrix([], []).steps).toEqual([]);
+
+    expect(asPercent).not.toBeNull();
+    expect(asPercent?.marginAbs).toBeCloseTo(asFraction?.marginAbs ?? 0, 8);
+    expect(asPercent?.isEquivalent).toBe(asFraction?.isEquivalent);
   });
 
-  it('builds capsule manifest and scores reproducibility completeness', () => {
-    const manifest = new CapsuleManifestBuilder()
-      .withRun({
-        id: asRunId('run-2'),
-        name: 'proposed_lora',
-        status: 'completed',
-        hyperparameters: { lr: 0.0002 },
-        summaryMetrics: { f1: 0.89 },
-      })
-      .withCode({ gitBranch: 'main', gitCommit: 'abc1234' })
-      .withEnvironment({ pythonVersion: '3.11' })
-      .withArtifacts([])
-      .build();
-
-    expect(manifest.completeness.score).toBe(80);
-    expect(manifest.completeness.missing).toEqual(['artifacts']);
-
-    expect(slugifyCapsuleName('PhoBERT LoRA Repro v1!')).toBe(
-      'phobert-lora-repro-v1',
-    );
-    const readme = buildCapsuleReadme({
-      name: 'PhoBERT LoRA Repro v1',
-      gitCommit: 'abc1234',
-      baseImage: 'pytorch/pytorch:2.4.0-cuda12.1',
-      pythonVersion: '3.11',
-      cudaVersion: '12.1',
-      dockerDigest: 'sha256:deadbeef',
-      manifest,
+  it('computes TOST, Power, and rliable IQM across multi-benchmark results', () => {
+    const tostEq = computeTostEquivalence({
+      baselineValues: [0.901, 0.9, 0.899, 0.902, 0.898],
+      candidateValues: [0.9015, 0.9005, 0.8995, 0.901, 0.899],
+      relativeMarginPct: 0.02,
     });
-    expect(readme).toContain(
-      '# Reproducibility Capsule: PhoBERT LoRA Repro v1',
-    );
-    expect(readme).toContain('git checkout abc1234');
-    expect(readme).toContain('docker pull pytorch/pytorch:2.4.0-cuda12.1');
-    expect(readme).toContain('| `lr` | `0.0002` |');
-    expect(readme).toContain('| `f1` | `0.89` |');
-  });
+    expect(tostEq?.isEquivalent).toBe(true);
+    expect(tostEq?.pTost).toBeLessThan(0.05);
 
-  it('registers all 6 ACM CCS IT domains and infers minimize directions across domains', () => {
-    expect(Object.keys(ACM_DOMAIN_SPECS)).toEqual([
-      'ai-ml',
-      'systems',
-      'networks',
-      'databases',
-      'security',
-      'software-eng',
-    ]);
-    expect(resolveMetricDirection('p95_latency_ms')).toBe('minimize');
-    expect(resolveMetricDirection('avg_rtt_ms')).toBe('minimize');
-    expect(resolveMetricDirection('packet_loss_pct')).toBe('minimize');
-    expect(resolveMetricDirection('false_positive_rate')).toBe('minimize');
-    expect(resolveMetricDirection('recall_at_10')).toBe('maximize');
-  });
+    const power = estimateRequiredSeedsPower({
+      effectSizeD: 1.2,
+      targetPower: 0.8,
+    });
+    expect(power.recommendedSeedsPerGroup).toBeGreaterThanOrEqual(3);
+    expect(power.achievedPower).toBeGreaterThanOrEqual(0.8);
 
-  it('downsamples high-frequency curves via LTTB preserving endpoints and outlier spikes', () => {
-    const rawCurve = Array.from({ length: 1000 }, (_, idx) => ({
-      step: idx + 1,
-      value: idx + 1 === 437 ? 99.5 : 1 / Math.sqrt(idx + 1),
-    }));
-
-    const sampled = downsampleLttb(rawCurve, 40);
-    expect(sampled).toHaveLength(40);
-    expect(sampled[0]).toEqual(rawCurve[0]);
-    expect(sampled[sampled.length - 1]).toEqual(rawCurve[rawCurve.length - 1]);
-    expect(sampled.some((pt) => pt.step === 437 && pt.value === 99.5)).toBe(
-      true,
-    );
-
-    const multiKey = downsampleByMetricKey(
-      [
-        ...rawCurve.map((p) => ({ key: 'loss', step: p.step, value: p.value })),
-        ...rawCurve
-          .slice(0, 10)
-          .map((p) => ({ key: 'f1', step: p.step, value: p.value })),
+    const rliable = computeRliableMultiBenchmarkReport({
+      records: [
+        {
+          runId: '1',
+          methodName: 'Baseline',
+          benchmarkName: 'CIFAR10',
+          score: 0.9,
+          isBaseline: true,
+        },
+        {
+          runId: '2',
+          methodName: 'Baseline',
+          benchmarkName: 'CIFAR100',
+          score: 0.7,
+          isBaseline: true,
+        },
+        {
+          runId: '3',
+          methodName: 'Proposed',
+          benchmarkName: 'CIFAR10',
+          score: 0.94,
+        },
+        {
+          runId: '4',
+          methodName: 'Proposed',
+          benchmarkName: 'CIFAR100',
+          score: 0.76,
+        },
       ],
-      25,
-    );
-    expect(multiKey.filter((p) => p.key === 'loss')).toHaveLength(25);
-    expect(multiKey.filter((p) => p.key === 'f1')).toHaveLength(10);
+      direction: 'maximize',
+      bootstrapIterations: 300,
+    });
+    expect(rliable.benchmarks).toEqual(['CIFAR10', 'CIFAR100']);
+    expect(rliable.methods[0]?.methodName).toBe('Proposed');
+    expect(rliable.methods[0]?.iqm).toBeGreaterThan(1.04);
   });
 });

@@ -7,7 +7,7 @@ import {
   normalizeRunTags,
   resolveRunLifecycle,
 } from './domain/run.domain';
-import type { UpdateRunInput } from './run-inputs.type';
+import type { CreateRunInput, UpdateRunInput } from './run-inputs.type';
 
 export function enrichRunHealth<
   T extends {
@@ -48,12 +48,27 @@ export function buildRunUpdatePatch(
   input: UpdateRunInput,
 ): Prisma.ExperimentRunUncheckedUpdateManyInput {
   const mutatesScientificRecord =
+    input.name !== undefined ||
+    input.sweepId !== undefined ||
+    input.protocolId !== undefined ||
+    input.device !== undefined ||
+    input.gitBranch !== undefined ||
     input.hyperparameters !== undefined ||
     input.summaryMetrics !== undefined ||
+    input.systemMetadata !== undefined ||
+    input.tags !== undefined ||
     input.status !== undefined ||
     input.gitCommit !== undefined ||
     input.gitDiffPatch !== undefined ||
-    input.envLockText !== undefined;
+    input.envLockText !== undefined ||
+    input.cliCommand !== undefined ||
+    input.exitReason !== undefined ||
+    input.isBaseline !== undefined ||
+    input.isSota !== undefined ||
+    input.distributedGroup !== undefined ||
+    input.worldSize !== undefined ||
+    input.nodeRank !== undefined ||
+    input.benchmarkName !== undefined;
 
   if (mutatesScientificRecord) {
     assertRunNotFrozen(
@@ -131,5 +146,141 @@ export function buildRunUpdatePatch(
       ? { benchmarkName: input.benchmarkName }
       : {}),
     lastHeartbeatAt: new Date(),
+  };
+}
+
+export function buildMergeFallbackInput(
+  existing: { hyperparameters: unknown; summaryMetrics: unknown },
+  patch: {
+    hyperparameters?: Record<string, unknown>;
+    summaryMetrics?: Record<string, unknown>;
+    systemMetadata?: Record<string, unknown>;
+    tags?: readonly string[];
+  },
+): UpdateRunInput {
+  return {
+    ...(patch.hyperparameters !== undefined
+      ? {
+          hyperparameters: {
+            ...parseParamMap(existing.hyperparameters),
+            ...parseParamMap(patch.hyperparameters),
+          },
+        }
+      : {}),
+    ...(patch.summaryMetrics !== undefined
+      ? {
+          summaryMetrics: {
+            ...parseMetricMap(existing.summaryMetrics),
+            ...parseMetricMap(patch.summaryMetrics),
+          },
+        }
+      : {}),
+    ...(patch.systemMetadata !== undefined
+      ? { systemMetadata: patch.systemMetadata }
+      : {}),
+    ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+  };
+}
+
+export function buildCloneRunInput(
+  spaceId: string,
+  userId: string,
+  source: {
+    experimentId: string;
+    sweepId?: string | null;
+    protocolId?: string | null;
+    name: string;
+    device?: string | null;
+    gitBranch?: string | null;
+    gitCommit?: string | null;
+    hyperparameters: unknown;
+    tags?: unknown;
+    cliCommand?: string | null;
+    notes?: string | null;
+    benchmarkName?: string | null;
+  },
+): CreateRunInput {
+  return {
+    spaceId,
+    userId,
+    experimentId: source.experimentId,
+    sweepId: source.sweepId ?? undefined,
+    protocolId: source.protocolId ?? undefined,
+    name: `${source.name} (clone)`,
+    status: 'running',
+    device: source.device ?? undefined,
+    gitBranch: source.gitBranch ?? undefined,
+    gitCommit: source.gitCommit ?? undefined,
+    hyperparameters: parseParamMap(source.hyperparameters),
+    tags: Array.isArray(source.tags) ? source.tags : [],
+    cliCommand: source.cliCommand ?? undefined,
+    notes: source.notes ?? undefined,
+    benchmarkName: source.benchmarkName ?? undefined,
+  };
+}
+
+export function parseAtomicMergePatch(patch: {
+  hyperparameters?: Record<string, unknown>;
+  summaryMetrics?: Record<string, unknown>;
+  systemMetadata?: Record<string, unknown>;
+  tags?: readonly string[];
+}) {
+  return {
+    ...(patch.hyperparameters !== undefined
+      ? { hyperparameters: parseParamMap(patch.hyperparameters) }
+      : {}),
+    ...(patch.summaryMetrics !== undefined
+      ? { summaryMetrics: parseMetricMap(patch.summaryMetrics) }
+      : {}),
+    ...(patch.systemMetadata !== undefined
+      ? { systemMetadata: patch.systemMetadata }
+      : {}),
+    ...(patch.tags !== undefined ? { tags: normalizeRunTags(patch.tags) } : {}),
+  };
+}
+
+export function buildRunCreateData(
+  input: CreateRunInput,
+): Prisma.ExperimentRunUncheckedCreateInput {
+  const now = new Date();
+  const lifecycle = resolveRunLifecycle({
+    status: input.status ?? 'running',
+    startedAt: now,
+    durationMs: input.durationMs,
+  });
+  return {
+    spaceId: input.spaceId,
+    createdById: input.userId,
+    experimentId: input.experimentId,
+    sweepId: input.sweepId ?? null,
+    protocolId: input.protocolId ?? null,
+    name: input.name.trim(),
+    status: lifecycle.status,
+    device: input.device ?? null,
+    gitBranch: input.gitBranch ?? null,
+    gitCommit: input.gitCommit ?? null,
+    durationMs: lifecycle.status === 'running' ? null : lifecycle.durationMs,
+    finishedAt: lifecycle.status === 'running' ? null : lifecycle.finishedAt,
+    startedAt: now,
+    lastHeartbeatAt: now,
+    hyperparameters: parseParamMap(
+      input.hyperparameters,
+    ) as Prisma.InputJsonObject,
+    summaryMetrics: parseMetricMap(
+      input.summaryMetrics,
+    ) as Prisma.InputJsonObject,
+    systemMetadata: (input.systemMetadata ?? {}) as Prisma.InputJsonObject,
+    tags: normalizeRunTags(input.tags),
+    gitDiffPatch: input.gitDiffPatch ?? null,
+    envLockText: input.envLockText ?? null,
+    cliCommand: input.cliCommand ?? null,
+    notes: input.notes ?? null,
+    isStarred: Boolean(input.isStarred),
+    isBaseline: Boolean(input.isBaseline),
+    isSota: Boolean(input.isSota),
+    distributedGroup: input.distributedGroup?.trim() || null,
+    worldSize: input.worldSize ?? null,
+    nodeRank: input.nodeRank ?? null,
+    benchmarkName: input.benchmarkName?.trim() || null,
   };
 }

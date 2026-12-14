@@ -193,3 +193,85 @@ export function parseMetricMap(raw: unknown): MetricMap {
   }
   return result;
 }
+
+export const DEFAULT_HEARTBEAT_STALE_MS = 15 * 60 * 1000;
+
+const BLOCKED_ARTIFACT_EXTENSIONS = new Set([
+  '.exe',
+  '.bat',
+  '.cmd',
+  '.sh',
+  '.bash',
+  '.php',
+  '.phtml',
+  '.php3',
+  '.php4',
+  '.php5',
+  '.php7',
+  '.jsp',
+  '.jspx',
+  '.asp',
+  '.aspx',
+  '.cgi',
+  '.pl',
+  '.vbs',
+  '.html',
+  '.htm',
+  '.xhtml',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.com',
+  '.scr',
+  '.ps1',
+  '.msi',
+]);
+
+export function sanitizeArtifactFilename(rawFilename: string): string {
+  const normalized = rawFilename.replace(/\\/g, '/').trim();
+  const base = normalized.split('/').pop() ?? '';
+  let stripped = '';
+  for (let i = 0; i < base.length; i += 1) {
+    const code = base.charCodeAt(i);
+    if (code >= 32 && code !== 127) {
+      stripped += base[i];
+    }
+  }
+  const cleaned = stripped
+    .replace(/\.\./g, '_')
+    .replace(/[^a-zA-Z0-9._-]/g, '_');
+  return cleaned.length > 0 && cleaned !== '.' && cleaned !== '..'
+    ? cleaned.slice(0, 255)
+    : 'unnamed-artifact';
+}
+
+export function isBlockedArtifactExtension(filename: string): boolean {
+  const clean = sanitizeArtifactFilename(filename).toLowerCase();
+  const dot = clean.lastIndexOf('.');
+  if (dot <= 0 || dot === clean.length - 1) return false;
+  return BLOCKED_ARTIFACT_EXTENSIONS.has(clean.slice(dot));
+}
+
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+
+export function inferArtifactExtension(filename: string): string | null {
+  const idx = filename.lastIndexOf('.');
+  if (idx <= 0 || idx === filename.length - 1) return null;
+  return filename
+    .slice(idx + 1)
+    .toLowerCase()
+    .slice(0, 32);
+}
+
+export function inferArtifactStem(filename: string): string {
+  const idx = filename.lastIndexOf('.');
+  if (idx <= 0) return filename;
+  return filename.slice(0, idx);
+}
+
+export function normalizeArtifactSha256(
+  raw?: string | null,
+): string | undefined {
+  const trimmed = raw?.trim().toLowerCase();
+  return trimmed && SHA256_HEX_RE.test(trimmed) ? trimmed : undefined;
+}

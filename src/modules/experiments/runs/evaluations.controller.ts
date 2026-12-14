@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -70,6 +71,7 @@ export class EvaluationsController {
       pageId: dto.pageId,
       runIds: dto.runIds,
       metricKeys: dto.metricKeys,
+      precision: dto.precision,
       targetPath: dto.targetFilePath,
     });
   }
@@ -161,6 +163,16 @@ export class EvaluationsController {
     @Query('key') key?: string,
     @Query('step') step?: string,
   ) {
+    let parsedStep: number | undefined;
+    if (step !== undefined && step !== '') {
+      const n = Number(step);
+      if (!Number.isInteger(n) || n < 0 || n > 2_147_483_647) {
+        throw new BadRequestException(
+          'Query param "step" must be a non-negative 32-bit integer',
+        );
+      }
+      parsedStep = n;
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
@@ -171,7 +183,7 @@ export class EvaluationsController {
       runId: id,
       kind: kind?.trim() || undefined,
       key: key?.trim() || undefined,
-      step: step !== undefined && step !== '' ? Number(step) : undefined,
+      step: parsedStep,
     });
   }
 
@@ -202,6 +214,6 @@ export class EvaluationsController {
       spaceId,
       'write',
     );
-    return this.runService.freezeRun(resolved, id, dto.reason);
+    return this.runService.freezeRun(resolved, id, dto.reason, userId);
   }
 }

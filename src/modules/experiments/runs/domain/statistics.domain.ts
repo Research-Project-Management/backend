@@ -454,6 +454,7 @@ export function buildGroupStatisticalTests(params: {
         ...prev,
         adjustedPValue: adjP,
         adjustedSignificanceTier: adjTier,
+        isSignificant: prev.isImprovement && adjTier !== 'ns',
       };
     }
   }

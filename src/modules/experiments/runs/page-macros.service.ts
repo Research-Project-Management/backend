@@ -1,44 +1,11 @@
-import * as crypto from 'node:crypto';
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PageService, StructureService } from '@/modules/pages';
-import {
-  asExperimentId,
-  asRunId,
-  type MetricDirection,
-  parseMetricMap,
-  parseParamMap,
-  type RunSummary,
-} from '../core/types/experiments.type';
-import { AnalyticsService } from './analytics.service';
+import type { MetricDirection } from '../core/types/experiments.type';
+import { AnalyticsService, sha256Hex, toRunSummary } from './analytics.service';
 import { exportRunsToLatexMacros } from './domain/latex-macros.domain';
+import { EvaluationsRepository } from './evaluations.repository';
 import { RunRepository } from './run.repository';
-
-function toRunSummary(row: {
-  id: string;
-  experimentId: string;
-  name: string;
-  status: 'running' | 'completed' | 'failed' | 'cancelled';
-  isBaseline: boolean;
-  isSota: boolean;
-  hyperparameters: unknown;
-  summaryMetrics: unknown;
-}): RunSummary {
-  return {
-    id: asRunId(row.id),
-    experimentId: asExperimentId(row.experimentId),
-    name: row.name,
-    status: row.status,
-    isBaseline: row.isBaseline,
-    isSota: row.isSota,
-    hyperparameters: parseParamMap(row.hyperparameters),
-    summaryMetrics: parseMetricMap(row.summaryMetrics),
-  };
-}
-
-function sha256Hex(text: string): string {
-  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
-}
 
 @Injectable()
 export class PageMacrosService {
@@ -49,6 +16,8 @@ export class PageMacrosService {
     private readonly pageService?: PageService,
     @Optional()
     private readonly structureService?: StructureService,
+    @Optional()
+    private readonly evalRepo?: EvaluationsRepository,
   ) {}
 
   async exportMacros(
@@ -71,6 +40,7 @@ export class PageMacrosService {
     pageId: string;
     runIds: readonly string[];
     metricKeys?: readonly string[];
+    precision?: number;
     targetPath?: string;
   }) {
     if (!this.pageService || !this.structureService) {
@@ -81,12 +51,25 @@ export class PageMacrosService {
     const summaries = rows.map(toRunSummary);
     const latex = exportRunsToLatexMacros(summaries, {
       metricKeys: params.metricKeys,
+      precision: params.precision,
     });
     const rawPath =
       params.targetPath?.trim() || 'tables/experiments_macros.tex';
-    const cleanRelPath = rawPath.replace(/^\/+/, '').endsWith('.tex')
-      ? rawPath.replace(/^\/+/, '')
-      : `${rawPath.replace(/^\/+/, '')}.tex`;
+    const cleanSegments = rawPath
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '')
+      .split('/')
+      .filter(Boolean);
+    if (
+      cleanSegments.length === 0 ||
+      cleanSegments.some((s) => s === '.' || s === '..' || s.includes('\0'))
+    ) {
+      throw new BadRequestException('Invalid targetPath');
+    }
+    const joinedPath = cleanSegments.join('/');
+    const cleanRelPath = joinedPath.endsWith('.tex')
+      ? joinedPath
+      : `${joinedPath}.tex`;
     const normalizedPath = `/${cleanRelPath}`;
 
     const existingNode = await this.structureService.getNodeByPath(
@@ -120,8 +103,8 @@ export class PageMacrosService {
             new Set(summaries.flatMap((s) => Object.keys(s.summaryMetrics))),
           );
 
-    if (typeof this.runRepo.upsertPageSync === 'function') {
-      await this.runRepo.upsertPageSync({
+    if (this.evalRepo) {
+      await this.evalRepo.upsertPageSync({
         spaceId: params.spaceId,
         experimentId: rows[0]?.experimentId ?? null,
         pageId: params.pageId,
@@ -131,7 +114,12 @@ export class PageMacrosService {
         tableLabel: 'macros:experiments',
         runIds: summaries.map((s) => s.id),
         metricKeys: discoveredKeys,
-        optionsJson: { artifactType: 'macros' } as Prisma.InputJsonObject,
+        optionsJson: {
+          artifactType: 'macros',
+          ...(typeof params.precision === 'number'
+            ? { precision: params.precision }
+            : {}),
+        } as Prisma.InputJsonObject,
         contentHash,
         syncedById: params.userId,
       });
@@ -162,6 +150,12 @@ export class PageMacrosService {
     const syncedPaths: string[] = [];
 
     for (const item of drifted) {
+      const opts =
+        'optionsJson' in item &&
+        typeof item.optionsJson === 'object' &&
+        item.optionsJson !== null
+          ? (item.optionsJson as Record<string, unknown>)
+          : {};
       if ((item.artifactType as string) === 'macros') {
         await this.syncMacrosToPage({
           spaceId: params.spaceId,
@@ -169,6 +163,8 @@ export class PageMacrosService {
           pageId: params.pageId,
           runIds: item.runIds,
           metricKeys: item.metricKeys,
+          precision:
+            typeof opts.precision === 'number' ? opts.precision : undefined,
           targetPath: item.targetPath,
         });
         syncedPaths.push(item.targetPath);
@@ -180,26 +176,51 @@ export class PageMacrosService {
           item.runIds,
           {
             metricKey: item.metricKeys[0] ?? 'loss',
-            format: item.targetPath.endsWith('.svg') ? 'svg' : 'pgfplots',
+            format:
+              opts.format === 'svg' || item.targetPath.endsWith('.svg')
+                ? 'svg'
+                : 'pgfplots',
+            caption:
+              typeof opts.caption === 'string' ? opts.caption : undefined,
             label: item.tableLabel,
-            groupBySeed: true,
+            xLabel: typeof opts.xLabel === 'string' ? opts.xLabel : undefined,
+            yLabel: typeof opts.yLabel === 'string' ? opts.yLabel : undefined,
+            groupBySeed:
+              typeof opts.groupBySeed === 'boolean' ? opts.groupBySeed : true,
+            maxPoints:
+              typeof opts.maxPoints === 'number' ? opts.maxPoints : 300,
             targetPath: item.targetPath,
           },
         );
         syncedPaths.push(item.targetPath);
       } else {
+        const style =
+          opts.style === 'ieee' || opts.style === 'plain'
+            ? opts.style
+            : 'booktabs';
+        const metricDirections =
+          typeof opts.metricDirections === 'object' &&
+          opts.metricDirections !== null &&
+          !Array.isArray(opts.metricDirections)
+            ? (opts.metricDirections as Record<string, MetricDirection>)
+            : undefined;
         await this.analyticsService.syncLatexToPage(
           params.spaceId,
           params.userId,
           params.pageId,
           item.runIds,
           {
-            style: 'booktabs',
+            style,
             metricKeys: item.metricKeys,
+            caption:
+              typeof opts.caption === 'string' ? opts.caption : undefined,
             label: item.tableLabel,
-            groupBySeed: true,
-            includeSignificance: true,
-            highlightBest: true,
+            groupBySeed:
+              typeof opts.groupBySeed === 'boolean' ? opts.groupBySeed : true,
+            useSiunitx: Boolean(opts.useSiunitx),
+            includeSignificance: opts.includeSignificance !== false,
+            highlightBest: opts.highlightBest !== false,
+            metricDirections,
             targetPath: item.targetPath,
           },
         );

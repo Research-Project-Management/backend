@@ -2,6 +2,7 @@
 // Pure Domain: Publication Figure Export (PGFPlots .tex & Archival Vector .svg)
 // ============================================================================
 
+import { mean, sampleStandardDeviation } from 'simple-statistics';
 import type {
   ParamMap,
   RunSummary,
@@ -147,16 +148,12 @@ function buildPlotSeries(
     const steps = Array.from(stepValues.keys()).sort((a, b) => a - b);
     const agg = steps.map((step) => {
       const vals = stepValues.get(step)!;
-      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-      const variance =
-        vals.length > 1
-          ? vals.reduce((acc, v) => acc + (v - mean) ** 2, 0) /
-            (vals.length - 1)
-          : 0;
+      const avg = mean(vals);
+      const std = vals.length > 1 ? sampleStandardDeviation(vals) : 0;
       return {
         step,
-        mean: Number(mean.toFixed(6)),
-        std: Number(Math.sqrt(Math.max(0, variance)).toFixed(6)),
+        mean: Number(avg.toFixed(6)),
+        std: Number(std.toFixed(6)),
       };
     });
     if (agg.length > 0) {
@@ -181,9 +178,10 @@ function renderPgfPlots(
   const caption = escapeTex(
     options.caption?.trim() || `Training curve for ${options.metricKey}.`,
   );
-  const label =
+  const label = (
     options.label?.trim() ||
-    `fig:${options.metricKey.replace(/[^a-zA-Z0-9_-]+/g, '_')}`;
+    `fig:${options.metricKey.replace(/[^a-zA-Z0-9_-]+/g, '_')}`
+  ).replace(/[\\{}\r\n%$&#_^~\s]+/g, '_');
 
   const colorDefs = seriesList
     .map(
@@ -329,10 +327,13 @@ export function exportRunsToFigure(
     Boolean(options.groupBySeed),
   );
   const slug = options.metricKey.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'curve';
-  const relPath = (
-    options.targetPath?.trim() || `figures/${slug}.${extension}`
-  ).replace(/^\/+/, '');
-  const label = options.label?.trim() || `fig:${slug}`;
+  const relPath = (options.targetPath?.trim() || `figures/${slug}.${extension}`)
+    .replace(/^\/+/, '')
+    .replace(/[\\{}\r\n%$&#^~]+/g, '_');
+  const label = (options.label?.trim() || `fig:${slug}`).replace(
+    /[\\{}\r\n%$&#_^~\s]+/g,
+    '_',
+  );
   const caption =
     options.caption?.trim() ||
     `Empirical convergence curve (${options.metricKey}).`;

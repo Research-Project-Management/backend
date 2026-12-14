@@ -52,4 +52,74 @@ export class EvaluationsRepository {
       orderBy: [{ step: 'desc' }, { recordedAt: 'desc' }],
     });
   }
+
+  upsertPageSync(input: {
+    spaceId: string;
+    experimentId: string | null;
+    pageId: string;
+    docId: string | null;
+    artifactType?: 'table' | 'figure' | 'macros';
+    targetPath: string;
+    tableLabel: string;
+    runIds: string[];
+    metricKeys: string[];
+    optionsJson: Prisma.InputJsonObject;
+    contentHash: string;
+    syncedById: string;
+  }) {
+    const artifactType = input.artifactType ?? 'table';
+    return this.prisma.experimentPageSync.upsert({
+      where: {
+        spaceId_pageId_targetPath: {
+          spaceId: input.spaceId,
+          pageId: input.pageId,
+          targetPath: input.targetPath,
+        },
+      },
+      create: {
+        spaceId: input.spaceId,
+        experimentId: input.experimentId,
+        pageId: input.pageId,
+        docId: input.docId,
+        artifactType,
+        targetPath: input.targetPath,
+        tableLabel: input.tableLabel,
+        runIds: input.runIds,
+        metricKeys: input.metricKeys,
+        optionsJson: input.optionsJson,
+        contentHash: input.contentHash,
+        syncedById: input.syncedById,
+        syncedAt: new Date(),
+      },
+      update: {
+        experimentId: input.experimentId,
+        docId: input.docId,
+        artifactType,
+        tableLabel: input.tableLabel,
+        runIds: input.runIds,
+        metricKeys: input.metricKeys,
+        optionsJson: input.optionsJson,
+        contentHash: input.contentHash,
+        syncedById: input.syncedById,
+        syncedAt: new Date(),
+      },
+    });
+  }
+
+  listPageSyncs(params: {
+    spaceId: string;
+    pageId?: string;
+    experimentId?: string;
+    runId?: string;
+  }) {
+    return this.prisma.experimentPageSync.findMany({
+      where: {
+        spaceId: params.spaceId,
+        ...(params.pageId ? { pageId: params.pageId } : {}),
+        ...(params.experimentId ? { experimentId: params.experimentId } : {}),
+        ...(params.runId ? { runIds: { has: params.runId } } : {}),
+      },
+      orderBy: { syncedAt: 'desc' },
+    });
+  }
 }

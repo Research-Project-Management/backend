@@ -25,10 +25,11 @@ import {
 import { exportRunsToLatexMacros } from './domain/latex-macros.domain';
 import { downsampleLttb } from './domain/lttb.domain';
 import { evaluatePageSyncDrift } from './domain/page-drift.domain';
+import { EvaluationsRepository } from './evaluations.repository';
 import { RunRepository } from './run.repository';
 import { RunService } from './run.service';
 
-function toRunSummary(row: {
+export function toRunSummary(row: {
   id: string;
   experimentId: string;
   name: string;
@@ -50,12 +51,41 @@ function toRunSummary(row: {
   };
 }
 
-function sha256Hex(text: string): string {
+export function sha256Hex(text: string): string {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
 function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+function sanitizeSafeTargetRelPath(
+  rawPath: string,
+  ext: 'tex' | 'svg',
+): string {
+  const normalized = rawPath.replace(/\\/g, '/').trim().replace(/^\/+/, '');
+  const segments = normalized.split('/').filter(Boolean);
+  if (
+    segments.length === 0 ||
+    segments.some((seg) => seg === '.' || seg === '..' || seg.includes('\0'))
+  ) {
+    throw new BadRequestException('Invalid targetPath');
+  }
+  const joined = segments.join('/');
+  return joined.endsWith(`.${ext}`)
+    ? joined
+    : `${joined.replace(/\.(tex|svg)$/i, '')}.${ext}`;
+}
+
+function extractCreatedDocId(createdFile: unknown): string | null {
+  if (!isRecord(createdFile)) return null;
+  if (isRecord(createdFile.file) && typeof createdFile.file.id === 'string') {
+    return createdFile.file.id;
+  }
+  if (typeof createdFile.id === 'string') {
+    return createdFile.id;
+  }
+  return null;
 }
 
 @Injectable()
@@ -68,6 +98,8 @@ export class AnalyticsService {
     private readonly structureService?: StructureService,
     @Optional()
     private readonly runService?: RunService,
+    @Optional()
+    private readonly evalRepo?: EvaluationsRepository,
   ) {}
 
   async compare(
@@ -112,9 +144,7 @@ export class AnalyticsService {
         .replace(/^_+|_+$/g, '') || 'exp_results';
 
     const rawPath = options.targetPath?.trim() || `tables/${labelSlug}.tex`;
-    const cleanRelPath = rawPath.replace(/^\/+/, '').endsWith('.tex')
-      ? rawPath.replace(/^\/+/, '')
-      : `${rawPath.replace(/^\/+/, '')}.tex`;
+    const cleanRelPath = sanitizeSafeTargetRelPath(rawPath, 'tex');
     const normalizedPath = `/${cleanRelPath}`;
 
     const existingNode = await this.structureService.getNodeByPath(
@@ -142,18 +172,15 @@ export class AnalyticsService {
         { name: cleanRelPath, title: cleanRelPath, content: latex },
         spaceId,
       );
-      docId =
-        createdFile && typeof createdFile === 'object' && 'id' in createdFile
-          ? String((createdFile as { id: unknown }).id)
-          : null;
+      docId = extractCreatedDocId(createdFile);
       created = true;
       action = 'created';
     }
 
     const contentHash = sha256Hex(latex);
     let syncRecordId: string | null = null;
-    if (typeof this.runRepo.upsertPageSync === 'function') {
-      const syncRec = await this.runRepo.upsertPageSync({
+    if (this.evalRepo) {
+      const syncRec = await this.evalRepo.upsertPageSync({
         spaceId,
         experimentId: primaryExpId,
         pageId,
@@ -280,9 +307,7 @@ export class AnalyticsService {
         .replace(/^_+|_+$/g, '') || 'exp_curve';
 
     const rawPath = options.targetPath?.trim() || `figures/${labelSlug}.${ext}`;
-    const cleanRelPath = rawPath.replace(/^\/+/, '').endsWith(`.${ext}`)
-      ? rawPath.replace(/^\/+/, '')
-      : `${rawPath.replace(/^\/+/, '').replace(/\.(tex|svg)$/i, '')}.${ext}`;
+    const cleanRelPath = sanitizeSafeTargetRelPath(rawPath, ext);
     const normalizedPath = `/${cleanRelPath}`;
 
     const fig = exportRunsToFigure(summaries, points, {
@@ -315,17 +340,14 @@ export class AnalyticsService {
         { name: cleanRelPath, title: cleanRelPath, content: fig.content },
         spaceId,
       );
-      docId =
-        createdFile && typeof createdFile === 'object' && 'id' in createdFile
-          ? String((createdFile as { id: unknown }).id)
-          : null;
+      docId = extractCreatedDocId(createdFile);
       action = 'created';
     }
 
     const contentHash = sha256Hex(fig.content);
     let syncRecordId: string | null = null;
-    if (typeof this.runRepo.upsertPageSync === 'function') {
-      const syncRec = await this.runRepo.upsertPageSync({
+    if (this.evalRepo) {
+      const syncRec = await this.evalRepo.upsertPageSync({
         spaceId,
         experimentId: rows[0]?.experimentId ?? null,
         pageId,
@@ -371,10 +393,10 @@ export class AnalyticsService {
     spaceId: string,
     filters: { pageId?: string; experimentId?: string; runId?: string },
   ) {
-    if (typeof this.runRepo.listPageSyncs !== 'function') {
+    if (!this.evalRepo) {
       return [];
     }
-    const records = await this.runRepo.listPageSyncs({
+    const records = await this.evalRepo.listPageSyncs({
       spaceId,
       ...filters,
     });
@@ -479,6 +501,7 @@ export class AnalyticsService {
         tableLabel: rec.tableLabel,
         runIds: rec.runIds,
         metricKeys: rec.metricKeys,
+        optionsJson: optsObj,
         syncedAt: rec.syncedAt,
         driftStatus: drift.driftStatus,
         driftSummary: drift.driftSummary,

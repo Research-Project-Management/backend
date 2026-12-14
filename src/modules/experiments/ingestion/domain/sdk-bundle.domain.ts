@@ -31,9 +31,11 @@ import atexit
 import concurrent.futures
 import hashlib
 import json
+import math
 import os
 import platform
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -67,6 +69,7 @@ class FluxRun:
         self.should_prune: bool = False
         self.summary_metrics: dict[str, float] = {}
         self._spool = JsonlOfflineSpool(spool_dir / f"{self.id}.jsonl")
+        self._flush_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._finished = False
         self._flush_interval = flush_interval
@@ -79,6 +82,8 @@ class FluxRun:
         pts = []
         for k, v in metrics.items():
             fv = float(v)
+            if not math.isfinite(fv):
+                continue
             pts.append({"key": str(k), "step": int(step), "value": fv})
             self.summary_metrics[str(k)] = fv
         if pts:
@@ -160,45 +165,60 @@ class FluxRun:
         )
 
     def flush(self, max_retries: int = 4) -> dict[str, Any] | None:
-        last_resp: dict[str, Any] | None = None
-        while True:
-            records, line_count = self._spool.read_pending(max_records=250)
-            if line_count == 0:
-                break
-            metrics: list[dict[str, Any]] = []
-            logs: list[dict[str, Any]] = []
-            evaluations: list[dict[str, Any]] = []
-            for rec in records:
-                if rec.get("kind") == "metrics":
-                    metrics.extend(rec.get("items") or [])
-                elif rec.get("kind") == "logs":
-                    logs.extend(rec.get("items") or [])
-                elif rec.get("kind") == "evaluations":
-                    evaluations.extend(rec.get("items") or [])
-
-            attempt = 0
-            sent = False
-            while attempt <= max_retries:
-                try:
-                    last_resp = self.transport.request_json(
-                        "POST",
-                        f"/runs/{self.id}/batch",
-                        {"metrics": metrics, "logs": logs, "evaluations": evaluations},
-                    )
-                    if last_resp.get("shouldPrune") is True:
-                        self.should_prune = True
-                    self._spool.ack(line_count)
-                    sent = True
+        with self._flush_lock:
+            last_resp: dict[str, Any] | None = None
+            while True:
+                records, line_count = self._spool.read_pending(max_records=250)
+                if line_count == 0:
                     break
-                except (urllib.error.URLError, TimeoutError, OSError):
-                    attempt += 1
-                    if attempt > max_retries:
-                        return last_resp
-                    sleep_s = min(8.0, 0.2 * (2 ** (attempt - 1))) + random.uniform(0, 0.05)
-                    time.sleep(sleep_s)
-            if not sent:
-                break
-        return last_resp
+                metrics: list[dict[str, Any]] = []
+                logs: list[dict[str, Any]] = []
+                evaluations: list[dict[str, Any]] = []
+                for rec in records:
+                    if rec.get("kind") == "metrics":
+                        metrics.extend(rec.get("items") or [])
+                    elif rec.get("kind") == "logs":
+                        logs.extend(rec.get("items") or [])
+                    elif rec.get("kind") == "evaluations":
+                        evaluations.extend(rec.get("items") or [])
+
+                attempt = 0
+                sent = False
+                while attempt <= max_retries:
+                    try:
+                        last_resp = self.transport.request_json(
+                            "POST",
+                            f"/runs/{self.id}/batch",
+                            {"metrics": metrics, "logs": logs, "evaluations": evaluations},
+                        )
+                        if last_resp.get("shouldPrune") is True:
+                            self.should_prune = True
+                        self._spool.ack(line_count)
+                        sent = True
+                        break
+                    except urllib.error.HTTPError as http_err:
+                        if 400 <= http_err.code < 500 and http_err.code != 429:
+                            print(
+                                f"[flux_exp] Dropping unrecoverable batch (HTTP {http_err.code})",
+                                file=sys.stderr,
+                            )
+                            self._spool.ack(line_count)
+                            sent = True
+                            break
+                        attempt += 1
+                        if attempt > max_retries:
+                            return last_resp
+                        sleep_s = min(8.0, 0.2 * (2 ** (attempt - 1))) + random.uniform(0, 0.05)
+                        time.sleep(sleep_s)
+                    except (urllib.error.URLError, TimeoutError, OSError):
+                        attempt += 1
+                        if attempt > max_retries:
+                            return last_resp
+                        sleep_s = min(8.0, 0.2 * (2 ** (attempt - 1))) + random.uniform(0, 0.05)
+                        time.sleep(sleep_s)
+                if not sent:
+                    break
+            return last_resp
 
     def log_artifact(
         self,
@@ -277,8 +297,14 @@ class FluxRun:
         if self._finished:
             return {}
         self._stop_event.set()
+        if self._worker.is_alive() and threading.current_thread() is not self._worker:
+            self._worker.join(timeout=5.0)
         self.flush(max_retries=3)
-        merged_summary = {**self.summary_metrics, **(summary_metrics or {})}
+        merged_summary = {
+            k: v
+            for k, v in {**self.summary_metrics, **(summary_metrics or {})}.items()
+            if isinstance(v, (int, float)) and math.isfinite(float(v))
+        }
         payload: dict[str, Any] = {"status": status, "summaryMetrics": merged_summary}
         if exit_reason:
             payload["exitReason"] = exit_reason
@@ -410,9 +436,13 @@ def ask_sweep(
     token: str | None = None,
     base_url: str | None = None,
     tags: list[str] | None = None,
+    rank_zero_only: bool = True,
     spool_dir: str | os.PathLike[str] = ".flux_spool",
     flush_interval: float = 1.5,
-) -> FluxRun:
+) -> FluxRun | NoOpWorkerFluxRun:
+    rank, _world, _auto_group = _detect_ddp_env()
+    if rank > 0 and rank_zero_only:
+        return NoOpWorkerFluxRun(name=f"sweep-trial-rank-{rank}")
     resolved_token = token or os.environ["FLUX_EXPERIMENT_TOKEN"]
     transport = FluxHttpTransport(base_url or DEFAULT_FLUX_URL, resolved_token)
     prov = capture_provenance(capture_diff=False, capture_env=False)

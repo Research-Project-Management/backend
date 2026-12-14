@@ -78,7 +78,9 @@ export function downsampleByMetricKey<T extends KeyedStepValuePoint>(
   maxPointsPerKey: number,
 ): T[] {
   if (maxPointsPerKey <= 0 || points.length <= maxPointsPerKey) {
-    return [...points];
+    return [...points].sort(
+      (a, b) => a.key.localeCompare(b.key) || a.step - b.step,
+    );
   }
 
   const byKey = new Map<string, T[]>();

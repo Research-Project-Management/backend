@@ -158,10 +158,11 @@ export class IngestionController {
     @Headers('x-experiment-token') token: string | undefined,
     @Req() req: FastifyRequest,
   ) {
+    const ctx = await this.ingestion.authenticateToken(token);
     const parsed = await extractMultipartSingleFile(
       req,
       MAX_DIRECT_UPLOAD_BYTES,
     );
-    return this.ingestion.uploadArtifact(token, parsed);
+    return this.ingestion.uploadArtifactWithContext(ctx, parsed);
   }
 }

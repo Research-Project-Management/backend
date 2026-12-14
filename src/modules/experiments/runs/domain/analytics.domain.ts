@@ -304,7 +304,7 @@ export function computeExperimentComparisonMatrix(
     const secondBestEntry =
       secondBestValue !== null
         ? sorted.find((e) => e.value === secondBestValue)
-        : sorted[1];
+        : undefined;
     const secondBestRunId = secondBestEntry?.runId ?? null;
 
     const rankMap = new Map<RunId, number>();

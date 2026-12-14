@@ -55,7 +55,11 @@ export class ExperimentsAccessService {
     if (!space.projectId) throw new ForbiddenException('Invalid project space');
 
     const member = await this.prisma.projectMember.findFirst({
-      where: { projectId: space.projectId, userId },
+      where: {
+        projectId: space.projectId,
+        userId,
+        project: { deletedAt: null },
+      },
       select: { role: true },
     });
 

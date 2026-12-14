@@ -118,7 +118,7 @@ export function parseRunFilterExpression(expr?: string): RunFilterPredicate[] {
       predicates.push({
         scope: 'tag',
         key: 'tags',
-        op: 'contains',
+        op: op === '!=' ? '!=' : 'contains',
         value: String(value).toLowerCase(),
       });
     } else if (lhs === 'status') {

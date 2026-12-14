@@ -1,6 +1,13 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DistributedLockService } from '@/core';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
+import { EXPERIMENTS_REDIS_KEYS } from '../core/types/redis-keys.type';
 import {
   type MetricDirection,
   parseMetricMap,
@@ -51,6 +58,8 @@ export class GovernanceService {
     private readonly auditRepo?: ExperimentAuditRepository,
     @Optional()
     private readonly events?: EventEmitter2,
+    @Optional()
+    private readonly lockService?: DistributedLockService,
   ) {}
 
   listProtocols(spaceId: string) {
@@ -133,6 +142,17 @@ export class GovernanceService {
     prunerConfig?: Record<string, unknown>;
     secondaryObjectives?: unknown;
   }) {
+    if (typeof this.repo.findExperimentInSpace === 'function') {
+      const exp = await this.repo.findExperimentInSpace(
+        input.spaceId,
+        input.experimentId,
+      );
+      if (!exp) {
+        throw new NotFoundException(
+          `Experiment ${input.experimentId} not found in space`,
+        );
+      }
+    }
     const cleanSpace = parseSearchSpace(input.searchSpace);
     const cleanPruner = parsePrunerConfig(input.prunerConfig);
     const cleanSecondary = parseSecondaryObjectives(input.secondaryObjectives);
@@ -183,19 +203,40 @@ export class GovernanceService {
   }
 
   async askSweepTrial(input: AllocateSweepTrialInput) {
-    const allocated = await executeAskSweepTrial(
-      {
-        repo: this.repo,
-        runRepo: this.runRepo,
-        runService: this.runService,
-      },
-      input,
-    );
+    const runAllocation = () =>
+      executeAskSweepTrial(
+        {
+          repo: this.repo,
+          runRepo: this.runRepo,
+          runService: this.runService,
+        },
+        input,
+      );
+
+    const allocated = this.lockService
+      ? await this.lockService.withLock(
+          EXPERIMENTS_REDIS_KEYS.sweepLock(input.sweepId),
+          EXPERIMENTS_REDIS_KEYS.sweepLockTtlMs,
+          () => runAllocation(),
+        )
+      : await runAllocation();
+
+    if (!allocated) {
+      throw new ConflictException(
+        `Sweep ${input.sweepId} trial allocation is already in progress; please retry`,
+      );
+    }
     this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.SWEEP_CHANGED, {
       spaceId: input.spaceId,
       sweepId: allocated.sweepId,
       trialRunId: allocated.runId,
       action: 'trial_allocated',
+    });
+    this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_CREATED, {
+      spaceId: input.spaceId,
+      runId: allocated.runId,
+      experimentId: allocated.experimentId,
+      sweepId: allocated.sweepId,
     });
     return allocated;
   }

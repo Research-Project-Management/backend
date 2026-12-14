@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ArtifactKind, ArtifactRole } from '@prisma/client';
+import type { ArtifactKind, ArtifactRole, ArtifactStage } from '@prisma/client';
 import { PrismaService } from '@/core';
 
 export interface PersistIngestedArtifactInput {
@@ -15,6 +15,7 @@ export interface PersistIngestedArtifactInput {
   name: string;
   version: string;
   format: string | null;
+  stage?: ArtifactStage;
   description: string | null;
   runId: string | null;
   role: ArtifactRole;
@@ -45,6 +46,30 @@ export class IngestionRepository {
 
   async persistUploadedArtifact(input: PersistIngestedArtifactInput) {
     return this.prisma.$transaction(async (tx) => {
+      const prevArtifact = await tx.experimentArtifact.findUnique({
+        where: {
+          spaceId_kind_name_version: {
+            spaceId: input.spaceId,
+            kind: input.kind,
+            name: input.name,
+            version: input.version,
+          },
+        },
+        select: { id: true, fileNodeId: true },
+      });
+
+      if (prevArtifact?.fileNodeId) {
+        await tx.fileNode.updateMany({
+          where: {
+            id: prevArtifact.fileNodeId,
+            spaceId: input.spaceId,
+            linkedToType: 'experiment',
+            deletedAt: null,
+          },
+          data: { deletedAt: new Date() },
+        });
+      }
+
       await tx.fileNode.create({
         data: {
           id: input.fileNodeId,
@@ -79,7 +104,7 @@ export class IngestionRepository {
           format: input.format,
           sizeBytes: input.sizeBytes,
           sha256: input.sha256,
-          stage: 'staging',
+          stage: input.stage ?? 'staging',
           description: input.description,
         },
         update: {
@@ -87,6 +112,7 @@ export class IngestionRepository {
           format: input.format,
           sizeBytes: input.sizeBytes,
           sha256: input.sha256,
+          ...(input.stage ? { stage: input.stage } : {}),
           description: input.description ?? undefined,
           deletedAt: null,
         },

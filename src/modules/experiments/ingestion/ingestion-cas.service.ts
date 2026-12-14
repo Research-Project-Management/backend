@@ -6,13 +6,18 @@ import {
   type ArtifactKind,
   type ArtifactRole,
   type ArtifactStage,
+  inferArtifactExtension,
+  inferArtifactStem,
+  isBlockedArtifactExtension,
+  normalizeArtifactSha256,
+  sanitizeArtifactFilename,
 } from '../core/types/experiments.type';
+import { assertRunNotFrozen } from '../runs/run-mutation.service';
 import type { RunService } from '../runs/run.service';
 import type { IngestionRepository } from './ingestion.repository';
 
 const ARTIFACT_BLOB_OWNER_TYPE = 'experiment_artifact';
 const MULTIPART_THRESHOLD_BYTES = 20 * 1024 * 1024;
-const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 
 export interface IngestionCasDeps {
   readonly spaceId: string;
@@ -29,28 +34,6 @@ function parseArtifactKind(raw: string | undefined): ArtifactKind {
   return 'checkpoint';
 }
 
-function splitNameAndExt(filename: string): {
-  stem: string;
-  ext: string | null;
-} {
-  const dot = filename.lastIndexOf('.');
-  if (dot <= 0 || dot === filename.length - 1) {
-    return { stem: filename, ext: null };
-  }
-  return {
-    stem: filename.slice(0, dot),
-    ext: filename
-      .slice(dot + 1)
-      .toLowerCase()
-      .slice(0, 32),
-  };
-}
-
-function normalizeSha256(raw?: string | null): string | undefined {
-  const trimmed = raw?.trim().toLowerCase();
-  return trimmed && SHA256_HEX_RE.test(trimmed) ? trimmed : undefined;
-}
-
 async function persistIngestedBlob(
   deps: Required<Pick<IngestionCasDeps, 'ingestionRepo' | 'filesPort'>>,
   params: {
@@ -65,13 +48,15 @@ async function persistIngestedBlob(
     name?: string;
     version?: string;
     format?: string;
+    stage?: ArtifactStage;
     description?: string;
     runId?: string;
     role?: ArtifactRole;
     isDeduplicated: boolean;
   },
 ) {
-  const { stem, ext } = splitNameAndExt(params.filename);
+  const stem = inferArtifactStem(params.filename);
+  const ext = inferArtifactExtension(params.filename);
   const fileNodeId = crypto.randomUUID();
   const cleanRunId = params.runId?.trim() || null;
   const role: ArtifactRole = params.role ?? 'output';
@@ -89,11 +74,15 @@ async function persistIngestedBlob(
     name: params.name?.trim() || stem || 'artifact',
     version: params.version?.trim() || 'v1',
     format: params.format?.trim() || ext,
+    stage: params.stage,
     description: params.description ?? null,
     runId: cleanRunId,
     role,
   });
 
+  if (typeof deps.filesPort.detachBlobRef === 'function') {
+    await deps.filesPort.detachBlobRef(ARTIFACT_BLOB_OWNER_TYPE, artifact.id);
+  }
   await deps.filesPort.attachBlobRef({
     blobId: params.blobId,
     spaceId: params.spaceId,
@@ -139,26 +128,36 @@ export async function presignIngestedArtifact(
     throw new BadRequestException('CAS storage port is not configured');
   }
   const cas = { filesPort: deps.filesPort, ingestionRepo: deps.ingestionRepo };
+  const cleanFilename = sanitizeArtifactFilename(payload.filename);
+  if (isBlockedArtifactExtension(cleanFilename)) {
+    throw new BadRequestException(
+      'Artifact filename extension is prohibited for security reasons',
+    );
+  }
   if (payload.runId) {
-    await deps.runService.getById(deps.spaceId, payload.runId);
+    const run = await deps.runService.getById(deps.spaceId, payload.runId);
+    assertRunNotFrozen(run, 'attaching artifacts');
   }
 
   const mimeType = payload.mimeType?.trim() || 'application/octet-stream';
-  const sha256 = normalizeSha256(payload.sha256);
+  const sha256 = normalizeArtifactSha256(payload.sha256);
 
   if (sha256) {
     const existing =
-      (await cas.filesPort.findBlobByHash(sha256)) ??
-      (typeof cas.ingestionRepo.findExistingCasBlobInSpace === 'function'
+      typeof cas.ingestionRepo.findExistingCasBlobInSpace === 'function'
         ? await cas.ingestionRepo.findExistingCasBlobInSpace(
             deps.spaceId,
             sha256,
           )
-        : null);
-    if (existing) {
+        : null;
+    if (
+      existing &&
+      (existing.status === undefined || existing.status === 'READY')
+    ) {
       await cas.filesPort.acquireBlob(existing.id);
       const artifact = await persistIngestedBlob(cas, {
         ...payload,
+        filename: cleanFilename,
         spaceId: deps.spaceId,
         userId: deps.userId,
         blobId: existing.id,
@@ -272,12 +271,19 @@ export async function completeIngestedArtifact(
     throw new BadRequestException('CAS storage port is not configured');
   }
   const cas = { filesPort: deps.filesPort, ingestionRepo: deps.ingestionRepo };
+  const cleanFilename = sanitizeArtifactFilename(payload.filename);
+  if (isBlockedArtifactExtension(cleanFilename)) {
+    throw new BadRequestException(
+      'Artifact filename extension is prohibited for security reasons',
+    );
+  }
   if (payload.runId) {
-    await deps.runService.getById(deps.spaceId, payload.runId);
+    const run = await deps.runService.getById(deps.spaceId, payload.runId);
+    assertRunNotFrozen(run, 'attaching artifacts');
   }
 
   const mimeType = payload.mimeType?.trim() || 'application/octet-stream';
-  const sha256 = normalizeSha256(payload.sha256);
+  const sha256 = normalizeArtifactSha256(payload.sha256);
 
   if (payload.mode === 'multipart') {
     if (!payload.sessionId || !payload.parts || payload.parts.length === 0) {
@@ -357,9 +363,16 @@ export async function uploadIngestedArtifactBuffer(
   }
   const cas = { filesPort: deps.filesPort, ingestionRepo: deps.ingestionRepo };
 
+  const cleanFilename = sanitizeArtifactFilename(input.filename);
+  if (isBlockedArtifactExtension(cleanFilename)) {
+    throw new BadRequestException(
+      'Artifact filename extension is prohibited for security reasons',
+    );
+  }
   const cleanRunId = input.fields.runId?.trim() || null;
   if (cleanRunId) {
-    await deps.runService.getById(deps.spaceId, cleanRunId);
+    const run = await deps.runService.getById(deps.spaceId, cleanRunId);
+    assertRunNotFrozen(run, 'attaching artifacts');
   }
 
   const kind = parseArtifactKind(input.fields.kind?.trim());
@@ -370,7 +383,7 @@ export async function uploadIngestedArtifactBuffer(
 
   const uploaded = await cas.filesPort.uploadFile({
     userId: deps.userId,
-    filename: input.filename,
+    filename: cleanFilename,
     buffer: input.buffer,
     mimeType: input.mimeType,
     spaceId: deps.spaceId,
@@ -378,7 +391,7 @@ export async function uploadIngestedArtifactBuffer(
     ownerId: tempId,
   });
 
-  return persistIngestedBlob(cas, {
+  const result = await persistIngestedBlob(cas, {
     spaceId: deps.spaceId,
     userId: deps.userId,
     blobId: uploaded.blobId,
@@ -395,4 +408,8 @@ export async function uploadIngestedArtifactBuffer(
     role,
     isDeduplicated: uploaded.isDeduplicated,
   });
+  if (typeof cas.filesPort.detachBlobRef === 'function') {
+    await cas.filesPort.detachBlobRef('storage_file', tempId);
+  }
+  return result;
 }

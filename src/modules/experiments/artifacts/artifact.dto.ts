@@ -3,6 +3,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
@@ -29,6 +30,7 @@ export class CreateArtifactDto {
   kind!: ArtifactKind;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   name!: string;
 

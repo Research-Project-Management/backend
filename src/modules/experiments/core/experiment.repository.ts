@@ -92,6 +92,43 @@ export class ExperimentRepository {
     };
   }
 
+  findProtocolInSpace(spaceId: string, protocolId: string) {
+    return this.prisma.experimentProtocol.findFirst({
+      where: { id: protocolId, spaceId, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
+  findLibraryItemInSpace(spaceId: string, paperRefId: string) {
+    return this.prisma.libraryItem.findFirst({
+      where: { id: paperRefId, spaceId, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
+  async findExperimentOrRunInSpace(spaceId: string, entityId: string) {
+    const [exp, run] = await Promise.all([
+      this.prisma.experiment.findFirst({
+        where: { id: entityId, spaceId, deletedAt: null },
+        select: { id: true },
+      }),
+      this.prisma.experimentRun.findFirst({
+        where: { id: entityId, spaceId, deletedAt: null },
+        select: { id: true, experimentId: true, isFrozen: true },
+      }),
+    ]);
+    if (run) return { kind: 'run' as const, run };
+    if (exp) return { kind: 'experiment' as const, exp };
+    return null;
+  }
+
+  async hasFrozenRunsInExperiment(spaceId: string, experimentId: string) {
+    const cnt = await this.prisma.experimentRun.count({
+      where: { spaceId, experimentId, isFrozen: true },
+    });
+    return cnt > 0;
+  }
+
   findWorkItemInProject(projectId: string, workItemId: string) {
     return this.prisma.workItem.findFirst({
       where: { id: workItemId, projectId, deletedAt: null },
@@ -153,26 +190,38 @@ export class ExperimentRepository {
 
     if (links.length === 0) return [];
     const entityIds = Array.from(new Set(links.map((l) => l.entityId)));
-    const runs = await this.prisma.experimentRun.findMany({
-      where: {
-        spaceId: params.projectId,
-        id: { in: entityIds },
-        deletedAt: null,
-      },
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        summaryMetrics: true,
-        experimentId: true,
-        experiment: { select: { code: true, name: true } },
-      },
-    });
+    const [runs, experiments] = await Promise.all([
+      this.prisma.experimentRun.findMany({
+        where: {
+          spaceId: params.projectId,
+          id: { in: entityIds },
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          summaryMetrics: true,
+          experimentId: true,
+          experiment: { select: { code: true, name: true } },
+        },
+      }),
+      this.prisma.experiment.findMany({
+        where: {
+          spaceId: params.projectId,
+          id: { in: entityIds },
+          deletedAt: null,
+        },
+        select: { id: true, code: true, name: true },
+      }),
+    ]);
     const runById = new Map(runs.map((r) => [r.id, r]));
+    const expById = new Map(experiments.map((e) => [e.id, e]));
 
     return links.map((link) => ({
       ...link,
       linkedRun: runById.get(link.entityId) ?? null,
+      linkedExperiment: expById.get(link.entityId) ?? null,
     }));
   }
 

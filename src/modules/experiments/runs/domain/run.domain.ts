@@ -1,9 +1,10 @@
-import type {
-  RunLifecycle,
-  RunStatus,
+import {
+  DEFAULT_HEARTBEAT_STALE_MS,
+  type RunLifecycle,
+  type RunStatus,
 } from '../../core/types/experiments.type';
 
-export const DEFAULT_HEARTBEAT_STALE_MS = 15 * 60 * 1000;
+export { DEFAULT_HEARTBEAT_STALE_MS };
 
 const ALLOWED_TRANSITIONS: Readonly<Record<RunStatus, readonly RunStatus[]>> = {
   running: ['running', 'completed', 'failed', 'cancelled'],

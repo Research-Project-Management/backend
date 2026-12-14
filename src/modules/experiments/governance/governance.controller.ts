@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -11,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { isUUID } from 'class-validator';
 import type { FastifyReply } from 'fastify';
 import { BypassEnvelope } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
@@ -103,12 +105,18 @@ export class GovernanceController {
     @Param('spaceId') spaceId: string,
     @Query('experimentId') experimentId?: string,
   ) {
+    const cleanExpId = experimentId?.trim();
+    if (cleanExpId && !isUUID(cleanExpId)) {
+      throw new BadRequestException(
+        'Query param "experimentId" must be a valid UUID',
+      );
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
       'read',
     );
-    return this.governance.listSweeps(resolved, experimentId);
+    return this.governance.listSweeps(resolved, cleanExpId);
   }
 
   @Post('sweeps')
@@ -284,16 +292,28 @@ export class GovernanceController {
     @Query('entityId') entityId?: string,
     @Query('limit') limit?: string,
   ) {
+    let parsedLimit: number | undefined;
+    if (limit !== undefined && limit.trim() !== '') {
+      const n = Number(limit);
+      if (!Number.isInteger(n) || n < 1 || n > 200) {
+        throw new BadRequestException(
+          'Query param "limit" must be an integer between 1 and 200',
+        );
+      }
+      parsedLimit = n;
+    }
+    const cleanEntityId = entityId?.trim();
+    if (cleanEntityId && !isUUID(cleanEntityId)) {
+      throw new BadRequestException(
+        'Query param "entityId" must be a valid UUID',
+      );
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
       'read',
     );
-    return this.governance.listAuditLogs(
-      resolved,
-      entityId?.trim() || undefined,
-      limit ? Number(limit) : undefined,
-    );
+    return this.governance.listAuditLogs(resolved, cleanEntityId, parsedLimit);
   }
 
   @Delete('capsules/:id')
@@ -334,7 +354,8 @@ export class GovernanceController {
       spaceId,
       'write',
     );
-    return this.governance.issueToken(resolved, userId, dto.name);
+    const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : undefined;
+    return this.governance.issueToken(resolved, userId, dto.name, expiresAt);
   }
 
   @Delete('tokens/:id')

@@ -15,6 +15,10 @@ import type { ArtifactKind, ArtifactRole, ArtifactStage } from '@prisma/client';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from '../core/access.service';
 import {
+  ARTIFACT_KINDS,
+  ARTIFACT_STAGES,
+} from '../core/types/experiments.type';
+import {
   CompleteArtifactUploadDto,
   CreateArtifactDto,
   LinkArtifactDto,
@@ -38,6 +42,12 @@ export class ArtifactsController {
     @Param('spaceId') spaceId: string,
     @Query('kind') kind?: ArtifactKind,
   ) {
+    if (
+      kind !== undefined &&
+      !(ARTIFACT_KINDS as readonly string[]).includes(kind)
+    ) {
+      throw new BadRequestException(`Invalid artifact kind "${kind}"`);
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
@@ -121,8 +131,13 @@ export class ArtifactsController {
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
-    @Body('stage') stage: ArtifactStage,
+    @Body('stage') stage?: ArtifactStage,
   ) {
+    if (!stage || !(ARTIFACT_STAGES as readonly string[]).includes(stage)) {
+      throw new BadRequestException(
+        `Invalid artifact stage; expected one of: ${ARTIFACT_STAGES.join(', ')}`,
+      );
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,

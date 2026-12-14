@@ -35,6 +35,14 @@ export class MetricChunksRepository {
     let totalCount = 0;
 
     await this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`
+          SELECT id
+          FROM experiment_runs
+          WHERE id = ${runId}::uuid
+          FOR UPDATE
+        `;
+      }
       for (const [key, keyPoints] of byKey) {
         totalCount += keyPoints.length;
         const tailRow = await tx.experimentMetricChunk.findFirst({

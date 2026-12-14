@@ -5,6 +5,7 @@
 //   - Li et al. (MLSys 2020), "A System for Massively Parallel Hyperparameter Tuning" (ASHA)
 // ============================================================================
 
+import { sampleStandardDeviation } from 'simple-statistics';
 import {
   createSeededPrng,
   sampleStandardNormal,
@@ -196,10 +197,7 @@ function parameterValueToUnit(
 function computeBandwidth(units: readonly number[]): number {
   const m = units.length;
   if (m < 2) return 0.25;
-  const mean = units.reduce((acc, x) => acc + x, 0) / m;
-  const variance =
-    units.reduce((acc, x) => acc + (x - mean) * (x - mean), 0) / (m - 1);
-  const std = Math.sqrt(Math.max(1e-6, variance));
+  const std = Math.max(1e-3, sampleStandardDeviation([...units]));
   const silverman = 1.06 * std * Math.pow(m, -0.2);
   return Math.min(0.4, Math.max(0.05, silverman));
 }
@@ -250,8 +248,13 @@ function suggestGridTrial(
     if (spec.type === 'int') {
       const step = spec.step ?? 1;
       const total = Math.floor((spec.max - spec.min) / step) + 1;
-      const count = Math.min(total, 6);
+      const count = Math.min(total, 20);
       if (count <= 1) return [spec.min];
+      if (total <= 20) {
+        return Array.from({ length: total }, (_, i) =>
+          Math.min(spec.max, spec.min + i * step),
+        );
+      }
       return Array.from({ length: count }, (_, i) =>
         unitToParameterValue(i / (count - 1), spec),
       );

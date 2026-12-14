@@ -7,8 +7,20 @@ import type {
   RunSortField,
   SortDirection,
 } from '../core/types/experiments.type';
+import { DEFAULT_HEARTBEAT_STALE_MS } from '../core/types/experiments.type';
 
 export type { ListLogsQuery, ListRunsQuery, RunSortField, SortDirection };
+
+const RUN_DETAIL_INCLUDE = {
+  experiment: { select: { id: true, code: true, name: true } },
+  artifacts: { include: { artifact: true } },
+} as const;
+
+function asJsonRecord(val: unknown): Record<string, unknown> {
+  return typeof val === 'object' && val !== null && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : {};
+}
 
 export interface RawMetricRow {
   id: string;
@@ -33,7 +45,7 @@ export class RunRepository {
   async list(query: ListRunsQuery) {
     const cleanTag = query.tag?.trim().toLowerCase();
     const cleanDevice = query.device?.trim();
-    const stalledCutoff = new Date(Date.now() - 5 * 60_000);
+    const stalledCutoff = new Date(Date.now() - DEFAULT_HEARTBEAT_STALE_MS);
     const andClauses: Prisma.ExperimentRunWhereInput[] = [];
 
     if (query.onlyBenchmarks) {
@@ -61,6 +73,7 @@ export class RunRepository {
     const where: Prisma.ExperimentRunWhereInput = {
       spaceId: query.spaceId,
       deletedAt: query.onlyTrashed ? { not: null } : null,
+      ...(!query.onlyTrashed ? { experiment: { deletedAt: null } } : {}),
       ...(query.experimentId ? { experimentId: query.experimentId } : {}),
       ...(query.sweepId ? { sweepId: query.sweepId } : {}),
       ...(query.status ? { status: query.status } : {}),
@@ -109,7 +122,12 @@ export class RunRepository {
   ) {
     if (orderedIds.length === 0) return [];
     const rows = await this.prisma.experimentRun.findMany({
-      where: { spaceId, id: { in: [...orderedIds] } },
+      where: {
+        spaceId,
+        id: { in: [...orderedIds] },
+        deletedAt: null,
+        experiment: { deletedAt: null },
+      },
       include: {
         experiment: { select: { id: true, code: true, name: true } },
         artifacts: {
@@ -139,24 +157,60 @@ export class RunRepository {
 
   findById(spaceId: string, id: string) {
     return this.prisma.experimentRun.findFirst({
+      where: { id, spaceId, deletedAt: null },
+      include: RUN_DETAIL_INCLUDE,
+    });
+  }
+
+  findByIdIncludingDeleted(spaceId: string, id: string) {
+    return this.prisma.experimentRun.findFirst({
       where: { id, spaceId },
-      include: {
-        experiment: { select: { id: true, code: true, name: true } },
-        artifacts: { include: { artifact: true } },
-      },
+      include: RUN_DETAIL_INCLUDE,
     });
   }
 
   findByIds(spaceId: string, ids: readonly string[]) {
     return this.prisma.experimentRun.findMany({
-      where: { spaceId, id: { in: [...ids] }, deletedAt: null },
+      where: {
+        spaceId,
+        id: { in: [...ids] },
+        deletedAt: null,
+        experiment: { deletedAt: null },
+      },
       orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  findExperimentInSpace(spaceId: string, experimentId: string) {
+    return this.prisma.experiment.findFirst({
+      where: { id: experimentId, spaceId, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
+  findSweepInSpace(spaceId: string, sweepId: string) {
+    return this.prisma.experimentSweep.findFirst({
+      where: { id: sweepId, spaceId },
+      select: { id: true, experimentId: true },
+    });
+  }
+
+  findProtocolInSpace(spaceId: string, protocolId: string) {
+    return this.prisma.experimentProtocol.findFirst({
+      where: { id: protocolId, spaceId, deletedAt: null },
+      select: { id: true },
     });
   }
 
   listActiveByExperiment(spaceId: string, experimentId: string) {
     return this.prisma.experimentRun.findMany({
-      where: { spaceId, experimentId, deletedAt: null, status: 'completed' },
+      where: {
+        spaceId,
+        experimentId,
+        deletedAt: null,
+        experiment: { deletedAt: null },
+        status: 'completed',
+      },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -191,7 +245,7 @@ export class RunRepository {
 
   clearBaselineInExperiment(spaceId: string, experimentId: string) {
     return this.prisma.experimentRun.updateMany({
-      where: { spaceId, experimentId, isBaseline: true },
+      where: { spaceId, experimentId, isBaseline: true, isFrozen: false },
       data: { isBaseline: false },
     });
   }
@@ -371,6 +425,98 @@ export class RunRepository {
     return this.prisma.experimentLog.createMany({ data: entries });
   }
 
+  async appendLogsAtomically(
+    runId: string,
+    entries: ReadonlyArray<{ level: string; message: string }>,
+  ) {
+    if (entries.length === 0) {
+      return {
+        count: 0,
+        rows: [] as Array<{ seq: number; level: string; message: string }>,
+      };
+    }
+    return this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM experiment_runs WHERE id = ${runId}::uuid FOR UPDATE`;
+      }
+      const last = await tx.experimentLog.findFirst({
+        where: { runId },
+        orderBy: { seq: 'desc' },
+        select: { seq: true },
+      });
+      const startSeq = (last?.seq ?? 0) + 1;
+      const rows = entries.map((e, idx) => ({
+        runId,
+        seq: startSeq + idx,
+        level: e.level,
+        message: e.message,
+      }));
+      const res = await tx.experimentLog.createMany({ data: rows });
+      return { count: res.count, rows };
+    });
+  }
+
+  async mergeJsonFieldsAtomically(
+    spaceId: string,
+    runId: string,
+    patch: {
+      hyperparameters?: Record<string, string | number | boolean | null>;
+      summaryMetrics?: Record<string, number>;
+      systemMetadata?: Record<string, unknown>;
+      tags?: readonly string[];
+    },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM experiment_runs WHERE id = ${runId}::uuid AND space_id = ${spaceId}::uuid FOR UPDATE`;
+      }
+      const current = await tx.experimentRun.findFirst({
+        where: { id: runId, spaceId, deletedAt: null },
+        select: {
+          id: true,
+          isFrozen: true,
+          name: true,
+          hyperparameters: true,
+          summaryMetrics: true,
+          systemMetadata: true,
+        },
+      });
+      if (!current) return null;
+      return tx.experimentRun.update({
+        where: { id: runId },
+        data: {
+          ...(patch.hyperparameters
+            ? {
+                hyperparameters: {
+                  ...asJsonRecord(current.hyperparameters),
+                  ...patch.hyperparameters,
+                } as Prisma.InputJsonObject,
+              }
+            : {}),
+          ...(patch.summaryMetrics
+            ? {
+                summaryMetrics: {
+                  ...asJsonRecord(current.summaryMetrics),
+                  ...patch.summaryMetrics,
+                } as Prisma.InputJsonObject,
+              }
+            : {}),
+          ...(patch.systemMetadata
+            ? {
+                systemMetadata: {
+                  ...asJsonRecord(current.systemMetadata),
+                  ...patch.systemMetadata,
+                } as Prisma.InputJsonObject,
+              }
+            : {}),
+          ...(patch.tags !== undefined ? { tags: [...patch.tags] } : {}),
+          lastHeartbeatAt: new Date(),
+        },
+        include: RUN_DETAIL_INCLUDE,
+      });
+    });
+  }
+
   async listLogs(runId: string, queryOrLimit?: number | ListLogsQuery) {
     const opts: ListLogsQuery =
       typeof queryOrLimit === 'number'
@@ -413,75 +559,5 @@ export class RunRepository {
       select: { seq: true },
     });
     return (last?.seq ?? 0) + 1;
-  }
-
-  upsertPageSync(input: {
-    spaceId: string;
-    experimentId: string | null;
-    pageId: string;
-    docId: string | null;
-    artifactType?: 'table' | 'figure';
-    targetPath: string;
-    tableLabel: string;
-    runIds: string[];
-    metricKeys: string[];
-    optionsJson: Prisma.InputJsonObject;
-    contentHash: string;
-    syncedById: string;
-  }) {
-    const artifactType = input.artifactType ?? 'table';
-    return this.prisma.experimentPageSync.upsert({
-      where: {
-        spaceId_pageId_targetPath: {
-          spaceId: input.spaceId,
-          pageId: input.pageId,
-          targetPath: input.targetPath,
-        },
-      },
-      create: {
-        spaceId: input.spaceId,
-        experimentId: input.experimentId,
-        pageId: input.pageId,
-        docId: input.docId,
-        artifactType,
-        targetPath: input.targetPath,
-        tableLabel: input.tableLabel,
-        runIds: input.runIds,
-        metricKeys: input.metricKeys,
-        optionsJson: input.optionsJson,
-        contentHash: input.contentHash,
-        syncedById: input.syncedById,
-        syncedAt: new Date(),
-      },
-      update: {
-        experimentId: input.experimentId,
-        docId: input.docId,
-        artifactType,
-        tableLabel: input.tableLabel,
-        runIds: input.runIds,
-        metricKeys: input.metricKeys,
-        optionsJson: input.optionsJson,
-        contentHash: input.contentHash,
-        syncedById: input.syncedById,
-        syncedAt: new Date(),
-      },
-    });
-  }
-
-  listPageSyncs(params: {
-    spaceId: string;
-    pageId?: string;
-    experimentId?: string;
-    runId?: string;
-  }) {
-    return this.prisma.experimentPageSync.findMany({
-      where: {
-        spaceId: params.spaceId,
-        ...(params.pageId ? { pageId: params.pageId } : {}),
-        ...(params.experimentId ? { experimentId: params.experimentId } : {}),
-        ...(params.runId ? { runIds: { has: params.runId } } : {}),
-      },
-      orderBy: { syncedAt: 'desc' },
-    });
   }
 }

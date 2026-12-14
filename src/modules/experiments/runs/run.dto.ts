@@ -3,11 +3,13 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -32,6 +34,7 @@ export class CreateRunDto {
   protocolId?: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   name!: string;
 
@@ -57,6 +60,7 @@ export class CreateRunDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(2_147_483_647)
   durationMs?: number;
 
   @IsOptional()
@@ -233,10 +237,13 @@ export class UpdateRunDto {
 
 export class MetricPointDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(128)
   key!: string;
 
   @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
   step!: number;
 
   @IsNumber()

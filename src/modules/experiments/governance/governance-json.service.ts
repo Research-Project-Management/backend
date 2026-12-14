@@ -300,9 +300,30 @@ function parseStoredManifest(
         typeof compObj.score === 'number'
           ? compObj.score
           : fallback.completeness.score,
+      ...(typeof compObj.functionalScore === 'number'
+        ? { functionalScore: compObj.functionalScore }
+        : {}),
+      ...(typeof compObj.reusableScore === 'number'
+        ? { reusableScore: compObj.reusableScore }
+        : {}),
+      ...(Array.isArray(compObj.badges)
+        ? {
+            badges: compObj.badges.filter(
+              (b): b is 'artifacts_functional' | 'artifacts_reusable' =>
+                b === 'artifacts_functional' || b === 'artifacts_reusable',
+            ),
+          }
+        : {}),
       missing: Array.isArray(compObj.missing)
         ? compObj.missing.filter((m): m is string => typeof m === 'string')
         : fallback.completeness.missing,
+      ...(Array.isArray(compObj.reusableMissing)
+        ? {
+            reusableMissing: compObj.reusableMissing.filter(
+              (m): m is string => typeof m === 'string',
+            ),
+          }
+        : {}),
     },
   };
 }

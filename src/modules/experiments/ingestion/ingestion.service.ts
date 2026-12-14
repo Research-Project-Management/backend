@@ -7,9 +7,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { LRUCache } from 'lru-cache';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
+import { ExperimentsAccessService } from '../core/access.service';
 import {
   type ArtifactKind,
   type ArtifactRole,
@@ -36,6 +38,8 @@ import { IngestionRepository } from './ingestion.repository';
 
 @Injectable()
 export class IngestionService {
+  private readonly sdkZipCache = new LRUCache<string, Buffer>({ max: 32 });
+
   constructor(
     private readonly governanceRepo: GovernanceRepository,
     private readonly runService: RunService,
@@ -50,15 +54,22 @@ export class IngestionService {
     private readonly evaluationsService?: EvaluationsService,
     @Optional()
     private readonly events?: EventEmitter2,
+    @Optional()
+    private readonly accessService?: ExperimentsAccessService,
   ) {}
 
   getSdkBundle(filename: string, baseUrl: string) {
     const clean = filename.trim().toLowerCase();
     if (clean.endsWith('.zip')) {
+      let cached = this.sdkZipCache.get(baseUrl);
+      if (!cached) {
+        cached = buildInstallablePythonSdkZipBuffer(baseUrl);
+        this.sdkZipCache.set(baseUrl, cached);
+      }
       return {
         filename: 'flux-exp-pkg.zip',
         contentType: 'application/zip',
-        source: buildInstallablePythonSdkZipBuffer(baseUrl),
+        source: cached,
       };
     }
     if (clean === 'flux_exp.ts' || clean.endsWith('.ts')) {
@@ -90,6 +101,19 @@ export class IngestionService {
       throw new UnauthorizedException(
         'Experiment ingestion token is invalid or revoked',
       );
+    }
+    if (this.accessService) {
+      try {
+        await this.accessService.assertSpaceAccess(
+          token.createdById,
+          token.spaceId,
+          'write',
+        );
+      } catch {
+        throw new UnauthorizedException(
+          'Experiment ingestion token creator no longer has write access',
+        );
+      }
     }
     await this.governanceRepo.touchTokenLastUsed(token.id);
     return { spaceId: token.spaceId, userId: token.createdById };
@@ -174,26 +198,35 @@ export class IngestionService {
     const hasTags = payload.tags !== undefined;
 
     if (hasParams || hasSummary || hasSysMeta || hasTags) {
-      await this.runService.update(ctx.spaceId, runId, {
-        ...(hasParams
-          ? {
-              hyperparameters: {
-                ...parseParamMap(existing.hyperparameters),
-                ...parseParamMap(payload.hyperparameters),
-              },
-            }
-          : {}),
-        ...(hasSummary
-          ? {
-              summaryMetrics: {
-                ...parseMetricMap(existing.summaryMetrics),
-                ...parseMetricMap(payload.summaryMetrics),
-              },
-            }
-          : {}),
-        ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
-        ...(hasTags ? { tags: payload.tags } : {}),
-      });
+      if (typeof this.runService.mergeJsonFields === 'function') {
+        await this.runService.mergeJsonFields(ctx.spaceId, runId, {
+          ...(hasParams ? { hyperparameters: payload.hyperparameters } : {}),
+          ...(hasSummary ? { summaryMetrics: payload.summaryMetrics } : {}),
+          ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
+          ...(hasTags ? { tags: payload.tags } : {}),
+        });
+      } else {
+        await this.runService.update(ctx.spaceId, runId, {
+          ...(hasParams
+            ? {
+                hyperparameters: {
+                  ...parseParamMap(existing.hyperparameters),
+                  ...parseParamMap(payload.hyperparameters),
+                },
+              }
+            : {}),
+          ...(hasSummary
+            ? {
+                summaryMetrics: {
+                  ...parseMetricMap(existing.summaryMetrics),
+                  ...parseMetricMap(payload.summaryMetrics),
+                },
+              }
+            : {}),
+          ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
+          ...(hasTags ? { tags: payload.tags } : {}),
+        });
+      }
     }
 
     if (payload.metrics && payload.metrics.length > 0) {
@@ -391,8 +424,8 @@ export class IngestionService {
     return artifact;
   }
 
-  async uploadArtifact(
-    rawToken: string | undefined,
+  async uploadArtifactWithContext(
+    ctx: { spaceId: string; userId: string },
     input: {
       buffer: Buffer;
       filename: string;
@@ -400,7 +433,6 @@ export class IngestionService {
       fields: Record<string, string>;
     },
   ) {
-    const ctx = await this.authenticateToken(rawToken);
     const artifact = await uploadIngestedArtifactBuffer(
       {
         ...ctx,
@@ -417,5 +449,18 @@ export class IngestionService {
       action: 'created',
     });
     return artifact;
+  }
+
+  async uploadArtifact(
+    rawToken: string | undefined,
+    input: {
+      buffer: Buffer;
+      filename: string;
+      mimeType: string;
+      fields: Record<string, string>;
+    },
+  ) {
+    const ctx = await this.authenticateToken(rawToken);
+    return this.uploadArtifactWithContext(ctx, input);
   }
 }

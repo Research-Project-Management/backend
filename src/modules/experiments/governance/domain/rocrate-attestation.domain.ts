@@ -4,6 +4,7 @@
 // ============================================================================
 
 import * as crypto from 'node:crypto';
+import { canonicalize } from 'json-canonicalize';
 
 export interface RoCrateBuildInput {
   readonly capsuleName: string;
@@ -111,23 +112,32 @@ export function buildCapsuleVerifierScript(params: {
 }): string {
   return [
     '#!/usr/bin/env python3',
-    `"""Independent Reproducibility Verifier for Flux Capsule: ${params.capsuleName}"""`,
+    '"""Independent Reproducibility Verifier for Flux Capsule."""',
     'from __future__ import annotations',
     'import argparse, hashlib, json, os, platform, subprocess, sys, urllib.request',
     'from datetime import datetime, timezone',
     'from pathlib import Path',
     '',
+    `CAPSULE_NAME = ${JSON.stringify(params.capsuleName)}`,
+    '',
     'def verify_sha256sums(root: Path) -> tuple[bool, list[str]]:',
     '    sums_file = root / "SHA256SUMS"',
     '    if not sums_file.exists():',
     '        return True, []',
+    '    root_resolved = root.resolve()',
     '    failures: list[str] = []',
     '    for line in sums_file.read_text(encoding="utf-8").splitlines():',
     '        parts = line.strip().split(None, 1)',
     '        if len(parts) != 2:',
     '            continue',
     '        expected, rel_path = parts[0], parts[1].strip()',
-    '        target = root / rel_path',
+    '        if not rel_path or rel_path.startswith(("/", "\\\\")):',
+    '            failures.append(f"unsafe_path:{rel_path}")',
+    '            continue',
+    '        target = (root / rel_path).resolve()',
+    '        if not target.is_relative_to(root_resolved):',
+    '            failures.append(f"unsafe_path:{rel_path}")',
+    '            continue',
     '        if not target.exists():',
     '            failures.append(f"missing:{rel_path}")',
     '            continue',
@@ -230,6 +240,9 @@ export function evaluateCapsuleAttestation(params: {
   const claimedEntries = Object.entries(params.claimedMetrics).filter(
     ([, v]) => typeof v === 'number' && Number.isFinite(v),
   );
+  if (claimedEntries.length === 0) {
+    metricsPassed = false;
+  }
 
   for (const [key, claimedVal] of claimedEntries) {
     const obsVal = params.observedMetrics[key];
@@ -240,10 +253,7 @@ export function evaluateCapsuleAttestation(params: {
     }
     comparedKeys.push(key);
     const denom = Math.max(1e-6, Math.abs(claimedVal));
-    const relDrift =
-      Math.abs(claimedVal) <= 1e-6
-        ? Math.abs(obsVal - claimedVal)
-        : Math.abs(obsVal - claimedVal) / denom;
+    const relDrift = Math.abs(obsVal - claimedVal) / denom;
     const rounded = Number(relDrift.toFixed(6));
     relativeDrifts[key] = rounded;
     if (rounded > maxDrift) maxDrift = rounded;
@@ -253,7 +263,7 @@ export function evaluateCapsuleAttestation(params: {
   }
 
   const passed = checksumsPassed && metricsPassed;
-  const canonicalPayload = JSON.stringify({
+  const canonicalPayload = canonicalize({
     capsuleId: params.capsuleId,
     status: passed ? 'verified' : 'failed',
     checksumsPassed,
@@ -291,7 +301,7 @@ export interface AuditChainEntryInput {
 }
 
 export function computeAuditChainHash(entry: AuditChainEntryInput): string {
-  const canonical = JSON.stringify({
+  const canonical = canonicalize({
     prevHash: entry.prevHash,
     spaceId: entry.spaceId,
     entityType: entry.entityType,

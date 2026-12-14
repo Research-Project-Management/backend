@@ -8,6 +8,11 @@ import {
   parseRunFilterExpression,
   type RunFilterPredicate,
 } from './domain/run-query.domain';
+import { DEFAULT_HEARTBEAT_STALE_MS } from './domain/run.domain';
+
+function escapeLikePattern(val: string): string {
+  return val.replace(/[\\%_]/g, '\\$&');
+}
 
 function buildPredicateSql(p: RunFilterPredicate): Prisma.Sql {
   if (p.scope === 'metric' || p.scope === 'param') {
@@ -34,7 +39,7 @@ function buildPredicateSql(p: RunFilterPredicate): Prisma.Sql {
 
     const textVal = String(p.value);
     if (p.op === 'contains') {
-      return Prisma.sql`LOWER(COALESCE(${col} ->> ${p.key}, '')) LIKE ${`%${textVal.toLowerCase()}%`}`;
+      return Prisma.sql`LOWER(COALESCE(${col} ->> ${p.key}, '')) LIKE ${`%${escapeLikePattern(textVal.toLowerCase())}%`} ESCAPE '\\'`;
     }
     if (p.op === '!=') {
       return Prisma.sql`LOWER(COALESCE(${col} ->> ${p.key}, '')) <> ${textVal.toLowerCase()}`;
@@ -43,7 +48,10 @@ function buildPredicateSql(p: RunFilterPredicate): Prisma.Sql {
   }
 
   if (p.scope === 'tag') {
-    return Prisma.sql`${String(p.value).toLowerCase()} = ANY(r.tags)`;
+    const tagVal = String(p.value).toLowerCase();
+    return p.op === '!='
+      ? Prisma.sql`NOT (${tagVal} = ANY(r.tags))`
+      : Prisma.sql`${tagVal} = ANY(r.tags)`;
   }
   if (p.scope === 'status') {
     const val = String(p.value).toLowerCase();
@@ -54,7 +62,7 @@ function buildPredicateSql(p: RunFilterPredicate): Prisma.Sql {
   if (p.scope === 'device') {
     const val = String(p.value).toLowerCase();
     if (p.op === 'contains') {
-      return Prisma.sql`LOWER(COALESCE(r.device, '')) LIKE ${`%${val}%`}`;
+      return Prisma.sql`LOWER(COALESCE(r.device, '')) LIKE ${`%${escapeLikePattern(val)}%`} ESCAPE '\\'`;
     }
     return p.op === '!='
       ? Prisma.sql`LOWER(COALESCE(r.device, '')) <> ${val}`
@@ -71,8 +79,11 @@ function buildPredicateSql(p: RunFilterPredicate): Prisma.Sql {
   }
   if (p.scope === 'benchmark') {
     const val = String(p.value).toLowerCase();
-    return p.op === 'contains'
-      ? Prisma.sql`LOWER(COALESCE(r.benchmark_name, '')) LIKE ${`%${val}%`}`
+    if (p.op === 'contains') {
+      return Prisma.sql`LOWER(COALESCE(r.benchmark_name, '')) LIKE ${`%${escapeLikePattern(val)}%`} ESCAPE '\\'`;
+    }
+    return p.op === '!='
+      ? Prisma.sql`LOWER(COALESCE(r.benchmark_name, '')) <> ${val}`
       : Prisma.sql`LOWER(COALESCE(r.benchmark_name, '')) = ${val}`;
   }
   return Prisma.sql`TRUE`;
@@ -87,7 +98,7 @@ function buildOrderBySql(
     return Prisma.sql`(CASE WHEN jsonb_typeof(r.summary_metrics -> ${spec.key}) = 'number' THEN (r.summary_metrics ->> ${spec.key})::double precision ELSE NULL END) ${dir} NULLS LAST, r.created_at DESC`;
   }
   if (spec.kind === 'param') {
-    return Prisma.sql`(CASE WHEN jsonb_typeof(r.hyperparameters -> ${spec.key}) = 'number' THEN (r.hyperparameters ->> ${spec.key})::double precision ELSE NULL END) ${dir} NULLS LAST, r.created_at DESC`;
+    return Prisma.sql`(CASE WHEN jsonb_typeof(r.hyperparameters -> ${spec.key}) = 'number' THEN (r.hyperparameters ->> ${spec.key})::double precision ELSE NULL END) ${dir} NULLS LAST, (CASE WHEN jsonb_typeof(r.hyperparameters -> ${spec.key}) <> 'number' THEN (r.hyperparameters ->> ${spec.key}) ELSE NULL END) ${dir} NULLS LAST, r.created_at DESC`;
   }
   if (spec.field === 'updatedAt') return Prisma.sql`r.updated_at ${dir}`;
   if (spec.field === 'durationMs') {
@@ -123,7 +134,7 @@ export class RunQueryRepository {
       Prisma.sql`r.space_id = ${query.spaceId}::uuid`,
       query.onlyTrashed
         ? Prisma.sql`r.deleted_at IS NOT NULL`
-        : Prisma.sql`r.deleted_at IS NULL`,
+        : Prisma.sql`r.deleted_at IS NULL AND e.deleted_at IS NULL`,
     ];
 
     if (query.experimentId) {
@@ -163,15 +174,15 @@ export class RunQueryRepository {
       clauses.push(Prisma.sql`(r.is_baseline = TRUE OR r.is_sota = TRUE)`);
     }
     if (query.isStalled) {
-      const cutoff = new Date(Date.now() - 5 * 60_000);
+      const cutoff = new Date(Date.now() - DEFAULT_HEARTBEAT_STALE_MS);
       clauses.push(
         Prisma.sql`r.status::text = 'running' AND COALESCE(r.last_heartbeat_at, r.started_at) < ${cutoff}`,
       );
     }
     if (query.search?.trim()) {
-      const pat = `%${query.search.trim().toLowerCase()}%`;
+      const pat = `%${escapeLikePattern(query.search.trim().toLowerCase())}%`;
       clauses.push(
-        Prisma.sql`(LOWER(r.name) LIKE ${pat} OR LOWER(COALESCE(r.git_branch, '')) LIKE ${pat} OR LOWER(COALESCE(r.device, '')) LIKE ${pat})`,
+        Prisma.sql`(LOWER(r.name) LIKE ${pat} ESCAPE '\\' OR LOWER(COALESCE(r.git_branch, '')) LIKE ${pat} ESCAPE '\\' OR LOWER(COALESCE(r.device, '')) LIKE ${pat} ESCAPE '\\')`,
       );
     }
 
@@ -191,6 +202,7 @@ export class RunQueryRepository {
       this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT r.id
         FROM experiment_runs r
+        INNER JOIN experiments e ON e.id = r.experiment_id
         WHERE ${whereSql}
         ORDER BY ${orderSql}
         LIMIT ${take}::int
@@ -199,6 +211,7 @@ export class RunQueryRepository {
       this.prisma.$queryRaw<Array<{ cnt: number }>>(Prisma.sql`
         SELECT COUNT(*)::int AS cnt
         FROM experiment_runs r
+        INNER JOIN experiments e ON e.id = r.experiment_id
         WHERE ${whereSql}
       `),
     ]);
