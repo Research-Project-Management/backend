@@ -90,6 +90,10 @@ export class FilesFacade implements IFilesPort {
     return this.uploadService.uploadFile(input);
   }
 
+  uploadSystemAsset(input: UploadFilesInput): Promise<UploadFilesOutput> {
+    return this.uploadService.uploadSystemAsset(input);
+  }
+
   uploadPublicImage(input: {
     buffer: Buffer;
     filename: string;

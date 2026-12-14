@@ -5,14 +5,11 @@
  */
 import { Module } from '@nestjs/common';
 import { UserController } from './user.controller';
-import { UserService } from './user.service';
-import { UserRepository } from './user.repository';
-import { AuditModule } from '../audit/audit.module';
+import { UserCoreModule } from './user-core.module';
 
 @Module({
-  imports: [AuditModule],
+  imports: [UserCoreModule],
   controllers: [UserController],
-  providers: [UserService, UserRepository],
-  exports: [UserService, UserRepository],
+  exports: [UserCoreModule],
 })
 export class UserModule {}

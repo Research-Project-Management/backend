@@ -67,8 +67,19 @@ export function applyBinaryHeaders(
   );
 }
 
+function isMultipartStreamRequest(
+  req: FastifyRequest | MultipartStreamRequest,
+): req is MultipartStreamRequest {
+  return (
+    'isMultipart' in req &&
+    typeof req.isMultipart === 'function' &&
+    'parts' in req &&
+    typeof req.parts === 'function'
+  );
+}
+
 export async function extractMultipartSingleFile(
-  req: FastifyRequest,
+  req: FastifyRequest | MultipartStreamRequest,
   maxBytes: number,
 ): Promise<{
   buffer: Buffer;
@@ -76,11 +87,7 @@ export async function extractMultipartSingleFile(
   mimeType: string;
   fields: Record<string, string>;
 }> {
-  const multipartReq = req as unknown as MultipartStreamRequest;
-  if (
-    typeof multipartReq.isMultipart !== 'function' ||
-    !multipartReq.isMultipart()
-  ) {
+  if (!isMultipartStreamRequest(req) || !req.isMultipart?.()) {
     throw new BadRequestException('Content-Type must be multipart/form-data');
   }
 
@@ -89,7 +96,7 @@ export async function extractMultipartSingleFile(
   let mimeType = 'application/octet-stream';
   const fields: Record<string, string> = {};
 
-  for await (const part of multipartReq.parts()) {
+  for await (const part of req.parts()) {
     if (part.type === 'file') {
       filename = part.filename || filename;
       mimeType = part.mimetype || mimeType;

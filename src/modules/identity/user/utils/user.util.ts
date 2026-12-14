@@ -1,12 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, User, UserProfile } from '@prisma/client';
-import {
-  decryptToken,
-  encryptToken,
-} from '@/modules/integrations/utils/integration-crypto.utils';
+import { decryptToken, encryptToken } from '@/core';
 import { SanitizedUser } from '../types/user.type';
 
-export interface PublicAiByokProviderConfig {
+export type PublicAiByokProviderConfig = {
   id: string;
   name: string;
   provider: string;
@@ -14,9 +11,9 @@ export interface PublicAiByokProviderConfig {
   baseUrl: string;
   hasApiKey: boolean;
   apiKeyHint: string;
-}
+};
 
-export interface PublicAiByokConfig {
+export type PublicAiByokConfig = {
   enabled: boolean;
   activeProvider: string;
   providers: Record<string, PublicAiByokProviderConfig>;
@@ -26,7 +23,7 @@ export interface PublicAiByokConfig {
   baseUrl: string;
   hasApiKey: boolean;
   apiKeyHint: string;
-}
+};
 
 export function sanitizeUser(
   user: (User & { profile?: UserProfile | null }) | null | undefined,
@@ -200,7 +197,7 @@ export function sanitizeEditorConfigForClient(
 
   return {
     ...cfg,
-    aiByok: publicByok as unknown as Prisma.JsonObject,
+    aiByok: publicByok,
   };
 }
 

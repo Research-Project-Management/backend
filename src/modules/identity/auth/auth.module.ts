@@ -50,6 +50,3 @@ import { AuditModule } from '../audit/audit.module';
   ],
 })
 export class AuthModule {}
-
-export const AuthnModule = AuthModule;
-export type AuthnModule = AuthModule;

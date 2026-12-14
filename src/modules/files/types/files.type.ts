@@ -334,6 +334,7 @@ export interface AuthorizedObjectStreamResult {
 export interface IFilesPort {
   // ── 1. Upload & Multipart Orchestration ──
   uploadFile(input: UploadFilesInput): Promise<UploadFilesOutput>;
+  uploadSystemAsset?(input: UploadFilesInput): Promise<UploadFilesOutput>;
   registerUploadedObject(
     input: RegisterUploadedObjectInput,
   ): Promise<StoreBufferCasResult>;

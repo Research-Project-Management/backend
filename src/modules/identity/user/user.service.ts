@@ -17,6 +17,7 @@ import { UpdateProfileDto } from './dto/profile.dto';
 import { ChangePasswordDto } from './dto/password.dto';
 import { UpdateUserSettingsDto } from './dto/settings.dto';
 import { UserSearchResultItem } from './dto/search.dto';
+import type { IdentityUserSession } from '../core/types/identity.type';
 import { sanitizeUser } from './utils/user.util';
 import * as bcrypt from 'bcrypt';
 import { AuthProvider } from '@prisma/client';
@@ -36,6 +37,22 @@ export class UserService {
   ) {}
 
   // ─── 1. Profile & Account ───────────────────────────────────────────────────
+
+  async validateUser(userId: string): Promise<IdentityUserSession | null> {
+    const user = await this.userRepo.findById(userId);
+    if (!user || user.status === 'suspended' || user.status === 'deactivated') {
+      return null;
+    }
+
+    return {
+      userId: user.id,
+      email: user.email || '',
+      name: user.profile?.name ?? 'User',
+      avatar: user.profile?.avatar ?? null,
+      status: user.status,
+      isVerified: user.status === 'active',
+    };
+  }
 
   /**
    * Retrieve authenticated user profile and personal preferences.

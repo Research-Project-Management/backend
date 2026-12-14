@@ -382,7 +382,26 @@ export class FilesUploadService {
       input.buffer,
     );
     validateMagicBytes(input.buffer, mimeType, cleanFilename);
+    return this.storeUploadedBufferCas(input, cleanFilename, mimeType);
+  }
 
+  async uploadSystemAsset(input: UploadFilesInput): Promise<UploadFilesOutput> {
+    if (!input.buffer?.length)
+      throw new BadRequestException('File buffer cannot be empty');
+    const cleanFilename = sanitizeFilename(input.filename) || 'asset.bin';
+    const mimeType = this.resolveMimeType(
+      input.mimeType,
+      cleanFilename,
+      input.buffer,
+    );
+    return this.storeUploadedBufferCas(input, cleanFilename, mimeType);
+  }
+
+  private async storeUploadedBufferCas(
+    input: UploadFilesInput,
+    cleanFilename: string,
+    mimeType: string,
+  ): Promise<UploadFilesOutput> {
     const targetSpaceId = resolveTargetSpaceId(input.spaceId, input.userId);
     await this.quotaRepo.assertAvailable(
       targetSpaceId,
