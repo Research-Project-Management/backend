@@ -80,7 +80,9 @@ interface NormalizedStoredAiByok {
   providers: Record<string, StoredAiByokProvider>;
 }
 
-function normalizeStoredAiByok(raw: Record<string, unknown>): NormalizedStoredAiByok {
+function normalizeStoredAiByok(
+  raw: Record<string, unknown>,
+): NormalizedStoredAiByok {
   const providers: Record<string, StoredAiByokProvider> = {};
   const rawProviders = asRecord(raw.providers);
 
@@ -103,7 +105,8 @@ function normalizeStoredAiByok(raw: Record<string, unknown>): NormalizedStoredAi
         ? entry.name.trim()
         : (AI_BYOK_KEY_RULES[providerType]?.label ?? providerType);
     providers[key] = {
-      id: typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : key,
+      id:
+        typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : key,
       name,
       provider: providerType,
       model: typeof entry.model === 'string' ? entry.model : '',
@@ -116,7 +119,8 @@ function normalizeStoredAiByok(raw: Record<string, unknown>): NormalizedStoredAi
   // Backward compatibility: migrate legacy flat single-provider shape
   if (
     Object.keys(providers).length === 0 &&
-    (typeof raw.encryptedApiKey === 'string' || typeof raw.provider === 'string')
+    (typeof raw.encryptedApiKey === 'string' ||
+      typeof raw.provider === 'string')
   ) {
     const legacyProvider =
       typeof raw.provider === 'string' && raw.provider.trim()
@@ -383,9 +387,12 @@ export function mergeAndEncryptEditorConfig(
   return merged as Prisma.InputJsonValue;
 }
 
-export function resolveDecryptedLlmOverride(
-  editorConfig: unknown,
-): { api_key: string; model?: string; base_url?: string } | null {
+export function resolveDecryptedLlmOverride(editorConfig: unknown): {
+  api_key: string;
+  credential_id: string;
+  model?: string;
+  base_url?: string;
+} | null {
   const cfg = asRecord(editorConfig);
   const rawByok = asRecord(cfg.aiByok);
   if (!Object.keys(rawByok).length) return null;
@@ -402,6 +409,7 @@ export function resolveDecryptedLlmOverride(
     const baseUrl = active.baseUrl.trim();
     return {
       api_key: apiKey,
+      credential_id: normalized.activeProvider,
       ...(model ? { model } : {}),
       ...(baseUrl ? { base_url: baseUrl } : {}),
     };

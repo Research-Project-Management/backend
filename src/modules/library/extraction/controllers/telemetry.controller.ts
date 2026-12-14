@@ -64,9 +64,9 @@ export class ExtractionTelemetryController {
   })
   async getTelemetry(
     @CurrentUser('id') userId?: string,
-    @Param('spaceId') projectId?: string,
+    @Param('spaceId') spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeProjectSpaceId(spaceId);
     const attachmentStatusCounts = this.attachmentsService
       ? await this.attachmentsService.getExtractionStatusBreakdown(
           userId || effectiveProjectId

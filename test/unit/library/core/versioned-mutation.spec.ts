@@ -1,6 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
-import { VersionMismatchException } from '../../../src/modules/library/core/errors/domain.exception';
-import { executeVersionedMutation } from '../../../src/modules/library/core/concurrency/versioned-mutation.module';
+import { VersionMismatchException } from '@/modules/library/core/errors/domain.exception';
+import { executeVersionedMutation } from '@/modules/library/core/concurrency/versioned-mutation.module';
 
 describe('executeVersionedMutation (Deep Module)', () => {
   it('applies strict-cas when version matches', async () => {

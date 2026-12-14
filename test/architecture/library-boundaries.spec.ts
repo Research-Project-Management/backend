@@ -14,7 +14,7 @@ function collectTsFiles(dir: string, out: string[] = []): string[] {
 }
 
 describe('Library Module Import Boundaries', () => {
-  const libraryRoot = path.resolve(__dirname, '../../../src/modules/library');
+  const libraryRoot = path.resolve(process.cwd(), 'src/modules/library');
   const boundedContexts = [
     'catalog',
     'citation',

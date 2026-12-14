@@ -427,7 +427,7 @@ export class FilesController {
     );
   }
 
-  @Get([':blobId/content', ':blobId/download'])
+  @Get(':blobId/content')
   @Public()
   @UserRateLimit({ bucket: 'files-download', keyType: 'user-or-ip' })
   @BypassEnvelope()

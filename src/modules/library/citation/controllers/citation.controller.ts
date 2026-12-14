@@ -57,19 +57,19 @@ export class CitationController {
     @CurrentUser('id') userId: string,
     @Query('q') query?: string,
     @Query('limit') limit?: string,
-    @Param('spaceId') projectId?: string,
+    @Param('spaceId') spaceId?: string,
   ) {
     const parsedLimit = limit ? parseInt(limit, 10) : 30;
     const numLimit =
       Number.isFinite(parsedLimit) && parsedLimit > 0
         ? Math.min(parsedLimit, 200)
         : 30;
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
-    const spaceId = effectiveProjectId || userId;
+    const effectiveProjectId = normalizeProjectSpaceId(spaceId);
+    const resolvedSpaceId = effectiveProjectId || userId;
     const styles = await this.citationService.searchStyles(
       query || '',
       numLimit,
-      spaceId,
+      resolvedSpaceId,
     );
     return {
       total: styles.length,
@@ -90,14 +90,14 @@ export class CitationController {
     @CurrentUser('id') userId: string,
     @Body('xml') xml: string,
     @Body('title') title?: string,
-    @Param('spaceId') projectId?: string,
+    @Param('spaceId') spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
-    const spaceId = effectiveProjectId || userId;
+    const effectiveProjectId = normalizeProjectSpaceId(spaceId);
+    const resolvedSpaceId = effectiveProjectId || userId;
     return this.citationService.registerCustomStyle(
       xml,
       title,
-      spaceId,
+      resolvedSpaceId,
       userId,
     );
   }
@@ -258,15 +258,15 @@ export class CitationController {
     @Query('prefix') prefix?: string,
     @Query('suffix') suffix?: string,
     @Query('suppressAuthor') suppressAuthor?: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') routeProjectId?: string,
+    @Query('spaceId') querySpaceId?: string,
+    @Param('spaceId') routeSpaceId?: string,
   ) {
     const parsedIndex = index ? parseInt(index, 10) : 1;
     const numIndex =
       Number.isFinite(parsedIndex) && parsedIndex > 0 ? parsedIndex : 1;
     const projectId =
-      normalizeProjectSpaceId(queryProjectId) ||
-      normalizeProjectSpaceId(routeProjectId);
+      normalizeProjectSpaceId(querySpaceId) ||
+      normalizeProjectSpaceId(routeSpaceId);
     const isSuppressAuthor =
       suppressAuthor === 'true' || suppressAuthor === '1';
     const hasContext = Boolean(
@@ -310,9 +310,9 @@ export class CitationController {
     @CurrentUser('id') userId: string,
     @Body('itemIds') itemIds?: string[],
     @Body('style') style?: string,
-    @Body('spaceId') bodyProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') routeProjectId?: string,
+    @Body('spaceId') bodySpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
+    @Param('spaceId') routeSpaceId?: string,
   ) {
     const rawIds = Array.isArray(itemIds) ? itemIds : [];
     const uniqueIds = Array.from(new Set(rawIds));
@@ -322,9 +322,9 @@ export class CitationController {
       );
     }
     const projectId =
-      normalizeProjectSpaceId(bodyProjectId) ||
-      normalizeProjectSpaceId(queryProjectId) ||
-      normalizeProjectSpaceId(routeProjectId);
+      normalizeProjectSpaceId(bodySpaceId) ||
+      normalizeProjectSpaceId(querySpaceId) ||
+      normalizeProjectSpaceId(routeSpaceId);
     return this.citationService.formatItemBatch(
       userId,
       uniqueIds,

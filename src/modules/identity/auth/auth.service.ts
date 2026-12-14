@@ -357,7 +357,7 @@ export class AuthService {
       'API_URL',
       this.configService.get<string>('API_URL'),
     );
-    return `${apiUrl}/api/v1/auth/${provider}/callback`;
+    return `${apiUrl}/auth/${provider}/callback`;
   }
 
   async getGoogleAuthUrl(): Promise<string> {

@@ -30,12 +30,12 @@ import {
 
 @ApiTags('User & Account')
 @ApiBearerAuth('JWT-auth')
-@Controller()
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  @Get(['api/users/me', 'auth/me', 'auth/user'])
+  @Get('users/me')
   @ApiOperation({ summary: 'Get current user profile and account preferences' })
   @ApiResponse({
     status: 200,
@@ -46,7 +46,7 @@ export class UserController {
     return this.userService.getMe(userId);
   }
 
-  @Put(['api/users/profile', 'auth/profile'])
+  @Put('users/profile')
   @ApiOperation({ summary: 'Update current user profile (name, avatar)' })
   @ApiResponse({
     status: 200,
@@ -60,13 +60,13 @@ export class UserController {
     return this.userService.updateProfile(userId, dto);
   }
 
-  @Get('api/users/settings')
+  @Get('users/settings')
   @ApiOperation({ summary: 'Get current user account preferences & settings' })
   async getSettings(@CurrentUser('id') userId: string) {
     return this.userService.getSettings(userId);
   }
 
-  @Put('api/users/settings')
+  @Put('users/settings')
   @ApiOperation({
     summary: 'Update current user account preferences & settings',
   })
@@ -77,7 +77,7 @@ export class UserController {
     return this.userService.updateSettings(userId, dto);
   }
 
-  @Put(['api/users/change-password', 'auth/change-password'])
+  @Put('users/change-password')
   @ApiOperation({ summary: 'Change current user password' })
   @ApiResponse({
     status: 200,
@@ -91,7 +91,7 @@ export class UserController {
     return this.userService.changePassword(userId, dto);
   }
 
-  @Get(['api/users/search', 'auth/search-users'])
+  @Get('users/search')
   @ApiOperation({
     summary: 'Search users by name or email (for project invitations)',
   })
@@ -107,7 +107,7 @@ export class UserController {
     return this.userService.searchUsers(query, userId);
   }
 
-  @Get(['api/search', 'api/users/me/search'])
+  @Get('search')
   @ApiOperation({
     summary:
       'Global search across user entities (projects, work items, papers, pages, files, stickies)',
@@ -119,7 +119,7 @@ export class UserController {
     return this.userService.searchAll(userId, query || '');
   }
 
-  @Get('api/users/me/stats')
+  @Get('users/me/stats')
   @ApiOperation({
     summary: 'Get current user dashboard resource usage and statistics',
   })
@@ -127,7 +127,7 @@ export class UserController {
     return this.userService.getUserStats(userId);
   }
 
-  @Get('api/users/me/identities')
+  @Get('users/me/identities')
   @ApiOperation({
     summary:
       'Get list of linked third-party identities (Google, GitHub, ORCID)',
@@ -136,7 +136,7 @@ export class UserController {
     return this.userService.getIdentities(userId);
   }
 
-  @Delete('api/users/me/identities/:provider')
+  @Delete('users/me/identities/:provider')
   @ApiOperation({ summary: 'Unlink a third-party identity from user account' })
   async unlinkIdentity(
     @CurrentUser('id') userId: string,
@@ -145,7 +145,7 @@ export class UserController {
     return this.userService.unlinkIdentity(userId, provider);
   }
 
-  @Delete(['api/users/me', 'auth/me'])
+  @Delete('users/me')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Permanently delete current user account' })
   @ApiResponse({ status: 200, description: 'Account deleted' })
