@@ -25,6 +25,7 @@ import { FastifyReply } from 'fastify';
 import {
   CompilePageDto,
   ClsiWordCountDto,
+  CompileProjectBodyDto,
 } from './modules/pages/clsi/dto/compile.dto';
 import {
   ForwardSyncDto,
@@ -74,7 +75,7 @@ export class ClsiController {
   @ApiOperation({ summary: 'Cancel an ongoing compilation for a project' })
   public cancelCompile(
     @Param('spaceId') spaceId: string,
-    @Body() body?: { mainFile?: string },
+    @Body() body?: CompileProjectBodyDto,
     @Query('mainFile') queryMainFile?: string,
   ) {
     const cancelled = this.clsiService.cancelCompile(

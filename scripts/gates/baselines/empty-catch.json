@@ -30,10 +30,6 @@
   "src/modules/files/services/thumbnail.service.ts": {
     "c17a2c57b5baf0e8": 1
   },
-  "src/modules/identity/auth/auth.service.ts": {
-    "07feee9faddb957c": 3,
-    "c17a2c57b5baf0e8": 2
-  },
   "src/modules/identity/auth/guards/auth.guard.ts": {
     "c17a2c57b5baf0e8": 1
   },
@@ -43,9 +39,6 @@
   "src/modules/integrations/providers/zotero.provider.ts": {
     "c17a2c57b5baf0e8": 1
   },
-  "src/modules/library/catalog/repositories/command-relations.repository.ts": {
-    "c17a2c57b5baf0e8": 2
-  },
   "src/modules/library/catalog/repositories/saved-searches.repository.ts": {
     "c17a2c57b5baf0e8": 1
   },
@@ -54,9 +47,6 @@
   },
   "src/modules/library/catalog/services/saved-searches.service.ts": {
     "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/library/citation/services/csl-repository.service.ts": {
-    "c17a2c57b5baf0e8": 3
   },
   "src/modules/library/citation/services/doi-negotiation.service.ts": {
     "c17a2c57b5baf0e8": 2
@@ -70,27 +60,12 @@
   "src/modules/library/core/resilience/circuit-breaker.ts": {
     "07feee9faddb957c": 1
   },
-  "src/modules/library/core/services/ssrf-guard.service.ts": {
-    "07feee9faddb957c": 1
-  },
   "src/modules/library/extraction/providers/layout.extractor.ts": {
     "07feee9faddb957c": 1,
     "c17a2c57b5baf0e8": 1
   },
-  "src/modules/library/extraction/providers/pdf-metadata.extractor.ts": {
-    "07feee9faddb957c": 2,
-    "c17a2c57b5baf0e8": 4
-  },
-  "src/modules/library/extraction/providers/pdf-outline.extractor.ts": {
-    "07feee9faddb957c": 1,
-    "c17a2c57b5baf0e8": 2
-  },
   "src/modules/library/extraction/providers/pdf-text.extractor.ts": {
     "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/library/extraction/providers/pdf.provider.ts": {
-    "07feee9faddb957c": 1,
-    "c17a2c57b5baf0e8": 2
   },
   "src/modules/library/extraction/repositories/attachments.repository.ts": {
     "c17a2c57b5baf0e8": 1
@@ -138,10 +113,6 @@
   "src/modules/library/search/repositories/search-sql.repository.ts": {
     "c17a2c57b5baf0e8": 1
   },
-  "src/modules/library/search/repositories/search.repository.ts": {
-    "07feee9faddb957c": 1,
-    "c17a2c57b5baf0e8": 2
-  },
   "src/modules/library/sync/services/idempotent-consumer.service.ts": {
     "c17a2c57b5baf0e8": 1
   },
@@ -175,15 +146,6 @@
   },
   "src/modules/pages/page/services/scaffold.service.ts": {
     "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/project/work-item/core/core.repository.ts": {
-    "c17a2c57b5baf0e8": 2
-  },
-  "src/modules/project/work-item/core/utils/query-builder.util.ts": {
-    "c17a2c57b5baf0e8": 1
-  },
-  "src/modules/project/work-item/label/label.repository.ts": {
-    "c17a2c57b5baf0e8": 3
   },
   "src/modules/realtime/channels/pages/access.ts": {
     "c17a2c57b5baf0e8": 1

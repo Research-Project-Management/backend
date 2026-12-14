@@ -1,5 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { FastifyRequest, FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyRequest } from 'fastify';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import multipart from '@fastify/multipart';
@@ -9,10 +9,10 @@ import { constants as zlibConstants } from 'node:zlib';
 /**
  * Route classifiers for rate limiting sensitivity
  */
-export function isSensitiveAuthRoute(rawUrl?: string): boolean {
+function isSensitiveAuthRoute(rawUrl?: string): boolean {
   if (!rawUrl) return false;
   const path = rawUrl.split('?')[0].split('#')[0];
-  const normalized = path.replace(/^\/api(?:\/v1)?(?=\/)/, '');
+  const normalized = path.replace(/^\/api\/v1(?=\/)/, '');
   return (
     normalized.startsWith('/auth/login') ||
     normalized.startsWith('/auth/register') ||
@@ -26,15 +26,18 @@ export function isSensitiveAuthRoute(rawUrl?: string): boolean {
   );
 }
 
-export function isSensitiveScrapeRoute(rawUrl?: string): boolean {
+function isSensitiveScrapeRoute(rawUrl?: string): boolean {
   if (!rawUrl) return false;
   const path = rawUrl.split('?')[0].split('#')[0];
-  const normalized = path.replace(/^\/api(?:\/v1)?(?=\/)/, '');
+  const normalized = path.replace(/^\/api\/v1(?=\/)/, '');
   return (
     normalized.includes('/library/ingestion/capture-url') ||
-    normalized.includes('/library/url-capture') ||
     normalized.includes('/ingestion/capture-url')
   );
+}
+
+interface FastifyPluginRegistrar {
+  register(plugin: object, opts?: object): PromiseLike<unknown>;
 }
 
 /**
@@ -45,9 +48,8 @@ export function isSensitiveScrapeRoute(rawUrl?: string): boolean {
 export async function setupFastifyPlugins(
   app: NestFastifyApplication,
 ): Promise<void> {
-  const fastifyInstance = app
-    .getHttpAdapter()
-    .getInstance() as unknown as FastifyInstance;
+  const fastifyInstance = app.getHttpAdapter().getInstance();
+  const pluginRegistrar: FastifyPluginRegistrar = fastifyInstance;
 
   // TCP Socket Keep-Alive Tuning (Reverse Proxy / Next.js Rewrite socket reuse)
   if (fastifyInstance?.server) {
@@ -56,17 +58,14 @@ export async function setupFastifyPlugins(
   }
 
   // Correlation ID Response Header (echo or propagate x-request-id across all HTTP responses)
-  fastifyInstance.addHook(
-    'onSend',
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      if (request.id) {
-        reply.header('x-request-id', request.id);
-      }
-    },
-  );
+  fastifyInstance.addHook('onSend', async (request, reply) => {
+    if (request.id) {
+      reply.header('x-request-id', request.id);
+    }
+  });
 
   // HTTP Response Compression (Brotli quality 4 + Gzip for low latency and minimal CPU overhead)
-  await fastifyInstance.register(compression, {
+  await pluginRegistrar.register(compression, {
     threshold: 1024, // Only compress responses >= 1KB
     encodings: ['br', 'gzip', 'deflate'],
     brotliOptions: {
@@ -77,7 +76,7 @@ export async function setupFastifyPlugins(
   });
 
   // Multipart file uploads (Cloudflare R2 / S3 streaming)
-  await fastifyInstance.register(multipart, {
+  await pluginRegistrar.register(multipart, {
     limits: {
       fileSize: 100 * 1024 * 1024, // 100MB
     },
@@ -90,7 +89,7 @@ export async function setupFastifyPlugins(
   });
 
   // Security Headers (Helmet)
-  await fastifyInstance.register(helmet, {
+  await pluginRegistrar.register(helmet, {
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
   });
@@ -100,7 +99,7 @@ export async function setupFastifyPlugins(
   const isHeavyWorkItemRoute = (url: string) =>
     /\/work-items\/(bulk|bulk-delete|analytics)\b/.test(url);
 
-  await fastifyInstance.register(rateLimit, {
+  await pluginRegistrar.register(rateLimit, {
     timeWindow: '1 minute',
     max: (req: FastifyRequest) => {
       const url = req.raw?.url || '';
@@ -134,26 +133,4 @@ export async function setupFastifyPlugins(
       message: 'Rate limit exceeded. Please try again later.',
     }),
   });
-
-  // Forward legacy OAuth callback paths (/auth/:provider/callback) to /api/v1/auth/:provider/callback
-  // so registered provider redirect URIs remain compatible with the v1 controller prefix.
-  fastifyInstance.get<{ Params: { provider: string } }>(
-    '/auth/:provider/callback',
-    async (request, reply) => {
-      const { provider } = request.params;
-      if (provider !== 'google' && provider !== 'github') {
-        return reply.code(404).send({
-          statusCode: 404,
-          error: 'Not Found',
-          message: `Cannot GET ${request.url}`,
-        });
-      }
-      const queryIndex = request.url.indexOf('?');
-      const querySuffix = queryIndex >= 0 ? request.url.slice(queryIndex) : '';
-      return reply.redirect(
-        `/api/v1/auth/${provider}/callback${querySuffix}`,
-        302,
-      );
-    },
-  );
 }

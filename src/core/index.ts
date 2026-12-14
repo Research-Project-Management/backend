@@ -58,6 +58,10 @@ export * from './http/setup/allowed-origins';
 export * from './logger/logger.module';
 export * from './logger/logger.service';
 
+// Constants & Security
+export * from './constants/space-scope.constant';
+export * from './security/token-crypto.util';
+
 // Utils
 export * from './utils/circuit-breaker.util';
 export * from './utils/concurrency.util';

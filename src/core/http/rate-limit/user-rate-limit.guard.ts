@@ -44,6 +44,19 @@ export interface RateLimitResult {
  * 4. Dual-Key Support: Allows simultaneous IP and Account / Email target throttling.
  * 5. Deterministic In-Memory Fallback: Mirrors exact Redis math during tests or connection drops.
  */
+interface RateLimitRequestLike {
+  headers?: Record<string, string | string[] | undefined>;
+  ip?: string;
+  socket?: { remoteAddress?: string };
+  body?: { email?: unknown };
+  user?: { id?: string; sub?: string };
+}
+
+interface RateLimitResponseLike {
+  header?: (name: string, value: string) => unknown;
+  setHeader?: (name: string, value: string) => unknown;
+}
+
 @Injectable()
 export class UserRateLimitGuard implements CanActivate {
   private readonly logger = new Logger(UserRateLimitGuard.name);
@@ -204,7 +217,7 @@ export class UserRateLimitGuard implements CanActivate {
    * Resolves the actor identifier based on the requested key type.
    */
   private extractActorKey(
-    req: any,
+    req: RateLimitRequestLike | undefined,
     keyType: RateLimitKeyType = 'user-or-ip',
   ): string {
     const forwarded = req?.headers?.['x-forwarded-for'];
@@ -345,7 +358,7 @@ export class UserRateLimitGuard implements CanActivate {
   }
 
   private applyHeaders(
-    res: any,
+    res: RateLimitResponseLike | undefined,
     limit: number,
     remaining: number,
     retryAfter: number,

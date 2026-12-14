@@ -64,11 +64,11 @@ async function main() {
     // Source dataset path: BERT dataset
     const datasetDir = path.resolve(
       __dirname,
-      '../../frontend/tests/fixtures/real-world-datasets/bert',
+      '../../../frontend/tests/fixtures/real-world-datasets/bert',
     );
     const tintDir = path.resolve(
       __dirname,
-      '../../frontend/tests/fixtures/real-world-datasets/tint',
+      '../../../frontend/tests/fixtures/real-world-datasets/tint',
     );
 
     if (!fs.existsSync(datasetDir)) {
