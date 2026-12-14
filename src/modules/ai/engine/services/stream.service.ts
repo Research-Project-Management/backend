@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
-import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { getErrorMessage, isOriginAllowed } from '@/core';
 import { AI_ENGINE_TIMEOUTS_MS } from '../../ai.constant';
 import { StreamResultAccumulator } from '../domain/stream.accumulator';
@@ -160,9 +159,21 @@ export class EngineStreamService {
     let finalized = false;
     let backpressured = false;
 
-    const nodeStream = Readable.fromWeb(
-      upstreamResponse.body as unknown as NodeReadableStream,
-    );
+    const webBody = upstreamResponse.body;
+    async function* iterateWebBody() {
+      const reader = webBody.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) yield value;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
+
+    const nodeStream = Readable.from(iterateWebBody());
 
     const writeClientFrame = (frame: string) => {
       if (clientDisconnected || rawRes.writableEnded) {

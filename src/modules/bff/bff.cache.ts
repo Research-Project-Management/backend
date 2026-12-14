@@ -12,13 +12,12 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { RedisCacheService, Singleflight } from '@/core';
 
 export const BFF_CACHE_TTL_SECONDS = {
-  workspaceShell: 20,
+  spaceShell: 20,
   projectBootstrap: 15,
 } as const;
 
 export const BFF_CACHE_KEYS = {
-  workspaceShell: (userId: string): string =>
-    `flux:bff:web:workspace-shell:${userId}`,
+  spaceShell: (userId: string): string => `flux:bff:web:space-shell:${userId}`,
   projectBootstrap: (projectId: string, userId: string): string =>
     `flux:bff:web:project-bootstrap:${projectId}:${userId}`,
   projectBootstrapPattern: (projectId: string): string =>
@@ -117,7 +116,7 @@ export class BffCacheService {
         );
       }
       for (const uid of affectedUsers) {
-        tasks.push(this.cache.del(BFF_CACHE_KEYS.workspaceShell(uid)));
+        tasks.push(this.cache.del(BFF_CACHE_KEYS.spaceShell(uid)));
       }
 
       await Promise.all(tasks);
@@ -142,7 +141,7 @@ export class BffCacheService {
       }
       const actorId = event.actorId || event.userId;
       if (actorId) {
-        tasks.push(this.cache.del(BFF_CACHE_KEYS.workspaceShell(actorId)));
+        tasks.push(this.cache.del(BFF_CACHE_KEYS.spaceShell(actorId)));
       }
 
       await Promise.all(tasks);

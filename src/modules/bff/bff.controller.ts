@@ -29,7 +29,7 @@ import {
   BffService,
   type BffEnvelope,
   type WebProjectBootstrapData,
-  type WebWorkspaceShellData,
+  type WebSpaceShellData,
 } from './bff.service';
 
 @ApiTags('BFF - Web')
@@ -40,17 +40,17 @@ import {
 export class BffController {
   constructor(private readonly bffService: BffService) {}
 
-  @Get('workspace-shell')
+  @Get('space-shell')
   @ApiOperation({
     summary:
-      'Hydrate Web workspace shell (normalized projects, your-work, chat unread summary)',
+      'Hydrate Web space shell (normalized projects, your-work, chat unread summary)',
   })
   @ApiQuery({ name: 'refresh', required: false })
-  getWorkspaceShell(
+  getSpaceShell(
     @CurrentUser('id') userId: string,
     @Query('refresh') refresh?: string,
-  ): Promise<BffEnvelope<WebWorkspaceShellData>> {
-    return this.bffService.getWorkspaceShell(userId, {
+  ): Promise<BffEnvelope<WebSpaceShellData>> {
+    return this.bffService.getSpaceShell(userId, {
       bypassCache: refresh === 'true',
     });
   }

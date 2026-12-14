@@ -66,7 +66,7 @@ describe('BffService Seam', () => {
     );
   });
 
-  describe('getWorkspaceShell (cache, Singleflight, CircuitBreaker & section timeout)', () => {
+  describe('getSpaceShell (cache, Singleflight, CircuitBreaker & section timeout)', () => {
     it('normalizes projects/chat unread counts, serves cached generatedAt, and writes back on bypassCache', async () => {
       projectCoreService.findUserProjects.mockResolvedValue({
         projects: [
@@ -84,7 +84,7 @@ describe('BffService Seam', () => {
         projectChannels: [{ id: 'c3', unreadCount: 1 }],
       });
 
-      const first = await service.getWorkspaceShell('user-1');
+      const first = await service.getSpaceShell('user-1');
       expect(first.data.projects).toEqual({
         items: [
           { id: 'p1', name: 'Flux' },
@@ -100,7 +100,7 @@ describe('BffService Seam', () => {
       });
       expect(first.meta.cacheHit).toBe(false);
 
-      const cached = await service.getWorkspaceShell('user-1');
+      const cached = await service.getSpaceShell('user-1');
       expect(cached.meta.cacheHit).toBe(true);
       expect(cached.meta.generatedAt).toBe(first.meta.generatedAt);
       expect(projectCoreService.findUserProjects).toHaveBeenCalledTimes(1);
@@ -111,13 +111,13 @@ describe('BffService Seam', () => {
         sharedProjects: [],
         total: 1,
       });
-      const refreshed = await service.getWorkspaceShell('user-1', {
+      const refreshed = await service.getSpaceShell('user-1', {
         bypassCache: true,
       });
       expect(refreshed.meta.cacheHit).toBe(false);
       expect(refreshed.data.projects.total).toBe(1);
 
-      const afterRefresh = await service.getWorkspaceShell('user-1');
+      const afterRefresh = await service.getSpaceShell('user-1');
       expect(afterRefresh.meta.cacheHit).toBe(true);
       expect(afterRefresh.data.projects.total).toBe(1);
     });
@@ -146,9 +146,9 @@ describe('BffService Seam', () => {
       });
 
       const results = await Promise.all([
-        service.getWorkspaceShell('user-1'),
-        service.getWorkspaceShell('user-1'),
-        service.getWorkspaceShell('user-1'),
+        service.getSpaceShell('user-1'),
+        service.getSpaceShell('user-1'),
+        service.getSpaceShell('user-1'),
       ]);
       expect(results).toHaveLength(3);
       expect(projectCoreService.findUserProjects).toHaveBeenCalledTimes(1);
@@ -157,7 +157,7 @@ describe('BffService Seam', () => {
       projectCoreService.findUserProjects.mockRejectedValueOnce(
         new Error('db failure'),
       );
-      await expect(service.getWorkspaceShell('user-2')).rejects.toThrow(
+      await expect(service.getSpaceShell('user-2')).rejects.toThrow(
         'db failure',
       );
       expect(bffCache.getInFlightCount()).toBe(0);
@@ -175,12 +175,12 @@ describe('BffService Seam', () => {
         new Error('chat service down'),
       );
 
-      await service.getWorkspaceShell('user-1');
-      await service.getWorkspaceShell('user-1');
-      const third = await service.getWorkspaceShell('user-1');
+      await service.getSpaceShell('user-1');
+      await service.getSpaceShell('user-1');
+      const third = await service.getSpaceShell('user-1');
       expect(third.meta.circuitOpenSections).toEqual(['chat']);
 
-      const fourth = await service.getWorkspaceShell('user-1');
+      const fourth = await service.getSpaceShell('user-1');
       expect(fourth.meta.partial).toBe(true);
       expect(fourth.meta.circuitOpenSections).toEqual(['chat']);
       expect(chatService.getUserConversations).toHaveBeenCalledTimes(3);
@@ -209,7 +209,7 @@ describe('BffService Seam', () => {
           }),
       );
 
-      const timedOut = await fastTimeoutService.getWorkspaceShell('user-9');
+      const timedOut = await fastTimeoutService.getSpaceShell('user-9');
       expect(timedOut.meta.partial).toBe(true);
       expect(timedOut.meta.timedOutSections).toEqual(['chat']);
     });
@@ -328,10 +328,10 @@ describe('BffService Seam', () => {
         'flux:bff:web:project-bootstrap:proj-42:*',
       );
       expect(redisCacheMock.del).toHaveBeenCalledWith(
-        'flux:bff:web:workspace-shell:owner-1',
+        'flux:bff:web:space-shell:owner-1',
       );
       expect(redisCacheMock.del).toHaveBeenCalledWith(
-        'flux:bff:web:workspace-shell:member-2',
+        'flux:bff:web:space-shell:member-2',
       );
 
       redisCacheMock.delPattern.mockRejectedValueOnce(new Error('redis down'));

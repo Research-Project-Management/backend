@@ -51,7 +51,7 @@ export interface BffEnvelope<TData> {
   meta: BffResponseMeta;
 }
 
-export interface WebWorkspaceShellData {
+export interface WebSpaceShellData {
   projects: {
     items: EnrichedProject[];
     myProjectIds: string[];
@@ -156,13 +156,13 @@ export class BffService {
     };
   }
 
-  getWorkspaceShell(
+  getSpaceShell(
     userId: string,
     options?: { bypassCache?: boolean },
-  ): Promise<BffEnvelope<WebWorkspaceShellData>> {
-    return this.executeScreen<WebWorkspaceShellData>(
-      BFF_CACHE_KEYS.workspaceShell(userId),
-      BFF_CACHE_TTL_SECONDS.workspaceShell,
+  ): Promise<BffEnvelope<WebSpaceShellData>> {
+    return this.executeScreen<WebSpaceShellData>(
+      BFF_CACHE_KEYS.spaceShell(userId),
+      BFF_CACHE_TTL_SECONDS.spaceShell,
       Boolean(options?.bypassCache),
       async () => {
         const [projectsResult, yourWorkSection, chatSection] =
