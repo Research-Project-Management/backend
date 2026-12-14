@@ -15,7 +15,7 @@ import {
 } from '../resource/system-resource-governor';
 
 @ApiTags('Health')
-@Controller(['health', 'api/health'])
+@Controller('health')
 export class HealthController {
   private readonly governor: SystemResourceGovernor;
 

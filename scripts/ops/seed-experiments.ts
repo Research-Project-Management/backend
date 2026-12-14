@@ -550,10 +550,25 @@ async function main(): Promise<void> {
       `👤 Primary researcher: ${actors.ownerEmail} (${actors.ownerId})`,
     );
 
+    const onlyFlag = process.argv
+      .find((arg) => arg.startsWith('--only='))
+      ?.slice('--only='.length)
+      .trim()
+      .toUpperCase();
+    const packsToSeed = onlyFlag
+      ? ALL_SEED_PACKS.filter(
+          (pack) => pack.projectIdentifier?.toUpperCase() === onlyFlag,
+        )
+      : ALL_SEED_PACKS;
+
+    if (onlyFlag && packsToSeed.length === 0) {
+      throw new Error(`No seed pack matched --only=${onlyFlag}`);
+    }
+
     const now = new Date();
     const summaries: SpaceSeedStats[] = [];
 
-    for (const pack of ALL_SEED_PACKS) {
+    for (const pack of packsToSeed) {
       console.log(`  ↳ Seeding ${pack.label}...`);
       const stats = await seedSingleSpace(prisma, pack, actors, now);
       if (stats) summaries.push(stats);

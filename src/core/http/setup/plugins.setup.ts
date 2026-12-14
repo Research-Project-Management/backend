@@ -134,4 +134,26 @@ export async function setupFastifyPlugins(
       message: 'Rate limit exceeded. Please try again later.',
     }),
   });
+
+  // Forward legacy OAuth callback paths (/auth/:provider/callback) to /api/v1/auth/:provider/callback
+  // so registered provider redirect URIs remain compatible with the v1 controller prefix.
+  fastifyInstance.get<{ Params: { provider: string } }>(
+    '/auth/:provider/callback',
+    async (request, reply) => {
+      const { provider } = request.params;
+      if (provider !== 'google' && provider !== 'github') {
+        return reply.code(404).send({
+          statusCode: 404,
+          error: 'Not Found',
+          message: `Cannot GET ${request.url}`,
+        });
+      }
+      const queryIndex = request.url.indexOf('?');
+      const querySuffix = queryIndex >= 0 ? request.url.slice(queryIndex) : '';
+      return reply.redirect(
+        `/api/v1/auth/${provider}/callback${querySuffix}`,
+        302,
+      );
+    },
+  );
 }

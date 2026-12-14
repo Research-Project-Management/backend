@@ -65,37 +65,35 @@ export class BffController {
   @ApiParam({ name: 'spaceId', description: 'Project UUID' })
   @ApiQuery({ name: 'refresh', required: false })
   getProjectBootstrap(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
     @Query('refresh') refresh?: string,
   ): Promise<BffEnvelope<WebProjectBootstrapData>> {
-    return this.bffService.getProjectBootstrap(projectId, userId, {
+    return this.bffService.getProjectBootstrap(spaceId, userId, {
       bypassCache: refresh === 'true',
     });
   }
 
-  @Get([
-    'pages/:pageId/editor-bootstrap',
-    'spaces/:spaceId/editor-bootstrap',
-  ])
+  @Get('spaces/:spaceId/editor-bootstrap')
   @UseGuards(ProjectAccessGuard)
   @RequireRole(Role.REVIEWER)
   @ApiOperation({
     summary:
       'Hydrate Web LaTeX/Docs editor (tree, active doc, last build metadata)',
   })
+  @ApiQuery({ name: 'pageId', required: false })
   @ApiQuery({ name: 'fileId', required: false })
   getEditorBootstrap(
     @Req() req: { resolvedPageId?: string },
-    @Param('pageId') pageId?: string,
-    @Param('spaceId') projectId?: string,
+    @Param('spaceId') spaceId: string,
+    @Query('pageId') pageId?: string,
     @Query('fileId') fileId?: string,
     @CurrentUser('id') userId?: string,
     @ResolvedSpace() resolvedSpace?: string | null,
     @CurrentAccessContext() accessCtx?: MemberAccessContext | null,
   ): Promise<BffEnvelope<EditorBootstrapResponseDto>> {
     return this.bffService.getEditorBootstrap({
-      pageOrProjectId: req?.resolvedPageId || pageId || projectId || '',
+      pageOrProjectId: req?.resolvedPageId || pageId || spaceId || '',
       userId: userId || '',
       requestedFileId: fileId,
       authorizedProjectId: resolvedSpace,

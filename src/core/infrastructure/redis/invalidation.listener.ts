@@ -1,23 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { RedisCacheService } from './cache.service';
 
-interface EntityChangeEvent {
-  entityType?: string;
-  entityId?: string;
-  verb?: string;
-  userId?: string;
-  targetUserId?: string;
-  oldValue?: string;
-  newValue?: string;
-  projectId?: string;
-  spaceId?: string;
-}
-
 @Injectable()
 export class CacheInvalidationListener {
-  private readonly logger = new Logger(CacheInvalidationListener.name);
-
   constructor(private readonly redisCache: RedisCacheService) {}
 
   @OnEvent('cache.invalidate', { async: true })
@@ -42,86 +28,6 @@ export class CacheInvalidationListener {
     }
     if (payload.spaceId) {
       await this.redisCache.delPattern(`*${payload.spaceId}*`);
-    }
-  }
-
-  @OnEvent('work-item.*', { async: true })
-  async handleWorkItemChanged(event: EntityChangeEvent) {
-    if (event.projectId) {
-      await this.redisCache.del(`flux:wi:work-items:${event.projectId}`);
-      await this.redisCache.delPattern(
-        `flux:wi:work-items:${event.projectId}*`,
-      );
-      await this.redisCache.delPattern(
-        `flux:wi:labels:proj:${event.projectId}*`,
-      );
-      await this.redisCache.del(`flux:proj:overview:${event.projectId}`);
-      await this.redisCache.delPattern(
-        `flux:analytics:proj:${event.projectId}:*`,
-      );
-    }
-    if (event.entityId) {
-      await this.redisCache.del(`flux:wi:work-item:${event.entityId}`);
-    }
-    if (event.spaceId) {
-      await this.redisCache.delPattern(`flux:wi:labels:${event.spaceId}*`);
-    }
-  }
-
-  @OnEvent('file.*', { async: true })
-  async handleFileChanged(event: EntityChangeEvent) {
-    if (event.userId) {
-      await this.redisCache.delPattern(
-        `flux:experiments:tree:user:${event.userId}:*`,
-      );
-    }
-    if (event.projectId) {
-      await this.redisCache.delPattern(
-        `flux:experiments:tree:project:${event.projectId}:*`,
-      );
-    }
-  }
-
-  @OnEvent('sticky.*', { async: true })
-  async handleStickyChanged(event: EntityChangeEvent) {
-    if (event.userId) {
-      await this.redisCache.del(`flux:sticky:user:${event.userId}`);
-    }
-  }
-
-  @OnEvent('project.*', { async: true })
-  async handleProjectChanged(event: EntityChangeEvent) {
-    const pid = event.entityId || event.projectId;
-    if (pid) {
-      await this.redisCache.del(`flux:proj:${pid}`);
-      await this.redisCache.del(`flux:proj:overview:${pid}`);
-      await this.redisCache.del(`flux:wi:work-items:${pid}`);
-      await this.redisCache.delPattern(`flux:wi:work-items:${pid}*`);
-      await this.redisCache.delPattern(`flux:analytics:proj:${pid}:*`);
-    }
-    if (event.userId) {
-      await this.redisCache.del(`flux:proj:user:${event.userId}`);
-      await this.redisCache.delPattern(`flux:analytics:user:${event.userId}:*`);
-    }
-
-    // Zero-Latency Stale Window Eviction: Immediately purge cached access contexts on membership changes
-    const targetUserIds = [
-      event.targetUserId,
-      event.userId,
-      event.verb === 'member_removed' ? event.oldValue : undefined,
-      event.verb === 'member_added' ? event.newValue : undefined,
-      event.verb === 'ownership_transferred' ? event.oldValue : undefined,
-      event.verb === 'ownership_transferred' ? event.newValue : undefined,
-    ].filter((id): id is string => typeof id === 'string' && id.length > 0);
-
-    if (pid && targetUserIds.length > 0) {
-      for (const uid of targetUserIds) {
-        await Promise.all([
-          this.redisCache.del(`project:access:${pid}:${uid}`),
-          this.redisCache.del(`project:access:role:${pid}:${uid}`),
-          this.redisCache.del(`project:access:perms:${pid}:${uid}`),
-        ]);
-      }
     }
   }
 }

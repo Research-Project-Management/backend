@@ -38,6 +38,7 @@
     "lint": "eslint \"{src,test}/**/*.ts\"",
     "lint:fix": "eslint \"{src,test}/**/*.ts\" --fix",
     "typecheck": "tsc --noEmit -p tsconfig.build.json",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.json",
     "verify:oxlint": "oxlint --config .oxlintrc.json --type-aware src scripts",
     "verify:oxlint:fast": "oxlint --config .oxlintrc.json src scripts",
     "verify:format": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
@@ -56,18 +57,21 @@
     "verify:ci": "pnpm run verify:oxlint && pnpm run verify:gates && pnpm run verify:arch && pnpm run verify:dup && pnpm run typecheck && pnpm run build",
     "test": "jest --forceExit",
     "test:changed": "jest --onlyChanged --passWithNoTests --forceExit",
+    "test:arch": "jest test/architecture --forceExit",
     "test:library": "jest test/unit/library --forceExit",
     "test:pages": "jest test/unit/pages --forceExit",
     "test:experiments": "jest test/unit/experiments --forceExit",
     "test:files": "jest test/unit/files --forceExit",
-    "test:work-item": "jest test/unit/work-item --forceExit",
+    "test:work-item": "jest test/unit/project/work-item --forceExit",
     "test:identity": "jest test/unit/identity --forceExit",
-    "test:chat": "jest test/unit/chat --forceExit",
+    "test:integrations": "jest test/unit/integrations --forceExit",
+    "test:call": "jest test/unit/project/call --forceExit",
+    "test:chat": "jest test/unit/project/chat --forceExit",
     "test:core": "jest test/unit/core --forceExit",
     "test:ai": "jest test/unit/ai --forceExit",
     "test:project": "jest test/unit/project --forceExit",
-    "test:analytics": "jest test/unit/project/analytics --forceExit",
-    "test:sticky": "jest test/unit/sticky --forceExit",
+    "test:analytics": "jest test/unit/project/insight --forceExit",
+    "test:sticky": "jest test/unit/project/sticky --forceExit",
     "test:realtime": "jest test/unit/realtime --forceExit",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -113,6 +117,7 @@
     "@prisma/adapter-pg": "^7.9.1",
     "@prisma/client": "^7.9.1",
     "@socket.io/redis-streams-adapter": "^0.3.1",
+    "@stdlib/stats-base-dists-t-quantile": "^0.2.3",
     "bcrypt": "^6.0.0",
     "bullmq": "^6.3.6",
     "class-transformer": "^0.5.1",
@@ -131,6 +136,7 @@
     "ioredis": "^5.4.2",
     "isomorphic-git": "^1.44.19",
     "jsdom": "^30.0.1",
+    "json-canonicalize": "^3.0.1",
     "lib0": "^0.2.118",
     "lru-cache": "^11.5.3",
     "nspell": "^2.1.5",
@@ -186,7 +192,12 @@
     "rootDir": ".",
     "testRegex": "test/(unit|integration|smoke|architecture|contracts)/.*\\.(spec|interface-spec)\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.(t|j)s$": [
+        "ts-jest",
+        {
+          "diagnostics": false
+        }
+      ]
     },
     "collectCoverageFrom": [
       "src/**/*.(t|j)s"
