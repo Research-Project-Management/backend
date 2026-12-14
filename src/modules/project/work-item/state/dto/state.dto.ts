@@ -61,6 +61,9 @@ export class CreateStateDto {
   })
   @IsString()
   @IsOptional()
+  @Matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, {
+    message: 'accentColor must be a valid hex color code (e.g. #6366F1)',
+  })
   accentColor?: string;
 
   @ApiPropertyOptional({
@@ -151,6 +154,9 @@ export class UpdateStateDto {
   })
   @IsString()
   @IsOptional()
+  @Matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, {
+    message: 'accentColor must be a valid hex color code (e.g. #6366F1)',
+  })
   accentColor?: string;
 
   @ApiPropertyOptional({
@@ -203,7 +209,9 @@ export class StateOrderItemDto {
     description: 'Optional group to move state into',
     example: 'started',
   })
-  @IsString()
+  @IsIn(STATE_GROUPS, {
+    message: `group must be one of: ${STATE_GROUPS.join(', ')}`,
+  })
   @IsOptional()
   group?: StateGroup;
 
@@ -215,6 +223,9 @@ export class StateOrderItemDto {
   @ApiPropertyOptional({ description: 'Backwards-compatibility accentColor' })
   @IsString()
   @IsOptional()
+  @Matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, {
+    message: 'accentColor must be a valid hex color code (e.g. #6366F1)',
+  })
   accentColor?: string;
 }
 

@@ -19,7 +19,10 @@ import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { RelationService } from './relation.service';
 import { AddRelationDto, RelationResponseDto } from './dto/relation.dto';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Work Item Relations')
 @ApiBearerAuth('JWT-auth')
@@ -39,8 +42,8 @@ export class RelationController {
     status: 200,
     description: 'Project CPM analysis and dependency violations',
   })
-  async getProjectCpm(@Param('spaceId') projectId: string) {
-    return this.relationService.getProjectCpmAnalysis(projectId);
+  async getProjectCpm(@Param('spaceId') spaceId: string) {
+    return this.relationService.getProjectCpmAnalysis(spaceId);
   }
 
   @Get('work-items/:workItemId/relations')

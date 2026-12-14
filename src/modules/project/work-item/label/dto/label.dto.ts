@@ -36,7 +36,7 @@ export class CreateProjectLabelDto {
   })
   @IsString()
   @IsNotEmpty({ message: 'Label name is required' })
-  @MaxLength(255)
+  @MaxLength(100)
   name!: string;
 
   @ApiPropertyOptional({
@@ -55,7 +55,7 @@ export class CreateProjectLabelDto {
   })
   @IsString()
   @IsOptional()
-  @MaxLength(1000)
+  @MaxLength(500)
   description?: string;
 
   @ApiPropertyOptional({
@@ -90,11 +90,12 @@ export class UpdateProjectLabelDto {
   })
   @IsString()
   @IsOptional()
-  @MaxLength(255)
+  @MaxLength(100)
   name?: string;
 
   @ApiPropertyOptional({
-    description: 'Updated label subsystem scope (e.g. work_item, library, page)',
+    description:
+      'Updated label subsystem scope (e.g. work_item, library, page)',
     example: 'work_item',
   })
   @IsString()
@@ -116,13 +117,14 @@ export class UpdateProjectLabelDto {
   @ApiPropertyOptional({ description: 'Updated description' })
   @IsString()
   @IsOptional()
-  @MaxLength(1000)
+  @MaxLength(500)
   description?: string;
 
   @ApiPropertyOptional({
     description: 'Parent label UUID or null to detach hierarchy',
   })
   @IsOptional()
+  @IsUUID('all')
   parentId?: string | null;
 
   @ApiPropertyOptional({ description: 'Updated sort order' })
@@ -183,4 +185,33 @@ export class UpdateLabelDto extends UpdateProjectLabelDto {
   @IsString()
   @IsOptional()
   type?: string;
+}
+
+export class ImportLabelRowDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  name!: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/)
+  color?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  description?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(50)
+  type?: string;
+}
+
+export class ImportLabelsDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ImportLabelRowDto)
+  labels!: ImportLabelRowDto[];
 }

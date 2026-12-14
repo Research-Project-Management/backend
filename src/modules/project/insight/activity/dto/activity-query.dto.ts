@@ -12,6 +12,11 @@ import {
 } from 'class-validator';
 
 export class GetRecentActivityQueryDto {
+  @ApiPropertyOptional({ description: 'Optional project/space UUID scope' })
+  @IsOptional()
+  @IsUUID('all')
+  spaceId?: string;
+
   @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 30 })
   @IsOptional()
   @Type(() => Number)

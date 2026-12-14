@@ -375,7 +375,8 @@ export class PermissionBitmaskUtil {
     if (!hex) return 0n;
     try {
       return BigInt(hex);
-    } catch {
+    } catch (_err) {
+      // Malformed cached hex bitmask safely degrades to zero permissions
       return 0n;
     }
   }

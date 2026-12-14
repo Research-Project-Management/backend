@@ -36,6 +36,8 @@ const PROJECT_SELECT = {
   avatar: true,
   description: true,
   isActive: true,
+  isArchived: true,
+  deletedAt: true,
   settings: true,
 } as const;
 
@@ -301,13 +303,15 @@ export class InvitationRepository {
         avatar: string | null;
         description: string | null;
         is_active: boolean;
+        is_archived: boolean;
         settings: Record<string, unknown> | null;
       }>
     >`
-      SELECT id, name, identifier, avatar, description, is_active, settings
+      SELECT id, name, identifier, avatar, description, is_active, is_archived, settings
       FROM projects
       WHERE deleted_at IS NULL
         AND is_active = true
+        AND is_archived = false
         AND (
           settings->'linkSharing'->>'editToken' = ${cleanToken}
           OR settings->'linkSharing'->>'readOnlyToken' = ${cleanToken}
@@ -324,6 +328,7 @@ export class InvitationRepository {
       avatar: p.avatar,
       description: p.description,
       isActive: p.is_active,
+      isArchived: p.is_archived,
       settings: p.settings,
     };
   }

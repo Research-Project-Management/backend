@@ -18,6 +18,14 @@ import { DEFAULT_PROJECT_STATES } from '../state/state.constants';
 import { deriveProjectPrefix } from './utils/identifier.util';
 import { ProjectQueryDto } from './dto/query.dto';
 import {
+  findAssignedProjectLabels,
+  findUserFavoriteProjectIds,
+  isProjectFavoritedByUser,
+  removeAssignedProjectLabel,
+  syncAssignedProjectLabels,
+  toggleProjectFavorite,
+} from './core-preferences';
+import {
   type CreateProjectInput,
   mapMinimalUser,
   mapProjectWithMembers,
@@ -68,6 +76,11 @@ export class CoreRepository {
       ...(query?.labelId
         ? { labels: { some: { labelId: query.labelId } } }
         : {}),
+      ...(query?.isFavorite === true
+        ? { favorites: { some: { userId } } }
+        : query?.isFavorite === false
+          ? { favorites: { none: { userId } } }
+          : {}),
     };
 
     const projects = await this.prisma.project.findMany({
@@ -101,7 +114,10 @@ export class CoreRepository {
     return new Map(rows.map((r) => [r.projectId, r.role]));
   }
 
-  async findProjectById(projectId: string): Promise<ProjectWithMembers | null> {
+  async findProjectById(
+    projectId: string,
+    userId?: string,
+  ): Promise<ProjectWithMembers | null> {
     const trimmed = (projectId || '').trim();
     if (!trimmed) return null;
 
@@ -109,14 +125,48 @@ export class CoreRepository {
       ? { id: trimmed, deletedAt: null }
       : {
           deletedAt: null,
-          OR: [
-            { identifier: { equals: trimmed, mode: 'insensitive' } },
-            { name: { equals: trimmed, mode: 'insensitive' } },
+          ...(userId
+            ? {
+                OR: [
+                  { createdById: userId },
+                  { members: { some: { userId } } },
+                ],
+              }
+            : {}),
+          AND: [
+            {
+              OR: [
+                { identifier: { equals: trimmed, mode: 'insensitive' } },
+                { name: { equals: trimmed, mode: 'insensitive' } },
+              ],
+            },
           ],
         };
 
     const project = await this.prisma.project.findFirst({
       where,
+      include: {
+        createdBy: { select: USER_SELECT },
+        members: {
+          include: { user: { select: USER_SELECT } },
+          orderBy: { joinedAt: 'asc' },
+        },
+        labels: { include: { label: true } },
+        _count: { select: { members: true } },
+        state: true,
+      },
+    });
+    return project ? mapProjectWithMembers(project) : null;
+  }
+
+  async findProjectByIdIncludingDeleted(
+    projectId: string,
+  ): Promise<ProjectWithMembers | null> {
+    const trimmed = (projectId || '').trim();
+    if (!trimmed || !isUuid(trimmed)) return null;
+
+    const project = await this.prisma.project.findUnique({
+      where: { id: trimmed },
       include: {
         createdBy: { select: USER_SELECT },
         members: {
@@ -156,9 +206,9 @@ export class CoreRepository {
     userId?: string,
   ): Promise<boolean> {
     if (!identifier) return false;
+    // DB unique constraint uq_projects_creator_identifier includes soft-deleted rows.
     const whereClause: Prisma.ProjectWhereInput = {
       identifier: { equals: identifier.trim(), mode: 'insensitive' },
-      deletedAt: null,
       ...(userId ? { createdById: userId } : {}),
     };
     const count = await this.prisma.project.count({ where: whereClause });
@@ -214,7 +264,15 @@ export class CoreRepository {
           priority: data.priority || ProjectPriority.none,
           startDate: data.startDate || null,
           targetDate: data.targetDate || null,
-          modules: data.modules || ['overview', 'work-items', 'pages'],
+          modules: data.modules || [
+            'overview',
+            'work-items',
+            'milestones',
+            'pages',
+            'chat',
+            'analytics',
+            'archives',
+          ],
           settings: (data.settings || {}) as Prisma.InputJsonValue,
           createdById: userId,
           members: { create: { userId, role: Role.owner } },
@@ -240,6 +298,7 @@ export class CoreRepository {
               name: s.name,
               description: s.description,
               color: s.color,
+              group: s.group,
               sequence: s.sequence,
               isDefault: s.isDefault,
             })),
@@ -250,8 +309,13 @@ export class CoreRepository {
           projectStates: true,
         },
       });
-      await tx.space.create({
-        data: {
+      await tx.space.upsert({
+        where: { id: created.id },
+        update: {
+          type: 'project',
+          projectId: created.id,
+        },
+        create: {
           id: created.id,
           type: 'project',
           projectId: created.id,
@@ -451,6 +515,49 @@ export class CoreRepository {
 
   async permanentDeleteProject(projectId: string) {
     return this.prisma.project.delete({ where: { id: projectId } });
+  }
+
+  async findProjectStateById(projectId: string, stateId: string) {
+    if (!isUuid(projectId) || !isUuid(stateId)) return null;
+    return this.prisma.projectState?.findFirst?.({
+      where: { id: stateId, projectId },
+      select: { id: true },
+    });
+  }
+
+  async findUserFavoriteProjectIds(userId: string): Promise<Set<string>> {
+    return findUserFavoriteProjectIds(this.prisma, userId);
+  }
+
+  async isProjectFavoritedByUser(
+    projectId: string,
+    userId: string,
+  ): Promise<boolean> {
+    return isProjectFavoritedByUser(this.prisma, projectId, userId);
+  }
+
+  async toggleProjectFavorite(
+    projectId: string,
+    userId: string,
+    desiredState?: boolean,
+  ): Promise<boolean> {
+    return toggleProjectFavorite(this.prisma, projectId, userId, desiredState);
+  }
+
+  async findAssignedProjectLabels(projectId: string) {
+    return findAssignedProjectLabels(this.prisma, projectId);
+  }
+
+  async syncAssignedProjectLabels(
+    projectId: string,
+    userId: string,
+    labelIds: string[],
+  ) {
+    return syncAssignedProjectLabels(this.prisma, projectId, userId, labelIds);
+  }
+
+  async removeAssignedProjectLabel(projectId: string, labelId: string) {
+    return removeAssignedProjectLabel(this.prisma, projectId, labelId);
   }
 }
 

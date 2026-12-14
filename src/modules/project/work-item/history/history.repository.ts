@@ -27,6 +27,11 @@ export class HistoryRepository {
   ) {
     const itemUuid = await this.resolveWorkItemUuid(workItemId);
     if (!itemUuid) return [];
+    const activeItem = await this.prismaService.workItem.findFirst({
+      where: { id: itemUuid, deletedAt: null },
+      select: { id: true },
+    });
+    if (!activeItem) return [];
     const take = Math.min(Math.max(pagination?.limit ?? 100, 1), 200);
     const events = await this.prismaService.activityEvent.findMany({
       where: {

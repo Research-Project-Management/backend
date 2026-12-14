@@ -111,7 +111,8 @@ export async function resolveCanonicalProjectId(
       select: { id: true },
     });
     return project?.id ?? null;
-  } catch {
+  } catch (_err) {
+    // Non-blocking lookup returns null when identifier resolution fails
     return null;
   }
 }
@@ -138,7 +139,8 @@ export async function resolveWorkItemUuid(
       select: { id: true },
     });
     return item?.id ?? null;
-  } catch {
+  } catch (_err) {
+    // Non-blocking lookup returns null when work-item resolution fails
     return null;
   }
 }

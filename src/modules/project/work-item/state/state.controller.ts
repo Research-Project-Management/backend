@@ -26,7 +26,10 @@ import {
 } from './dto/state.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Work Item States')
 @ApiBearerAuth('JWT-auth')
@@ -45,8 +48,8 @@ export class StateController {
     status: 200,
     description: 'List of states grouped by sequence and lifecycle group',
   })
-  async getStates(@Param('spaceId') projectId: string) {
-    return this.stateService.getStates(projectId);
+  async getStates(@Param('spaceId') spaceId: string) {
+    return this.stateService.getStates(spaceId);
   }
 
   @Get('spaces/:spaceId/states/counts')
@@ -59,8 +62,8 @@ export class StateController {
     status: 200,
     description: 'Map of stateId to WorkItem count',
   })
-  async getStateWorkItemCounts(@Param('spaceId') projectId: string) {
-    return this.stateService.getStateWorkItemCounts(projectId);
+  async getStateWorkItemCounts(@Param('spaceId') spaceId: string) {
+    return this.stateService.getStateWorkItemCounts(spaceId);
   }
 
   @Get('spaces/:spaceId/states/:stateId')
@@ -69,10 +72,10 @@ export class StateController {
   @ApiOperation({ summary: 'Get details of a specific state' })
   @ApiResponse({ status: 200, description: 'State details' })
   async getStateById(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('stateId') stateId: string,
   ) {
-    return this.stateService.getStateById(projectId, stateId);
+    return this.stateService.getStateById(spaceId, stateId);
   }
 
   @Post('spaces/:spaceId/states')
@@ -85,11 +88,11 @@ export class StateController {
   })
   @ApiResponse({ status: 201, description: 'Created state object' })
   async createState(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() createStateDto: CreateStateDto,
   ) {
-    return this.stateService.createState(projectId, createStateDto, userId);
+    return this.stateService.createState(spaceId, createStateDto, userId);
   }
 
   @Put('spaces/:spaceId/states/reorder')
@@ -101,11 +104,11 @@ export class StateController {
   })
   @ApiResponse({ status: 200, description: 'Updated list of states' })
   async reorderStates(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() reorderStatesDto: ReorderStatesDto,
   ) {
-    return this.stateService.reorderStates(projectId, reorderStatesDto, userId);
+    return this.stateService.reorderStates(spaceId, reorderStatesDto, userId);
   }
 
   @Post('spaces/:spaceId/states/reset')
@@ -116,10 +119,10 @@ export class StateController {
   })
   @ApiResponse({ status: 200, description: 'Standard preset states' })
   async resetStates(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.stateService.resetToDefaultStates(projectId, userId);
+    return this.stateService.resetToDefaultStates(spaceId, userId);
   }
 
   @Put('spaces/:spaceId/states/:stateId')
@@ -130,13 +133,13 @@ export class StateController {
   })
   @ApiResponse({ status: 200, description: 'Updated state object' })
   async updateState(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('stateId') stateId: string,
     @CurrentUser('id') userId: string,
     @Body() updateStateDto: UpdateStateDto,
   ) {
     return this.stateService.updateState(
-      projectId,
+      spaceId,
       stateId,
       updateStateDto,
       userId,
@@ -164,7 +167,7 @@ export class StateController {
     description: 'Updated states after deletion and migration',
   })
   async deleteState(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('stateId') stateId: string,
     @Query('targetStateId') targetStateId?: string,
     @Query('targetColumnId') targetColumnId?: string,
@@ -172,11 +175,6 @@ export class StateController {
     @CurrentUser('id') userId?: string,
   ) {
     const fallbackId = targetStateId || targetColumnId || fallbackStateId;
-    return this.stateService.deleteState(
-      projectId,
-      stateId,
-      fallbackId,
-      userId,
-    );
+    return this.stateService.deleteState(spaceId, stateId, fallbackId, userId);
   }
 }

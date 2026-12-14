@@ -111,11 +111,15 @@ describe('ChatAttachmentService Unit Tests', () => {
       'https://r2.cloudflarestorage.com/upload-put-url',
     );
 
-    const presigned = await service.createPresignedUpload('conv-101', 'user-42', {
-      filename: 'experiment_results.pdf',
-      sizeBytes: 2 * 1024 * 1024,
-      mimeType: 'application/pdf',
-    });
+    const presigned = await service.createPresignedUpload(
+      'conv-101',
+      'user-42',
+      {
+        filename: 'experiment_results.pdf',
+        sizeBytes: 2 * 1024 * 1024,
+        mimeType: 'application/pdf',
+      },
+    );
     expect(presigned.uploadUrl).toBe(
       'https://r2.cloudflarestorage.com/upload-put-url',
     );
@@ -133,12 +137,16 @@ describe('ChatAttachmentService Unit Tests', () => {
     ).rejects.toThrow(ForbiddenException);
 
     const storageKey = 'chat/conv-101/2026/11/abc-quantum.pdf';
-    const completed = await service.completePresignedUpload('conv-101', 'user-42', {
-      storageKey,
-      filename: 'quantum.pdf',
-      sizeBytes: 10240,
-      mimeType: 'application/pdf',
-    });
+    const completed = await service.completePresignedUpload(
+      'conv-101',
+      'user-42',
+      {
+        storageKey,
+        filename: 'quantum.pdf',
+        sizeBytes: 10240,
+        mimeType: 'application/pdf',
+      },
+    );
     expect(completed.url).toBe('https://cdn.flux.local/' + storageKey);
 
     mockStorageAdapter.put.mockResolvedValue(undefined);

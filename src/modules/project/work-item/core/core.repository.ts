@@ -23,6 +23,10 @@ import {
 } from './utils/attachment.util';
 import { buildWorkItemQuery } from './utils/query-builder.util';
 import { SyncHandler } from './handlers/sync.handler';
+import {
+  DEFAULT_WORK_ITEM_STATES,
+  getStateDefaultIcon,
+} from '@/modules/project/work-item/state/types/state.types';
 
 export const BASE_WORK_ITEM_INCLUDE = {
   state: { select: STATE_MINIMAL_SELECT },
@@ -40,12 +44,12 @@ export const BASE_WORK_ITEM_INCLUDE = {
   },
   parentWorkItem: { select: { id: true, title: true, identifier: true } },
   childWorkItems: {
-    where: { deletedAt: null },
+    where: { deletedAt: null, archivedAt: null },
     select: CHILD_WORK_ITEM_SELECT,
     orderBy: { rank: 'asc' as const },
   },
   outgoingRelations: {
-    where: { targetWorkItem: { deletedAt: null } },
+    where: { targetWorkItem: { deletedAt: null, archivedAt: null } },
     select: {
       id: true,
       sourceId: true,
@@ -56,7 +60,7 @@ export const BASE_WORK_ITEM_INCLUDE = {
     },
   },
   incomingRelations: {
-    where: { sourceWorkItem: { deletedAt: null } },
+    where: { sourceWorkItem: { deletedAt: null, archivedAt: null } },
     select: {
       id: true,
       sourceId: true,
@@ -70,14 +74,14 @@ export const BASE_WORK_ITEM_INCLUDE = {
 } as const;
 
 export type WorkItemCreatePayload = (
-  | Omit<Prisma.WorkItemCreateInput, 'createdBy' | 'state'> & {
+  | (Omit<Prisma.WorkItemCreateInput, 'createdBy' | 'state'> & {
       createdBy?: Prisma.UserCreateNestedOneWithoutCreatedWorkItemsInput;
       state?: Prisma.WorkItemStateCreateNestedOneWithoutWorkItemsInput;
-    }
-  | Omit<Prisma.WorkItemUncheckedCreateInput, 'createdById' | 'stateId'> & {
+    })
+  | (Omit<Prisma.WorkItemUncheckedCreateInput, 'createdById' | 'stateId'> & {
       createdById?: string;
       stateId?: string;
-    }
+    })
 ) & {
   columnId?: string;
   authorId?: string;
@@ -88,8 +92,7 @@ export type WorkItemCreatePayload = (
 };
 
 export type WorkItemUpdatePayload = (
-  | Prisma.WorkItemUpdateInput
-  | Prisma.WorkItemUncheckedUpdateInput
+  Prisma.WorkItemUpdateInput | Prisma.WorkItemUncheckedUpdateInput
 ) & {
   columnId?: string;
   authorId?: string;
@@ -156,32 +159,34 @@ export class CoreRepository {
     ) {
       return;
     }
+    const itemIds = records.map((r) => r.id);
+    let attachments: RawAttachmentRecord[];
     try {
-      const itemIds = records.map((r) => r.id);
-      const attachments = await this.prismaService.entityAttachment.findMany({
+      attachments = await this.prismaService.entityAttachment.findMany({
         where: {
           entityType: EntityType.work_item,
           entityId: itemIds.length === 1 ? itemIds[0] : { in: itemIds },
         },
         orderBy: { createdAt: 'asc' },
       });
-      if (!attachments || attachments.length === 0) return;
-
-      const attachmentMap = new Map<string, RawAttachmentRecord[]>();
-      for (const att of attachments) {
-        const key = att.entityId || records[0].id;
-        const list = attachmentMap.get(key) || [];
-        list.push(att);
-        attachmentMap.set(key, list);
-      }
-      for (const r of records) {
-        const itemAtts = attachmentMap.get(r.id);
-        if (itemAtts && itemAtts.length > 0) {
-          r.attachments = formatEntityAttachments(itemAtts);
-        }
-      }
-    } catch {
+    } catch (_err) {
       // Graceful fallback if table is unavailable in mock tests
+      return;
+    }
+    if (!attachments || attachments.length === 0) return;
+
+    const attachmentMap = new Map<string, RawAttachmentRecord[]>();
+    for (const att of attachments) {
+      const key = att.entityId || records[0].id;
+      const list = attachmentMap.get(key) || [];
+      list.push(att);
+      attachmentMap.set(key, list);
+    }
+    for (const r of records) {
+      const itemAtts = attachmentMap.get(r.id);
+      if (itemAtts && itemAtts.length > 0) {
+        r.attachments = formatEntityAttachments(itemAtts);
+      }
     }
   }
 
@@ -221,7 +226,8 @@ export class CoreRepository {
       (normalized.state as { connect?: unknown } | undefined)?.connect,
     );
 
-    const effectiveStateId = (normalized.stateId as string | undefined) || columnId;
+    const effectiveStateId =
+      (normalized.stateId as string | undefined) || columnId;
     if (effectiveStateId && hasRelationConnect) {
       delete normalized.stateId;
       if (!normalized.state) {
@@ -268,9 +274,19 @@ export class CoreRepository {
     skip?: number,
   ): Promise<WorkItemWithRelations[]> {
     const where: Prisma.WorkItemWhereInput = {
-      assigneeId: userId,
       deletedAt: null,
       archivedAt: null,
+      AND: [
+        {
+          OR: [{ assigneeId: userId }, { assignees: { some: { userId } } }],
+        },
+        {
+          project: {
+            deletedAt: null,
+            OR: [{ createdById: userId }, { members: { some: { userId } } }],
+          },
+        },
+      ],
     };
 
     if (projectId) {
@@ -289,7 +305,9 @@ export class CoreRepository {
       ...(skip ? { skip } : {}),
     });
 
-    return rawRecords.map((r) => this.mapWorkItemRelations(r));
+    const mapped = rawRecords.map((r) => this.mapWorkItemRelations(r));
+    await this.hydrateWorkItemAttachments(mapped);
+    return mapped;
   }
 
   async findProjectWithStates(projectId: string) {
@@ -397,7 +415,7 @@ export class CoreRepository {
       created.labels = rawLabels;
       created.assigneeIds = rawAssigneeIds;
       if (rawData.relations !== undefined) {
-        created.relations = rawData.relations as Prisma.JsonValue;
+        created.relations = rawData.relations;
       }
 
       return created;
@@ -414,7 +432,7 @@ export class CoreRepository {
     return this.executeTx<WorkItemWithRelations>(async (tx) => {
       const rawUpdated = await tx.workItem.update({
         where: { id: workItemId },
-        data: updateData as Prisma.WorkItemUpdateInput,
+        data: updateData,
         include: BASE_WORK_ITEM_INCLUDE,
       });
 
@@ -456,7 +474,7 @@ export class CoreRepository {
       }
 
       if (rawData.relations !== undefined) {
-        updated.relations = rawData.relations as Prisma.JsonValue;
+        updated.relations = rawData.relations;
       }
 
       return updated;
@@ -464,9 +482,16 @@ export class CoreRepository {
   }
 
   async softDeleteWorkItem(workItemId: string): Promise<WorkItem> {
-    return this.prismaService.workItem.update({
-      where: { id: workItemId },
-      data: { deletedAt: new Date() },
+    const now = new Date();
+    return this.prismaService.$transaction(async (tx) => {
+      await tx.workItem.updateMany({
+        where: { parentWorkItemId: workItemId, deletedAt: null },
+        data: { parentWorkItemId: null },
+      });
+      return tx.workItem.update({
+        where: { id: workItemId },
+        data: { deletedAt: now },
+      });
     });
   }
 
@@ -474,7 +499,13 @@ export class CoreRepository {
     projectId: string,
     columnId: string,
   ): Promise<
-    Array<{ id: string; stateId: string; columnId: string; rank: number; completed: boolean }>
+    Array<{
+      id: string;
+      stateId: string;
+      columnId: string;
+      rank: number;
+      completed: boolean;
+    }>
   > {
     const items = await this.prismaService.workItem.findMany({
       where: {
@@ -513,7 +544,7 @@ export class CoreRepository {
     };
 
     const [states, stateGroups, priorityGroups, overdue] = await Promise.all([
-      this.prismaService.projectState.findMany({
+      this.prismaService.workItemState.findMany({
         where: { projectId },
         select: { id: true, group: true },
       }),
@@ -550,7 +581,9 @@ export class CoreRepository {
 
     for (const row of stateGroups) {
       const count = row._count._all;
-      const group = (row.stateId ? stateGroupById.get(row.stateId) : undefined) || 'unstarted';
+      const group =
+        (row.stateId ? stateGroupById.get(row.stateId) : undefined) ||
+        'unstarted';
       byStateGroup[group] = (byStateGroup[group] || 0) + count;
       total += count;
       if (row.completed || group === 'completed') {
@@ -583,7 +616,10 @@ export class CoreRepository {
     };
   }
 
-  async bulkAssignLabel(workItemIds: string[], labelId: string): Promise<number> {
+  async bulkAssignLabel(
+    workItemIds: string[],
+    labelId: string,
+  ): Promise<number> {
     const validIds = workItemIds.filter(isUuid);
     if (validIds.length === 0 || !isUuid(labelId)) return 0;
     const result = await this.prismaService.workItemLabelAssignment.createMany({
@@ -593,7 +629,10 @@ export class CoreRepository {
     return result.count;
   }
 
-  async bulkUnassignLabel(workItemIds: string[], labelId: string): Promise<number> {
+  async bulkUnassignLabel(
+    workItemIds: string[],
+    labelId: string,
+  ): Promise<number> {
     const validIds = workItemIds.filter(isUuid);
     if (validIds.length === 0 || !isUuid(labelId)) return 0;
     const result = await this.prismaService.workItemLabelAssignment.deleteMany({
@@ -693,48 +732,61 @@ export class CoreRepository {
     if (validIds.length === 0 || !projectId || !isUuid(projectId)) {
       return { count: 0 };
     }
-    const {
-      columnId,
-      labels,
-      assigneeId,
-      ...restData
-    } = data;
+    const { columnId, labels, assigneeId, ...restData } = data;
     const updatePayload: Prisma.WorkItemUncheckedUpdateManyInput = {
       ...restData,
       ...(columnId !== undefined ? { stateId: columnId } : {}),
       ...(assigneeId !== undefined ? { assigneeId } : {}),
     };
 
-    const result = await this.prismaService.workItem.updateMany({
-      where: {
-        id: { in: validIds },
-        projectId,
-      },
-      data: updatePayload,
-    });
+    return this.prismaService.$transaction(async (tx) => {
+      const matched = await tx.workItem.findMany({
+        where: {
+          id: { in: validIds },
+          projectId,
+          deletedAt: null,
+          archivedAt: null,
+        },
+        select: { id: true },
+      });
+      const scopedIds = matched.map((m) => m.id);
+      if (scopedIds.length === 0) {
+        return { count: 0 };
+      }
 
-    try {
+      const result = await tx.workItem.updateMany({
+        where: {
+          id: { in: scopedIds },
+          projectId,
+          deletedAt: null,
+          archivedAt: null,
+        },
+        data: updatePayload,
+      });
+
       if (assigneeId !== undefined) {
-        await this.syncHandler.bulkSyncAssignees(
-          this.prismaService,
-          validIds,
-          assigneeId,
-        );
+        try {
+          await this.syncHandler.bulkSyncAssignees(tx, scopedIds, assigneeId);
+        } catch (_err) {
+          // Graceful fallback for mock unit tests without join table delegates
+        }
       }
 
       if (Array.isArray(labels)) {
-        await this.syncHandler.bulkSyncLabels(
-          this.prismaService,
-          projectId,
-          validIds,
-          labels,
-        );
+        try {
+          await this.syncHandler.bulkSyncLabels(
+            tx,
+            projectId,
+            scopedIds,
+            labels,
+          );
+        } catch (_err) {
+          // Graceful fallback for mock unit tests without join table delegates
+        }
       }
-    } catch {
-      // Graceful fallback for mock unit tests without join table delegates
-    }
 
-    return result;
+      return result;
+    });
   }
 
   async bulkDeleteWorkItems(projectId: string, workItemIds: string[]) {
@@ -742,15 +794,26 @@ export class CoreRepository {
     if (validIds.length === 0 || !projectId || !isUuid(projectId)) {
       return { count: 0 };
     }
-    return this.prismaService.workItem.updateMany({
-      where: {
-        id: { in: validIds },
-        projectId,
-        deletedAt: null,
-      },
-      data: {
-        deletedAt: new Date(),
-      },
+    const now = new Date();
+    return this.prismaService.$transaction(async (tx) => {
+      await tx.workItem.updateMany({
+        where: {
+          parentWorkItemId: { in: validIds },
+          projectId,
+          deletedAt: null,
+        },
+        data: { parentWorkItemId: null },
+      });
+      return tx.workItem.updateMany({
+        where: {
+          id: { in: validIds },
+          projectId,
+          deletedAt: null,
+        },
+        data: {
+          deletedAt: now,
+        },
+      });
     });
   }
 
@@ -809,12 +872,8 @@ export class CoreRepository {
     authorId?: string,
     attachments?: WorkItemAttachments | Record<string, unknown>,
   ): Promise<void> {
-    return syncAttachments(
-      this.prismaService,
-      workItemId,
-      projectId,
-      authorId,
-      attachments,
+    return this.executeTx((tx) =>
+      syncAttachments(tx, workItemId, projectId, authorId, attachments),
     );
   }
 
@@ -868,7 +927,7 @@ export class CoreRepository {
   async findStateById(stateId: string, projectId?: string) {
     if (!stateId || typeof stateId !== 'string') return null;
     if (projectId && isUuid(projectId)) {
-      const scoped = await this.prismaService.workItemState
+      return this.prismaService.workItemState
         .findFirst({
           where: { id: stateId, projectId },
           select: {
@@ -881,8 +940,7 @@ export class CoreRepository {
             projectId: true,
           },
         })
-        .catch(() => null);
-      if (scoped) return scoped;
+        .catch((_err) => null);
     }
     return this.prismaService.workItemState
       .findUnique({
@@ -897,7 +955,17 @@ export class CoreRepository {
           projectId: true,
         },
       })
-      .catch(() => null);
+      .catch((_err) => null);
+  }
+
+  async findMilestoneById(milestoneId: string, projectId: string) {
+    if (!isUuid(milestoneId) || !isUuid(projectId)) return null;
+    return this.prismaService.projectMilestone
+      ?.findFirst?.({
+        where: { id: milestoneId, projectId },
+        select: { id: true, projectId: true },
+      })
+      .catch((_err) => null);
   }
 
   async getStateGroupCounts(
@@ -918,6 +986,7 @@ export class CoreRepository {
           where: {
             projectId,
             deletedAt: null,
+            archivedAt: null,
           },
           _count: {
             id: true,
@@ -935,12 +1004,13 @@ export class CoreRepository {
         counts[group] = (counts[group] || 0) + col._count.id;
       }
       return counts;
-    } catch {
+    } catch (_err) {
       // Graceful fallback for mock environments where groupBy is not implemented
       const workItems = await this.prismaService.workItem.findMany({
         where: {
           projectId,
           deletedAt: null,
+          archivedAt: null,
         },
         select: {
           state: {
@@ -964,6 +1034,7 @@ export class CoreRepository {
       where: {
         projectId,
         deletedAt: null,
+        archivedAt: null,
         dueDate: { lt: now },
         state: {
           group: {
@@ -990,15 +1061,18 @@ export class CoreRepository {
         where: {
           projectId,
           userId: { in: validUids },
+          role: { in: ['owner', 'coordinator', 'contributor'] },
         },
         select: { userId: true },
       });
-      return members.map((m) => m.userId);
-    } catch {
-      // Fallback for mocked unit tests
+      const allowedSet = new Set(members.map((m) => m.userId));
+      return validUids.filter((uid) => allowedSet.has(uid));
+    } catch (_err) {
+      // Fallback for mocked unit tests without projectMember.findMany
       const results: string[] = [];
       for (const uid of validUids) {
-        if (await this.isProjectMember(projectId, uid)) {
+        const role = await this.findProjectMemberRole(projectId, uid);
+        if (role && role !== 'reviewer') {
           results.push(uid);
         }
       }
@@ -1040,8 +1114,16 @@ export class CoreRepository {
     );
   }
 
-  async syncProjectSequence(projectId: string, sequence: number): Promise<void> {
-    if (!isUuid(projectId) || !this.prismaService.project?.updateMany) return;
+  async syncProjectSequence(
+    projectId: string,
+    sequence: number,
+  ): Promise<void> {
+    if (
+      !isUuid(projectId) ||
+      typeof this.prismaService.project?.updateMany !== 'function'
+    ) {
+      return;
+    }
     await this.prismaService.project
       .updateMany({
         where: {
@@ -1052,17 +1134,40 @@ export class CoreRepository {
           workItemSequence: sequence,
         },
       })
-      .catch(() => null);
+      .catch((_err: unknown) => {
+        // Non-fatal cache sequence sync; database max fallback remains accurate.
+        return null;
+      });
   }
 
   async allocateNextSequence(projectId: string): Promise<number> {
-    if (isUuid(projectId) && this.prismaService.project?.update) {
-      const updated = await this.prismaService.project.update({
-        where: { id: projectId },
-        data: { workItemSequence: { increment: 1 } },
-        select: { workItemSequence: true },
+    if (
+      isUuid(projectId) &&
+      typeof this.prismaService.project?.update === 'function'
+    ) {
+      return this.executeTx(async (tx) => {
+        const [lastWorkItem, project] = await Promise.all([
+          tx.workItem.findFirst({
+            where: { projectId },
+            orderBy: { sequenceNumber: 'desc' },
+            select: { sequenceNumber: true },
+          }),
+          tx.project.findUnique({
+            where: { id: projectId },
+            select: { workItemSequence: true },
+          }),
+        ]);
+        const baseline = Math.max(
+          lastWorkItem?.sequenceNumber ?? 0,
+          project?.workItemSequence ?? 0,
+        );
+        const next = baseline + 1;
+        await tx.project.update({
+          where: { id: projectId },
+          data: { workItemSequence: next },
+        });
+        return next;
       });
-      return updated.workItemSequence;
     }
     const maxSeq = await this.getMaxSequence(projectId);
     const nextSeq = maxSeq + 1;
@@ -1082,5 +1187,23 @@ export class CoreRepository {
       where: { projectId },
       orderBy: { sequence: 'asc' },
     });
+  }
+
+  async seedDefaultStates(projectId: string) {
+    if (!isUuid(projectId)) return [];
+    await this.prismaService.workItemState.createMany({
+      data: DEFAULT_WORK_ITEM_STATES.map((s) => ({
+        name: s.name,
+        color: s.color,
+        icon: s.icon || getStateDefaultIcon(s.group),
+        group: s.group,
+        sequence: s.sequence,
+        isDefault: s.isDefault ?? false,
+        description: s.description || '',
+        projectId,
+      })),
+      skipDuplicates: true,
+    });
+    return this.findProjectStates(projectId);
   }
 }

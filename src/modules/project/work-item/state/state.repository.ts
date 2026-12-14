@@ -115,6 +115,7 @@ export class StateRepository {
       where: {
         projectId,
         deletedAt: null,
+        archivedAt: null,
       },
       _count: {
         id: true,
@@ -169,13 +170,13 @@ export class StateRepository {
     isFallbackCompleted: boolean,
   ): Promise<void> {
     await this.prismaService.$transaction(async (transaction) => {
-      // 1. Migrate work items if deleting a state with work items
+      // 1. Migrate ALL work items referencing this state (including soft-deleted/archived)
+      // so Postgres ON DELETE RESTRICT never fails when removing the state record.
       if (deletedStateId !== fallbackStateId) {
         await transaction.workItem.updateMany({
           where: {
             projectId,
             stateId: deletedStateId,
-            deletedAt: null,
           },
           data: {
             stateId: fallbackStateId,
@@ -206,6 +207,75 @@ export class StateRepository {
           ),
         );
       }
+    });
+  }
+
+  async resetProjectToDefaultStates(
+    projectId: string,
+  ): Promise<WorkItemState[]> {
+    return this.prismaService.$transaction(async (tx) => {
+      const existingStates = await tx.workItemState.findMany({
+        where: { projectId },
+        select: { id: true, name: true, group: true },
+      });
+
+      // Temporarily rename existing states to avoid (projectId, name) unique constraint
+      // conflicts while inserting the freshly generated default states.
+      for (const oldState of existingStates) {
+        await tx.workItemState.update({
+          where: { id: oldState.id },
+          data: {
+            name: `__reset_${oldState.id.slice(0, 8)}_${oldState.name}`.slice(
+              0,
+              100,
+            ),
+          },
+        });
+      }
+
+      const newStates: WorkItemState[] = DEFAULT_WORK_ITEM_STATES.map((s) => ({
+        ...s,
+        id: randomUUID(),
+      }));
+
+      await tx.workItemState.createMany({
+        data: newStates.map((s) => ({
+          id: s.id,
+          name: s.name,
+          color: s.color,
+          icon: s.icon || getStateDefaultIcon(s.group),
+          group: s.group,
+          sequence: s.sequence,
+          isDefault: s.isDefault ?? false,
+          description: s.description || '',
+          projectId,
+        })),
+      });
+
+      const defaultTarget = newStates.find((s) => s.isDefault) || newStates[0];
+
+      for (const oldState of existingStates) {
+        const matched =
+          newStates.find((ns) => ns.group === oldState.group) || defaultTarget;
+        await tx.workItem.updateMany({
+          where: { projectId, stateId: oldState.id },
+          data: {
+            stateId: matched.id,
+            completed: matched.group === 'completed',
+          },
+        });
+      }
+
+      if (existingStates.length > 0) {
+        await tx.workItemState.deleteMany({
+          where: {
+            projectId,
+            id: { in: existingStates.map((s) => s.id) },
+          },
+        });
+      }
+
+      return newStates;
     });
   }
 }

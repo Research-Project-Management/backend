@@ -41,7 +41,13 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         updateStatus: jest.fn().mockResolvedValue({}),
         findUserById: jest.fn(),
         findUserByEmail: jest.fn(),
-        create: jest.fn(),
+        create: jest
+          .fn()
+          .mockImplementation(async (data: Record<string, unknown>) => ({
+            id: 'inv-1',
+            status: InvitationStatus.pending,
+            ...data,
+          })),
       });
       mockCache = fromPartial<jest.Mocked<RedisCacheService>>({
         del: jest.fn().mockResolvedValue(1),
@@ -220,7 +226,11 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
       expect([...ALLOWED_PROJECT_MODULES]).toEqual([
         'overview',
         'work-items',
+        'milestones',
+        'experiments',
         'pages',
+        'analytics',
+        'archives',
         'chat',
       ]);
       expect(
@@ -236,8 +246,11 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
       expect(sanitizeModules([])).toEqual([
         'overview',
         'work-items',
+        'milestones',
         'pages',
         'chat',
+        'analytics',
+        'archives',
       ]);
 
       expect(deriveProjectPrefix(null, 'Deep Learning Genome')).toBe('DLG');

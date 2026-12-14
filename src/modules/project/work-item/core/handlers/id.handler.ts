@@ -28,6 +28,14 @@ export class IdHandler {
     };
   }
 
+  async resetSequenceCache(projectId: string): Promise<void> {
+    if (!this.cache) return;
+    const key = WORK_ITEM_REDIS_KEYS.sequence(projectId);
+    await this.cache.del(key).catch((_err) => {
+      // Best-effort cache reset on unique collision retry
+    });
+  }
+
   private async getNextSequence(projectId: string): Promise<number> {
     if (this.cache) {
       try {
@@ -38,7 +46,8 @@ export class IdHandler {
           if (!initPromise) {
             initPromise = (async () => {
               try {
-                const maxSeq = await this.coreRepository.getMaxSequence(projectId);
+                const maxSeq =
+                  await this.coreRepository.getMaxSequence(projectId);
                 if (typeof this.cache?.setNx === 'function') {
                   await this.cache.setNx(key, maxSeq.toString());
                 } else {
@@ -60,7 +69,9 @@ export class IdHandler {
           if (typeof this.coreRepository.syncProjectSequence === 'function') {
             void this.coreRepository
               .syncProjectSequence(projectId, next)
-              .catch(() => null);
+              .catch((_err) => {
+                // Non-blocking sequence ledger sync
+              });
           }
           return next;
         }
@@ -72,7 +83,8 @@ export class IdHandler {
     }
 
     if (typeof this.coreRepository.allocateNextSequence === 'function') {
-      const allocated = await this.coreRepository.allocateNextSequence(projectId);
+      const allocated =
+        await this.coreRepository.allocateNextSequence(projectId);
       if (allocated > 0) return allocated;
     }
 

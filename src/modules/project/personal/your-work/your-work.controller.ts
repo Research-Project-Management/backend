@@ -1,10 +1,9 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import {
   ApiTags,
   ApiBearerAuth,
   ApiOperation,
   ApiResponse,
-  ApiParam,
 } from '@nestjs/swagger';
 import { YourWorkService } from './your-work.service';
 import { YourWorkSummaryDto } from './dto/your-work.dto';
@@ -18,14 +17,9 @@ import { normalizeYourWorkScopeProjectId } from './domain/your-work.domain';
 export class YourWorkController {
   constructor(private readonly yourWorkService: YourWorkService) {}
 
-  @Get(['your-work', 'spaces/:spaceId/your-work'])
+  @Get('your-work')
   @ApiOperation({
     summary: 'Get user summary workload and metrics across projects',
-  })
-  @ApiParam({
-    name: 'spaceId',
-    required: false,
-    description: 'Optional project UUID to scope workload',
   })
   @ApiResponse({
     status: 200,
@@ -35,11 +29,10 @@ export class YourWorkController {
   })
   async getYourWork(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') projectId?: string,
     @Query('projectId') queryProjectId?: string,
   ): Promise<YourWorkSummaryDto> {
     const targetProjectId = normalizeYourWorkScopeProjectId(
-      projectId || queryProjectId,
+      queryProjectId,
       userId,
     );
     return this.yourWorkService.getYourWork(targetProjectId, userId);
@@ -47,7 +40,8 @@ export class YourWorkController {
 
   @Get('your-work/work-items')
   @ApiOperation({
-    summary: 'Get cross-project work items and member project roles for Personal Space',
+    summary:
+      'Get cross-project work items and member project roles for Personal Space',
   })
   async getPersonalWorkItems(
     @CurrentUser('id') userId: string,

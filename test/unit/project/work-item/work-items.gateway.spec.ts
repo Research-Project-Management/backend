@@ -229,7 +229,11 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
 
     it('delivers work-item/state domain events strictly to project:<projectId> and evicts revoked member sockets', async () => {
       const p1 = { projectId: 'proj-9', entityId: 'wi-1', verb: 'created' };
-      const p2 = { projectId: 'proj-9', entityId: 'wi-1', verb: 'transitioned' };
+      const p2 = {
+        projectId: 'proj-9',
+        entityId: 'wi-1',
+        verb: 'transitioned',
+      };
       const p3 = { projectId: 'proj-9', entityId: 'wi-1', verb: 'updated' };
       const p4 = { projectId: 'proj-9', entityId: 'wi-1', verb: 'deleted' };
       const p5 = { projectId: 'proj-9', entityId: 'proj-9', verb: 'updated' };

@@ -225,7 +225,9 @@ describe('ChatGateway Unit Tests', () => {
       });
     }
     await expect(
-      gateway.handleLeaveConversation(burstSocket, { conversationId: 'conv-1' }),
+      gateway.handleLeaveConversation(burstSocket, {
+        conversationId: 'conv-1',
+      }),
     ).rejects.toThrow(RealtimeRateLimitedException);
   });
 

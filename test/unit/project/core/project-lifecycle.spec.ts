@@ -348,24 +348,20 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
             members: [],
           }),
         ),
-        findProjectArchivedWorkItems: jest
-          .fn()
-          .mockResolvedValue([
-            fromPartial({
-              id: 'wi-arch-1',
-              identifier: 'FLUX-10',
-              projectId: 'proj-1',
-            }),
-          ]),
-        findProjectArchivedPages: jest
-          .fn()
-          .mockResolvedValue([
-            fromPartial({
-              id: 'page-arch-1',
-              title: 'Draft',
-              projectId: 'proj-1',
-            }),
-          ]),
+        findProjectArchivedWorkItems: jest.fn().mockResolvedValue([
+          fromPartial({
+            id: 'wi-arch-1',
+            identifier: 'FLUX-10',
+            projectId: 'proj-1',
+          }),
+        ]),
+        findProjectArchivedPages: jest.fn().mockResolvedValue([
+          fromPartial({
+            id: 'page-arch-1',
+            title: 'Draft',
+            projectId: 'proj-1',
+          }),
+        ]),
       });
       const archiveService = new ArchiveService(
         archiveRepo,

@@ -6,19 +6,18 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ConversationType, MessageType } from '@prisma/client';
+import { ConversationType } from '@prisma/client';
 import { ChatService } from '@/modules/project/chat/services/chat.service';
 import type { CachedMessage } from '@/modules/project/chat/services/chat-cache.service';
 import {
   MAX_HUDDLE_MESH_PARTICIPANTS,
-  buildCallLogAttachment,
   canTransitionCallStatus,
   computeCallDurationSeconds,
-  formatCallLogContent,
   isTerminalCallStatus,
   resolveCallMode,
   upsertCallParticipant,
 } from '../domain/call-state.domain';
+import { sendCallLogMessage } from './call-log.helper';
 import type {
   ActiveCallState,
   CallParticipantProfile,
@@ -49,158 +48,171 @@ export class CallService {
     initiatorId: string,
     callType: DomainCallType,
   ): Promise<InitiateCallOutcome> {
-    const conv = await this.chatService.verifyConversationAccess(
-      conversationId,
-      initiatorId,
-    );
-    const convType = conv.type as DomainConversationType;
-    const mode = resolveCallMode(convType);
-    const memberIds =
-      await this.chatService.getConversationMemberIds(conversationId);
+    return this.stateStore.withSessionLock(
+      `conv:${conversationId}`,
+      async () => {
+        const conv = await this.chatService.verifyConversationAccess(
+          conversationId,
+          initiatorId,
+        );
+        const convType = conv.type;
+        const mode = resolveCallMode(convType);
+        const memberIds =
+          await this.chatService.getConversationMemberIds(conversationId);
 
-    const existingConvCallId =
-      await this.stateStore.getConvActiveCallId(conversationId);
-    if (existingConvCallId) {
-      const existing = await this.stateStore.getSession(existingConvCallId);
-      if (existing && !isTerminalCallStatus(existing.status)) {
-        if (mode === 'huddle') {
-          const joined = await this.joinHuddle(existing.callId, initiatorId);
-          return {
-            outcome: 'joined_huddle',
-            state: joined.state,
-            memberIds: joined.memberIds,
-          };
+        const existingConvCallId =
+          await this.stateStore.getConvActiveCallId(conversationId);
+        if (existingConvCallId) {
+          const existing = await this.stateStore.getSession(existingConvCallId);
+          if (existing && !isTerminalCallStatus(existing.status)) {
+            if (mode === 'huddle') {
+              const joined = await this.joinHuddle(
+                existing.callId,
+                initiatorId,
+              );
+              return {
+                outcome: 'joined_huddle',
+                state: joined.state,
+                memberIds: joined.memberIds,
+              };
+            }
+            throw new ConflictException(
+              'A call is already active in this conversation',
+            );
+          }
         }
-        throw new ConflictException(
-          'A call is already active in this conversation',
+
+        await this.assertUserNotBusy(
+          initiatorId,
+          'You are already in another active call',
         );
-      }
-    }
 
-    await this.assertUserNotBusy(
-      initiatorId,
-      'You are already in another active call',
-    );
+        let directTargetUserId: string | null = null;
+        if (conv.type === ConversationType.direct) {
+          directTargetUserId =
+            memberIds.find((id) => id !== initiatorId) ?? null;
+          if (!directTargetUserId) {
+            throw new BadRequestException('Cannot resolve call recipient');
+          }
+          if (
+            await this.callRepo.isBlockedPair(initiatorId, directTargetUserId)
+          ) {
+            throw new ForbiddenException(
+              'Cannot initiate call due to blocked user relationship',
+            );
+          }
+        }
 
-    let directTargetUserId: string | null = null;
-    if (conv.type === ConversationType.direct) {
-      directTargetUserId = memberIds.find((id) => id !== initiatorId) ?? null;
-      if (!directTargetUserId) {
-        throw new BadRequestException('Cannot resolve call recipient');
-      }
-      if (await this.callRepo.isBlockedPair(initiatorId, directTargetUserId)) {
-        throw new ForbiddenException(
-          'Cannot initiate call due to blocked user relationship',
+        const initiatorProfile = await this.callRepo.getParticipantProfile(
+          initiatorId,
+          callType === 'video',
         );
-      }
-    }
+        const convName = await this.callRepo.resolveConversationName(
+          conv.name,
+          convType,
+          directTargetUserId,
+        );
 
-    const initiatorProfile = await this.callRepo.getParticipantProfile(
-      initiatorId,
-      callType === 'video',
+        if (directTargetUserId) {
+          const busyOutcome = await this.checkTargetBusyOutcome({
+            targetUserId: directTargetUserId,
+            conversationId,
+            convName,
+            convType,
+            initiatorId,
+            initiatorProfile,
+            callType,
+            memberIds,
+          });
+          if (busyOutcome) {
+            return busyOutcome;
+          }
+        }
+
+        const initialStatus: DomainCallStatus =
+          mode === 'huddle' ? 'active' : 'ringing';
+        const now = new Date();
+        const created = await this.callRepo.createSession({
+          conversationId,
+          initiatorId,
+          callType,
+          mode,
+          status: initialStatus,
+          now,
+        });
+
+        const state: ActiveCallState = {
+          callId: created.id,
+          conversationId,
+          conversationName: convName,
+          conversationType: convType,
+          initiatorId,
+          callType,
+          mode,
+          status: initialStatus,
+          startedAt: now.toISOString(),
+          answeredAt: mode === 'huddle' ? now.toISOString() : null,
+          participants: [initiatorProfile],
+        };
+
+        await Promise.all([
+          this.stateStore.setSession(state),
+          this.stateStore.setUserBusy(initiatorId, state.callId),
+          this.stateStore.setConvActiveCall(conversationId, state.callId),
+        ]);
+
+        return {
+          outcome: mode === 'huddle' ? 'joined_huddle' : 'ringing',
+          state,
+          memberIds,
+        };
+      },
     );
-    const convName = await this.callRepo.resolveConversationName(
-      conv.name,
-      convType,
-      directTargetUserId,
-    );
-
-    if (directTargetUserId) {
-      const busyOutcome = await this.checkTargetBusyOutcome({
-        targetUserId: directTargetUserId,
-        conversationId,
-        convName,
-        convType,
-        initiatorId,
-        initiatorProfile,
-        callType,
-        memberIds,
-      });
-      if (busyOutcome) {
-        return busyOutcome;
-      }
-    }
-
-    const initialStatus: DomainCallStatus =
-      mode === 'huddle' ? 'active' : 'ringing';
-    const now = new Date();
-    const created = await this.callRepo.createSession({
-      conversationId,
-      initiatorId,
-      callType,
-      mode,
-      status: initialStatus,
-      now,
-    });
-
-    const state: ActiveCallState = {
-      callId: created.id,
-      conversationId,
-      conversationName: convName,
-      conversationType: convType,
-      initiatorId,
-      callType,
-      mode,
-      status: initialStatus,
-      startedAt: now.toISOString(),
-      answeredAt: mode === 'huddle' ? now.toISOString() : null,
-      participants: [initiatorProfile],
-    };
-
-    await Promise.all([
-      this.stateStore.setSession(state),
-      this.stateStore.setUserBusy(initiatorId, state.callId),
-      this.stateStore.setConvActiveCall(conversationId, state.callId),
-    ]);
-
-    return {
-      outcome: mode === 'huddle' ? 'joined_huddle' : 'ringing',
-      state,
-      memberIds,
-    };
   }
 
   public async acceptCall(
     callId: string,
     userId: string,
   ): Promise<CallTransitionOutcome> {
-    const state = await this.requireActiveState(callId);
-    await this.chatService.verifyConversationAccess(
-      state.conversationId,
-      userId,
-    );
+    return this.stateStore.withSessionLock(callId, async () => {
+      const state = await this.requireActiveState(callId);
+      await this.chatService.verifyConversationAccess(
+        state.conversationId,
+        userId,
+      );
 
-    if (state.mode !== 'direct') {
-      return this.joinHuddle(callId, userId);
-    }
-    if (state.initiatorId === userId) {
-      throw new BadRequestException('Initiator cannot accept own call');
-    }
-    if (!canTransitionCallStatus(state.status, 'active')) {
-      throw new ConflictException(`Call is already ${state.status}`);
-    }
+      if (state.mode !== 'direct') {
+        return this.joinHuddleUnlocked(callId, userId);
+      }
+      if (state.initiatorId === userId) {
+        throw new BadRequestException('Initiator cannot accept own call');
+      }
+      if (!canTransitionCallStatus(state.status, 'active')) {
+        throw new ConflictException(`Call is already ${state.status}`);
+      }
 
-    await this.assertUserNotBusy(
-      userId,
-      'You are already in another call',
-      callId,
-    );
+      await this.assertUserNotBusy(
+        userId,
+        'You are already in another call',
+        callId,
+      );
 
-    const now = new Date();
-    const profile = await this.callRepo.getParticipantProfile(
-      userId,
-      state.callType === 'video',
-    );
-    await this.callRepo.markAccepted(callId, userId, now);
+      const now = new Date();
+      const profile = await this.callRepo.getParticipantProfile(
+        userId,
+        state.callType === 'video',
+      );
+      await this.callRepo.markAccepted(callId, userId, now);
 
-    const updated: ActiveCallState = {
-      ...state,
-      status: 'active',
-      answeredAt: now.toISOString(),
-      participants: upsertCallParticipant(state.participants, profile),
-    };
+      const updated: ActiveCallState = {
+        ...state,
+        status: 'active',
+        answeredAt: now.toISOString(),
+        participants: upsertCallParticipant(state.participants, profile),
+      };
 
-    return this.persistActiveParticipantOutcome(updated, userId, callId);
+      return this.persistActiveParticipantOutcome(updated, userId, callId);
+    });
   }
 
   public async rejectCall(
@@ -208,24 +220,39 @@ export class CallService {
     userId: string,
     reason: 'declined' | 'busy' = 'declined',
   ): Promise<CallTransitionOutcome> {
-    const state = await this.requireActiveState(callId);
-    await this.chatService.verifyConversationAccess(
-      state.conversationId,
-      userId,
-    );
-
-    if (state.status !== 'ringing') {
-      throw new ConflictException(
-        `Cannot reject call in ${state.status} state`,
+    return this.stateStore.withSessionLock(callId, async () => {
+      const state = await this.requireActiveState(callId);
+      await this.chatService.verifyConversationAccess(
+        state.conversationId,
+        userId,
       );
-    }
 
-    const nextStatus: DomainCallStatus =
-      reason === 'busy' ? 'busy' : 'declined';
-    return this.finalizeCall(state, nextStatus, reason);
+      if (state.initiatorId === userId) {
+        throw new BadRequestException('Initiator cannot reject own call');
+      }
+
+      if (state.status !== 'ringing') {
+        throw new ConflictException(
+          `Cannot reject call in ${state.status} state`,
+        );
+      }
+
+      const nextStatus: DomainCallStatus =
+        reason === 'busy' ? 'busy' : 'declined';
+      return this.finalizeCall(state, nextStatus, reason);
+    });
   }
 
   public async joinHuddle(
+    callId: string,
+    userId: string,
+  ): Promise<CallTransitionOutcome> {
+    return this.stateStore.withSessionLock(callId, () =>
+      this.joinHuddleUnlocked(callId, userId),
+    );
+  }
+
+  private async joinHuddleUnlocked(
     callId: string,
     userId: string,
   ): Promise<CallTransitionOutcome> {
@@ -276,55 +303,59 @@ export class CallService {
     reason = 'hangup',
     forceEnd = false,
   ): Promise<CallTransitionOutcome> {
-    const state = await this.stateStore.getSession(callId);
-    if (!state || isTerminalCallStatus(state.status)) {
-      await this.stateStore.clearUserBusy(userId, callId);
-      throw new NotFoundException('Active call not found');
-    }
+    return this.stateStore.withSessionLock(callId, async () => {
+      const state = await this.stateStore.getSession(callId);
+      if (!state || isTerminalCallStatus(state.status)) {
+        await this.stateStore.clearUserBusy(userId, callId);
+        throw new NotFoundException('Active call not found');
+      }
 
-    await this.chatService.verifyConversationAccess(
-      state.conversationId,
-      userId,
-    );
-    const now = new Date();
+      await this.chatService.verifyConversationAccess(
+        state.conversationId,
+        userId,
+      );
+      const now = new Date();
 
-    await Promise.all([
-      this.callRepo.markParticipantLeft(callId, userId, now),
-      this.stateStore.clearUserBusy(userId, callId),
-    ]);
+      await Promise.all([
+        this.callRepo.markParticipantLeft(callId, userId, now),
+        this.stateStore.clearUserBusy(userId, callId),
+      ]);
 
-    const remaining = state.participants.filter((p) => p.userId !== userId);
-    const shouldEnd =
-      forceEnd ||
-      state.mode === 'direct' ||
-      state.status === 'ringing' ||
-      remaining.length === 0;
+      const remaining = state.participants.filter((p) => p.userId !== userId);
+      const shouldEnd =
+        forceEnd ||
+        state.mode === 'direct' ||
+        state.status === 'ringing' ||
+        remaining.length === 0;
 
-    if (shouldEnd) {
-      const finalReason =
-        state.status === 'ringing' && userId === state.initiatorId
-          ? 'canceled'
-          : reason;
-      return this.finalizeCall(state, 'ended', finalReason);
-    }
+      if (shouldEnd) {
+        const finalReason =
+          state.status === 'ringing' && userId === state.initiatorId
+            ? 'canceled'
+            : reason;
+        return this.finalizeCall(state, 'ended', finalReason);
+      }
 
-    const updated: ActiveCallState = { ...state, participants: remaining };
-    await this.stateStore.setSession(updated);
+      const updated: ActiveCallState = { ...state, participants: remaining };
+      await this.stateStore.setSession(updated);
 
-    const memberIds = await this.chatService.getConversationMemberIds(
-      state.conversationId,
-    );
-    return { state: updated, ended: false, memberIds };
+      const memberIds = await this.chatService.getConversationMemberIds(
+        state.conversationId,
+      );
+      return { state: updated, ended: false, memberIds };
+    });
   }
 
   public async expireRingingCall(
     callId: string,
   ): Promise<CallTransitionOutcome | null> {
-    const state = await this.stateStore.getSession(callId);
-    if (!state || state.status !== 'ringing') {
-      return null;
-    }
-    return this.finalizeCall(state, 'missed', 'timeout');
+    return this.stateStore.withSessionLock(callId, async () => {
+      const state = await this.stateStore.getSession(callId);
+      if (!state || state.status !== 'ringing') {
+        return null;
+      }
+      return this.finalizeCall(state, 'missed', 'timeout');
+    });
   }
 
   public async updateParticipantMedia(
@@ -336,34 +367,36 @@ export class CallService {
       screenSharing?: boolean;
     },
   ): Promise<ActiveCallState | null> {
-    const state = await this.stateStore.getSession(callId);
-    if (!state || isTerminalCallStatus(state.status)) {
-      return null;
-    }
+    return this.stateStore.withSessionLock(callId, async () => {
+      const state = await this.stateStore.getSession(callId);
+      if (!state || isTerminalCallStatus(state.status)) {
+        return null;
+      }
 
-    let changed = false;
-    const participants = state.participants.map((p) => {
-      if (p.userId !== userId) return p;
-      changed = true;
-      return {
-        ...p,
-        ...(typeof patch.micEnabled === 'boolean'
-          ? { micEnabled: patch.micEnabled }
-          : {}),
-        ...(typeof patch.camEnabled === 'boolean'
-          ? { camEnabled: patch.camEnabled }
-          : {}),
-        ...(typeof patch.screenSharing === 'boolean'
-          ? { screenSharing: patch.screenSharing }
-          : {}),
-      };
+      let changed = false;
+      const participants = state.participants.map((p) => {
+        if (p.userId !== userId) return p;
+        changed = true;
+        return {
+          ...p,
+          ...(typeof patch.micEnabled === 'boolean'
+            ? { micEnabled: patch.micEnabled }
+            : {}),
+          ...(typeof patch.camEnabled === 'boolean'
+            ? { camEnabled: patch.camEnabled }
+            : {}),
+          ...(typeof patch.screenSharing === 'boolean'
+            ? { screenSharing: patch.screenSharing }
+            : {}),
+        };
+      });
+
+      if (!changed) return state;
+
+      const updated: ActiveCallState = { ...state, participants };
+      await this.stateStore.setSession(updated);
+      return updated;
     });
-
-    if (!changed) return state;
-
-    const updated: ActiveCallState = { ...state, participants };
-    await this.stateStore.setSession(updated);
-    return updated;
   }
 
   public async getSession(callId: string): Promise<ActiveCallState | null> {
@@ -480,7 +513,13 @@ export class CallService {
       participants: [params.initiatorProfile],
     };
 
-    const callLogMessage = await this.postCallLogMessage(busyState, 0, 'busy');
+    const callLogMessage = await sendCallLogMessage(
+      this.chatService,
+      this.logger,
+      busyState,
+      0,
+      'busy',
+    );
     return {
       outcome: 'busy',
       state: busyState,
@@ -512,7 +551,7 @@ export class CallService {
     const now = new Date();
     const durationSeconds = computeCallDurationSeconds(state.answeredAt, now);
 
-    await Promise.all([
+    const [dbOutcome] = await Promise.all([
       this.callRepo.finalizeSession({
         callId: state.callId,
         status: finalStatus,
@@ -528,52 +567,24 @@ export class CallService {
     ]);
 
     const endedState: ActiveCallState = { ...state, status: finalStatus };
-    const callLogMessage = await this.postCallLogMessage(
-      endedState,
-      durationSeconds,
-      endReason,
-    );
+    const shouldEmitLog =
+      !dbOutcome ||
+      typeof dbOutcome !== 'object' ||
+      !('count' in dbOutcome) ||
+      dbOutcome.count > 0;
+    const callLogMessage = shouldEmitLog
+      ? await sendCallLogMessage(
+          this.chatService,
+          this.logger,
+          endedState,
+          durationSeconds,
+          endReason,
+        )
+      : undefined;
     const memberIds = await this.chatService.getConversationMemberIds(
       state.conversationId,
     );
     return { state: endedState, ended: true, memberIds, callLogMessage };
-  }
-
-  private async postCallLogMessage(
-    state: ActiveCallState,
-    durationSeconds: number,
-    endReason?: string,
-  ): Promise<CachedMessage | undefined> {
-    const content = formatCallLogContent(
-      state.callType,
-      state.status,
-      durationSeconds,
-    );
-    const attachment = buildCallLogAttachment({
-      callId: state.callId,
-      callType: state.callType,
-      mode: state.mode,
-      status: state.status,
-      durationSeconds,
-      endReason,
-    });
-    try {
-      return await this.chatService.sendMessage(
-        state.conversationId,
-        state.initiatorId,
-        {
-          content,
-          type: MessageType.call,
-          attachments: [attachment],
-        },
-      );
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(
-        `Failed to post call log message for ${state.callId}: ${msg}`,
-      );
-      return undefined;
-    }
   }
 
   private async requireActiveState(callId: string): Promise<ActiveCallState> {

@@ -26,12 +26,19 @@ function mapLabelWithChildren(
   };
 }
 
-function normalizeLabelSubsystemType(type?: string): string | undefined {
+export function normalizeLabelSubsystemType(type?: string): string | undefined {
   if (!type) return undefined;
   const t = type.trim().toLowerCase();
-  if (t === 'work-item' || t === 'work_item' || t === 'workitems' || t === 'work-items') return 'work_item';
+  if (
+    t === 'work-item' ||
+    t === 'work_item' ||
+    t === 'workitems' ||
+    t === 'work-items'
+  )
+    return 'work_item';
   if (t === 'page' || t === 'pages') return 'page';
-  if (t === 'library' || t === 'libraries' || t === 'tag' || t === 'tags') return 'library';
+  if (t === 'library' || t === 'libraries' || t === 'tag' || t === 'tags')
+    return 'library';
   return t;
 }
 
@@ -49,7 +56,9 @@ export class LabelRepository {
       rawType === 'parent' ||
       rawType === 'sub' ||
       rawType === 'child';
-    const normalizedType = isHierarchyFilter ? rawType : normalizeLabelSubsystemType(type);
+    const normalizedType = isHierarchyFilter
+      ? rawType
+      : normalizeLabelSubsystemType(type);
 
     const labels = await this.prisma.spaceLabel.findMany({
       where: {
@@ -83,7 +92,9 @@ export class LabelRepository {
       rawType === 'parent' ||
       rawType === 'sub' ||
       rawType === 'child';
-    const normalizedType = isHierarchyFilter ? rawType : normalizeLabelSubsystemType(type);
+    const normalizedType = isHierarchyFilter
+      ? rawType
+      : normalizeLabelSubsystemType(type);
 
     const effectiveSpaceId =
       projectId &&
@@ -136,10 +147,11 @@ export class LabelRepository {
     type?: string,
     excludeId?: string,
   ): Promise<Label | null> {
+    const normalizedType = normalizeLabelSubsystemType(type);
     const label = await this.prisma.spaceLabel.findFirst({
       where: {
         spaceId: projectId,
-        ...(type ? { type: type.trim().toLowerCase() } : {}),
+        ...(normalizedType ? { type: normalizedType } : {}),
         name: { equals: name.trim(), mode: 'insensitive' },
         ...(excludeId && { id: { not: excludeId } }),
       },
@@ -149,8 +161,8 @@ export class LabelRepository {
 
   async findProject(projectId: string): Promise<{ id: string } | null> {
     if (!isUuid(projectId)) return null;
-    return this.prisma.project.findUnique({
-      where: { id: projectId },
+    return this.prisma.project.findFirst({
+      where: { id: projectId, deletedAt: null },
       select: { id: true },
     });
   }
@@ -160,11 +172,12 @@ export class LabelRepository {
     parentId?: string | null,
     type?: string,
   ): Promise<number | null> {
+    const normalizedType = normalizeLabelSubsystemType(type);
     const lastLabel = await this.prisma.spaceLabel.findFirst({
       where: {
         spaceId: projectId,
         parentId: parentId || null,
-        ...(type ? { type: type.trim().toLowerCase() } : {}),
+        ...(normalizedType ? { type: normalizedType } : {}),
       },
       orderBy: { sortOrder: 'desc' },
       select: { sortOrder: true },
@@ -181,12 +194,13 @@ export class LabelRepository {
     createdById?: string;
   }): Promise<Label | null> {
     const spaceId = params.projectId || params.createdById;
+    const normalizedType = normalizeLabelSubsystemType(params.type);
     const label = await this.prisma.spaceLabel.findFirst({
       where: {
         ...(params.excludeId && { id: { not: params.excludeId } }),
         ...(params.createdById && { createdById: params.createdById }),
         ...(spaceId && { spaceId }),
-        ...(params.type ? { type: params.type.trim().toLowerCase() } : {}),
+        ...(normalizedType ? { type: normalizedType } : {}),
         name: { equals: params.name.trim(), mode: 'insensitive' },
         parentId: params.parentId ?? null,
       },
@@ -212,8 +226,8 @@ export class LabelRepository {
     });
 
     if (created.type === 'library' && this.prisma.libraryTag) {
+      const normalized = created.name.trim().toLowerCase();
       try {
-        const normalized = created.name.trim().toLowerCase();
         await this.prisma.libraryTag.upsert({
           where: {
             spaceId_normalizedName: {
@@ -234,8 +248,8 @@ export class LabelRepository {
             type: 'manual',
           },
         });
-      } catch {
-        // Non-blocking sync to library_tags
+      } catch (_err) {
+        // Best-effort sync to library_tags must not fail label creation
       }
     }
 
@@ -246,6 +260,10 @@ export class LabelRepository {
     labelId: string,
     data: Prisma.SpaceLabelUncheckedUpdateInput & { type?: string },
   ): Promise<Label> {
+    const before = await this.prisma.spaceLabel.findUnique({
+      where: { id: labelId },
+      select: { name: true, type: true, spaceId: true },
+    });
     const updateData = { ...data };
     if (typeof updateData.type === 'string') {
       updateData.type =
@@ -258,29 +276,46 @@ export class LabelRepository {
 
     if (updated.type === 'library' && this.prisma.libraryTag) {
       try {
-        const normalized = updated.name.trim().toLowerCase();
-        const existing = await this.prisma.libraryTag.findFirst({
-          where: {
-            spaceId: updated.spaceId,
-            name: { equals: updated.name, mode: 'insensitive' },
-          },
-        });
-        if (existing) {
-          await this.prisma.libraryTag.update({
-            where: { id: existing.id },
-            data: {
-              name: updated.name,
-              normalizedName: normalized,
-              color: updated.color,
-            },
-          });
-        }
-      } catch {
-        // Non-blocking sync to library_tags
+        await this.syncUpdatedLibraryTag(updated, before?.name);
+      } catch (_err) {
+        // Best-effort sync to library_tags must not fail label update
       }
     }
 
     return mapLabel(updated);
+  }
+
+  private async syncUpdatedLibraryTag(
+    updated: {
+      spaceId: string;
+      name: string;
+      color: string;
+    },
+    previousName?: string,
+  ): Promise<void> {
+    const previousNormalized = (previousName ?? updated.name)
+      .trim()
+      .toLowerCase();
+    const nextNormalized = updated.name.trim().toLowerCase();
+    const existing = await this.prisma.libraryTag.findFirst({
+      where: {
+        spaceId: updated.spaceId,
+        OR: [
+          { normalizedName: previousNormalized },
+          { name: { equals: updated.name, mode: 'insensitive' } },
+        ],
+      },
+    });
+    if (existing) {
+      await this.prisma.libraryTag.update({
+        where: { id: existing.id },
+        data: {
+          name: updated.name,
+          normalizedName: nextNormalized,
+          color: updated.color,
+        },
+      });
+    }
   }
 
   async delete(labelId: string): Promise<Label> {
@@ -289,8 +324,8 @@ export class LabelRepository {
     });
 
     if (deleted.type === 'library' && this.prisma.libraryTag) {
+      const normalized = deleted.name.trim().toLowerCase();
       try {
-        const normalized = deleted.name.trim().toLowerCase();
         await this.prisma.libraryTag.deleteMany({
           where: {
             spaceId: deleted.spaceId,
@@ -298,8 +333,8 @@ export class LabelRepository {
             itemTags: { none: {} },
           },
         });
-      } catch {
-        // Non-blocking sync to library_tags
+      } catch (_err) {
+        // Best-effort cleanup in library_tags must not fail label deletion
       }
     }
 
@@ -333,7 +368,8 @@ export class LabelRepository {
         },
       });
       return result.count;
-    } catch {
+    } catch (_err) {
+      // Returning 0 avoids failing label deletion when join cleanup fails
       return 0;
     }
   }

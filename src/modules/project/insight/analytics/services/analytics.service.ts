@@ -7,6 +7,7 @@ import {
   computeProjectThroughput,
   resolveThroughputWindow,
 } from '../domain/analytics-throughput.domain';
+import { ANALYTICS_REDIS_KEYS } from '../constants/redis-keys.constant';
 import { AnalyticsRepository } from '../repositories/analytics.repository';
 import type {
   ProjectAnalyticsBreakdown,
@@ -17,7 +18,6 @@ import type {
   WeeklyProgressReport,
 } from '../types/analytics.types';
 
-const ANALYTICS_CACHE_TTL_SECONDS = 60;
 const MS_PER_DAY = 86_400_000;
 
 @Injectable()
@@ -46,7 +46,11 @@ export class AnalyticsService {
 
     const promise = (async (): Promise<T> => {
       const fresh = await compute();
-      await this.redisCache.set(cacheKey, fresh, ANALYTICS_CACHE_TTL_SECONDS);
+      await this.redisCache.set(
+        cacheKey,
+        fresh,
+        ANALYTICS_REDIS_KEYS.ttlSeconds,
+      );
       return fresh;
     })().finally(() => {
       this.inflight.delete(cacheKey);
@@ -57,7 +61,7 @@ export class AnalyticsService {
   }
 
   async getSummary(projectId: string): Promise<ProjectAnalyticsSummary> {
-    const cacheKey = `flux:analytics:proj:${projectId}:summary:v3`;
+    const cacheKey = ANALYTICS_REDIS_KEYS.summary(projectId);
     return this.getOrCompute(cacheKey, async () => {
       const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
       const [workItems, milestones, relations, assets] = await Promise.all([
@@ -87,7 +91,11 @@ export class AnalyticsService {
   ): Promise<ProjectThroughputSeries> {
     const resolvedGranularity =
       granularity ?? (range === '90d' ? 'week' : 'day');
-    const cacheKey = `flux:analytics:proj:${projectId}:throughput:${range}:${resolvedGranularity}`;
+    const cacheKey = ANALYTICS_REDIS_KEYS.throughput(
+      projectId,
+      range,
+      resolvedGranularity,
+    );
     return this.getOrCompute(cacheKey, async () => {
       const { from } = resolveThroughputWindow(range);
       const items = await this.analyticsRepo.findThroughputWorkItems(
@@ -103,7 +111,7 @@ export class AnalyticsService {
     milestoneId?: string,
   ): Promise<ProjectAnalyticsBreakdown> {
     const scope = milestoneId ?? 'all';
-    const cacheKey = `flux:analytics:proj:${projectId}:breakdown:v4:${scope}`;
+    const cacheKey = ANALYTICS_REDIS_KEYS.breakdown(projectId, scope);
     return this.getOrCompute(cacheKey, async () => {
       const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
       const [items, memberAssets] = await Promise.all([

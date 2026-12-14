@@ -29,7 +29,10 @@ import {
   PresignAttachmentDto,
 } from './dto/attachment.dto';
 import { EntityType } from '@prisma/client';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Work Item Attachments')
 @ApiBearerAuth('JWT-auth')
@@ -211,15 +214,19 @@ export class AttachmentController {
   ) {
     return this.attachmentService.generatePresignedUpload(
       {
-        ...dto,
+        filename: dto.filename,
+        contentType: dto.contentType,
+        mimeType: dto.mimeType,
+        size: dto.size,
+        projectId: dto.projectId,
         entityType: dto.entityType || EntityType.work_item,
-        entityId: dto.entityId || workItemId,
+        entityId: workItemId,
       },
       userId,
     );
   }
 
-  @Post(['attachments/upload', 'work-items/:workItemId/attachments/upload'])
+  @Post('work-items/:workItemId/attachments/upload')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.CREATED)
@@ -242,10 +249,7 @@ export class AttachmentController {
     return this.attachmentService.deleteAttachment(id, userId);
   }
 
-  @Get([
-    'entities/:entityType/:entityId/work-items',
-    'work-items/linked/:entityType/:entityId',
-  ])
+  @Get('entities/:entityType/:entityId/work-items')
   @ApiOperation({
     summary: 'Get all work items linked to an entity (page, paper, etc.)',
   })

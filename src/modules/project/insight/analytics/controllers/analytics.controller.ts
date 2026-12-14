@@ -36,11 +36,14 @@ export class AnalyticsController {
     summary:
       'Get cross-entity research project health, assets, milestones, and attention items',
   })
-  @ApiResponse({ status: 200, description: 'Project research analytics summary' })
+  @ApiResponse({
+    status: 200,
+    description: 'Project research analytics summary',
+  })
   getSummary(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
   ): Promise<ProjectAnalyticsSummary> {
-    return this.analyticsService.getSummary(projectId);
+    return this.analyticsService.getSummary(spaceId);
   }
 
   @Get('throughput')
@@ -49,11 +52,11 @@ export class AnalyticsController {
   })
   @ApiResponse({ status: 200, description: 'Throughput time-series data' })
   getThroughput(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Query() query: GetThroughputQueryDto,
   ): Promise<ProjectThroughputSeries> {
     return this.analyticsService.getThroughput(
-      projectId,
+      spaceId,
       query.range ?? '30d',
       query.granularity,
     );
@@ -66,10 +69,10 @@ export class AnalyticsController {
   })
   @ApiResponse({ status: 200, description: 'Project analytics breakdown' })
   getBreakdown(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Query() query: GetBreakdownQueryDto,
   ): Promise<ProjectAnalyticsBreakdown> {
-    return this.analyticsService.getBreakdown(projectId, query.milestoneId);
+    return this.analyticsService.getBreakdown(spaceId, query.milestoneId);
   }
 
   @Get('report')
@@ -78,9 +81,9 @@ export class AnalyticsController {
   })
   @ApiResponse({ status: 200, description: 'Markdown weekly progress report' })
   getWeeklyReport(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Query() query: GetReportQueryDto,
   ): Promise<WeeklyProgressReport> {
-    return this.analyticsService.getWeeklyReport(projectId, query.days ?? 7);
+    return this.analyticsService.getWeeklyReport(spaceId, query.days ?? 7);
   }
 }

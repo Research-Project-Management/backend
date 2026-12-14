@@ -129,18 +129,22 @@ export class ChatCacheService {
     const serialized = JSON.stringify(message);
     const { maxCachedMessages, cacheTtlSeconds } = this.cacheConfig;
 
-    // 1. In-memory fallback
-    const currentMem = this.memoryCache.get(conversationId) || [];
-    currentMem.unshift(message);
-    if (currentMem.length > maxCachedMessages) {
-      currentMem.pop();
+    // 1. In-memory fallback (only update warm cache; invalidated keys must cold-hydrate from DB)
+    const currentMem = this.memoryCache.get(conversationId);
+    if (currentMem) {
+      currentMem.unshift(message);
+      if (currentMem.length > maxCachedMessages) {
+        currentMem.pop();
+      }
+      this.memoryCache.set(conversationId, currentMem);
     }
-    this.memoryCache.set(conversationId, currentMem);
 
-    // 2. Redis RAM
+    // 2. Redis RAM (only LPUSH if key already exists so invalidated rooms backfill full history)
     await this.redisCommand.withClient(
       `chat:pushMessage:${key}`,
       async (client) => {
+        const exists = await client.exists(key);
+        if (!exists) return;
         const pipeline = client.pipeline();
         pipeline.lpush(key, serialized);
         pipeline.ltrim(key, 0, maxCachedMessages - 1);

@@ -41,7 +41,7 @@ export class AccessController {
     type: MemberAccessResponseDto,
   })
   async getMyAccess(
-    @Param('spaceId') projectId: string,
+    @Param('projectId') projectId: string,
     @CurrentUser('id') userId: string,
   ): Promise<MemberAccessResponseDto> {
     return this.buildAccessResponse(projectId, userId);
@@ -57,10 +57,10 @@ export class AccessController {
     type: MemberAccessResponseDto,
   })
   async getProjectPermissions(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
   ): Promise<MemberAccessResponseDto> {
-    return this.buildAccessResponse(projectId, userId);
+    return this.buildAccessResponse(spaceId, userId);
   }
 
   @Post('access/check')

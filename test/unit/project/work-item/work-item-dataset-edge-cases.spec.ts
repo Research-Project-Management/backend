@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { AssignmentRepository } from '@/modules/project/work-item/assignment/assignment.repository';
 import { AssignmentService } from '@/modules/project/work-item/assignment/assignment.service';
@@ -98,8 +95,9 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
           cb(mockPrisma),
         ),
         workItem: {
-          findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
-            itemStore.get(where.id) ?? null,
+          findUnique: jest.fn(
+            async ({ where }: { where: { id: string } }) =>
+              itemStore.get(where.id) ?? null,
           ),
           update: jest.fn(
             async ({
@@ -110,7 +108,8 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
               data: { relations?: MockGraphItem['relations'] };
             }) => {
               const existing = itemStore.get(where.id);
-              if (existing && data.relations) existing.relations = data.relations;
+              if (existing && data.relations)
+                existing.relations = data.relations;
               return existing;
             },
           ),
@@ -124,7 +123,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
 
       relationService = new RelationService(
         fromPartial<RelationRepository>({
-          prisma: mockPrisma as never,
+          prisma: mockPrisma,
           findWorkItem: jest.fn(
             async (idOrIdentifier: string) =>
               itemStore.get(idOrIdentifier) ?? null,
@@ -268,11 +267,36 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         startDate: new Date('2028-02-29T00:00:00.000Z'),
         dueDate: new Date('2026-10-15T00:00:00.000Z'),
         relations: [
-          { id: 'rel-fs', targetWorkItemId: 'succ-fs', type: 'FINISH_TO_START', createdAt: nowIso },
-          { id: 'rel-ss', targetWorkItemId: 'succ-ss', type: 'START_TO_START', createdAt: nowIso },
-          { id: 'rel-ff', targetWorkItemId: 'succ-ff', type: 'FINISH_TO_FINISH', createdAt: nowIso },
-          { id: 'rel-sf', targetWorkItemId: 'succ-sf', type: 'START_TO_FINISH', createdAt: nowIso },
-          { id: 'rel-ok', targetWorkItemId: 'succ-ok', type: 'blocks', createdAt: nowIso },
+          {
+            id: 'rel-fs',
+            targetWorkItemId: 'succ-fs',
+            type: 'FINISH_TO_START',
+            createdAt: nowIso,
+          },
+          {
+            id: 'rel-ss',
+            targetWorkItemId: 'succ-ss',
+            type: 'START_TO_START',
+            createdAt: nowIso,
+          },
+          {
+            id: 'rel-ff',
+            targetWorkItemId: 'succ-ff',
+            type: 'FINISH_TO_FINISH',
+            createdAt: nowIso,
+          },
+          {
+            id: 'rel-sf',
+            targetWorkItemId: 'succ-sf',
+            type: 'START_TO_FINISH',
+            createdAt: nowIso,
+          },
+          {
+            id: 'rel-ok',
+            targetWorkItemId: 'succ-ok',
+            type: 'blocks',
+            createdAt: nowIso,
+          },
         ],
       });
 
@@ -320,7 +344,8 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
       };
       for (const [k, v] of Object.entries(targets)) itemStore.set(k, v);
 
-      const { violations } = await relationService.getViolatedRelations('pred-1');
+      const { violations } =
+        await relationService.getViolatedRelations('pred-1');
       const byId = new Map(violations.map((v) => [v.relationId, v.isViolated]));
       expect(byId.get('rel-fs')).toBe(true);
       expect(byId.get('rel-ss')).toBe(true);
@@ -337,9 +362,36 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
       const UUID_3 = '33333333-3333-4333-8333-333333333333';
 
       const itemMap = new Map([
-        [UUID_1, { id: UUID_1, identifier: 'FLUX-1', title: 'Root', projectId: 'proj-1', parentWorkItemId: null }],
-        [UUID_2, { id: UUID_2, identifier: 'FLUX-2', title: 'Child', projectId: 'proj-1', parentWorkItemId: UUID_1 }],
-        [UUID_3, { id: UUID_3, identifier: 'FLUX-3', title: 'Grandchild', projectId: 'proj-1', parentWorkItemId: UUID_2 }],
+        [
+          UUID_1,
+          {
+            id: UUID_1,
+            identifier: 'FLUX-1',
+            title: 'Root',
+            projectId: 'proj-1',
+            parentWorkItemId: null,
+          },
+        ],
+        [
+          UUID_2,
+          {
+            id: UUID_2,
+            identifier: 'FLUX-2',
+            title: 'Child',
+            projectId: 'proj-1',
+            parentWorkItemId: UUID_1,
+          },
+        ],
+        [
+          UUID_3,
+          {
+            id: UUID_3,
+            identifier: 'FLUX-3',
+            title: 'Grandchild',
+            projectId: 'proj-1',
+            parentWorkItemId: UUID_2,
+          },
+        ],
       ]);
 
       const disconnectParentWorkItem = jest.fn(async (id: string) => ({
@@ -350,11 +402,15 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
 
       const coreService = new CoreService(
         fromPartial<CoreRepository>({
-          findWorkItemById: jest.fn(async (id: string) => itemMap.get(id) ?? null) as never,
-          updateWorkItem: jest.fn(async (id: string, data: Record<string, unknown>) => ({
-            ...itemMap.get(id),
-            ...data,
-          })) as never,
+          findWorkItemById: jest.fn(
+            async (id: string) => itemMap.get(id) ?? null,
+          ) as never,
+          updateWorkItem: jest.fn(
+            async (id: string, data: Record<string, unknown>) => ({
+              ...itemMap.get(id),
+              ...data,
+            }),
+          ) as never,
           disconnectParentWorkItem: disconnectParentWorkItem as never,
           findLabelsByIds: jest.fn().mockResolvedValue([]),
         }),
@@ -375,7 +431,10 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
       expect(converted.workItem?.parentWorkItemId).toBeNull();
       expect(disconnectParentWorkItem).toHaveBeenCalledWith(UUID_2);
 
-      const deepItems = new Map<string, { id: string; projectId: string; parentWorkItemId: string | null }>();
+      const deepItems = new Map<
+        string,
+        { id: string; projectId: string; parentWorkItemId: string | null }
+      >();
       for (let i = 1; i <= 12; i++) {
         deepItems.set(`node-${i}`, {
           id: `node-${i}`,
@@ -509,6 +568,9 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
             id: PROJ_ID,
             states: [{ id: 'done', name: 'Done', group: 'completed' }],
           }),
+          findWorkItemsByIds: jest.fn(async (ids: string[]) =>
+            ids.map((id) => ({ id, projectId: PROJ_ID })),
+          ),
           bulkUpdateWorkItems,
         }),
         fromPartial<EventHandler>({
@@ -553,10 +615,17 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
             title: 'Original Title',
             updatedAt: currentUpdatedAt,
           })) as never,
-          updateWorkItem: jest.fn(async (_id: string, data: Record<string, unknown>) => {
-            currentUpdatedAt = new Date('2026-10-14T12:00:05.000Z');
-            return { id: ID_A, projectId: PROJ_ID, ...data, updatedAt: currentUpdatedAt };
-          }) as never,
+          updateWorkItem: jest.fn(
+            async (_id: string, data: Record<string, unknown>) => {
+              currentUpdatedAt = new Date('2026-10-14T12:00:05.000Z');
+              return {
+                id: ID_A,
+                projectId: PROJ_ID,
+                ...data,
+                updatedAt: currentUpdatedAt,
+              };
+            },
+          ) as never,
           findLabelsByIds: jest.fn().mockResolvedValue([]),
         }),
         fromPartial<IdHandler>({}),
@@ -594,12 +663,42 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
       };
 
       const stateDefs = {
-        BACKLOG: { id: 'st-backlog', name: 'Backlog', group: 'backlog', sequence: 1000 },
-        TODO: { id: 'st-todo', name: 'To Do', group: 'unstarted', sequence: 2000 },
-        IN_PROGRESS: { id: 'st-in-progress', name: 'In Progress', group: 'started', sequence: 3000 },
-        IN_REVIEW: { id: 'st-in-review', name: 'In Review', group: 'started', sequence: 4000 },
-        DONE: { id: 'st-done', name: 'Done', group: 'completed', sequence: 5000 },
-        CANCELLED: { id: 'st-cancelled', name: 'Cancelled', group: 'cancelled', sequence: 6000 },
+        BACKLOG: {
+          id: 'st-backlog',
+          name: 'Backlog',
+          group: 'backlog',
+          sequence: 1000,
+        },
+        TODO: {
+          id: 'st-todo',
+          name: 'To Do',
+          group: 'unstarted',
+          sequence: 2000,
+        },
+        IN_PROGRESS: {
+          id: 'st-in-progress',
+          name: 'In Progress',
+          group: 'started',
+          sequence: 3000,
+        },
+        IN_REVIEW: {
+          id: 'st-in-review',
+          name: 'In Review',
+          group: 'started',
+          sequence: 4000,
+        },
+        DONE: {
+          id: 'st-done',
+          name: 'Done',
+          group: 'completed',
+          sequence: 5000,
+        },
+        CANCELLED: {
+          id: 'st-cancelled',
+          name: 'Cancelled',
+          group: 'cancelled',
+          sequence: 6000,
+        },
       };
 
       const dataset = Array.from({ length: 42 }, (_, idx) => {
@@ -697,11 +796,13 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         fromPartial<EventHandler>({ dispatchUpdateEvents: jest.fn() }),
       );
 
-      const projectItems = await coreService.getProjectWorkItems('proj-flux-research');
+      const projectItems =
+        await coreService.getProjectWorkItems('proj-flux-research');
       expect(projectItems).toHaveLength(42);
       expect(projectItems[0]?.content).toContain('\\mathbb{E}[v_t]');
 
-      const analytics = await coreService.getWorkItemAnalytics('proj-flux-research');
+      const analytics =
+        await coreService.getWorkItemAnalytics('proj-flux-research');
       expect(analytics).toMatchObject({
         total: 42,
         byStateGroup: {
@@ -716,15 +817,17 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
 
       const relationService = new RelationService(
         fromPartial<RelationRepository>({
-          findWorkItem: jest.fn(async (id: string) =>
-            itemById.get(id) ?? itemByIdentifier.get(id) ?? null,
+          findWorkItem: jest.fn(
+            async (id: string) =>
+              itemById.get(id) ?? itemByIdentifier.get(id) ?? null,
           ) as never,
           findWorkItemsByIds: jest.fn(async (ids: string[]) =>
             ids.map((id) => itemById.get(id)).filter(Boolean),
           ) as never,
         }),
       );
-      const { violations } = await relationService.getViolatedRelations('FLUX-20');
+      const { violations } =
+        await relationService.getViolatedRelations('FLUX-20');
       expect(violations).toHaveLength(1);
       expect(violations[0].isViolated).toBe(true);
 

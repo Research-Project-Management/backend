@@ -26,14 +26,14 @@ export class AssignWorkItemDto {
     example: 'd3b07384-d113-4678-831e-4eeea6608930',
   })
   @IsOptional()
-  @IsString()
+  @IsUUID('all')
   assigneeId?: string | null;
 
   @ApiPropertyOptional({
     description: 'Alias for assigneeId',
   })
   @IsOptional()
-  @IsString()
+  @IsUUID('all')
   assignee?: string | null;
 }
 
@@ -44,7 +44,7 @@ export class BulkAssignWorkItemDto {
   })
   @IsOptional()
   @IsArray()
-  @IsString({ each: true })
+  @IsUUID('all', { each: true })
   workItemIds?: string[];
 
   @ApiPropertyOptional({
@@ -52,14 +52,14 @@ export class BulkAssignWorkItemDto {
     example: 'd3b07384-d113-4678-831e-4eeea6608930',
   })
   @IsOptional()
-  @IsString()
+  @IsUUID('all')
   assigneeId?: string | null;
 
   @ApiPropertyOptional({
     description: 'Alias for assigneeId',
   })
   @IsOptional()
-  @IsString()
+  @IsUUID('all')
   assignee?: string | null;
 }
 
@@ -76,7 +76,7 @@ export class SetAssigneesDto {
     type: [String],
   })
   @IsArray()
-  @IsString({ each: true })
+  @IsUUID('all', { each: true })
   assigneeIds!: string[];
 }
 
@@ -89,6 +89,6 @@ export class AddAssigneeDto {
     example: 'd3b07384-d113-4678-831e-4eeea6608930',
   })
   @IsString()
-  @IsUUID()
+  @IsUUID('all')
   assigneeId!: string;
 }

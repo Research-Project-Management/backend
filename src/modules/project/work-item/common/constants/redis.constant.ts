@@ -39,7 +39,8 @@ export const WORK_ITEM_REDIS_KEYS = {
   /**
    * Project overview cache key
    */
-  projectOverview: (projectId: string) => `flux:proj:overview:${projectId}`,
+  projectOverview: (projectId: string) =>
+    `flux:insight:overview:v1:${projectId}`,
 
   /**
    * Project analytics cache keys

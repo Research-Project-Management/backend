@@ -4,14 +4,14 @@ import type { PrismaService } from '@/core';
 
 export const PERSONAL_ALIASES = new Set([
   '',
-  'undefined',
-  'null',
   'me',
   'user',
   'personal',
   'global',
   'default',
 ]);
+
+const INVALID_CONTEXT_LITERALS = new Set(['undefined', 'null']);
 
 export interface MutableResolverRequest {
   url?: string;
@@ -56,7 +56,15 @@ export async function resolveSingleContextHint(
     });
   }
   const trimmed = raw.trim();
-  if (PERSONAL_ALIASES.has(trimmed.toLowerCase())) {
+  const normalized = trimmed.toLowerCase();
+  if (INVALID_CONTEXT_LITERALS.has(normalized)) {
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'ACCESS_DENIED',
+      message: 'Invalid or unknown project identifier',
+    });
+  }
+  if (PERSONAL_ALIASES.has(normalized)) {
     return {
       provided: true,
       isPersonal: true,
@@ -77,6 +85,14 @@ export async function resolveSingleContextHint(
     where: {
       identifier: { equals: trimmed, mode: 'insensitive' },
       deletedAt: null,
+      ...(currentUserId
+        ? {
+            OR: [
+              { createdById: currentUserId },
+              { members: { some: { userId: currentUserId } } },
+            ],
+          }
+        : {}),
     },
     select: { id: true },
   });

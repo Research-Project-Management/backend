@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
@@ -26,8 +23,12 @@ import { StateService } from '@/modules/project/work-item/state/state.service';
 describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
   describe('CoreRepository (State Relation Mapping & Hybrid UUID/Name Label Lookup)', () => {
     it('maps columnId to state.connect when relation connects are present, preserves stateId for scalar creates, and splits UUID vs name label queries', async () => {
-      const workItemCreate = jest.fn(async (args: { data: unknown }) => args.data);
-      const workItemUpdate = jest.fn(async (args: { data: unknown }) => args.data);
+      const workItemCreate = jest.fn(
+        async (args: { data: unknown }) => args.data,
+      );
+      const workItemUpdate = jest.fn(
+        async (args: { data: unknown }) => args.data,
+      );
       const spaceLabelFindMany = jest.fn().mockResolvedValue([]);
 
       const repository = new CoreRepository(
@@ -43,7 +44,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         columnId: '326b4b76-cc73-4788-894d-aea0e0301507',
         project: { connect: { id: '4e61078c-0073-4d42-9970-75e5e106286a' } },
         author: { connect: { id: '3f3fb23b-2193-4763-84e5-c934a10b3cd9' } },
-      } as never);
+      });
 
       const relCreateData = workItemCreate.mock.calls[0]?.[0]?.data as Record<
         string,
@@ -60,12 +61,10 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         columnId: '326b4b76-cc73-4788-894d-aea0e0301507',
         projectId: '4e61078c-0073-4d42-9970-75e5e106286a',
         authorId: '3f3fb23b-2193-4763-84e5-c934a10b3cd9',
-      } as never);
+      });
 
-      const scalarCreateData = workItemCreate.mock.calls[1]?.[0]?.data as Record<
-        string,
-        unknown
-      >;
+      const scalarCreateData = workItemCreate.mock.calls[1]?.[0]
+        ?.data as Record<string, unknown>;
       expect(scalarCreateData.stateId).toBe(
         '326b4b76-cc73-4788-894d-aea0e0301507',
       );
@@ -74,7 +73,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       await repository.updateWorkItem('item-123', {
         columnId: 'be2e87e3-0b7b-4009-adab-e4470c9554a9',
         assignee: { connect: { id: 'user-123' } },
-      } as never);
+      });
       const updateData = workItemUpdate.mock.calls[0]?.[0]?.data as Record<
         string,
         unknown
@@ -87,7 +86,9 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       const projectId = '01a1078c-3162-723a-b454-814b8af5f5ec';
       const validUuid = '88e686b9-1226-4b65-abbf-5cd319ba61b2';
 
-      await expect(repository.findLabelsByIds(projectId, [])).resolves.toEqual([]);
+      await expect(repository.findLabelsByIds(projectId, [])).resolves.toEqual(
+        [],
+      );
       expect(spaceLabelFindMany).not.toHaveBeenCalled();
 
       await repository.findLabelsByIds(projectId, ['Deep Learning']);
@@ -144,7 +145,12 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       );
 
       mockRepo.findWorkItemWithProject.mockResolvedValue(
-        fromPartial({ id: 'wi-1', identifier: 'FLUX-1', projectId: 'proj-1', assigneeId: null }),
+        fromPartial({
+          id: 'wi-1',
+          identifier: 'FLUX-1',
+          projectId: 'proj-1',
+          assigneeId: null,
+        }),
       );
       mockRepo.findProjectMember.mockResolvedValueOnce(
         fromPartial({ userId: 'user-2', role: 'contributor' }),
@@ -178,8 +184,16 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         fromPartial({ userId: 'u-2', role: 'contributor' }),
       ]);
       await expect(
-        service.setAssignees('proj-1', 'wi-1', { assigneeIds: ['u-1', 'u-2'] }, 'u-1'),
-      ).resolves.toEqual({ assignees: ['u-1', 'u-2'], primaryAssigneeId: 'u-1' });
+        service.setAssignees(
+          'proj-1',
+          'wi-1',
+          { assigneeIds: ['u-1', 'u-2'] },
+          'u-1',
+        ),
+      ).resolves.toEqual({
+        assignees: ['u-1', 'u-2'],
+        primaryAssigneeId: 'u-1',
+      });
 
       await expect(
         service.removeAssignee('proj-1', 'wi-1', 'u-1', 'u-1'),
@@ -252,7 +266,11 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         }),
       );
       mockDraftRepo.create.mockResolvedValueOnce(
-        fromPartial({ id: 'draft-2', title: 'Original (Copy)', projectId: 'proj-1' }),
+        fromPartial({
+          id: 'draft-2',
+          title: 'Original (Copy)',
+          projectId: 'proj-1',
+        }),
       );
       await expect(
         service.duplicateDraft('draft-1', 'user-1'),
@@ -269,10 +287,20 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         getLastSortOrder: jest.fn().mockResolvedValue(10000),
         findById: jest.fn(async (id: string) => {
           if (id === 'parent-1') {
-            return fromPartial({ id: 'parent-1', projectId: 'proj-1', parentId: null, children: [] });
+            return fromPartial({
+              id: 'parent-1',
+              projectId: 'proj-1',
+              parentId: null,
+              children: [],
+            });
           }
           if (id === 'sub-1') {
-            return fromPartial({ id: 'sub-1', projectId: 'proj-1', parentId: 'parent-1', children: [] });
+            return fromPartial({
+              id: 'sub-1',
+              projectId: 'proj-1',
+              parentId: 'parent-1',
+              children: [],
+            });
           }
           if (id === 'lbl-with-kids') {
             return fromPartial({
@@ -341,7 +369,9 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       );
       await realRepo.findProjectLabels('proj-1', 'root');
       expect(spaceLabelFindMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({ where: { spaceId: 'proj-1', parentId: null } }),
+        expect.objectContaining({
+          where: { spaceId: 'proj-1', parentId: null },
+        }),
       );
       await realRepo.findProjectLabels('proj-1', 'sub');
       expect(spaceLabelFindMany).toHaveBeenLastCalledWith(
@@ -377,13 +407,17 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         },
       ];
       const migrateWorkItemsToState = jest.fn().mockResolvedValue(2);
-      const deleteStateWithWorkItemMigration = jest.fn().mockResolvedValue(undefined);
+      const deleteStateWithWorkItemMigration = jest
+        .fn()
+        .mockResolvedValue(undefined);
       const countWorkItemsInState = jest.fn().mockResolvedValue(0);
 
       const service = new StateService(
         fromPartial<StateRepository>({
           findProjectById: jest.fn().mockResolvedValue({ id: 'proj-1' }),
-          findProjectStates: jest.fn(async () => sampleStates.map((s) => ({ ...s }))),
+          findProjectStates: jest.fn(async () =>
+            sampleStates.map((s) => ({ ...s })),
+          ),
           saveProjectStates: jest.fn(async (_p, states) => states),
           countWorkItemsByState: jest.fn().mockResolvedValue({ 'st-todo': 3 }),
           countWorkItemsInState,
@@ -391,7 +425,9 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           deleteStateWithWorkItemMigration,
         }),
         fromPartial<EventEmitter2>({ emit: jest.fn() }),
-        fromPartial<RedisCacheService>({ del: jest.fn().mockResolvedValue(undefined) }),
+        fromPartial<RedisCacheService>({
+          del: jest.fn().mockResolvedValue(undefined),
+        }),
       );
 
       const created = await service.createState(
@@ -400,7 +436,9 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         'user-1',
       );
       expect(created.state.isDefault).toBe(true);
-      expect(created.states.find((s) => s.id === 'st-todo')?.isDefault).toBe(false);
+      expect(created.states.find((s) => s.id === 'st-todo')?.isDefault).toBe(
+        false,
+      );
 
       await service.updateState(
         'proj-1',
@@ -454,7 +492,12 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       const content =
         'Hello @[Alice](user-alice) and @[Bob](user-bob), cc @[Alice](user-alice)';
       mockCommentRepo.createComment.mockResolvedValueOnce(
-        fromPartial({ id: 'cmt-1', workItemId: 'wi-1', authorId: 'user-1', content }),
+        fromPartial({
+          id: 'cmt-1',
+          workItemId: 'wi-1',
+          authorId: 'user-1',
+          content,
+        }),
       );
       await service.createComment('wi-1', 'user-1', { content });
       expect(emit).toHaveBeenCalledWith('comment.mention', {
@@ -475,7 +518,9 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           },
         }),
       );
-      mockCommentRepo.findProjectMemberRole.mockResolvedValueOnce('contributor');
+      mockCommentRepo.findProjectMemberRole.mockResolvedValueOnce(
+        'contributor',
+      );
       await expect(
         service.deleteComment('cmt-1', 'non-owner-user'),
       ).rejects.toThrow(ForbiddenException);
@@ -486,7 +531,11 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       ).resolves.toMatchObject({ success: true });
 
       mockCommentRepo.findCommentById.mockResolvedValue(
-        fromPartial({ id: 'cmt-1', reactions: { '👍': ['user-2'] }, replies: [] }),
+        fromPartial({
+          id: 'cmt-1',
+          reactions: { '👍': ['user-2'] },
+          replies: [],
+        }),
       );
       const reactRes = await service.reactToComment('cmt-1', 'user-1', {
         emoji: '👍',
@@ -496,7 +545,12 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       ).toEqual(['user-2', 'user-1']);
 
       mockCommentRepo.findAuthorById.mockResolvedValue(
-        fromPartial({ id: 'user-1', name: 'User One', email: 'u1@example.com', avatar: null }),
+        fromPartial({
+          id: 'user-1',
+          name: 'User One',
+          email: 'u1@example.com',
+          avatar: null,
+        }),
       );
       const replyRes = await service.addReply('cmt-1', 'user-1', {
         content: 'LGTM!',

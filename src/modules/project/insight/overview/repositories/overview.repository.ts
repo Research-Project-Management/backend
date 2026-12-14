@@ -91,7 +91,9 @@ export class OverviewRepository {
     }));
   }
 
-  async findRecentPages(spaceIds: readonly string[]): Promise<RawOverviewPage[]> {
+  async findRecentPages(
+    spaceIds: readonly string[],
+  ): Promise<RawOverviewPage[]> {
     if (spaceIds.length === 0) return [];
     return this.prisma.page.findMany({
       where: { spaceId: { in: [...spaceIds] }, deletedAt: null },

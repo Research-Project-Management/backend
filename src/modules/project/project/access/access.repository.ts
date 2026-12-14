@@ -2,10 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { isUUID } from 'class-validator';
 import { Role } from './enums/role.enum';
-import {
-  AuthzProjectContext,
-  MemberAccessContext,
-} from './types/access.type';
+import { AuthzProjectContext, MemberAccessContext } from './types/access.type';
 import {
   computeEffectivePermissions,
   PermissionBitmaskUtil,

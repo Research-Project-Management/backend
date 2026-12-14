@@ -195,6 +195,7 @@ export interface ThroughputWorkItemRow {
 export interface BreakdownWorkItemRow {
   readonly id: string;
   readonly stateGroup: string;
+  readonly completed?: boolean;
   readonly priority: string;
   readonly dueDate: Date | null;
   readonly milestoneId?: string | null;

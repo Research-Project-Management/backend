@@ -13,6 +13,8 @@ import type { AuthenticatedUser } from '@/modules/identity/identity.facade';
 import { RedisCacheService } from '@/core';
 import { CACHE_KEYS } from '../core/constants/cache.constant';
 import { PROJECT_ACCESS_REDIS_KEYS } from '../access/constants/redis.constant';
+import { sanitizeProjectSettingsForRole } from '../core/utils/permission.util';
+import { getLinkSharing, toggleLinkSharing } from './link-sharing';
 
 @Injectable()
 export class InvitationService {
@@ -64,16 +66,36 @@ export class InvitationService {
     return dbUser?.email || null;
   }
 
+  private sanitizeInvitationForResponse<
+    T extends {
+      tokenHash?: string;
+      project?: { settings?: unknown } | null;
+    },
+  >(inv: T, role?: Role | null): Omit<T, 'tokenHash'> {
+    const { tokenHash: _redacted, ...rest } = inv;
+    if (rest.project) {
+      return {
+        ...rest,
+        project: {
+          ...rest.project,
+          settings: sanitizeProjectSettingsForRole(rest.project.settings, role),
+        },
+      };
+    }
+    return rest;
+  }
+
   /**
    * Get all incoming project invitations for the current logged in user
    * (invitations sent to the user to join external projects).
    */
   async getMyInvitations(user: AuthenticatedUser) {
-    if (!user || !user.email) {
+    const userEmail = await this.resolveUserEmail(user);
+    if (!userEmail) {
       return [];
     }
 
-    const invitations = await this.repository.findPendingByEmail(user.email);
+    const invitations = await this.repository.findPendingByEmail(userEmail);
     const inviterIds = Array.from(
       new Set(invitations.map((inv) => inv.invitedById)),
     );
@@ -81,7 +103,7 @@ export class InvitationService {
     const inviterMap = new Map(inviters.map((u) => [u.id, u]));
 
     return invitations.map((inv) => ({
-      ...inv,
+      ...this.sanitizeInvitationForResponse(inv, null),
       inviter: inviterMap.get(inv.invitedById) || null,
     }));
   }
@@ -98,6 +120,16 @@ export class InvitationService {
     if (invitation.status !== InvitationStatus.pending) {
       throw new BadRequestException(
         `Invitation is already ${invitation.status}`,
+      );
+    }
+
+    if (
+      invitation.project?.deletedAt ||
+      invitation.project?.isActive === false ||
+      invitation.project?.isArchived === true
+    ) {
+      throw new ForbiddenException(
+        'Cannot join an archived or inactive project',
       );
     }
 
@@ -142,10 +174,19 @@ export class InvitationService {
     // SSOT: Invalidate Redis caches so caller immediately sees their new permissions and project list
     await this.invalidateInvitationCaches(invitation.projectId, user.id);
 
+    const grantedRole = existingMember?.role ?? invitation.role;
     return {
       message: 'Successfully joined project',
       projectId: invitation.projectId,
-      project: invitation.project,
+      project: invitation.project
+        ? {
+            ...invitation.project,
+            settings: sanitizeProjectSettingsForRole(
+              invitation.project.settings,
+              grantedRole,
+            ),
+          }
+        : invitation.project,
     };
   }
 
@@ -156,6 +197,12 @@ export class InvitationService {
     const invitation = await this.repository.findById(invitationId);
     if (!invitation) {
       throw new NotFoundException('Invitation not found');
+    }
+
+    if (invitation.status !== InvitationStatus.pending) {
+      throw new BadRequestException(
+        `Invitation is already ${invitation.status}`,
+      );
     }
 
     const userEmail = await this.resolveUserEmail(user);
@@ -177,7 +224,7 @@ export class InvitationService {
   }
 
   /**
-   * Join a project using an invite code (project identifier, token, or tokenHash).
+   * Join a project using an invite code (raw token, link sharing token, or identifier for pending invite).
    * Enforces Zero-Trust: Private projects strictly require an authentic invitation token.
    */
   async joinByCode(code: string, user: AuthenticatedUser) {
@@ -186,12 +233,9 @@ export class InvitationService {
       throw new BadRequestException('Join code cannot be empty');
     }
 
-    // 1. Try finding by raw token or token hash
+    // 1. Only accept raw invitation tokens (never raw tokenHash from list endpoints)
     const hashed = this.hashToken(trimmed);
-    let invitation = await this.repository.findByTokenHash(trimmed);
-    if (!invitation) {
-      invitation = await this.repository.findByTokenHash(hashed);
-    }
+    const invitation = await this.repository.findByTokenHash(hashed);
 
     if (invitation) {
       return this.acceptInvitation(invitation.id, user);
@@ -200,7 +244,7 @@ export class InvitationService {
     // 2. Try finding project by active link sharing token
     const linkProject = await this.repository.findProjectByLinkToken(trimmed);
     if (linkProject) {
-      if (!linkProject.isActive) {
+      if (!linkProject.isActive || linkProject.isArchived) {
         throw new ForbiddenException(
           'Cannot join an archived or inactive project',
         );
@@ -231,7 +275,13 @@ export class InvitationService {
         return {
           message: 'You are already a member of this project',
           projectId: linkProject.id,
-          project: linkProject,
+          project: {
+            ...linkProject,
+            settings: sanitizeProjectSettingsForRole(
+              linkProject.settings,
+              existingMember.role,
+            ),
+          },
         };
       }
 
@@ -247,7 +297,13 @@ export class InvitationService {
           ? 'Successfully joined project with edit access'
           : 'Successfully joined project with view-only access',
         projectId: linkProject.id,
-        project: linkProject,
+        project: {
+          ...linkProject,
+          settings: sanitizeProjectSettingsForRole(
+            linkProject.settings,
+            targetRole,
+          ),
+        },
       };
     }
 
@@ -263,18 +319,27 @@ export class InvitationService {
       return {
         message: 'You are already a member of this project',
         projectId: project.id,
-        project,
+        project: {
+          ...project,
+          settings: sanitizeProjectSettingsForRole(
+            project.settings,
+            existing.role,
+          ),
+        },
       };
     }
 
     // Check if there is a pending invite for this user on this project
-    const pendingInvite = await this.repository.findPendingByProjectAndEmail(
-      project.id,
-      user.email,
-    );
+    const userEmail = await this.resolveUserEmail(user);
+    if (userEmail) {
+      const pendingInvite = await this.repository.findPendingByProjectAndEmail(
+        project.id,
+        userEmail,
+      );
 
-    if (pendingInvite) {
-      return this.acceptInvitation(pendingInvite.id, user);
+      if (pendingInvite) {
+        return this.acceptInvitation(pendingInvite.id, user);
+      }
     }
 
     // Anti-BOLA / Zero-Trust Security Invariant:
@@ -303,7 +368,7 @@ export class InvitationService {
       throw new NotFoundException('Project not found');
     }
 
-    if (project.isActive === false) {
+    if (project.isActive === false || project.isArchived === true) {
       throw new BadRequestException(
         'Cannot send invitations for an archived or inactive project',
       );
@@ -371,7 +436,7 @@ export class InvitationService {
 
     return {
       message: 'Invitation created',
-      invitation,
+      invitation: this.sanitizeInvitationForResponse(invitation, Role.owner),
       token: rawToken,
     };
   }
@@ -388,7 +453,7 @@ export class InvitationService {
     const inviterMap = new Map(inviters.map((u) => [u.id, u]));
 
     return invitations.map((inv) => ({
-      ...inv,
+      ...this.sanitizeInvitationForResponse(inv, Role.owner),
       inviter: inviterMap.get(inv.invitedById) || null,
     }));
   }
@@ -402,6 +467,12 @@ export class InvitationService {
       throw new NotFoundException('Invitation not found in this project');
     }
 
+    if (invitation.status !== InvitationStatus.pending) {
+      throw new BadRequestException(
+        `Invitation is already ${invitation.status}`,
+      );
+    }
+
     await this.repository.updateStatus(invitationId, InvitationStatus.revoked);
 
     return {
@@ -409,46 +480,8 @@ export class InvitationService {
     };
   }
 
-  /**
-   * Get link sharing settings for a project.
-   */
   async getLinkSharing(projectId: string) {
-    const project =
-      await this.repository.findProjectByIdOrIdentifier(projectId);
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
-
-    const settings =
-      project.settings &&
-      typeof project.settings === 'object' &&
-      !Array.isArray(project.settings)
-        ? (project.settings as Record<string, unknown>)
-        : {};
-    const linkSharing = (
-      settings.linkSharing && typeof settings.linkSharing === 'object'
-        ? settings.linkSharing
-        : null
-    ) as {
-      enabled?: boolean;
-      editToken?: string;
-      readOnlyToken?: string;
-    } | null;
-
-    if (linkSharing && typeof linkSharing === 'object') {
-      return {
-        enabled: Boolean(linkSharing.enabled),
-        editToken: linkSharing.editToken || randomBytes(16).toString('hex'),
-        readOnlyToken:
-          linkSharing.readOnlyToken || randomBytes(16).toString('hex'),
-      };
-    }
-
-    return {
-      enabled: false,
-      editToken: randomBytes(16).toString('hex'),
-      readOnlyToken: randomBytes(16).toString('hex'),
-    };
+    return getLinkSharing(this.repository, projectId);
   }
 
   /**
@@ -459,57 +492,12 @@ export class InvitationService {
     enabled: boolean,
     regenerate: boolean = false,
   ) {
-    const project =
-      await this.repository.findProjectByIdOrIdentifier(projectId);
-    if (!project) {
-      throw new NotFoundException('Project not found');
-    }
-
-    const currentSettings =
-      project.settings &&
-      typeof project.settings === 'object' &&
-      !Array.isArray(project.settings)
-        ? (project.settings as Record<string, unknown>)
-        : {};
-    const currentLinkSharing = (
-      currentSettings.linkSharing &&
-      typeof currentSettings.linkSharing === 'object'
-        ? currentSettings.linkSharing
-        : {}
-    ) as { enabled?: boolean; editToken?: string; readOnlyToken?: string };
-
-    const editToken =
-      regenerate || !currentLinkSharing.editToken
-        ? randomBytes(16).toString('hex')
-        : currentLinkSharing.editToken;
-
-    const readOnlyToken =
-      regenerate || !currentLinkSharing.readOnlyToken
-        ? randomBytes(16).toString('hex')
-        : currentLinkSharing.readOnlyToken;
-
-    const updatedLinkSharing = {
+    return toggleLinkSharing(
+      this.repository,
+      this.cache,
+      projectId,
       enabled,
-      editToken,
-      readOnlyToken,
-      updatedAt: new Date().toISOString(),
-    };
-
-    const newSettings = {
-      ...currentSettings,
-      linkSharing: updatedLinkSharing,
-    };
-
-    await this.repository.updateProjectSettings(project.id, newSettings);
-
-    if (this.cache) {
-      await this.cache.del(CACHE_KEYS.detail(project.id)).catch(() => {});
-    }
-
-    return {
-      enabled,
-      editToken,
-      readOnlyToken,
-    };
+      regenerate,
+    );
   }
 }

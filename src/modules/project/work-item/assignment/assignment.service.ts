@@ -226,6 +226,20 @@ export class AssignmentService {
       ]);
     }
 
+    if (updatedCount > 0 && this.eventEmitter) {
+      const bulkPayload = {
+        entityType: 'project',
+        entityId: projectId,
+        workItemIds: rawItemIds,
+        assigneeId: normalizedAssigneeId,
+        verb: 'bulk_assigned',
+        projectId,
+        actorId: _actorId || '',
+      };
+      this.eventEmitter.emit('work-item.bulk-updated', bulkPayload);
+      this.eventEmitter.emit('work-item.updated', bulkPayload);
+    }
+
     return {
       updatedCount,
       workItemIds: rawItemIds,
@@ -314,7 +328,7 @@ export class AssignmentService {
     const deduped: string[] = Array.from(new Set(setAssigneesDto.assigneeIds));
 
     await this.assignmentRepository.setAssigneeIds(
-      workItemId,
+      item.id,
       deduped,
       primaryAssigneeId,
     );
@@ -322,8 +336,8 @@ export class AssignmentService {
 
     const assigneesPayload = {
       entityType: 'work_item',
-      entityId: workItemId,
-      workItemId,
+      entityId: item.id,
+      workItemId: item.id,
       assigneeIds: deduped,
       primaryAssigneeId,
       actorId,
@@ -364,7 +378,7 @@ export class AssignmentService {
     const primaryAssigneeId = updated[0] ?? null;
 
     await this.assignmentRepository.setAssigneeIds(
-      workItemId,
+      item.id,
       updated,
       primaryAssigneeId,
     );
@@ -372,8 +386,8 @@ export class AssignmentService {
 
     const addPayload = {
       entityType: 'work_item',
-      entityId: workItemId,
-      workItemId,
+      entityId: item.id,
+      workItemId: item.id,
       assigneeId: addAssigneeDto.assigneeId,
       actorId,
       projectId,
@@ -402,7 +416,7 @@ export class AssignmentService {
     const primaryAssigneeId = updated[0] ?? null;
 
     await this.assignmentRepository.setAssigneeIds(
-      workItemId,
+      item.id,
       updated,
       primaryAssigneeId,
     );
@@ -410,8 +424,8 @@ export class AssignmentService {
 
     const removePayload = {
       entityType: 'work_item',
-      entityId: workItemId,
-      workItemId,
+      entityId: item.id,
+      workItemId: item.id,
       assigneeId: targetUserId,
       actorId,
       projectId,

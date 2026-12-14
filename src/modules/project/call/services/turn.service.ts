@@ -25,10 +25,11 @@ export class TurnService {
     );
     const parsedTtl =
       typeof rawTtl === 'number' ? rawTtl : parseInt(rawTtl || '', 10);
-    const ttlSeconds =
+    const rawValidTtl =
       Number.isFinite(parsedTtl) && parsedTtl > 0
         ? parsedTtl
         : DEFAULT_TURN_TTL_SECONDS;
+    const ttlSeconds = Math.max(60, Math.min(rawValidTtl, 86_400));
 
     const iceServers = buildIceServers({
       stunUrls,

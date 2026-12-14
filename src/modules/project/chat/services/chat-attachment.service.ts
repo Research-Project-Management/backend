@@ -177,7 +177,10 @@ export class ChatAttachmentService {
     // 1. Authorize user membership
     await this.chatService.verifyConversationAccess(conversationId, userId);
 
-    // 2. Validate storage key namespace matches this conversation
+    // 2. Validate storage key namespace matches this conversation and contains no traversal
+    if (dto.storageKey.includes('..') || dto.storageKey.includes('\\')) {
+      throw new BadRequestException('Invalid chat storage key path');
+    }
     const expectedPrefix = `chat/${conversationId}/`;
     if (!dto.storageKey.startsWith(expectedPrefix)) {
       throw new ForbiddenException(
@@ -192,7 +195,7 @@ export class ChatAttachmentService {
     // 4. Resolve download/access URL
     const url = this.publicBaseUrl
       ? `${this.publicBaseUrl}/${dto.storageKey}`
-      : `/api/chat/attachments/stream?key=${encodeURIComponent(dto.storageKey)}`;
+      : `/api/v1/chat/attachments/stream?key=${encodeURIComponent(dto.storageKey)}`;
 
     return {
       id: crypto.randomUUID(),
@@ -231,7 +234,7 @@ export class ChatAttachmentService {
 
     const url = this.publicBaseUrl
       ? `${this.publicBaseUrl}/${storageKey}`
-      : `/api/chat/attachments/stream?key=${encodeURIComponent(storageKey)}`;
+      : `/api/v1/chat/attachments/stream?key=${encodeURIComponent(storageKey)}`;
 
     return {
       id: crypto.randomUUID(),
@@ -259,7 +262,9 @@ export class ChatAttachmentService {
     if (
       !storageKey ||
       typeof storageKey !== 'string' ||
-      !storageKey.startsWith('chat/')
+      !storageKey.startsWith('chat/') ||
+      storageKey.includes('..') ||
+      storageKey.includes('\\')
     ) {
       throw new BadRequestException('Invalid chat storage key');
     }
@@ -290,19 +295,26 @@ export class ChatAttachmentService {
         },
       );
       return { kind: 'redirect' as const, url: presignedGet };
-    } catch {
-      // 3. Fallback to server stream if presign is unavailable (e.g. local driver)
+    } catch (_err) {
+      // 3. Fallback to server stream if presign is unavailable (e.g. local storage driver)
       const streamRes = await this.storageAdapter.getStream(
         storageKey,
         options?.range,
       );
-      const isImage = /\.(png|jpe?g|gif|webp|svg)$/i.test(storageKey);
+      const isSvg = /\.svg$/i.test(storageKey);
+      const isRasterImage = /\.(png|jpe?g|gif|webp)$/i.test(storageKey);
+      const mimeType = isSvg
+        ? 'image/svg+xml'
+        : isRasterImage
+          ? 'image/jpeg'
+          : 'application/octet-stream';
       return {
         kind: 'stream' as const,
         stream: streamRes.stream,
         contentLength: streamRes.contentLength,
         contentRange: streamRes.contentRange,
-        mimeType: isImage ? 'image/jpeg' : 'application/octet-stream',
+        mimeType,
+        forceDownload: Boolean(options?.download || isSvg),
         filename: path.basename(storageKey),
       };
     }

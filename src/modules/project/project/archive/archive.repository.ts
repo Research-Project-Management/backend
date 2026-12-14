@@ -299,10 +299,10 @@ export class ArchiveRepository {
 
     const doc = await this.prisma.pageDoc
       .findFirst({
-        where: { id: pageId, deletedAt: null },
+        where: { id: pageId, spaceId: canonicalId, deletedAt: null },
         select: { id: true, ranges: true },
       })
-      .catch(() => null);
+      .catch((_err) => null);
 
     if (!doc) return false;
 

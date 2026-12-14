@@ -36,7 +36,10 @@ const archiveCountsCacheKey = (canonicalProjectId: string) =>
 @Injectable()
 export class ArchiveService {
   /** Single-flight coalescer preventing COUNT(*) cache stampede under 500-1000 concurrent users */
-  private readonly inflightCountLoads = new Map<string, Promise<ArchiveCounts>>();
+  private readonly inflightCountLoads = new Map<
+    string,
+    Promise<ArchiveCounts>
+  >();
 
   constructor(
     private readonly archiveRepo: ArchiveRepository,
@@ -78,15 +81,17 @@ export class ArchiveService {
       .filter((p) => p.createdById !== userId)
       .map((p) => p.id);
 
-    const membershipMap = await this.coreRepo.findMembershipsForUser(
-      sharedProjectIds,
-      userId,
-    );
+    const [membershipMap, favoriteIds] = await Promise.all([
+      this.coreRepo.findMembershipsForUser(sharedProjectIds, userId),
+      this.coreRepo.findUserFavoriteProjectIds?.(userId) ??
+        Promise.resolve(new Set<string>()),
+    ]);
 
     const enriched = enrichArchivedProjectsForUser(
       projects,
       userId,
       membershipMap,
+      favoriteIds,
     );
 
     return { projects: enriched };
@@ -237,7 +242,10 @@ export class ArchiveService {
     if (!this.strategies) {
       const [workItems, pages] = await Promise.all([
         includeWorkItems
-          ? this.archiveRepo.findProjectArchivedWorkItems(projectId, query.search)
+          ? this.archiveRepo.findProjectArchivedWorkItems(
+              projectId,
+              query.search,
+            )
           : Promise.resolve([]),
         includePages
           ? this.archiveRepo.findProjectArchivedPages(projectId, query.search)
@@ -260,7 +268,8 @@ export class ArchiveService {
       };
     }
 
-    const canonicalId = await this.archiveRepo.resolveCanonicalProjectId(projectId);
+    const canonicalId =
+      await this.archiveRepo.resolveCanonicalProjectId(projectId);
     if (!canonicalId) {
       return {
         projectId,
@@ -275,14 +284,23 @@ export class ArchiveService {
     }
 
     const limit = clampArchiveLimit(query.limit);
-    const listParams = { search: query.search, cursor: query.cursor, limit };
+    const workItemParams = {
+      search: query.search,
+      cursor: query.type === 'work-items' ? query.cursor : undefined,
+      limit,
+    };
+    const pageParams = {
+      search: query.search,
+      cursor: query.type === 'pages' ? query.cursor : undefined,
+      limit,
+    };
 
     const [workItemSlice, pageSlice, counts] = await Promise.all([
       includeWorkItems
-        ? this.strategies.workItems.list(canonicalId, listParams)
+        ? this.strategies.workItems.list(canonicalId, workItemParams)
         : Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
       includePages
-        ? this.strategies.pages.list(canonicalId, listParams)
+        ? this.strategies.pages.list(canonicalId, pageParams)
         : Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
       this.resolveArchiveCounts(canonicalId, query.search),
     ]);
@@ -321,7 +339,8 @@ export class ArchiveService {
     }
 
     const canonicalId =
-      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ??
+      projectId;
 
     const [archivedWorkItems, archivedPages] = this.strategies
       ? await Promise.all([
@@ -339,6 +358,14 @@ export class ArchiveService {
       userId ? [userId] : [],
       workItemIds,
     );
+
+    if (archivedWorkItems > 0) {
+      this.eventEmitter?.emit('work-item.bulk-archived', {
+        projectId: canonicalId,
+        itemIds: workItemIds,
+        actorId: userId || '',
+      });
+    }
 
     return {
       kind: 'archive',
@@ -361,13 +388,12 @@ export class ArchiveService {
     const pageIds = dto.pageIds || [];
 
     if (workItemIds.length === 0 && pageIds.length === 0) {
-      throw new BadRequestException(
-        'No archived item IDs provided to restore',
-      );
+      throw new BadRequestException('No archived item IDs provided to restore');
     }
 
     const canonicalId =
-      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ??
+      projectId;
 
     const [restoredWorkItems, restoredPages] = this.strategies
       ? await Promise.all([
@@ -397,6 +423,14 @@ export class ArchiveService {
       workItemIds,
     );
 
+    if (restoredWorkItems > 0) {
+      this.eventEmitter?.emit('work-item.bulk-restored', {
+        projectId: canonicalId,
+        itemIds: workItemIds,
+        actorId: userId || '',
+      });
+    }
+
     return {
       kind: 'restore',
       success: true,
@@ -422,12 +456,16 @@ export class ArchiveService {
     }
 
     const canonicalId =
-      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ??
+      projectId;
 
     const [deletedWorkItems, deletedPages] = this.strategies
       ? await Promise.all([
           workItemIds.length > 0
-            ? this.strategies.workItems.deletePermanently(canonicalId, workItemIds)
+            ? this.strategies.workItems.deletePermanently(
+                canonicalId,
+                workItemIds,
+              )
             : Promise.resolve(0),
           pageIds.length > 0
             ? this.strategies.pages.deletePermanently(canonicalId, pageIds)
@@ -440,6 +478,16 @@ export class ArchiveService {
       userId ? [userId] : [],
       workItemIds,
     );
+
+    if (deletedWorkItems > 0) {
+      for (const itemId of workItemIds) {
+        this.eventEmitter?.emit('work-item.deleted', {
+          projectId: canonicalId,
+          entityId: itemId,
+          actorId: userId || '',
+        });
+      }
+    }
 
     return {
       kind: 'delete',
@@ -464,13 +512,26 @@ export class ArchiveService {
     }
 
     const canonicalId =
-      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ?? projectId;
+      (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ??
+      projectId;
 
     const archivedWorkItems = this.strategies
       ? await this.strategies.workItems.archive(canonicalId, workItemIds)
       : 0;
 
-    await this.invalidateProjectCache(canonicalId, userId ? [userId] : []);
+    await this.invalidateProjectCache(
+      canonicalId,
+      userId ? [userId] : [],
+      workItemIds,
+    );
+
+    if (archivedWorkItems > 0) {
+      this.eventEmitter?.emit('work-item.bulk-archived', {
+        projectId: canonicalId,
+        itemIds: workItemIds,
+        actorId: userId || '',
+      });
+    }
 
     return {
       success: true,

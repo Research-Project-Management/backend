@@ -2,6 +2,8 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
+  ConflictException,
   Logger,
   Optional,
 } from '@nestjs/common';
@@ -18,6 +20,7 @@ import {
 @Injectable()
 export class DraftService {
   private readonly logger = new Logger(DraftService.name);
+  private readonly publishingDraftIds = new Set<string>();
 
   constructor(
     private readonly draftRepository: DraftRepository,
@@ -25,7 +28,33 @@ export class DraftService {
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
+  private async assertProjectAccess(
+    projectId: string | undefined | null,
+    userId: string,
+    requireWrite = false,
+  ): Promise<void> {
+    if (!projectId) return;
+    if (typeof this.draftRepository.verifyProjectMembership !== 'function') {
+      return;
+    }
+    const role = await this.draftRepository.verifyProjectMembership(
+      projectId,
+      userId,
+    );
+    if (!role) {
+      throw new ForbiddenException(
+        'Access denied: You are not a member of the target project',
+      );
+    }
+    if (requireWrite && role === 'reviewer') {
+      throw new ForbiddenException(
+        'Reviewers cannot publish work items into this project',
+      );
+    }
+  }
+
   async createDraft(createDraftDto: CreateDraftDto, authorId: string) {
+    await this.assertProjectAccess(createDraftDto.projectId, authorId, false);
     const draft = await this.draftRepository.create(createDraftDto, authorId);
     this.eventEmitter?.emit('draft.created', {
       draftId: draft.id,
@@ -67,6 +96,7 @@ export class DraftService {
     authorId: string,
   ) {
     await this.getDraft(id, authorId);
+    await this.assertProjectAccess(updateDraftDto.projectId, authorId, false);
     return this.draftRepository.update(id, authorId, updateDraftDto);
   }
 
@@ -75,56 +105,69 @@ export class DraftService {
     publishDraftDto: PublishDraftDto,
     authorId: string,
   ) {
-    const draft = await this.getDraft(id, authorId);
-
-    const targetProjectId = publishDraftDto.projectId || draft.projectId;
-    if (!targetProjectId) {
-      throw new BadRequestException(
-        'Project ID is required to publish a draft into a work item',
-      );
+    if (this.publishingDraftIds.has(id)) {
+      throw new ConflictException('Draft is already being published');
     }
-
-    const title = publishDraftDto.title || draft.title || 'Untitled';
-
-    const targetColumn =
-      publishDraftDto.columnId || draft.columnId || 'backlog';
-
-    const result = await this.coreService.createWorkItem(
-      targetProjectId,
-      authorId,
-      {
-        title,
-        content: draft.content || draft.description || '',
-        description: draft.description || draft.content || '',
-        columnId: targetColumn,
-        priority: publishDraftDto.priority || draft.priority,
-        startDate: draft.startDate ? draft.startDate.toISOString() : undefined,
-        dueDate: draft.dueDate ? draft.dueDate.toISOString() : undefined,
-        labels: draft.labels,
-        assigneeId: draft.assigneeId || undefined,
-        assigneeIds: Array.isArray(draft.assigneeIds)
-          ? (draft.assigneeIds as string[])
-          : undefined,
-      },
-    );
-
+    this.publishingDraftIds.add(id);
     try {
-      await this.draftRepository.delete(id, authorId);
-    } catch (delErr) {
-      const msg = delErr instanceof Error ? delErr.message : String(delErr);
-      this.logger.warn(`Failed to delete draft ${id} after publishing: ${msg}`);
+      const draft = await this.getDraft(id, authorId);
+
+      const targetProjectId = publishDraftDto.projectId || draft.projectId;
+      if (!targetProjectId) {
+        throw new BadRequestException(
+          'Project ID is required to publish a draft into a work item',
+        );
+      }
+      await this.assertProjectAccess(targetProjectId, authorId, true);
+
+      const title = publishDraftDto.title || draft.title || 'Untitled';
+
+      const targetColumn =
+        publishDraftDto.columnId || draft.columnId || 'backlog';
+
+      const result = await this.coreService.createWorkItem(
+        targetProjectId,
+        authorId,
+        {
+          title,
+          content: draft.content || draft.description || '',
+          description: draft.description || draft.content || '',
+          columnId: targetColumn,
+          priority: publishDraftDto.priority || draft.priority,
+          startDate: draft.startDate
+            ? draft.startDate.toISOString()
+            : undefined,
+          dueDate: draft.dueDate ? draft.dueDate.toISOString() : undefined,
+          labels: draft.labels,
+          assigneeId: draft.assigneeId || undefined,
+          assigneeIds: Array.isArray(draft.assigneeIds)
+            ? (draft.assigneeIds as string[])
+            : undefined,
+        },
+      );
+
+      try {
+        await this.draftRepository.delete(id, authorId);
+      } catch (delErr) {
+        const msg = delErr instanceof Error ? delErr.message : String(delErr);
+        this.logger.warn(
+          `Failed to delete draft ${id} after publishing: ${msg}`,
+        );
+      }
+
+      const publishedWorkItem = result?.workItem || result?.item;
+
+      this.eventEmitter?.emit('draft.published', {
+        draftId: id,
+        workItemId: publishedWorkItem?.id,
+        projectId: targetProjectId,
+        authorId,
+      });
+
+      return result;
+    } finally {
+      this.publishingDraftIds.delete(id);
     }
-
-    const publishedWorkItem = result?.workItem || result?.item;
-
-    this.eventEmitter?.emit('draft.published', {
-      draftId: id,
-      workItemId: publishedWorkItem?.id,
-      projectId: targetProjectId,
-      authorId,
-    });
-
-    return result;
   }
 
   async duplicateDraft(id: string, authorId: string) {

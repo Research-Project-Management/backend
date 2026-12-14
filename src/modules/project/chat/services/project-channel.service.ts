@@ -6,16 +6,13 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '@/core/infrastructure/database/prisma.service';
-import { RedisCacheService } from '@/core';
+import { RedisCacheService, isUuid } from '@/core';
 import { ConversationType, ConversationMemberRole } from '@prisma/client';
+import { CHAT_REDIS_KEYS } from '../constants/redis-keys.constant';
 import {
   collectUnreadThresholds,
   queryUnreadCountsByThreshold,
 } from './chat-unread.helper';
-
-const PROJECT_CHANNELS_CACHE_TTL_SECONDS = 20;
-const projectChannelsCacheKey = (projectId: string, userId: string) =>
-  `flux:chat:channels:v1:${projectId}:${userId}`;
 
 export interface ProjectChannelSummary {
   id: string;
@@ -51,9 +48,13 @@ export class ProjectChannelService {
     if (!this.cache) return;
     try {
       if (typeof this.cache.delPattern === 'function') {
-        await this.cache.delPattern(`flux:chat:channels:v1:${projectId}:*`);
+        await this.cache.delPattern(
+          CHAT_REDIS_KEYS.projectChannelsPattern(projectId),
+        );
       } else if (userId) {
-        await this.cache.del(projectChannelsCacheKey(projectId, userId));
+        await this.cache.del(
+          CHAT_REDIS_KEYS.projectChannels(projectId, userId),
+        );
       }
     } catch (_err) {
       // Best-effort cache invalidation
@@ -67,8 +68,11 @@ export class ProjectChannelService {
     projectId: string,
     userId: string,
   ): Promise<boolean> {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
+    if (!isUuid(projectId)) {
+      throw new BadRequestException('Invalid projectId UUID');
+    }
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, deletedAt: null },
       include: {
         members: {
           where: { userId },
@@ -94,8 +98,11 @@ export class ProjectChannelService {
    * Check if user has admin/owner/coordinator privileges in the project.
    */
   async checkProjectAdmin(projectId: string, userId: string): Promise<boolean> {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
+    if (!isUuid(projectId)) {
+      throw new BadRequestException('Invalid projectId UUID');
+    }
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, deletedAt: null },
       include: {
         members: {
           where: { userId },
@@ -263,6 +270,10 @@ export class ProjectChannelService {
   ) {
     await this.checkProjectAdmin(projectId, userId);
 
+    if (!isUuid(channelId)) {
+      throw new NotFoundException('Channel not found in this project');
+    }
+
     const channel = await this.prisma.conversation.findUnique({
       where: { id: channelId },
     });
@@ -304,6 +315,10 @@ export class ProjectChannelService {
   async deleteChannel(projectId: string, channelId: string, userId: string) {
     await this.checkProjectAdmin(projectId, userId);
 
+    if (!isUuid(channelId)) {
+      throw new NotFoundException('Channel not found in this project');
+    }
+
     const channel = await this.prisma.conversation.findUnique({
       where: { id: channelId },
     });
@@ -330,10 +345,13 @@ export class ProjectChannelService {
   /**
    * Get all channels of a project. Automatically provisions default #general channel if none exists.
    */
-  async getProjectChannels(projectId: string, userId: string) {
+  async getProjectChannels(
+    projectId: string,
+    userId: string,
+  ): Promise<ProjectChannelSummary[]> {
     await this.checkProjectAccess(projectId, userId);
 
-    const cacheKey = projectChannelsCacheKey(projectId, userId);
+    const cacheKey = CHAT_REDIS_KEYS.projectChannels(projectId, userId);
     if (this.cache) {
       let cached: ProjectChannelSummary[] | null | undefined;
       try {
@@ -344,8 +362,11 @@ export class ProjectChannelService {
       if (Array.isArray(cached)) return cached;
     }
 
-    const existingFlight = this.inflightChannels.get(cacheKey);
-    if (existingFlight) return existingFlight;
+    const existingFlight = this.inflightChannels.get(projectId);
+    if (existingFlight) {
+      await existingFlight;
+      return this.listProjectChannels(projectId, userId);
+    }
 
     const loadPromise = (async () => {
       let channels = await this.prisma.conversation.findMany({
@@ -371,9 +392,9 @@ export class ProjectChannelService {
       });
 
       if (channels.length === 0) {
-        // Auto-provision default #general channel
-        const project = await this.prisma.project.findUnique({
-          where: { id: projectId },
+        // Auto-provision default #general channel atomically across project members
+        const project = await this.prisma.project.findFirst({
+          where: { id: projectId, deletedAt: null },
           include: { members: true },
         });
 
@@ -383,37 +404,60 @@ export class ProjectChannelService {
           project.members.forEach((m) => userIds.add(m.userId));
           if (userId) userIds.add(userId);
 
-          const newChannel = await this.prisma.conversation.create({
-            data: {
-              type: ConversationType.project_channel,
-              name: 'general',
-              topic: 'General project discussions and coordination',
-              projectId,
-              isDefault: true,
-              createdById: project.createdById || userId,
-              members: {
-                create: Array.from(userIds).map((uId) => ({
-                  userId: uId,
-                  role:
-                    uId === (project.createdById || userId)
-                      ? ConversationMemberRole.owner
-                      : ConversationMemberRole.member,
-                })),
+          const newChannel = await this.prisma.$transaction(async (tx) => {
+            const existingGeneral = await tx.conversation.findFirst({
+              where: {
+                projectId,
+                type: ConversationType.project_channel,
               },
-            },
-            include: {
-              members: {
-                where: { userId },
-                select: {
-                  lastReadAt: true,
-                  isMuted: true,
-                  isPinned: true,
+              include: {
+                members: {
+                  where: { userId },
+                  select: {
+                    lastReadAt: true,
+                    isMuted: true,
+                    isPinned: true,
+                  },
+                },
+                _count: {
+                  select: { members: true },
                 },
               },
-              _count: {
-                select: { members: true },
+            });
+            if (existingGeneral) return existingGeneral;
+
+            return tx.conversation.create({
+              data: {
+                type: ConversationType.project_channel,
+                name: 'general',
+                topic: 'General project discussions and coordination',
+                projectId,
+                isDefault: true,
+                createdById: project.createdById || userId,
+                members: {
+                  create: Array.from(userIds).map((uId) => ({
+                    userId: uId,
+                    role:
+                      uId === (project.createdById || userId)
+                        ? ConversationMemberRole.owner
+                        : ConversationMemberRole.member,
+                  })),
+                },
               },
-            },
+              include: {
+                members: {
+                  where: { userId },
+                  select: {
+                    lastReadAt: true,
+                    isMuted: true,
+                    isPinned: true,
+                  },
+                },
+                _count: {
+                  select: { members: true },
+                },
+              },
+            });
           });
           channels = [newChannel];
         }
@@ -463,7 +507,7 @@ export class ProjectChannelService {
           await this.cache.set(
             cacheKey,
             mapped,
-            PROJECT_CHANNELS_CACHE_TTL_SECONDS,
+            CHAT_REDIS_KEYS.projectChannelsTtlSeconds,
           );
         } catch (_err) {
           // Best-effort cache write
@@ -472,14 +516,17 @@ export class ProjectChannelService {
 
       return mapped;
     })().finally(() => {
-      this.inflightChannels.delete(cacheKey);
+      this.inflightChannels.delete(projectId);
     });
 
-    this.inflightChannels.set(cacheKey, loadPromise);
+    this.inflightChannels.set(projectId, loadPromise);
     return loadPromise;
   }
 
-  async listProjectChannels(projectId: string, userId: string) {
+  async listProjectChannels(
+    projectId: string,
+    userId: string,
+  ): Promise<ProjectChannelSummary[]> {
     return this.getProjectChannels(projectId, userId);
   }
 }

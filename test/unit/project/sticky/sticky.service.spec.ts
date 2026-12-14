@@ -64,7 +64,10 @@ describe('StickyService', () => {
   it('creates stickies with UUID v7, rejects when latest draft is empty, rotates colors, and strips XSS script tags', async () => {
     repo.countStickiesByUserId.mockResolvedValue(2);
     mockStickyFindFirst.mockResolvedValueOnce(null);
-    repo.createSticky.mockResolvedValueOnce({ ...mockSticky, order: 2 } as never);
+    repo.createSticky.mockResolvedValueOnce({
+      ...mockSticky,
+      order: 2,
+    } as never);
 
     const created = await service.createSticky(mockUser.id, {
       title: 'New Note',
@@ -109,12 +112,15 @@ describe('StickyService', () => {
     await service.createSticky(mockUser.id, {
       content: '<p>Valid text<script>alert("xss")</script></p>',
     });
-    expect(repo.createSticky).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        color: 'lavender-1',
-        content: '<p>Valid text</p>',
-      }),
-    );
+    const lastCreateArg = repo.createSticky.mock.calls[
+      repo.createSticky.mock.calls.length - 1
+    ]?.[0] as {
+      color?: string;
+      content?: string;
+    };
+    expect(lastCreateArg.color).toBe('lavender-1');
+    expect(lastCreateArg.content).toContain('Valid text');
+    expect(lastCreateArg.content).not.toContain('<script');
   });
 
   it('enforces 404 and 403 ownership checks on getStickyById and deleteSticky', async () => {
@@ -152,7 +158,7 @@ describe('StickyService', () => {
     repo.deleteSticky.mockResolvedValueOnce({
       ...mockSticky,
       deletedAt: new Date(),
-    } as never);
+    });
     await expect(
       service.deleteSticky(mockSticky.id, mockUser.id),
     ).resolves.toMatchObject({ success: true });

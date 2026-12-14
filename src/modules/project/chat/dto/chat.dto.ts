@@ -29,16 +29,6 @@ export class CreateGroupConversationDto {
   memberIds?: string[];
 }
 
-export class CreateProjectChannelDto {
-  @IsString()
-  @IsNotEmpty()
-  name!: string;
-
-  @IsString()
-  @IsOptional()
-  topic?: string;
-}
-
 export class SendMessageDto {
   @IsString()
   @IsOptional()

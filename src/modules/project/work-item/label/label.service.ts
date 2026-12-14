@@ -6,41 +6,83 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
-import { LabelRepository } from './label.repository';
+import {
+  LabelRepository,
+  normalizeLabelSubsystemType,
+} from './label.repository';
 import {
   CreateProjectLabelDto,
   UpdateProjectLabelDto,
   ReorderLabelsDto,
   CreateLabelDto,
   UpdateLabelDto,
+  ImportLabelsDto,
   Label,
   LabelWithChildren,
 } from './dto/label.dto';
 import { RedisCacheService } from '@/core';
+import { AccessService } from '@/modules/project/project/access';
 import {
   WORK_ITEM_REDIS_KEYS,
   invalidateWorkItemCache,
 } from '@/modules/project/work-item/common/constants/redis.constant';
+import {
+  DEFAULT_LABEL_PALETTE,
+  assertValidParentLabelRecord,
+  isPersonalLabelProjectId,
+  normalizeRequestedLabelType,
+  pickDefaultLabelColor,
+} from './utils/label.helper';
 
-export const DEFAULT_LABEL_PALETTE = [
-  '#ef4444', // Red
-  '#f97316', // Orange
-  '#f59e0b', // Amber
-  '#10b981', // Emerald
-  '#06b6d4', // Cyan
-  '#3b82f6', // Blue
-  '#6366f1', // Indigo
-  '#8b5cf6', // Violet
-  '#ec4899', // Pink
-  '#64748b', // Slate
-];
+export { DEFAULT_LABEL_PALETTE };
 
 @Injectable()
 export class LabelService {
   constructor(
     private readonly labelRepository: LabelRepository,
     @Optional() private readonly cache?: RedisCacheService,
+    @Optional() private readonly accessService?: AccessService,
   ) {}
+
+  private normalizeRequestedType(type?: string): string | undefined {
+    return normalizeRequestedLabelType(type, normalizeLabelSubsystemType);
+  }
+
+  private async assertProjectRole(
+    projectId: string,
+    userId: string | undefined,
+    allowedRoles: readonly string[],
+  ): Promise<void> {
+    if (!this.accessService || !userId) return;
+    const context = await this.accessService.getMemberAccessContext(
+      projectId,
+      userId,
+    );
+    if (!context) {
+      throw new ForbiddenException('You do not have access to this project');
+    }
+    if (!allowedRoles.includes(context.role)) {
+      throw new ForbiddenException(
+        'You do not have permission to perform this action',
+      );
+    }
+  }
+
+  private async validatePersonalParentLabel(
+    userId: string,
+    parentId: string,
+    excludeLabelId?: string,
+  ): Promise<void> {
+    if (excludeLabelId && parentId === excludeLabelId) {
+      throw new BadRequestException('A label cannot be its own parent');
+    }
+    const parent = await this.labelRepository.findById(parentId);
+    assertValidParentLabelRecord(parent, {
+      scope: 'personal',
+      userId,
+      excludeLabelId,
+    });
+  }
 
   private async invalidateLabelCache(userId?: string, projectId?: string) {
     if (!this.cache) return;
@@ -65,10 +107,7 @@ export class LabelService {
   }
 
   private pickDefaultColor(): string {
-    const paletteIndex = Math.floor(
-      Math.random() * DEFAULT_LABEL_PALETTE.length,
-    );
-    return DEFAULT_LABEL_PALETTE[paletteIndex];
+    return pickDefaultLabelColor();
   }
 
   private async requireProjectLabel(
@@ -95,29 +134,28 @@ export class LabelService {
       throw new BadRequestException('A label cannot be its own parent');
     }
     const parent = await this.labelRepository.findById(parentId);
-    if (!parent) {
-      throw new NotFoundException('Parent label not found');
-    }
-    const parentProjectId = parent.projectId ?? parent.spaceId;
-    if (parentProjectId !== projectId) {
-      throw new BadRequestException(
-        'Parent label must belong to the same project',
-      );
-    }
-    if (parent.parentId) {
-      throw new BadRequestException(
-        excludeLabelId
-          ? 'Nesting is limited to 1 level deep. Target parent cannot be a sub-label.'
-          : 'Nesting is limited to 1 level deep. Parent label cannot be a sub-label.',
-      );
-    }
+    assertValidParentLabelRecord(parent, {
+      scope: 'project',
+      projectId,
+      excludeLabelId,
+    });
   }
 
   // ── 1. Project-Scoped Methods ───────────────────────────────────────────────
 
-  async getProjectLabels(projectId: string, type?: string) {
-    const cacheKey = type
-      ? `${WORK_ITEM_REDIS_KEYS.projectLabels(projectId)}:${type}`
+  async getProjectLabels(projectId: string, type?: string, userId?: string) {
+    if (userId) {
+      await this.assertProjectRole(projectId, userId, [
+        'owner',
+        'coordinator',
+        'contributor',
+        'reviewer',
+      ]);
+    }
+
+    const normalizedType = this.normalizeRequestedType(type);
+    const cacheKey = normalizedType
+      ? `${WORK_ITEM_REDIS_KEYS.projectLabels(projectId)}:${normalizedType}`
       : WORK_ITEM_REDIS_KEYS.projectLabels(projectId);
     if (this.cache) {
       const cached = await this.cache.get<{ labels: LabelWithChildren[] }>(
@@ -133,7 +171,7 @@ export class LabelService {
 
     const labels = await this.labelRepository.findProjectLabels(
       projectId,
-      type,
+      normalizedType,
     );
     const result = { labels };
 
@@ -153,12 +191,18 @@ export class LabelService {
     userId: string,
     dto: CreateProjectLabelDto,
   ) {
+    await this.assertProjectRole(projectId, userId, [
+      'owner',
+      'coordinator',
+      'contributor',
+    ]);
+
     const project = await this.labelRepository.findProject(projectId);
     if (!project) {
       throw new NotFoundException(`Project not found: ${projectId}`);
     }
 
-    const labelType = (dto.type || 'work_item').trim().toLowerCase();
+    const labelType = normalizeLabelSubsystemType(dto.type) || 'work_item';
 
     const existing = await this.labelRepository.findByNameInProject(
       projectId,
@@ -207,23 +251,38 @@ export class LabelService {
     projectId: string,
     labelId: string,
     dto: UpdateProjectLabelDto,
+    userId?: string,
   ) {
-    const existing = await this.requireProjectLabel(projectId, labelId);
-    const targetType = (dto.type || existing.type || 'work_item').trim().toLowerCase();
+    if (userId) {
+      await this.assertProjectRole(projectId, userId, [
+        'owner',
+        'coordinator',
+        'contributor',
+      ]);
+    }
 
-    if (
-      dto.name &&
-      dto.name.trim().toLowerCase() !== existing.name.toLowerCase()
-    ) {
+    const existing = await this.requireProjectLabel(projectId, labelId);
+    const existingType =
+      normalizeLabelSubsystemType(existing.type) || 'work_item';
+    const targetType =
+      normalizeLabelSubsystemType(dto.type || existing.type) || 'work_item';
+
+    const nameChanged =
+      Boolean(dto.name) &&
+      dto.name!.trim().toLowerCase() !== existing.name.toLowerCase();
+    const typeChanged = Boolean(dto.type) && targetType !== existingType;
+
+    if (nameChanged || typeChanged) {
+      const lookupName = dto.name?.trim() || existing.name;
       const duplicate = await this.labelRepository.findByNameInProject(
         projectId,
-        dto.name,
+        lookupName,
         targetType,
         labelId,
       );
       if (duplicate) {
         throw new ConflictException(
-          `A label with name "${dto.name}" already exists in this project under ${targetType}`,
+          `A label with name "${lookupName}" already exists in this project under ${targetType}`,
         );
       }
     }
@@ -234,9 +293,9 @@ export class LabelService {
       }
       if (dto.parentId) {
         if (existing.children && existing.children.length > 0) {
-           throw new BadRequestException(
-             'Cannot nest a label that already contains sub-labels. Nesting is limited to 1 level deep.',
-           );
+          throw new BadRequestException(
+            'Cannot nest a label that already contains sub-labels. Nesting is limited to 1 level deep.',
+          );
         }
         await this.validateParentLabel(projectId, dto.parentId, labelId);
       }
@@ -248,9 +307,7 @@ export class LabelService {
       ...(dto.description !== undefined && {
         description: dto.description?.trim() || null,
       }),
-      ...(dto.type !== undefined && {
-        type: dto.type.trim().toLowerCase(),
-      }),
+      ...(dto.type !== undefined && { type: targetType }),
       ...(dto.parentId !== undefined && { parentId: dto.parentId }),
       ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
     });
@@ -259,7 +316,14 @@ export class LabelService {
     return { label: updated };
   }
 
-  async deleteProjectLabel(projectId: string, labelId: string) {
+  async deleteProjectLabel(
+    projectId: string,
+    labelId: string,
+    userId?: string,
+  ) {
+    if (userId) {
+      await this.assertProjectRole(projectId, userId, ['owner']);
+    }
     const label = await this.requireProjectLabel(projectId, labelId);
 
     const labelIdsToDetach = [labelId];
@@ -292,24 +356,93 @@ export class LabelService {
     return { message: 'Labels reordered successfully' };
   }
 
+  async importProjectLabels(
+    projectId: string,
+    userId: string,
+    dto: ImportLabelsDto,
+  ) {
+    await this.assertProjectRole(projectId, userId, [
+      'owner',
+      'coordinator',
+      'contributor',
+    ]);
+
+    const project = await this.labelRepository.findProject(projectId);
+    if (!project) {
+      throw new NotFoundException(`Project not found: ${projectId}`);
+    }
+
+    const rows = dto.labels || [];
+    const createdLabels: Label[] = [];
+    let skipped = 0;
+    let failed = 0;
+    let nextSortOrder =
+      ((await this.labelRepository.getLastSortOrder(projectId)) ?? 0) + 10000;
+
+    for (const row of rows) {
+      const trimmedName = row.name?.trim();
+      if (!trimmedName) {
+        failed += 1;
+        continue;
+      }
+      const labelType = normalizeLabelSubsystemType(row.type) || 'work_item';
+      try {
+        const duplicate = await this.labelRepository.findByNameInProject(
+          projectId,
+          trimmedName,
+          labelType,
+        );
+        if (duplicate) {
+          skipped += 1;
+          continue;
+        }
+        const label = await this.labelRepository.create({
+          name: trimmedName,
+          color: row.color?.trim() || this.pickDefaultColor(),
+          description: row.description?.trim() || null,
+          type: labelType,
+          sortOrder: nextSortOrder,
+          parentId: null,
+          spaceId: projectId,
+          projectId,
+          createdById: userId,
+        });
+        nextSortOrder += 10000;
+        createdLabels.push(label);
+      } catch (_err) {
+        // Count row failure individually so valid rows in the import batch proceed
+        failed += 1;
+      }
+    }
+
+    await this.invalidateLabelCache(userId, projectId);
+    return {
+      created: createdLabels.length,
+      skipped,
+      failed,
+      labels: createdLabels,
+    };
+  }
+
   // ── 2. User-Scoped Personal Labels ──────────────────────────────────────────
 
   async getLabels(userId: string, type?: string, projectId?: string | null) {
+    const normalizedType = this.normalizeRequestedType(type);
     const cacheKey = WORK_ITEM_REDIS_KEYS.labels(userId);
 
-    if (this.cache && !type && projectId === undefined) {
+    if (this.cache && !normalizedType && projectId === undefined) {
       const cached = await this.cache.get<{ labels: Label[] }>(cacheKey);
       if (cached) return cached;
     }
 
     const labels = await this.labelRepository.findUserLabels(
       userId,
-      type,
+      normalizedType,
       projectId,
     );
     const result = { labels };
 
-    if (this.cache && !type && projectId === undefined) {
+    if (this.cache && !normalizedType && projectId === undefined) {
       await this.cache.set(cacheKey, result, 3600);
     }
 
@@ -318,18 +451,15 @@ export class LabelService {
 
   async createLabel(userId: string, dto: CreateLabelDto) {
     const rawProjectId = dto.projectId?.trim();
-    const isPersonalProjectId =
-      !rawProjectId ||
-      ['personal', 'me', 'user', 'null', 'undefined', 'default', ''].includes(
-        rawProjectId.toLowerCase(),
-      ) ||
-      rawProjectId.toLowerCase() === userId.trim().toLowerCase();
-
-    if (rawProjectId && !isPersonalProjectId) {
+    if (rawProjectId && !isPersonalLabelProjectId(rawProjectId, userId)) {
       return this.createProjectLabel(rawProjectId, userId, dto);
     }
 
-    const labelType = (dto.type || 'work_item').trim().toLowerCase();
+    if (dto.parentId) {
+      await this.validatePersonalParentLabel(userId, dto.parentId);
+    }
+
+    const labelType = normalizeLabelSubsystemType(dto.type) || 'work_item';
     const existing = await this.labelRepository.findDuplicate?.({
       createdById: userId,
       projectId: null,
@@ -365,12 +495,12 @@ export class LabelService {
       throw new NotFoundException('Label not found');
     }
     if (existing.projectId) {
-      if (existing.createdById !== userId) {
+      if (!this.accessService && existing.createdById !== userId) {
         throw new ForbiddenException(
           'Use project-scoped label endpoint to update project labels',
         );
       }
-      return this.updateProjectLabel(existing.projectId, labelId, dto);
+      return this.updateProjectLabel(existing.projectId, labelId, dto, userId);
     }
     if (existing.createdById !== userId) {
       throw new ForbiddenException(
@@ -378,22 +508,42 @@ export class LabelService {
       );
     }
 
-    const targetType = (dto.type || existing.type || 'work_item').trim().toLowerCase();
+    const existingType =
+      normalizeLabelSubsystemType(existing.type) || 'work_item';
+    const targetType =
+      normalizeLabelSubsystemType(dto.type || existing.type) || 'work_item';
 
-    if (
-      dto.name &&
-      dto.name.trim().toLowerCase() !== existing.name.toLowerCase()
-    ) {
+    if (dto.parentId !== undefined) {
+      if (dto.parentId === labelId) {
+        throw new BadRequestException('A label cannot be its own parent');
+      }
+      if (dto.parentId) {
+        if (existing.children && existing.children.length > 0) {
+          throw new BadRequestException(
+            'Cannot nest a label that already contains sub-labels. Nesting is limited to 1 level deep.',
+          );
+        }
+        await this.validatePersonalParentLabel(userId, dto.parentId, labelId);
+      }
+    }
+
+    const nameChanged =
+      Boolean(dto.name) &&
+      dto.name!.trim().toLowerCase() !== existing.name.toLowerCase();
+    const typeChanged = Boolean(dto.type) && targetType !== existingType;
+
+    if (nameChanged || typeChanged) {
+      const lookupName = dto.name?.trim() || existing.name;
       const duplicate = await this.labelRepository.findDuplicate?.({
         createdById: userId,
         projectId: null,
-        name: dto.name,
+        name: lookupName,
         type: targetType,
         excludeId: labelId,
       });
       if (duplicate) {
         throw new ConflictException(
-          `A label with name "${dto.name}" already exists`,
+          `A label with name "${lookupName}" already exists`,
         );
       }
     }
@@ -417,12 +567,12 @@ export class LabelService {
       throw new NotFoundException('Label not found');
     }
     if (label.projectId) {
-      if (label.createdById !== userId) {
+      if (!this.accessService && label.createdById !== userId) {
         throw new ForbiddenException(
           'Use project-scoped label endpoint to delete project labels',
         );
       }
-      return this.deleteProjectLabel(label.projectId, labelId);
+      return this.deleteProjectLabel(label.projectId, labelId, userId);
     }
     if (label.createdById !== userId) {
       throw new ForbiddenException(

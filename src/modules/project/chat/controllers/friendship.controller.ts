@@ -8,6 +8,7 @@ import {
   Query,
   UseGuards,
   BadRequestException,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard, CurrentUser } from '@/modules/identity/auth';
@@ -52,7 +53,7 @@ export class FriendshipController {
   @Post('request/:targetUserId')
   async sendRequest(
     @CurrentUser('id') userId: string,
-    @Param('targetUserId') targetUserId: string,
+    @Param('targetUserId', ParseUUIDPipe) targetUserId: string,
   ) {
     return this.friendshipService.sendRequest(userId, targetUserId);
   }
@@ -60,7 +61,7 @@ export class FriendshipController {
   @Post('requests/:requestId/respond')
   async respondRequest(
     @CurrentUser('id') userId: string,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
     @Body('action') action: 'accept' | 'decline',
   ) {
     if (action === 'accept') {
@@ -74,7 +75,7 @@ export class FriendshipController {
   @Put('requests/:requestId/accept')
   async acceptRequest(
     @CurrentUser('id') userId: string,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
   ) {
     return this.friendshipService.acceptRequest(userId, requestId);
   }
@@ -82,7 +83,7 @@ export class FriendshipController {
   @Put('requests/:requestId/decline')
   async declineRequest(
     @CurrentUser('id') userId: string,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
   ) {
     return this.friendshipService.declineRequest(userId, requestId);
   }

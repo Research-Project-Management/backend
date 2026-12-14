@@ -19,7 +19,11 @@ import {
 } from '@nestjs/swagger';
 import { CoreService } from './core.service';
 import { CreateProjectDto } from './dto/create.dto';
-import { UpdateProjectDto } from './dto/update.dto';
+import {
+  AssignProjectLabelsDto,
+  ToggleFavoriteDto,
+  UpdateProjectDto,
+} from './dto/update.dto';
 import { ProjectQueryDto } from './dto/query.dto';
 import {
   ProjectDetailResponseDto,
@@ -27,7 +31,10 @@ import {
 } from './dto/response.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 /**
  * Core Controller for Project Aggregate Root.
@@ -170,9 +177,61 @@ export class CoreController {
     return this.projectService.restoreProject(projectId, userId);
   }
 
-  @Delete(':projectId/permanent')
+  @Post(':projectId/favorite/toggle')
+  @HttpCode(HttpStatus.OK)
   @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @ApiOperation({ summary: 'Toggle favorite status for current user' })
+  async toggleFavorite(
+    @Param('projectId') projectId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto?: ToggleFavoriteDto,
+  ) {
+    return this.projectService.toggleFavorite(
+      projectId,
+      userId,
+      dto?.isFavorite,
+    );
+  }
+
+  @Get(':projectId/project-labels')
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @ApiOperation({ summary: 'Get project-level labels assigned to a project' })
+  async getProjectLabels(@Param('projectId') projectId: string) {
+    return this.projectService.getProjectLabels(projectId);
+  }
+
+  @Post(':projectId/project-labels')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @ApiOperation({ summary: 'Assign project-level labels to a project' })
+  async assignProjectLabels(
+    @Param('projectId') projectId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: AssignProjectLabelsDto,
+  ) {
+    return this.projectService.assignProjectLabels(
+      projectId,
+      userId,
+      dto.labelIds,
+    );
+  }
+
+  @Delete(':projectId/project-labels/:labelId')
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @ApiOperation({ summary: 'Remove a project-level label from a project' })
+  async removeProjectLabel(
+    @Param('projectId') projectId: string,
+    @Param('labelId') labelId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.projectService.removeProjectLabel(projectId, userId, labelId);
+  }
+
+  @Delete(':projectId/permanent')
   @ApiOperation({
     summary: 'Permanently delete a project (irreversible)',
   })

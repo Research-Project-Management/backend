@@ -13,16 +13,13 @@ import {
   PersonalMilestonesResponse,
   PersonalWorkItemsResponse,
 } from './types/your-work.types';
+import { YOUR_WORK_REDIS_KEYS } from './constants/redis-keys.constant';
 import {
   aggregateYourWorkBreakdowns,
   formatYourWorkActivities,
   isUserAssignedToWorkItem,
   normalizeYourWorkScopeProjectId,
 } from './domain/your-work.domain';
-
-const YOUR_WORK_CACHE_TTL_SECONDS = 15;
-const yourWorkCacheKey = (userId: string, projectId?: string) =>
-  `flux:personal:your-work:v1:${userId}:${projectId || 'all'}`;
 
 @Injectable()
 export class YourWorkService {
@@ -61,7 +58,7 @@ export class YourWorkService {
       }
     }
 
-    const cacheKey = yourWorkCacheKey(userId, projectId);
+    const cacheKey = YOUR_WORK_REDIS_KEYS.summary(userId, projectId);
     if (this.cache) {
       let cached: YourWorkSummaryDto | null | undefined;
       try {
@@ -93,7 +90,7 @@ export class YourWorkService {
       const created = workItems.filter((item) => item.authorId === userId);
 
       const formattedActivities = formatYourWorkActivities(
-        activityFeed.items as ActivityFeedItem[],
+        activityFeed.items,
         userId,
       );
 
@@ -134,7 +131,11 @@ export class YourWorkService {
 
       if (this.cache) {
         try {
-          await this.cache.set(cacheKey, summary, YOUR_WORK_CACHE_TTL_SECONDS);
+          await this.cache.set(
+            cacheKey,
+            summary,
+            YOUR_WORK_REDIS_KEYS.ttlSeconds,
+          );
         } catch (_err) {
           // Best-effort cache write
         }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   Injectable,
   NotFoundException,
@@ -17,7 +18,11 @@ import {
   WorkItemState,
   getStateDefaultIcon,
 } from './types/state.types';
-import { generateStateSlug, isValidStateGroup } from './utils/state.util';
+import {
+  computeReorderedStates,
+  generateStateSlug,
+  isValidStateGroup,
+} from './utils/state.util';
 import {
   WORK_ITEM_REDIS_KEYS,
   invalidateWorkItemCache,
@@ -166,8 +171,18 @@ export class StateService {
       (firstState, secondState) => firstState.sequence - secondState.sequence,
     );
 
-    await this.stateRepository.saveProjectStates(projectId, updatedStates);
+    const savedStates = await this.stateRepository.saveProjectStates(
+      projectId,
+      updatedStates,
+    );
     await this.invalidateProjectStateCache(projectId);
+
+    const createdState =
+      savedStates.find(
+        (s) => s.name === targetName && s.sequence === sequence,
+      ) ||
+      savedStates.find((s) => s.id === newState.id) ||
+      newState;
 
     this.eventEmitter?.emit('state.created', {
       entityType: 'project',
@@ -178,9 +193,9 @@ export class StateService {
     });
 
     return {
-      state: newState,
-      states: updatedStates,
-      columns: updatedStates,
+      state: createdState,
+      states: savedStates,
+      columns: savedStates,
     };
   }
 
@@ -298,10 +313,15 @@ export class StateService {
       );
     }
 
-    await this.stateRepository.saveProjectStates(projectId, updatedStates);
+    const savedStates = await this.stateRepository.saveProjectStates(
+      projectId,
+      updatedStates,
+    );
     await this.invalidateProjectStateCache(projectId);
 
-    const updatedState = updatedStates.find((state) => state.id === stateId)!;
+    const updatedState =
+      savedStates.find((state) => state.id === stateId) ||
+      updatedStates.find((state) => state.id === stateId)!;
 
     this.eventEmitter?.emit('state.updated', {
       entityType: 'project',
@@ -313,8 +333,8 @@ export class StateService {
 
     return {
       state: updatedState,
-      states: updatedStates,
-      columns: updatedStates,
+      states: savedStates,
+      columns: savedStates,
     };
   }
 
@@ -331,11 +351,19 @@ export class StateService {
     fallbackStateId?: string,
     userId?: string,
   ): Promise<{
+    success: boolean;
+    deletedId: string;
     states: WorkItemState[];
     columns: WorkItemState[];
     migratedTo?: string;
   }> {
     await this.ensureProjectExists(projectId);
+
+    if (fallbackStateId && fallbackStateId === stateId) {
+      throw new BadRequestException(
+        'Fallback state cannot be the same as the deleted state',
+      );
+    }
 
     const currentStates =
       await this.stateRepository.findProjectStates(projectId);
@@ -408,6 +436,8 @@ export class StateService {
     });
 
     return {
+      success: true,
+      deletedId: stateId,
       states: remainingStates,
       columns: remainingStates,
       migratedTo: workItemCount > 0 ? targetFallbackId : undefined,
@@ -434,44 +464,24 @@ export class StateService {
 
     const currentStates =
       await this.stateRepository.findProjectStates(projectId);
-    const stateMap = new Map(currentStates.map((state) => [state.id, state]));
-
-    const reordered: WorkItemState[] = [];
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      const existing = stateMap.get(item.id);
-      if (!existing) continue;
-
-      const sequence =
-        typeof item.sequence === 'number' ? item.sequence : (index + 1) * 1000;
-      const group =
-        item.group && isValidStateGroup(item.group)
-          ? item.group
-          : existing.group;
-
-      reordered.push({
-        ...existing,
-        sequence,
-        group,
-        title: item.title?.trim() || existing.name,
-        name: item.title?.trim() || existing.name,
-        color: item.accentColor?.trim() || existing.color,
-        accentColor: item.accentColor?.trim() || existing.color,
-      });
-      stateMap.delete(item.id);
-    }
-
-    let nextSeq = (reordered.length + 1) * 1000;
-    for (const remaining of stateMap.values()) {
-      reordered.push({ ...remaining, sequence: nextSeq });
-      nextSeq += 1000;
-    }
-
-    reordered.sort(
-      (firstState, secondState) => firstState.sequence - secondState.sequence,
+    const { reordered, completedTransitions } = computeReorderedStates(
+      currentStates,
+      items,
     );
 
-    await this.stateRepository.saveProjectStates(projectId, reordered);
+    for (const transition of completedTransitions) {
+      await this.stateRepository.migrateWorkItemsToState(
+        projectId,
+        transition.id,
+        transition.id,
+        transition.isCompleted,
+      );
+    }
+
+    const savedStates = await this.stateRepository.saveProjectStates(
+      projectId,
+      reordered,
+    );
     await this.invalidateProjectStateCache(projectId);
 
     this.eventEmitter?.emit('state.reordered', {
@@ -482,7 +492,7 @@ export class StateService {
       projectId,
     });
 
-    return { states: reordered, columns: reordered };
+    return { states: savedStates, columns: savedStates };
   }
 
   /**
@@ -498,15 +508,28 @@ export class StateService {
   }> {
     await this.ensureProjectExists(projectId);
 
-    const defaultStates = [...DEFAULT_WORK_ITEM_STATES];
-
-    await this.stateRepository.deleteStateWithWorkItemMigration(
-      projectId,
-      '__orphan_migration__',
-      'backlog',
-      defaultStates,
-      false,
-    );
+    let defaultStates: WorkItemState[];
+    if (
+      typeof this.stateRepository.resetProjectToDefaultStates === 'function'
+    ) {
+      defaultStates =
+        await this.stateRepository.resetProjectToDefaultStates(projectId);
+    } else {
+      defaultStates = DEFAULT_WORK_ITEM_STATES.map((s) => ({
+        ...s,
+        id: randomUUID(),
+      }));
+      const defaultStateId =
+        defaultStates.find((s) => s.isDefault)?.id ?? defaultStates[0].id;
+      await this.stateRepository.saveProjectStates(projectId, defaultStates);
+      await this.stateRepository.deleteStateWithWorkItemMigration(
+        projectId,
+        '__orphan_migration__',
+        defaultStateId,
+        defaultStates,
+        false,
+      );
+    }
 
     await this.invalidateProjectStateCache(projectId);
 
@@ -524,6 +547,8 @@ export class StateService {
   private async invalidateProjectStateCache(projectId: string): Promise<void> {
     if (!this.cache) return;
     await invalidateWorkItemCache(this.cache, { projectId });
-    await this.cache.del(WORK_ITEM_REDIS_KEYS.states(projectId)).catch(() => null);
+    await this.cache
+      .del(WORK_ITEM_REDIS_KEYS.states(projectId))
+      .catch(() => null);
   }
 }

@@ -44,14 +44,18 @@ export class YourWorkRepository {
     projectId: string | undefined,
     userId: string,
   ): Promise<UserWorkItem[]> {
-    const projectFilter = projectId
-      ? { id: projectId, deletedAt: null }
-      : { members: { some: { userId } }, deletedAt: null };
+    const projectFilter = {
+      ...(projectId ? { id: projectId } : {}),
+      isArchived: false,
+      deletedAt: null,
+      OR: [{ createdById: userId }, { members: { some: { userId } } }],
+    };
 
     const items = await this.prisma.workItem.findMany({
       where: {
         project: projectFilter,
         deletedAt: null,
+        archivedAt: null,
         OR: [
           { assigneeId: userId },
           { createdById: userId },
@@ -120,9 +124,13 @@ export class YourWorkRepository {
     projectId: string | undefined,
     userId: string,
   ): Promise<ProjectMinimal[]> {
-    const whereClause = projectId
-      ? { id: projectId, isActive: true, deletedAt: null }
-      : { members: { some: { userId } }, isActive: true, deletedAt: null };
+    const whereClause = {
+      ...(projectId ? { id: projectId } : {}),
+      isActive: true,
+      isArchived: false,
+      deletedAt: null,
+      OR: [{ createdById: userId }, { members: { some: { userId } } }],
+    };
 
     return this.prisma.project.findMany({
       where: whereClause,
@@ -144,7 +152,7 @@ export class YourWorkRepository {
     const projects = await this.prisma.project.findMany({
       where: {
         ...(projectId ? { id: projectId } : {}),
-        members: { some: { userId } },
+        OR: [{ createdById: userId }, { members: { some: { userId } } }],
         isActive: true,
         isArchived: false,
         deletedAt: null,
@@ -155,6 +163,7 @@ export class YourWorkRepository {
         identifier: true,
         avatar: true,
         states: true,
+        createdById: true,
         members: {
           where: { userId },
           select: { role: true },
@@ -166,7 +175,8 @@ export class YourWorkRepository {
     });
 
     return projects.map((p) => {
-      const memberRole = p.members[0]?.role ?? 'reviewer';
+      const memberRole =
+        p.createdById === userId ? 'owner' : (p.members[0]?.role ?? 'reviewer');
       const canWrite =
         memberRole === 'owner' ||
         memberRole === 'coordinator' ||
@@ -191,7 +201,7 @@ export class YourWorkRepository {
       where: {
         project: {
           ...(projectId ? { id: projectId } : {}),
-          members: { some: { userId } },
+          OR: [{ createdById: userId }, { members: { some: { userId } } }],
           isActive: true,
           isArchived: false,
           deletedAt: null,
@@ -237,7 +247,7 @@ export class YourWorkRepository {
       where: {
         project: {
           ...(projectId ? { id: projectId } : {}),
-          members: { some: { userId } },
+          OR: [{ createdById: userId }, { members: { some: { userId } } }],
           isActive: true,
           isArchived: false,
           deletedAt: null,
@@ -255,7 +265,7 @@ export class YourWorkRepository {
         },
         workItems: {
           where: { deletedAt: null, archivedAt: null },
-          select: { id: true, stateId: true },
+          select: { id: true, stateId: true, completed: true },
         },
       },
       orderBy: [{ targetDate: 'asc' }, { sequence: 'asc' }],
@@ -273,7 +283,9 @@ export class YourWorkRepository {
       );
       const totalItems = m.workItems.length;
       const completedItems = m.workItems.filter(
-        (wi) => wi.stateId !== null && completedStateIds.has(wi.stateId),
+        (wi) =>
+          wi.completed ||
+          (wi.stateId !== null && completedStateIds.has(wi.stateId)),
       ).length;
       const progress =
         totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;

@@ -1,12 +1,9 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { RedisCacheService } from '@/core';
+import { OVERVIEW_REDIS_KEYS } from './constants/redis-keys.constant';
 import { assembleProjectOverview } from './domain/overview.mapper';
 import { OverviewRepository } from './repositories/overview.repository';
 import type { ProjectOverview } from './types/overview.types';
-
-const OVERVIEW_CACHE_TTL_SECONDS = 20;
-const overviewCacheKey = (projectId: string) =>
-  `flux:insight:overview:v1:${projectId}`;
 
 @Injectable()
 export class OverviewService {
@@ -19,7 +16,7 @@ export class OverviewService {
   ) {}
 
   async getProjectOverview(projectId: string): Promise<ProjectOverview> {
-    const cacheKey = overviewCacheKey(projectId);
+    const cacheKey = OVERVIEW_REDIS_KEYS.project(projectId);
 
     if (this.cache) {
       let cached: ProjectOverview | null | undefined;
@@ -62,7 +59,11 @@ export class OverviewService {
 
       if (this.cache) {
         try {
-          await this.cache.set(cacheKey, assembled, OVERVIEW_CACHE_TTL_SECONDS);
+          await this.cache.set(
+            cacheKey,
+            assembled,
+            OVERVIEW_REDIS_KEYS.ttlSeconds,
+          );
         } catch (_err) {
           // Best-effort cache write
         }

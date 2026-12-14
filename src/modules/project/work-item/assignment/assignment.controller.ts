@@ -25,7 +25,10 @@ import {
 } from './dto/assignment.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Work Item Assignments')
 @ApiBearerAuth('JWT-auth')
@@ -45,8 +48,8 @@ export class AssignmentController {
     description:
       'List of active project members with owner or contributor roles',
   })
-  async getEligibleAssignees(@Param('spaceId') projectId: string) {
-    return this.assignmentService.getEligibleAssignees(projectId);
+  async getEligibleAssignees(@Param('spaceId') spaceId: string) {
+    return this.assignmentService.getEligibleAssignees(spaceId);
   }
 
   @Post('spaces/:spaceId/work-items/:workItemId/assign')
@@ -61,13 +64,13 @@ export class AssignmentController {
     description: 'WorkItem assignment updated successfully',
   })
   async assignWorkItem(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
     @Body() assignWorkItemDto: AssignWorkItemDto,
   ) {
     return this.assignmentService.assignWorkItem(
-      projectId,
+      spaceId,
       workItemId,
       assignWorkItemDto.assigneeId ?? assignWorkItemDto.assignee ?? null,
       userId,
@@ -83,15 +86,11 @@ export class AssignmentController {
   })
   @ApiResponse({ status: 200, description: 'WorkItem unassigned successfully' })
   async unassignWorkItem(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
   ) {
-    return this.assignmentService.unassignWorkItem(
-      projectId,
-      workItemId,
-      userId,
-    );
+    return this.assignmentService.unassignWorkItem(spaceId, workItemId, userId);
   }
 
   @Post('spaces/:spaceId/work-items/bulk-assign')
@@ -103,12 +102,12 @@ export class AssignmentController {
   })
   @ApiResponse({ status: 200, description: 'Work items updated count' })
   async bulkAssign(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() bulkAssignWorkItemDto: BulkAssignWorkItemDto,
   ) {
     return this.assignmentService.bulkAssign(
-      projectId,
+      spaceId,
       bulkAssignWorkItemDto,
       userId,
     );
@@ -127,10 +126,10 @@ export class AssignmentController {
     description: 'Ordered list of assignee user objects',
   })
   async getAssignees(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
   ) {
-    return this.assignmentService.getAssignees(projectId, workItemId);
+    return this.assignmentService.getAssignees(spaceId, workItemId);
   }
 
   @Put('spaces/:spaceId/work-items/:workItemId/assignees')
@@ -146,13 +145,13 @@ export class AssignmentController {
     description: 'Updated assignee list and primary assignee ID',
   })
   async setAssignees(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
     @Body() setAssigneesDto: SetAssigneesDto,
   ) {
     return this.assignmentService.setAssignees(
-      projectId,
+      spaceId,
       workItemId,
       setAssigneesDto,
       userId,
@@ -168,13 +167,13 @@ export class AssignmentController {
   })
   @ApiResponse({ status: 200, description: 'Updated assignee list' })
   async addAssignee(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
     @Body() addAssigneeDto: AddAssigneeDto,
   ) {
     return this.assignmentService.addAssignee(
-      projectId,
+      spaceId,
       workItemId,
       addAssigneeDto,
       userId,
@@ -191,13 +190,13 @@ export class AssignmentController {
     description: 'Updated assignee list after removal',
   })
   async removeAssignee(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
     @Param('targetUserId') targetUserId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.assignmentService.removeAssignee(
-      projectId,
+      spaceId,
       workItemId,
       targetUserId,
       userId,

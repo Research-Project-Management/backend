@@ -5,6 +5,8 @@ import {
   IsArray,
   IsObject,
   IsInt,
+  IsISO8601,
+  IsUUID,
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -53,12 +55,12 @@ export class CreateDraftDto {
 
   @ApiPropertyOptional({ description: 'Start date' })
   @IsOptional()
-  @IsString()
+  @IsISO8601()
   startDate?: string;
 
   @ApiPropertyOptional({ description: 'Due date' })
   @IsOptional()
-  @IsString()
+  @IsISO8601()
   dueDate?: string;
 
   @ApiPropertyOptional({ description: 'Label names or IDs' })
@@ -68,7 +70,7 @@ export class CreateDraftDto {
 
   @ApiPropertyOptional({ description: 'Primary assignee ID' })
   @IsOptional()
-  @IsString()
+  @IsUUID('all')
   assigneeId?: string;
 
   @ApiPropertyOptional({ description: 'Co-assignee IDs' })

@@ -62,11 +62,7 @@ export class CoreService {
   ) {
     this.bulkHandler =
       bulkHandler ||
-      new BulkHandler(
-        this.coreRepository,
-        this.eventHandler,
-        this.cache,
-      );
+      new BulkHandler(this.coreRepository, this.eventHandler, this.cache);
   }
 
   private async invalidateCache(projectId: string, workItemId?: string) {
@@ -80,10 +76,7 @@ export class CoreService {
     if (!Array.isArray(rawIds) || rawIds.length === 0) return [];
     const uniqueRawIds = Array.from(new Set(rawIds));
     if (typeof this.coreRepository.filterProjectMembers === 'function') {
-      return this.coreRepository.filterProjectMembers(
-        projectId,
-        uniqueRawIds,
-      );
+      return this.coreRepository.filterProjectMembers(projectId, uniqueRawIds);
     }
     const checked = await Promise.all(
       uniqueRawIds.map(async (uid) => {
@@ -144,10 +137,7 @@ export class CoreService {
     const unique = Array.from(new Set(rawLabels.filter(Boolean)));
     if (unique.length === 0) return [];
     const hasUuid = unique.some((l) => isUuid(l));
-    if (
-      !hasUuid ||
-      typeof this.coreRepository.findLabelsByIds !== 'function'
-    ) {
+    if (!hasUuid || typeof this.coreRepository.findLabelsByIds !== 'function') {
       return unique;
     }
     try {
@@ -155,7 +145,8 @@ export class CoreService {
       return Array.from(
         new Set(unique.map((token) => lookup.get(token)?.name || token)),
       );
-    } catch {
+    } catch (_err) {
+      // Fallback to raw label tokens if label repository lookup fails
       return unique;
     }
   }
@@ -339,30 +330,54 @@ export class CoreService {
       await this.coreRepository.findProjectWithStates(projectId);
     if (!rawProject) throw new NotFoundException('Project not found');
 
+    if (
+      (!rawProject.states || rawProject.states.length === 0) &&
+      typeof this.coreRepository.seedDefaultStates === 'function'
+    ) {
+      rawProject.states = await this.coreRepository.seedDefaultStates(
+        rawProject.id,
+      );
+    }
+
     const { columnId: resolvedCol, isCompleted } =
       await this.resolveStateAndCompletion({
         projectId: rawProject.id,
         states: rawProject.states,
-        columnId: createWorkItemDto.columnId,
+        columnId: createWorkItemDto.columnId ?? createWorkItemDto.stateId,
         completed: createWorkItemDto.completed,
         isCreate: true,
       });
-    const targetColumn = resolvedCol || 'backlog';
+    const targetColumn = resolvedCol || rawProject.states?.[0]?.id || 'backlog';
 
     const columnCount = await this.coreRepository.countStateWorkItems(
       rawProject.id,
       targetColumn,
     );
-    const { identifier, sequenceNumber } = await this.idHandler.nextIdentifier(
-      rawProject.id,
-    );
+
+    let validMilestoneId: string | null = null;
+    if (createWorkItemDto.milestoneId) {
+      if (!isUuid(createWorkItemDto.milestoneId)) {
+        throw new BadRequestException('Invalid milestoneId UUID');
+      }
+      if (typeof this.coreRepository.findMilestoneById === 'function') {
+        const milestone = await this.coreRepository.findMilestoneById(
+          createWorkItemDto.milestoneId,
+          rawProject.id,
+        );
+        if (!milestone) {
+          throw new BadRequestException(
+            'Invalid milestoneId: milestone does not belong to this project',
+          );
+        }
+      }
+      validMilestoneId = createWorkItemDto.milestoneId;
+    }
 
     const parentId =
       createWorkItemDto.parentWorkItemId ?? createWorkItemDto.parentId;
     let validParentId: string | null = null;
     if (parentId && isUuid(parentId)) {
-      const parentItem =
-        await this.coreRepository.findWorkItemById(parentId);
+      const parentItem = await this.coreRepository.findWorkItemById(parentId);
       if (parentItem && parentItem.projectId === rawProject.id) {
         validParentId = parentItem.id;
       }
@@ -394,38 +409,59 @@ export class CoreService {
       rawCreateLabels,
     );
 
-    const workItem = await this.coreRepository.createWorkItem({
-      title: createWorkItemDto.title,
-      content: createWorkItemDto.content || createWorkItemDto.description || '',
-      rank: createWorkItemDto.rank ?? columnCount,
-      priority: mapPriority(createWorkItemDto.priority),
-      identifier,
-      sequenceNumber,
-      labels: resolvedCreateLabels,
-      completed: Boolean(isCompleted),
-      relations:
-        (createWorkItemDto.relations as unknown as Prisma.InputJsonValue) || [],
-      startDate: createWorkItemDto.startDate
-        ? new Date(createWorkItemDto.startDate)
-        : null,
-      dueDate: createWorkItemDto.dueDate
-        ? new Date(createWorkItemDto.dueDate)
-        : null,
-      timeSpent: createWorkItemDto.timeSpent || 0,
-      assigneeIds: validAssigneeIds,
-      project: { connect: { id: rawProject.id } },
-      author: { connect: { id: authorId } },
-      ...(targetColumn ? { state: { connect: { id: targetColumn } } } : {}),
-      ...(validAssigneeId
-        ? { assignee: { connect: { id: validAssigneeId } } }
-        : {}),
-      ...(validParentId
-        ? { parentWorkItem: { connect: { id: validParentId } } }
-        : {}),
-      ...(createWorkItemDto.milestoneId && isUuid(createWorkItemDto.milestoneId)
-        ? { milestone: { connect: { id: createWorkItemDto.milestoneId } } }
-        : {}),
-    });
+    let workItem!: Awaited<ReturnType<CoreRepository['createWorkItem']>>;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { identifier, sequenceNumber } =
+        await this.idHandler.nextIdentifier(rawProject.id);
+      try {
+        workItem = await this.coreRepository.createWorkItem({
+          title: createWorkItemDto.title,
+          content:
+            createWorkItemDto.content || createWorkItemDto.description || '',
+          rank: createWorkItemDto.rank ?? (columnCount + 1) * 1000,
+          priority: mapPriority(createWorkItemDto.priority),
+          identifier,
+          sequenceNumber,
+          labels: resolvedCreateLabels,
+          completed: Boolean(isCompleted),
+          relations:
+            (createWorkItemDto.relations as unknown as Prisma.InputJsonValue) ||
+            [],
+          startDate: createWorkItemDto.startDate
+            ? new Date(createWorkItemDto.startDate)
+            : null,
+          dueDate: createWorkItemDto.dueDate
+            ? new Date(createWorkItemDto.dueDate)
+            : null,
+          timeSpent: createWorkItemDto.timeSpent || 0,
+          assigneeIds: validAssigneeIds,
+          project: { connect: { id: rawProject.id } },
+          author: { connect: { id: authorId } },
+          ...(targetColumn ? { state: { connect: { id: targetColumn } } } : {}),
+          ...(validAssigneeId
+            ? { assignee: { connect: { id: validAssigneeId } } }
+            : {}),
+          ...(validParentId
+            ? { parentWorkItem: { connect: { id: validParentId } } }
+            : {}),
+          ...(validMilestoneId
+            ? { milestone: { connect: { id: validMilestoneId } } }
+            : {}),
+        });
+        break;
+      } catch (err) {
+        const isUniqueErr = Boolean(
+          err &&
+          typeof err === 'object' &&
+          'code' in err &&
+          (err as { code?: unknown }).code === 'P2002',
+        );
+        if (!isUniqueErr || attempt === 2) {
+          throw err;
+        }
+        await this.idHandler.resetSequenceCache?.(rawProject.id);
+      }
+    }
 
     if (createWorkItemDto.attachments) {
       await this.coreRepository.saveInitialAttachments(
@@ -470,8 +506,7 @@ export class CoreService {
     authorId: string,
     createWorkItemDto: CreateWorkItemDto,
   ) {
-    const parent =
-      await this.coreRepository.findWorkItemById(parentWorkItemId);
+    const parent = await this.coreRepository.findWorkItemById(parentWorkItemId);
     if (!parent) throw new NotFoundException('Parent work item not found');
 
     return this.createWorkItem(parent.projectId, authorId, {
@@ -512,7 +547,7 @@ export class CoreService {
     const { columnId: targetColumnId, isCompleted: targetIsCompleted } =
       await this.resolveStateAndCompletion({
         projectId: existing.projectId,
-        columnId: updateWorkItemDto.columnId,
+        columnId: updateWorkItemDto.columnId ?? updateWorkItemDto.stateId,
         completed: updateWorkItemDto.completed,
         isCreate: false,
         existingStateGroup: existing.state?.group,
@@ -608,8 +643,7 @@ export class CoreService {
           }
           await validateHierarchyCycle(existing.id, parent, async (id) => {
             if (
-              typeof this.coreRepository.findWorkItemParentNode ===
-              'function'
+              typeof this.coreRepository.findWorkItemParentNode === 'function'
             ) {
               const stub = await this.coreRepository
                 .findWorkItemParentNode(id)
@@ -626,15 +660,41 @@ export class CoreService {
       }
     }
 
+    let milestoneUpdate:
+      { connect: { id: string } } | { disconnect: true } | undefined;
+    if (updateWorkItemDto.milestoneId !== undefined) {
+      if (!updateWorkItemDto.milestoneId) {
+        milestoneUpdate = { disconnect: true };
+      } else {
+        if (!isUuid(updateWorkItemDto.milestoneId)) {
+          throw new BadRequestException('Invalid milestoneId UUID');
+        }
+        if (typeof this.coreRepository.findMilestoneById === 'function') {
+          const milestone = await this.coreRepository.findMilestoneById(
+            updateWorkItemDto.milestoneId,
+            existing.projectId,
+          );
+          if (!milestone) {
+            throw new BadRequestException(
+              'Invalid milestoneId: milestone does not belong to this project',
+            );
+          }
+        }
+        milestoneUpdate = { connect: { id: updateWorkItemDto.milestoneId } };
+      }
+    }
+
+    const resolvedContent =
+      updateWorkItemDto.content !== undefined
+        ? updateWorkItemDto.content
+        : updateWorkItemDto.description;
+
     const updated = await this.coreRepository.updateWorkItem(existing.id, {
       ...(updateWorkItemDto.title !== undefined && {
         title: updateWorkItemDto.title,
       }),
-      ...(updateWorkItemDto.content !== undefined && {
-        content: updateWorkItemDto.content,
-      }),
-      ...(updateWorkItemDto.description !== undefined && {
-        content: updateWorkItemDto.description,
+      ...(resolvedContent !== undefined && {
+        content: resolvedContent,
       }),
       ...(targetColumnId !== undefined && {
         state: { connect: { id: targetColumnId } },
@@ -672,10 +732,8 @@ export class CoreService {
       }),
       ...(assigneeUpdate !== undefined && { assignee: assigneeUpdate }),
       ...(parentUpdate !== undefined && { parentWorkItem: parentUpdate }),
-      ...(updateWorkItemDto.milestoneId !== undefined && {
-        milestone: updateWorkItemDto.milestoneId
-          ? { connect: { id: updateWorkItemDto.milestoneId } }
-          : { disconnect: true },
+      ...(milestoneUpdate !== undefined && {
+        milestone: milestoneUpdate,
       }),
       ...(validAssigneeIds !== undefined && {
         assigneeIds: validAssigneeIds,
@@ -728,9 +786,7 @@ export class CoreService {
         userId,
       );
       if (!memberRole) {
-        throw new ForbiddenException(
-          'Access denied to delete this work item',
-        );
+        throw new ForbiddenException('Access denied to delete this work item');
       }
       this.resourcePolicy.assertCanModifyWorkItem(
         { userId, role: memberRole as Role },
@@ -760,15 +816,21 @@ export class CoreService {
     const item = await this.coreRepository.findWorkItemById(workItemId);
     if (!item) throw new NotFoundException('WorkItem not found');
 
-    const targetColumn = reorderDto.columnId || item.columnId;
+    const requestedColumn = reorderDto.columnId ?? reorderDto.stateId;
+    const targetColumn = requestedColumn || item.columnId;
     const targetRank =
       typeof reorderDto.rank === 'number' ? reorderDto.rank : 0;
 
     let targetStateDone: boolean | undefined;
     if (typeof this.coreRepository.findStateById === 'function') {
       const targetState = await this.coreRepository
-        .findStateById(targetColumn)
-        .catch(() => null);
+        .findStateById(targetColumn, item.projectId)
+        .catch((_err) => null);
+      if (requestedColumn && !targetState) {
+        throw new BadRequestException(
+          'Invalid columnId/stateId: state does not belong to this project',
+        );
+      }
       if (targetState) {
         targetStateDone = targetState.group === 'completed';
       }
@@ -864,11 +926,10 @@ export class CoreService {
     const source = await this.coreRepository.findWorkItemById(workItemId);
     if (!source) throw new NotFoundException('WorkItem not found');
 
-    const sourceMemberRole =
-      await this.coreRepository.findProjectMemberRole(
-        source.projectId,
-        userId,
-      );
+    const sourceMemberRole = await this.coreRepository.findProjectMemberRole(
+      source.projectId,
+      userId,
+    );
     if (!sourceMemberRole) {
       throw new ForbiddenException(
         'Insufficient permissions to access source work item',
@@ -876,11 +937,10 @@ export class CoreService {
     }
 
     if (destinationProjectId && destinationProjectId !== source.projectId) {
-      const destMemberRole =
-        await this.coreRepository.findProjectMemberRole(
-          destinationProjectId,
-          userId,
-        );
+      const destMemberRole = await this.coreRepository.findProjectMemberRole(
+        destinationProjectId,
+        userId,
+      );
       if (
         !destMemberRole ||
         !['owner', 'coordinator', 'contributor'].includes(
@@ -893,13 +953,31 @@ export class CoreService {
       }
     }
 
-    const { cloneData, targetProjectId } =
-      await this.cloneHandler.buildCloneData(
+    let cloned!: Awaited<ReturnType<CoreRepository['createWorkItem']>>;
+    let targetProjectId = destinationProjectId || source.projectId;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const built = await this.cloneHandler.buildCloneData(
         source,
         userId,
         destinationProjectId,
       );
-    const cloned = await this.coreRepository.createWorkItem(cloneData);
+      targetProjectId = built.targetProjectId;
+      try {
+        cloned = await this.coreRepository.createWorkItem(built.cloneData);
+        break;
+      } catch (err) {
+        const isUniqueErr = Boolean(
+          err &&
+          typeof err === 'object' &&
+          'code' in err &&
+          (err as { code?: unknown }).code === 'P2002',
+        );
+        if (!isUniqueErr || attempt === 2) {
+          throw err;
+        }
+        await this.idHandler.resetSequenceCache?.(targetProjectId);
+      }
+    }
     await this.invalidateCache(targetProjectId, cloned.id);
 
     this.eventHandler.emitWorkItemDuplicated({
@@ -920,9 +998,7 @@ export class CoreService {
     const item = await this.coreRepository.findWorkItemById(workItemId);
     if (!item) throw new NotFoundException('WorkItem not found');
 
-    const updated = await this.coreRepository.disconnectParentWorkItem(
-      item.id,
-    );
+    const updated = await this.coreRepository.disconnectParentWorkItem(item.id);
 
     await this.invalidateCache(item.projectId, item.id);
     if (item.parentWorkItemId) {

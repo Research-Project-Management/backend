@@ -37,12 +37,36 @@ function mapActivityEvent(
 export class ActivityRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findUserProjectIds(userId: string): Promise<string[]> {
-    const memberships = await this.prisma.projectMember.findMany({
-      where: { userId },
-      select: { projectId: true },
+  async hasProjectAccess(projectId: string, userId: string): Promise<boolean> {
+    if (!isUUID(projectId) || !isUUID(userId)) return false;
+    const project = await this.prisma.project.findFirst({
+      where: {
+        id: projectId,
+        deletedAt: null,
+        OR: [{ createdById: userId }, { members: { some: { userId } } }],
+      },
+      select: { id: true },
     });
-    return memberships.map((m) => m.projectId);
+    return Boolean(project);
+  }
+
+  async findUserProjectIds(userId: string): Promise<string[]> {
+    const [memberships, owned] = await Promise.all([
+      this.prisma.projectMember.findMany({
+        where: { userId, project: { deletedAt: null } },
+        select: { projectId: true },
+      }),
+      this.prisma.project.findMany({
+        where: { createdById: userId, deletedAt: null },
+        select: { id: true },
+      }),
+    ]);
+    return Array.from(
+      new Set([
+        ...memberships.map((m) => m.projectId),
+        ...owned.map((p) => p.id),
+      ]),
+    );
   }
 
   async create(event: DomainActivityEvent): Promise<ActivityEvent> {
@@ -151,7 +175,15 @@ export class ActivityRepository {
     const offset = Math.max(0, options?.offset ?? 0);
 
     const where: Prisma.ActivityEventWhereInput = {
-      OR: [{ actorId: userId }, { project: { members: { some: { userId } } } }],
+      OR: [
+        { actorId: userId, projectId: null },
+        {
+          project: {
+            deletedAt: null,
+            OR: [{ createdById: userId }, { members: { some: { userId } } }],
+          },
+        },
+      ],
     };
     if (options?.entityType) {
       where.entityType = options.entityType;
@@ -271,7 +303,7 @@ export class ActivityRepository {
         : [],
       validProjectIds.length
         ? this.prisma.project.findMany({
-            where: { id: { in: validProjectIds } },
+            where: { id: { in: validProjectIds }, deletedAt: null },
             select: { id: true, name: true, identifier: true },
           })
         : [],
@@ -319,8 +351,8 @@ export class ActivityRepository {
   }
 
   async findWorkItemWithProject(workItemId: string) {
-    const item = await this.prisma.workItem.findUnique({
-      where: { id: workItemId },
+    const item = await this.prisma.workItem.findFirst({
+      where: { id: workItemId, deletedAt: null },
       select: {
         id: true,
         title: true,

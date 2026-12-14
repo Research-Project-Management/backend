@@ -28,14 +28,14 @@ import { ActivityService } from '../services/activity.service';
 export class ActivityController {
   constructor(private readonly activityService: ActivityService) {}
 
-  @Get(['api/v1/activities/recent', 'api/activity/recent'])
+  @Get('api/v1/activities/recent')
   @ApiOperation({ summary: 'Get user recent interacted items' })
   getRecentItems(
     @CurrentUser('id') userId: string,
     @Query() query: GetRecentActivityQueryDto,
   ) {
     return this.activityService.getRecentItems(
-      undefined,
+      query.spaceId,
       userId,
       query.limit ?? 10,
     );
@@ -46,10 +46,10 @@ export class ActivityController {
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get project activity feed' })
   getProjectActivityFeed(
-    @Param('spaceId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
     @Query() query: GetProjectActivityQueryDto,
   ) {
-    return this.activityService.getProjectFeed(projectId, {
+    return this.activityService.getProjectFeed(spaceId, {
       page: query.page,
       limit: query.limit,
       entityType: query.entityType,

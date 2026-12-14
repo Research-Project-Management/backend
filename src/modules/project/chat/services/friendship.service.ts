@@ -221,6 +221,11 @@ export class FriendshipService {
         'Only the recipient can accept this request',
       );
     }
+    if (request.status !== FriendshipStatus.pending) {
+      throw new BadRequestException(
+        `Friend request is already ${request.status}`,
+      );
+    }
 
     const updated = await this.prisma.friendship.update({
       where: { id: requestId },
@@ -250,6 +255,11 @@ export class FriendshipService {
     if (request.addresseeId !== userId) {
       throw new ForbiddenException(
         'Only the recipient can decline this request',
+      );
+    }
+    if (request.status !== FriendshipStatus.pending) {
+      throw new BadRequestException(
+        `Friend request is already ${request.status}`,
       );
     }
 

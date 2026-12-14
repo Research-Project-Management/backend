@@ -51,7 +51,8 @@ async function resolveLibraryResourceSpaces(
       where: { id: itemId },
       select: { spaceId: true },
     });
-    if (item?.spaceId) resolvedResourceSpaces.set(`item:${itemId}`, item.spaceId);
+    if (item?.spaceId)
+      resolvedResourceSpaces.set(`item:${itemId}`, item.spaceId);
   }
 
   const attachmentId =
@@ -326,7 +327,8 @@ export async function resolveReferencedResourceSpaces(
       where: { id: nodeId },
       select: { spaceId: true },
     });
-    if (node?.spaceId) resolvedResourceSpaces.set(`node:${nodeId}`, node.spaceId);
+    if (node?.spaceId)
+      resolvedResourceSpaces.set(`node:${nodeId}`, node.spaceId);
   }
 
   const fileId = pickFirstString(request.params?.fileId, request.body?.fileId);
@@ -335,7 +337,8 @@ export async function resolveReferencedResourceSpaces(
       where: { id: fileId },
       select: { spaceId: true },
     });
-    if (file?.spaceId) resolvedResourceSpaces.set(`file:${fileId}`, file.spaceId);
+    if (file?.spaceId)
+      resolvedResourceSpaces.set(`file:${fileId}`, file.spaceId);
   }
 
   const assetId = pickFirstString(request.params?.assetId);
@@ -408,7 +411,9 @@ export async function resolveReferencedResourceSpaces(
       ?.findUnique?.({
         where: { id: replyId },
         select: {
-          comment: { select: { docId: true, doc: { select: { spaceId: true } } } },
+          comment: {
+            select: { docId: true, doc: { select: { spaceId: true } } },
+          },
         },
       })
       .catch(() => null);
@@ -449,7 +454,10 @@ export async function resolveReferencedResourceSpaces(
         findUnique?: (args: {
           where: { id: string };
           select: { spaceId: true; pageId: true };
-        }) => Promise<{ spaceId?: string | null; pageId?: string | null } | null>;
+        }) => Promise<{
+          spaceId?: string | null;
+          pageId?: string | null;
+        } | null>;
       };
     };
     const labelRow = await optionalLabelClient.pageSnapshotLabel
@@ -470,11 +478,85 @@ export async function resolveReferencedResourceSpaces(
   }
 
   const workItemIdsArr = Array.isArray(request.body?.workItemIds)
-    ? request.body?.workItemIds
+    ? (request.body.workItemIds as unknown[])
+        .filter(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0,
+        )
+        .map((v) => v.trim())
     : undefined;
   const idsArr = Array.isArray(request.body?.ids)
-    ? request.body?.ids
+    ? (request.body.ids as unknown[])
+        .filter(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0,
+        )
+        .map((v) => v.trim())
     : undefined;
+  const pageIdsArr = Array.isArray(request.body?.pageIds)
+    ? (request.body.pageIds as unknown[])
+        .filter(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0,
+        )
+        .map((v) => v.trim())
+    : undefined;
+
+  if (pageIdsArr && pageIdsArr.length > 0) {
+    const validPageIds = pageIdsArr.filter((id) => isUUID(id));
+    if (validPageIds.length > 0) {
+      const docs = await prisma.pageDoc.findMany({
+        where: { id: { in: validPageIds } },
+        select: { id: true, spaceId: true },
+      });
+      for (const d of docs) {
+        if (d.spaceId) {
+          resolvedResourceSpaces.set(`doc:${d.id}`, d.spaceId);
+        }
+      }
+      const docSet = new Set(docs.map((d) => d.id));
+      const remaining = validPageIds.filter((id) => !docSet.has(id));
+      if (remaining.length > 0) {
+        const nodes = await prisma.pageNode.findMany({
+          where: { id: { in: remaining } },
+          select: { id: true, spaceId: true },
+        });
+        for (const n of nodes) {
+          if (n.spaceId) {
+            resolvedResourceSpaces.set(`node:${n.id}`, n.spaceId);
+          }
+        }
+      }
+    }
+  }
+
+  const bulkWorkItemCandidates = [...(workItemIdsArr ?? []), ...(idsArr ?? [])];
+  if (
+    bulkWorkItemCandidates.length > 0 &&
+    typeof prisma.workItem?.findMany === 'function'
+  ) {
+    const uuidCandidates = bulkWorkItemCandidates.filter((id) => isUUID(id));
+    const identCandidates = bulkWorkItemCandidates.filter((id) => !isUUID(id));
+    const bulkWhereClauses: Array<Record<string, unknown>> = [];
+    if (uuidCandidates.length > 0) {
+      bulkWhereClauses.push({ id: { in: uuidCandidates } });
+    }
+    if (identCandidates.length > 0) {
+      bulkWhereClauses.push({ identifier: { in: identCandidates } });
+    }
+    if (bulkWhereClauses.length > 0) {
+      const matchedItems = await prisma.workItem.findMany({
+        where:
+          bulkWhereClauses.length === 1
+            ? bulkWhereClauses[0]
+            : { OR: bulkWhereClauses },
+        select: { id: true, projectId: true },
+      });
+      for (const wi of matchedItems) {
+        if (wi.projectId) {
+          resolvedResourceSpaces.set(`workItem:${wi.id}`, wi.projectId);
+        }
+      }
+    }
+  }
+
   const workItemId = pickFirstString(
     request.params?.workItemId,
     request.body?.workItemId,

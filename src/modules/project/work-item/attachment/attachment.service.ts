@@ -11,7 +11,10 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { FastifyRequest } from 'fastify';
 import { AttachmentRepository } from './attachment.repository';
 import { FILES_PORT } from '@/modules/files/files.constant';
-import { IFilesPort, getFileContentPath } from '@/modules/files/types/files.type';
+import {
+  IFilesPort,
+  getFileContentPath,
+} from '@/modules/files/types/files.type';
 
 import { PrismaService, RedisCacheService, isUuid } from '@/core';
 import {
@@ -31,6 +34,7 @@ import {
 } from '@/modules/project/work-item/core/utils/attachment.util';
 import { USER_MINIMAL_SELECT } from '@/modules/project/work-item/common/types/shared.types';
 import { invalidateWorkItemCache } from '@/modules/project/work-item/common/constants/redis.constant';
+import { AccessService } from '@/modules/project/project/access';
 
 @Injectable()
 export class AttachmentService {
@@ -44,7 +48,85 @@ export class AttachmentService {
     private readonly filesPort?: IFilesPort,
     @Optional() private readonly eventEmitter?: EventEmitter2,
     @Optional() private readonly cache?: RedisCacheService,
+    @Optional() private readonly accessService?: AccessService,
   ) {}
+
+  private async assertProjectWriteAccess(
+    projectId: string | null | undefined,
+    userId: string,
+  ): Promise<void> {
+    if (!projectId || !userId || !this.accessService) return;
+    const context = await this.accessService.getMemberAccessContext(
+      projectId,
+      userId,
+    );
+    if (!context) {
+      throw new ForbiddenException('You do not have access to this project');
+    }
+    if (context.role === 'reviewer') {
+      throw new ForbiddenException(
+        'Reviewers cannot modify project attachments',
+      );
+    }
+  }
+
+  private async assertUploadedBlobOwnership(
+    projectId: string | null | undefined,
+    userId: string,
+    storageKey?: string,
+    url?: string,
+    metadata?: Record<string, unknown>,
+  ): Promise<void> {
+    const metaFileId =
+      metadata && typeof metadata.fileId === 'string'
+        ? metadata.fileId
+        : undefined;
+    const urlMatch = url?.match(
+      /\/api\/v1\/(?:files|experiments\/files)\/([a-zA-Z0-9_-]+)/,
+    );
+    const fileId = metaFileId || urlMatch?.[1];
+
+    if (
+      fileId &&
+      isUuid(fileId) &&
+      typeof this.filesPort?.verifyBlobOwnership === 'function'
+    ) {
+      const owned = await this.filesPort.verifyBlobOwnership({
+        fileId,
+        userId,
+        spaceId: projectId ?? userId,
+      });
+      if (!owned) {
+        throw new ForbiddenException(
+          'You do not have permission to attach this file',
+        );
+      }
+    }
+
+    if (
+      storageKey &&
+      !storageKey.startsWith('http://') &&
+      !storageKey.startsWith('https://') &&
+      this.prismaService?.fileBlob?.findFirst
+    ) {
+      const blob = await this.prismaService.fileBlob.findFirst({
+        where: { storageKey },
+        select: { id: true },
+      });
+      if (blob && typeof this.filesPort?.verifyBlobOwnership === 'function') {
+        const owned = await this.filesPort.verifyBlobOwnership({
+          fileId: blob.id,
+          userId,
+          spaceId: projectId ?? userId,
+        });
+        if (!owned) {
+          throw new ForbiddenException(
+            'You do not have permission to attach this storage object',
+          );
+        }
+      }
+    }
+  }
 
   private async invalidateCache(
     projectId?: string | null,
@@ -89,6 +171,7 @@ export class AttachmentService {
       entityType: EntityType;
       entityId: string;
       authorId?: string;
+      projectId?: string | null;
     },
   ) {
     this.eventEmitter?.emit(event, payload);
@@ -164,7 +247,8 @@ export class AttachmentService {
     }
 
     const params = req.params as Record<string, string | undefined> | undefined;
-    const entityId = fields.entityId || params?.workItemId || params?.id;
+    const routeWorkItemId = params?.workItemId || params?.id;
+    const entityId = routeWorkItemId || fields.entityId;
     if (!entityId) {
       throw new BadRequestException(
         'entityId is required in multipart form data or URL parameter',
@@ -179,8 +263,14 @@ export class AttachmentService {
       const workItem = await this.findWorkItem(entityId);
       if (workItem) {
         resolvedEntityId = workItem.id;
-        resolvedProjectId ||= workItem.projectId;
+        resolvedProjectId = workItem.projectId;
+      } else if (routeWorkItemId) {
+        throw new NotFoundException(`Work item ${routeWorkItemId} not found`);
       }
+    }
+
+    if (resolvedProjectId) {
+      await this.assertProjectWriteAccess(resolvedProjectId, authorId);
     }
 
     if (!this.filesPort) {
@@ -227,6 +317,7 @@ export class AttachmentService {
       entityType,
       entityId: resolvedEntityId,
       authorId,
+      ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
     });
 
     return {
@@ -334,6 +425,13 @@ export class AttachmentService {
     authorId: string,
   ) {
     const workItem = await this.requireWorkItem(workItemId);
+    await this.assertUploadedBlobOwnership(
+      workItem.projectId,
+      authorId,
+      dto.storageKey,
+      dto.url,
+      dto.metadata,
+    );
     const attachment = await this.attachmentRepository.create(
       {
         entityType: EntityType.work_item,
@@ -356,6 +454,7 @@ export class AttachmentService {
       entityType: EntityType.work_item,
       entityId: workItem.id,
       authorId,
+      projectId: workItem.projectId,
     });
 
     return attachment;
@@ -370,6 +469,18 @@ export class AttachmentService {
     authorId: string,
   ) {
     const workItem = await this.requireWorkItem(workItemId);
+    const attachment = await this.attachmentRepository.findById(attachmentId);
+    if (!attachment) {
+      throw new NotFoundException(`Attachment ${attachmentId} not found`);
+    }
+    if (
+      attachment.entityType !== EntityType.work_item ||
+      attachment.entityId !== workItem.id
+    ) {
+      throw new ForbiddenException(
+        'Attachment does not belong to the specified work item',
+      );
+    }
     const res = await this.deleteAttachment(attachmentId, authorId);
     await this.invalidateCache(workItem.projectId, workItem.id);
     return res;
@@ -551,6 +662,12 @@ export class AttachmentService {
 
   async attachFile(workItemId: string, dto: AttachFileDto, authorId: string) {
     const workItem = await this.requireWorkItem(workItemId);
+    await this.assertUploadedBlobOwnership(
+      workItem.projectId,
+      authorId,
+      undefined,
+      dto.url,
+    );
     const parsedSize =
       typeof dto.size === 'string'
         ? parseInt(dto.size, 10) || 0
@@ -599,7 +716,20 @@ export class AttachmentService {
     );
 
     if (target) {
-      await this.deleteAttachment(target.id, authorId);
+      if (getAttachmentMeta(target).source === 'work-item') {
+        await this.deleteAttachment(target.id, authorId);
+      } else {
+        await this.assertAttachmentAccess(target, authorId, true);
+        await this.attachmentRepository.delete(target.id);
+        await this.invalidateCache(workItem.projectId, workItem.id);
+        this.emitAttachmentEvent('attachment.deleted', {
+          attachmentId: target.id,
+          entityType: EntityType.work_item,
+          entityId: workItem.id,
+          authorId,
+          projectId: workItem.projectId,
+        });
+      }
     }
 
     return this.buildAttachmentMutationResponse(
@@ -670,31 +800,70 @@ export class AttachmentService {
   }
 
   private async assertAttachmentAccess(
-    attachment: { projectId?: string | null; uploadedBy?: string | null },
+    attachment: {
+      projectId?: string | null;
+      spaceId?: string | null;
+      authorId?: string | null;
+      createdById?: string | null;
+      uploadedBy?: string | null;
+    },
     userId: string | undefined,
     requireWrite = false,
   ): Promise<void> {
     if (!userId || !this.prismaService) return;
-    if (attachment.projectId) {
-      const member = await this.prismaService.projectMember.findUnique({
-        where: {
-          projectId_userId: { projectId: attachment.projectId, userId },
-        },
-        select: { role: true },
-      });
-      if (!member) {
+    const effectiveSpaceId = attachment.projectId ?? attachment.spaceId;
+    if (effectiveSpaceId && effectiveSpaceId === userId) {
+      return;
+    }
+    if (effectiveSpaceId) {
+      if (this.accessService) {
+        const context = await this.accessService.getMemberAccessContext(
+          effectiveSpaceId,
+          userId,
+        );
+        if (!context) {
+          throw new ForbiddenException(
+            'You do not have access to this attachment',
+          );
+        }
+        if (requireWrite && context.role === 'reviewer') {
+          throw new ForbiddenException(
+            'Reviewers cannot delete project attachments',
+          );
+        }
+        return;
+      }
+
+      const [member, ownedProject] = await Promise.all([
+        this.prismaService.projectMember.findUnique({
+          where: {
+            projectId_userId: { projectId: effectiveSpaceId, userId },
+          },
+          select: { role: true },
+        }),
+        this.prismaService.project?.findFirst
+          ? this.prismaService.project.findFirst({
+              where: { id: effectiveSpaceId, deletedAt: null },
+              select: { createdById: true },
+            })
+          : Promise.resolve(null),
+      ]);
+      const isCreator = ownedProject?.createdById === userId;
+      if (!member && !isCreator) {
         throw new ForbiddenException(
           'You do not have access to this attachment',
         );
       }
-      if (requireWrite && member.role === 'reviewer') {
+      if (requireWrite && !isCreator && member?.role === 'reviewer') {
         throw new ForbiddenException(
           'Reviewers cannot delete project attachments',
         );
       }
       return;
     }
-    if (attachment.uploadedBy && attachment.uploadedBy !== userId) {
+    const ownerId =
+      attachment.createdById ?? attachment.authorId ?? attachment.uploadedBy;
+    if (ownerId && ownerId !== userId) {
       throw new ForbiddenException('You do not have access to this attachment');
     }
   }
@@ -761,6 +930,7 @@ export class AttachmentService {
       entityType: attachment.entityType,
       entityId: attachment.entityId,
       authorId,
+      ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
     });
 
     return { success: true, id };
@@ -774,6 +944,13 @@ export class AttachmentService {
     entityId: string,
     userId?: string,
   ) {
+    if (
+      !entityId?.trim() ||
+      (entityType !== EntityType.paper && !isUuid(entityId))
+    ) {
+      return [];
+    }
+
     const links = this.attachmentRepository.findLinkedWorkItems
       ? await this.attachmentRepository.findLinkedWorkItems(
           entityType,
@@ -781,7 +958,11 @@ export class AttachmentService {
         )
       : this.prismaService?.workItemEntityLink
         ? await this.prismaService.workItemEntityLink.findMany({
-            where: { entityType, entityId, workItem: { deletedAt: null } },
+            where: {
+              entityType,
+              entityId,
+              workItem: { deletedAt: null, archivedAt: null },
+            },
             include: {
               workItem: {
                 select: {
@@ -811,14 +992,31 @@ export class AttachmentService {
         ),
       );
       if (projectIds.length > 0) {
-        const memberships = await this.prismaService.projectMember.findMany({
-          where: { userId, projectId: { in: projectIds } },
-          select: { projectId: true },
-        });
-        const allowed = new Set(memberships.map((m) => m.projectId));
-        authorizedLinks = links.filter(
-          (l) => !l.workItem?.projectId || allowed.has(l.workItem.projectId),
+        const [memberships, ownedProjects] = await Promise.all([
+          this.prismaService.projectMember.findMany({
+            where: { userId, projectId: { in: projectIds } },
+            select: { projectId: true },
+          }),
+          this.prismaService.project?.findMany
+            ? this.prismaService.project.findMany({
+                where: {
+                  id: { in: projectIds },
+                  createdById: userId,
+                  deletedAt: null,
+                },
+                select: { id: true },
+              })
+            : Promise.resolve([]),
+        ]);
+        const allowed = new Set([
+          ...memberships.map((m) => m.projectId),
+          ...ownedProjects.map((p) => p.id),
+        ]);
+        authorizedLinks = links.filter((l) =>
+          Boolean(l.workItem?.projectId && allowed.has(l.workItem.projectId)),
         );
+      } else {
+        authorizedLinks = [];
       }
     }
 

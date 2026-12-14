@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { EntityType } from '@prisma/client';
 import { PROJECT_REDIS_KEYS } from '@/modules/project/project/core/constants/cache.constant';
 import { OnEvent } from '@nestjs/event-emitter';
 import { ActivityService } from '../services/activity.service';
@@ -126,7 +127,7 @@ export class ActivityListener {
     }
   }
 
-  @OnEvent('project.*', { async: true })
+  @OnEvent('project.**', { async: true })
   async handleProjectEvents(event: DomainActivityEvent) {
     if (event?.entityType) {
       await this.handleGenericActivity(event);
@@ -201,10 +202,10 @@ export class ActivityListener {
     const docId = (data.docId || payload.docId || '') as string;
 
     let verb = 'updated';
-    let entityType: any = 'page';
+    let entityType: EntityType = EntityType.page;
 
     if (eventName.includes('comment')) {
-      entityType = 'comment';
+      entityType = EntityType.comment;
       verb = eventName.includes('create')
         ? 'commented'
         : eventName.includes('resolve')

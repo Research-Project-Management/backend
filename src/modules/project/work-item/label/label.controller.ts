@@ -2,7 +2,6 @@ import {
   Controller,
   Get,
   Post,
-  Put,
   Patch,
   Delete,
   Body,
@@ -26,10 +25,14 @@ import {
   CreateLabelDto,
   UpdateLabelDto,
   QueryLabelDto,
+  ImportLabelsDto,
 } from './dto/label.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 const PERSONAL_LABEL_ALIASES = new Set([
   'personal',
@@ -73,17 +76,18 @@ export class LabelController {
   })
   @ApiResponse({ status: 200, description: 'Project labels tree' })
   async getProjectLabels(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Query() query?: QueryLabelDto,
     @CurrentUser('id') userId?: string,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(projectId, userId);
+    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
     if (!normalizedProjectId && userId) {
       return this.labelService.getLabels(userId, query?.type, undefined);
     }
     return this.labelService.getProjectLabels(
-      normalizedProjectId || projectId,
+      normalizedProjectId || spaceId,
       query?.type,
+      userId,
     );
   }
 
@@ -94,14 +98,19 @@ export class LabelController {
   @ApiOperation({ summary: 'Create a new project label' })
   @ApiResponse({ status: 201, description: 'Label created successfully' })
   async createProjectLabel(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() dto: CreateProjectLabelDto,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(projectId, userId);
+    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
     if (!normalizedProjectId) {
       return this.labelService.createLabel(userId, {
-        ...dto,
+        name: dto.name,
+        color: dto.color,
+        description: dto.description,
+        parentId: dto.parentId,
+        sortOrder: dto.sortOrder,
+        type: dto.type,
         projectId: undefined,
       });
     }
@@ -117,25 +126,24 @@ export class LabelController {
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get details of a specific project label' })
   async getProjectLabelById(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('labelId') labelId: string,
   ) {
-    return this.labelService.getProjectLabelById(projectId, labelId);
+    return this.labelService.getProjectLabelById(spaceId, labelId);
   }
 
   @Patch('spaces/:spaceId/labels/:labelId')
-  @Put('spaces/:spaceId/labels/:labelId')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({
     summary: 'Update project label attributes or parent',
   })
   async updateProjectLabel(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('labelId') labelId: string,
     @Body() dto: UpdateProjectLabelDto,
   ) {
-    return this.labelService.updateProjectLabel(projectId, labelId, dto);
+    return this.labelService.updateProjectLabel(spaceId, labelId, dto);
   }
 
   @Delete('spaces/:spaceId/labels/:labelId')
@@ -145,10 +153,10 @@ export class LabelController {
     summary: 'Delete project label and detach from work items',
   })
   async deleteProjectLabel(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Param('labelId') labelId: string,
   ) {
-    return this.labelService.deleteProjectLabel(projectId, labelId);
+    return this.labelService.deleteProjectLabel(spaceId, labelId);
   }
 
   @Post('spaces/:spaceId/labels/reorder')
@@ -157,10 +165,24 @@ export class LabelController {
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Reorder project labels sequence' })
   async reorderProjectLabels(
-    @Param('spaceId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @Body() dto: ReorderLabelsDto,
   ) {
-    return this.labelService.reorderProjectLabels(projectId, dto);
+    return this.labelService.reorderProjectLabels(spaceId, dto);
+  }
+
+  @Post('spaces/:spaceId/labels/import')
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(ProjectAccessGuard)
+  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @ApiOperation({ summary: 'Bulk import project labels' })
+  @ApiResponse({ status: 201, description: 'Labels imported successfully' })
+  async importProjectLabels(
+    @Param('spaceId') spaceId: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto: ImportLabelsDto,
+  ) {
+    return this.labelService.importProjectLabels(spaceId, userId, dto);
   }
 
   // ── 2. Generic Labels Endpoints (Scoped to Project or User) ─────────────────
@@ -179,6 +201,7 @@ export class LabelController {
       return this.labelService.getProjectLabels(
         normalizedProjectId,
         query?.type,
+        userId,
       );
     }
     return this.labelService.getLabels(userId, query?.type, undefined);
@@ -193,21 +216,27 @@ export class LabelController {
   ) {
     const normalizedProjectId = normalizeLabelProjectId(dto.projectId, userId);
     if (normalizedProjectId) {
-      const { projectId: _projectId, ...projectLabelDto } = dto;
-      return this.labelService.createProjectLabel(
-        normalizedProjectId,
-        userId,
-        projectLabelDto,
-      );
+      return this.labelService.createProjectLabel(normalizedProjectId, userId, {
+        name: dto.name,
+        color: dto.color,
+        description: dto.description,
+        parentId: dto.parentId,
+        sortOrder: dto.sortOrder,
+        type: dto.type,
+      });
     }
     return this.labelService.createLabel(userId, {
-      ...dto,
+      name: dto.name,
+      color: dto.color,
+      description: dto.description,
+      parentId: dto.parentId,
+      sortOrder: dto.sortOrder,
+      type: dto.type,
       projectId: undefined,
     });
   }
 
   @Patch('labels/:labelId')
-  @Put('labels/:labelId')
   @ApiOperation({ summary: 'Update a label by ID' })
   async updateLabel(
     @Param('labelId') labelId: string,

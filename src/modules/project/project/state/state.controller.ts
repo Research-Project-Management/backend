@@ -28,7 +28,10 @@ import {
   UpdateProjectStateItemDto,
   ReorderProjectStatesDto,
 } from './dto/project-state.dto';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Project States')
 @ApiBearerAuth('JWT-auth')
@@ -39,7 +42,7 @@ export class StateController {
 
   // ── System Defaults Template ─────────────────────────────────────────────────
 
-  @Get(['settings/states/default-template', 'states/default-template'])
+  @Get('settings/states/default-template')
   @ApiOperation({
     summary: 'List default research project state templates',
   })
@@ -104,7 +107,8 @@ export class StateController {
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({
-    summary: 'Reset project states to the 8 standard default research states (Owner only)',
+    summary:
+      'Reset project states to the 8 standard default research states (Owner only)',
   })
   resetProjectStates(
     @Param('projectId') projectId: string,
@@ -156,7 +160,7 @@ export class StateController {
 
   // ── Project State Status & Transitions ──────────────────────────────────────
 
-  @Get([':projectId/settings/state', ':projectId/state'])
+  @Get(':projectId/settings/state')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
@@ -171,7 +175,7 @@ export class StateController {
     return this.stateService.getProjectCurrentState(projectId);
   }
 
-  @Patch([':projectId/settings/state', ':projectId/state'])
+  @Patch(':projectId/settings/state')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({

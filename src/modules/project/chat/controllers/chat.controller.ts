@@ -16,7 +16,7 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { BypassEnvelope } from '@/core';
-import { AuthGuard, CurrentUser, Public } from '@/modules/identity/auth';
+import { AuthGuard, CurrentUser } from '@/modules/identity/auth';
 import { RealtimeFacade } from '@/modules/realtime/realtime.facade';
 import { ChatService } from '../services/chat.service';
 import { ChatAttachmentService } from '../services/chat-attachment.service';
@@ -70,7 +70,11 @@ export class ChatController {
     @CurrentUser('id') userId: string,
     @Query() query: GetMessagesQueryDto,
   ) {
-    const limit = query.limit ? parseInt(query.limit, 10) : 25;
+    const parsedLimit = query.limit ? Number.parseInt(query.limit, 10) : 25;
+    const limit =
+      Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(parsedLimit, 100)
+        : 25;
     return this.chatService.getMessages(
       conversationId,
       userId,
@@ -180,6 +184,14 @@ export class ChatController {
 
     res.status(HttpStatus.OK);
     res.header('Content-Type', outcome.mimeType);
+    if (outcome.forceDownload) {
+      const safeName = (outcome.filename || 'attachment').replace(
+        /["\r\n]/g,
+        '_',
+      );
+      res.header('Content-Disposition', `attachment; filename="${safeName}"`);
+      res.header('Content-Security-Policy', 'sandbox');
+    }
     if (outcome.contentLength !== undefined) {
       res.header('Content-Length', outcome.contentLength);
     }

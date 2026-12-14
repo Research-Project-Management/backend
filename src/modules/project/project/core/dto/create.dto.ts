@@ -79,10 +79,10 @@ export class CreateProjectDto {
 
   @ApiPropertyOptional({
     description: 'List of ProjectLabel IDs to attach upon creation',
-    example: ['11111111-2222-3333-4444-555555555555'],
+    example: ['01957c91-2345-7890-abcd-ef0123456789'],
   })
   @IsArray()
-  @IsUUID('4', { each: true })
+  @IsUUID('all', { each: true })
   @IsOptional()
   labelIds?: string[];
 

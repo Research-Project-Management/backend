@@ -18,7 +18,10 @@ import {
   ApiResponse,
 } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 import { ArchiveService } from './archive.service';
 import {
   BulkArchiveProjectItemsDto,
@@ -61,7 +64,7 @@ export class ArchiveController {
     return this.archiveService.archive(projectId, userId);
   }
 
-  @Patch([':projectId/unarchive', ':projectId/restore-archive'])
+  @Patch(':projectId/unarchive')
   @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner')
   @ApiOperation({ summary: 'Unarchive/restore a project to active status' })
@@ -125,8 +128,7 @@ export class ArchiveController {
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary:
-      'Restore archived work items and/or pages within a single project',
+    summary: 'Restore archived work items and/or pages within a single project',
   })
   restoreProjectArchives(
     @Param('projectId') projectId: string,

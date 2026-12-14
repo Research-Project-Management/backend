@@ -5,21 +5,19 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
+import { isUuid } from '@/core';
 import { PrismaService } from '@/core/infrastructure/database/prisma.service';
 import { ChatCacheService, CachedMessage } from './chat-cache.service';
+import { getUserConversations } from './chat-conversations';
 import {
   buildMessageSnippet,
   formatColdMessage,
-  formatStandardConversation,
   inferAttachmentMessageType,
 } from './chat-message.mapper';
 import {
-  collectUnreadThresholds,
-  queryUnreadCountsByThreshold,
-} from './chat-unread.helper';
-import {
   ConversationType,
   ConversationMemberRole,
+  FriendshipStatus,
   MessageType,
   Prisma,
 } from '@prisma/client';
@@ -39,121 +37,8 @@ export class ChatService {
     private readonly chatCache: ChatCacheService,
   ) {}
 
-  /**
-   * Get all conversations accessible to the user (Direct, Group, and Project Channels).
-   */
   async getUserConversations(userId: string) {
-    // 1. Fetch Direct/Group memberships and User Projects in parallel
-    const [standardMemberships, userProjects] = await Promise.all([
-      this.prisma.conversationMember.findMany({
-        where: {
-          userId,
-          conversation: {
-            type: { in: [ConversationType.direct, ConversationType.group] },
-          },
-        },
-        include: {
-          conversation: {
-            include: {
-              members: {
-                include: {
-                  user: { select: USER_PROFILE_SELECT },
-                },
-              },
-            },
-          },
-        },
-        orderBy: { conversation: { lastMessageAt: 'desc' } },
-      }),
-      this.prisma.project.findMany({
-        where: {
-          OR: [{ createdById: userId }, { members: { some: { userId } } }],
-        },
-        select: { id: true, name: true, identifier: true },
-      }),
-    ]);
-
-    const projectIds = userProjects.map((p) => p.id);
-    const projectMap = new Map(userProjects.map((p) => [p.id, p]));
-
-    const projectChannels =
-      projectIds.length > 0
-        ? await this.prisma.conversation.findMany({
-            where: {
-              projectId: { in: projectIds },
-              type: ConversationType.project_channel,
-            },
-            include: {
-              members: { where: { userId } },
-            },
-            orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
-          })
-        : [];
-
-    // 2. Bounded SQL unread count resolution in O(C) memory:
-    const unreadThresholds = collectUnreadThresholds([
-      ...standardMemberships.map((m) => ({
-        conversationId: m.conversation.id,
-        lastMessageAt: m.conversation.lastMessageAt,
-        lastReadAt: m.lastReadAt,
-      })),
-      ...projectChannels.map((ch) => ({
-        conversationId: ch.id,
-        lastMessageAt: ch.lastMessageAt,
-        lastReadAt: ch.members[0]?.lastReadAt ?? null,
-      })),
-    ]);
-
-    const unreadCountMap = await queryUnreadCountsByThreshold(
-      this.prisma,
-      userId,
-      unreadThresholds,
-    );
-
-    // 3. Format results synchronously in memory (0 additional DB queries)
-    const formattedStandard = standardMemberships.map((m) =>
-      formatStandardConversation(
-        m,
-        userId,
-        unreadCountMap.get(m.conversation.id) ?? 0,
-      ),
-    );
-
-    const formattedChannels = projectChannels.map((ch) => {
-      const membership = ch.members[0];
-      const proj = ch.projectId ? projectMap.get(ch.projectId) : null;
-
-      return {
-        id: ch.id,
-        type: ch.type,
-        name: ch.name || 'general',
-        topic: ch.topic,
-        avatar: ch.avatar,
-        projectId: ch.projectId,
-        projectName: proj?.name || 'Project',
-        projectIdentifier: proj?.identifier || '',
-        isDefault: ch.isDefault,
-        otherUser: null,
-        memberCount: 0,
-        lastMessageAt: ch.lastMessageAt,
-        lastMessageSnippet: ch.lastMessageSnippet,
-        lastSenderName: ch.lastSenderName,
-        unreadCount: unreadCountMap.get(ch.id) ?? 0,
-        isMuted: membership?.isMuted || false,
-        isPinned: membership?.isPinned || false,
-        updatedAt: ch.updatedAt,
-      };
-    });
-
-    return {
-      directs: formattedStandard.filter(
-        (c) => c.type === ConversationType.direct,
-      ),
-      groups: formattedStandard.filter(
-        (c) => c.type === ConversationType.group,
-      ),
-      projectChannels: formattedChannels,
-    };
+    return getUserConversations(this.prisma, userId);
   }
 
   /**
@@ -164,6 +49,22 @@ export class ChatService {
       throw new BadRequestException(
         'Cannot create direct conversation with yourself',
       );
+    }
+
+    if (this.prisma.friendship?.findFirst) {
+      const blocked = await this.prisma.friendship.findFirst({
+        where: {
+          status: FriendshipStatus.blocked,
+          OR: [
+            { requesterId: userId1, addresseeId: userId2 },
+            { requesterId: userId2, addresseeId: userId1 },
+          ],
+        },
+        select: { id: true },
+      });
+      if (blocked) {
+        throw new ForbiddenException('Cannot message a blocked user');
+      }
     }
 
     const existing = await this.prisma.conversation.findFirst({
@@ -268,18 +169,26 @@ export class ChatService {
       return conv;
     }
 
+    if (conv.project?.deletedAt) {
+      throw new NotFoundException('Project not found');
+    }
+
     const isProjectOwner = conv.project?.createdById === userId;
     const isProjectMember = (conv.project?.members.length || 0) > 0;
 
-    if (!isProjectOwner && !isProjectMember) {
+    if (!isProjectMember && !isProjectOwner) {
       throw new ForbiddenException(
         'You do not have access to this project channel',
       );
     }
 
     if (conv.members.length === 0) {
-      await this.prisma.conversationMember.create({
-        data: {
+      await this.prisma.conversationMember.upsert({
+        where: {
+          conversationId_userId: { conversationId, userId },
+        },
+        update: {},
+        create: {
           conversationId,
           userId,
           role: isProjectOwner
@@ -318,17 +227,18 @@ export class ChatService {
       return [];
     }
 
-    const memberIds = new Set<string>(conv.members.map((m) => m.userId));
     if (conv.type === ConversationType.project_channel && conv.project) {
+      const activeProjectMembers = new Set<string>();
       if (conv.project.createdById) {
-        memberIds.add(conv.project.createdById);
+        activeProjectMembers.add(conv.project.createdById);
       }
       for (const pm of conv.project.members) {
-        memberIds.add(pm.userId);
+        activeProjectMembers.add(pm.userId);
       }
+      return Array.from(activeProjectMembers);
     }
 
-    return Array.from(memberIds);
+    return conv.members.map((m) => m.userId);
   }
 
   /**
@@ -342,7 +252,16 @@ export class ChatService {
   ): Promise<{ messages: CachedMessage[]; nextCursor: string | null }> {
     await this.verifyConversationAccess(conversationId, userId);
 
-    const boundedLimit = Math.min(Math.max(1, limit), 50);
+    const safeLimit = Number.isFinite(limit) ? limit : 25;
+    const boundedLimit = Math.min(Math.max(1, safeLimit), 50);
+
+    let cursorDate: Date | undefined;
+    if (cursor) {
+      cursorDate = new Date(cursor);
+      if (Number.isNaN(cursorDate.getTime())) {
+        throw new BadRequestException('Invalid cursor timestamp');
+      }
+    }
 
     if (!cursor) {
       const cached = await this.chatCache.getRecentMessages(
@@ -364,7 +283,7 @@ export class ChatService {
     const where: Prisma.MessageWhereInput = {
       conversationId,
       isDeleted: false,
-      ...(cursor ? { createdAt: { lt: new Date(cursor) } } : {}),
+      ...(cursorDate ? { createdAt: { lt: cursorDate } } : {}),
     };
 
     const messages = await this.prisma.message.findMany({
@@ -426,7 +345,55 @@ export class ChatService {
       throw new BadRequestException('Message cannot be empty');
     }
 
-    await this.verifyConversationAccess(conversationId, senderId);
+    const conv = await this.verifyConversationAccess(conversationId, senderId);
+
+    if (
+      conv.type === ConversationType.direct &&
+      this.prisma.friendship?.findFirst &&
+      this.prisma.conversationMember?.findMany
+    ) {
+      const members = await this.prisma.conversationMember.findMany({
+        where: { conversationId },
+        select: { userId: true },
+      });
+      const peerId = members.find((m) => m.userId !== senderId)?.userId;
+      if (peerId) {
+        const blocked = await this.prisma.friendship.findFirst({
+          where: {
+            status: FriendshipStatus.blocked,
+            OR: [
+              { requesterId: senderId, addresseeId: peerId },
+              { requesterId: peerId, addresseeId: senderId },
+            ],
+          },
+          select: { id: true },
+        });
+        if (blocked) {
+          throw new ForbiddenException('Cannot message a blocked user');
+        }
+      }
+    }
+
+    if (dto.replyToId) {
+      if (!isUuid(dto.replyToId)) {
+        throw new BadRequestException('Invalid replyToId');
+      }
+      if (this.prisma.message?.findFirst) {
+        const targetReply = await this.prisma.message.findFirst({
+          where: {
+            id: dto.replyToId,
+            conversationId,
+            isDeleted: false,
+          },
+          select: { id: true },
+        });
+        if (!targetReply) {
+          throw new BadRequestException(
+            'Reply target message does not belong to this conversation',
+          );
+        }
+      }
+    }
 
     const messageType =
       dto.type ??

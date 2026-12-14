@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService } from '@/core';
 import { RedisCacheService } from '@/core/infrastructure/redis/cache.service';
-import { CacheInvalidationListener } from '@/core/infrastructure/redis/invalidation.listener';
+import { ProjectCacheInvalidationListener } from '@/modules/project/project/core/listeners/project-cache-invalidation.listener';
 import { AccessService } from '@/modules/project/project/access/access.service';
 import { AccessConfigService } from '@/modules/project/project/access/config/access.config';
 import {
@@ -333,10 +333,10 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
     });
   });
 
-  describe('CacheInvalidationListener (Zero-Latency Access Revocation)', () => {
+  describe('ProjectCacheInvalidationListener (Zero-Latency Access Revocation)', () => {
     it('evicts member context, role, and permission keys on member_removed, member_updated, and ownership_transferred', async () => {
       const del = jest.fn().mockResolvedValue(1);
-      const listener = new CacheInvalidationListener(
+      const listener = new ProjectCacheInvalidationListener(
         fromPartial<RedisCacheService>({
           del,
           delPattern: jest.fn().mockResolvedValue(1),
@@ -350,12 +350,14 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         entityId: projectId,
         oldValue: 'u-kicked',
       });
-      expect(del).toHaveBeenCalledWith(`project:access:${projectId}:u-kicked`);
       expect(del).toHaveBeenCalledWith(
-        `project:access:role:${projectId}:u-kicked`,
+        `flux:proj:access:${projectId}:u-kicked`,
       );
       expect(del).toHaveBeenCalledWith(
-        `project:access:perms:${projectId}:u-kicked`,
+        `flux:proj:access:role:${projectId}:u-kicked`,
+      );
+      expect(del).toHaveBeenCalledWith(
+        `flux:proj:access:perms:${projectId}:u-kicked`,
       );
 
       del.mockClear();
@@ -365,7 +367,9 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         entityId: projectId,
         userId: 'u-demoted',
       });
-      expect(del).toHaveBeenCalledWith(`project:access:${projectId}:u-demoted`);
+      expect(del).toHaveBeenCalledWith(
+        `flux:proj:access:${projectId}:u-demoted`,
+      );
 
       del.mockClear();
       await listener.handleProjectChanged({
@@ -376,10 +380,10 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         newValue: 'u-new-owner',
       });
       expect(del).toHaveBeenCalledWith(
-        `project:access:${projectId}:u-old-owner`,
+        `flux:proj:access:${projectId}:u-old-owner`,
       );
       expect(del).toHaveBeenCalledWith(
-        `project:access:${projectId}:u-new-owner`,
+        `flux:proj:access:${projectId}:u-new-owner`,
       );
     });
   });

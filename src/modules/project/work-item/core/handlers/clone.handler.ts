@@ -61,8 +61,21 @@ export class CloneHandler {
             .filter((n): n is string => Boolean(n))
         : [];
 
+    const sameProjectAssigneeIds = isSameProject
+      ? Array.isArray(sourceWorkItem.assigneeIds) &&
+        sourceWorkItem.assigneeIds.length > 0
+        ? sourceWorkItem.assigneeIds
+        : Array.isArray(sourceWorkItem.assignees) &&
+            sourceWorkItem.assignees.length > 0
+          ? sourceWorkItem.assignees.map((a) => a.user.id)
+          : sourceWorkItem.assigneeId
+            ? [sourceWorkItem.assigneeId]
+            : []
+      : [];
+
     const cloneData: Prisma.WorkItemUncheckedCreateInput & {
       labels?: string[];
+      assigneeIds?: string[];
     } = {
       title: `${sourceWorkItem.title} (Copy)`,
       content: sourceWorkItem.content ?? '',
@@ -78,6 +91,8 @@ export class CloneHandler {
       projectId: targetProjectId,
       createdById: authorId,
       assigneeId: isSameProject ? sourceWorkItem.assigneeId || null : null,
+      assigneeIds: sameProjectAssigneeIds,
+      milestoneId: isSameProject ? sourceWorkItem.milestoneId || null : null,
       parentWorkItemId:
         isSameProject && sourceWorkItem.parentWorkItemId
           ? sourceWorkItem.parentWorkItemId

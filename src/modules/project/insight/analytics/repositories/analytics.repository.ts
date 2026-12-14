@@ -167,6 +167,7 @@ export class AnalyticsRepository {
       where: {
         type: { in: ['blocks', 'blocked_by'] },
         sourceWorkItem: { projectId, deletedAt: null, archivedAt: null },
+        targetWorkItem: { deletedAt: null, archivedAt: null },
       },
       select: {
         sourceId: true,
@@ -218,6 +219,7 @@ export class AnalyticsRepository {
       },
       select: {
         id: true,
+        completed: true,
         priority: true,
         dueDate: true,
         milestoneId: true,
@@ -284,6 +286,7 @@ export class AnalyticsRepository {
       return {
         id: row.id,
         stateGroup: row.state.group,
+        completed: row.completed,
         priority: row.priority,
         dueDate: row.dueDate,
         milestoneId: row.milestoneId ?? null,

@@ -39,10 +39,7 @@ export function isUserAssignedToWorkItem(
   userId: string,
 ): boolean {
   if (item.assigneeId === userId) return true;
-  if (
-    Array.isArray(item.assigneeIds) &&
-    (item.assigneeIds as string[]).includes(userId)
-  ) {
+  if (Array.isArray(item.assigneeIds) && item.assigneeIds.includes(userId)) {
     return true;
   }
   return false;

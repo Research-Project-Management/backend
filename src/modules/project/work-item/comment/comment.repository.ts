@@ -110,6 +110,7 @@ export class CommentRepository {
       },
       include: {
         createdBy: { select: USER_MINIMAL_SELECT },
+        workItem: { select: { projectId: true } },
       },
     });
     return mapCommentAuthor(comment)!;
@@ -133,6 +134,50 @@ export class CommentRepository {
       },
     });
     return mapCommentAuthor(comment)!;
+  }
+
+  async toggleReactionTx(commentId: string, userId: string, emoji: string) {
+    return this.prismaService.$transaction(async (tx) => {
+      const existing = await tx.workItemComment.findUnique({
+        where: { id: commentId },
+        include: {
+          createdBy: { select: USER_MINIMAL_SELECT },
+        },
+      });
+      if (!existing) return null;
+
+      const raw = existing.reactions;
+      const reactions: Record<string, string[]> =
+        raw && typeof raw === 'object' && !Array.isArray(raw)
+          ? { ...(raw as Record<string, string[]>) }
+          : {};
+      const currentUsers =
+        Object.prototype.hasOwnProperty.call(reactions, emoji) &&
+        Array.isArray(reactions[emoji])
+          ? [...reactions[emoji]]
+          : [];
+
+      const idx = currentUsers.indexOf(userId);
+      if (idx > -1) {
+        currentUsers.splice(idx, 1);
+      } else {
+        currentUsers.push(userId);
+      }
+      if (currentUsers.length > 0) {
+        reactions[emoji] = currentUsers;
+      } else {
+        delete reactions[emoji];
+      }
+
+      const updated = await tx.workItemComment.update({
+        where: { id: commentId },
+        data: { reactions },
+        include: {
+          createdBy: { select: USER_MINIMAL_SELECT },
+        },
+      });
+      return mapCommentAuthor(updated)!;
+    });
   }
 
   async deleteComment(commentId: string) {

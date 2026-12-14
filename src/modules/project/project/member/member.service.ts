@@ -258,36 +258,57 @@ export class MemberService {
       );
     }
 
-    // Single-Owner Protection: cannot demote the only owner
-    if (isOwner(existing.role)) {
-      const ownerCount = await this.memberRepo.countOwners(projectId);
-      if (!canDemoteOrRemoveOwner(ownerCount)) {
+    let member: ProjectMemberWithUser;
+    if (typeof this.memberRepo.updateMemberRoleAtomic === 'function') {
+      const outcome = await this.memberRepo.updateMemberRoleAtomic(
+        projectId,
+        targetUserId,
+        dto.role,
+      );
+      if (outcome.blockedLastOwner) {
         throw new ForbiddenException(
           'Cannot demote the only owner of the project. Elevate another member first.',
         );
       }
-    }
+      if (!outcome.member) {
+        throw new NotFoundException('Project member not found');
+      }
+      member = outcome.member;
+    } else {
+      // Single-Owner Protection: cannot demote the only owner
+      if (isOwner(existing.role)) {
+        const ownerCount = await this.memberRepo.countOwners(projectId);
+        if (!canDemoteOrRemoveOwner(ownerCount)) {
+          throw new ForbiddenException(
+            'Cannot demote the only owner of the project. Elevate another member first.',
+          );
+        }
+      }
 
-    const member = await this.memberRepo.updateMemberRole(
-      projectId,
-      targetUserId,
-      dto.role,
-    );
+      member = await this.memberRepo.updateMemberRole(
+        projectId,
+        targetUserId,
+        dto.role,
+      );
+    }
 
     await this.invalidateMemberCaches(projectId, targetUserId);
 
     this.eventEmitter?.emit(
       'project.member_updated',
-      Object.assign(new DomainActivityEvent({
-        entityType: EntityType.project,
-        entityId: projectId,
-        verb: 'member_updated',
-        field: 'role',
-        oldValue: existing.role,
-        newValue: dto.role,
-        actorId: actorId || '',
-        projectId,
-      }), { targetUserId, userId: targetUserId, newRole: dto.role }),
+      Object.assign(
+        new DomainActivityEvent({
+          entityType: EntityType.project,
+          entityId: projectId,
+          verb: 'member_updated',
+          field: 'role',
+          oldValue: existing.role,
+          newValue: dto.role,
+          actorId: actorId || '',
+          projectId,
+        }),
+        { targetUserId, userId: targetUserId, newRole: dto.role },
+      ),
     );
 
     await this.identityFacade?.recordAudit({
@@ -328,23 +349,52 @@ export class MemberService {
       throw new NotFoundException('Project not found');
     }
 
-    // Single-Owner Invariant: cannot remove the only owner
-    if (isOwner(existing.role)) {
-      const ownerCount = await this.memberRepo.countOwners(projectId);
-      if (!canDemoteOrRemoveOwner(ownerCount)) {
+    let affectedWorkItemIds: string[] = [];
+    if (typeof this.memberRepo.removeMemberWithCleanup === 'function') {
+      const outcome = await this.memberRepo.removeMemberWithCleanup(
+        projectId,
+        targetUserId,
+      );
+      if (outcome.blockedLastOwner) {
         throw new ForbiddenException(
           'Cannot remove the only owner of the project. Transfer ownership to another member first.',
         );
       }
+      affectedWorkItemIds = outcome.affectedWorkItemIds;
+    } else {
+      // Single-Owner Invariant: cannot remove the only owner
+      if (isOwner(existing.role)) {
+        const ownerCount = await this.memberRepo.countOwners(projectId);
+        if (!canDemoteOrRemoveOwner(ownerCount)) {
+          throw new ForbiddenException(
+            'Cannot remove the only owner of the project. Transfer ownership to another member first.',
+          );
+        }
+      }
+
+      // Unassign work items assigned to this member in this project to prevent ghost assignees
+      await this.memberRepo.unassignMemberWorkItems(projectId, targetUserId);
+
+      // Delete membership
+      await this.memberRepo.deleteMember(projectId, targetUserId);
     }
 
-    // Unassign work items assigned to this member in this project to prevent ghost assignees
-    await this.memberRepo.unassignMemberWorkItems(projectId, targetUserId);
+    await this.invalidateMemberCaches(
+      projectId,
+      targetUserId,
+      affectedWorkItemIds,
+    );
 
-    // Delete membership
-    await this.memberRepo.deleteMember(projectId, targetUserId);
-
-    await this.invalidateMemberCaches(projectId, targetUserId);
+    for (const workItemId of affectedWorkItemIds) {
+      this.eventEmitter?.emit('work-item.updated', {
+        workItemId,
+        entityId: workItemId,
+        projectId,
+        actorId: actorId || targetUserId,
+        verb: 'unassigned',
+        field: 'assignee',
+      });
+    }
 
     this.eventEmitter?.emit(
       'project.member_removed',
@@ -475,6 +525,7 @@ export class MemberService {
   private async invalidateMemberCaches(
     projectId: string,
     userId: string,
+    workItemIds: string[] = [],
   ): Promise<void> {
     if (!this.cache) return;
     try {
@@ -488,6 +539,9 @@ export class MemberService {
         this.cache.del(CACHE_KEYS.overview(projectId)),
         this.cache.del(CACHE_KEYS.userProjects(userId)),
         this.cache.del(WORK_ITEM_REDIS_KEYS.projectWorkItems(projectId)),
+        ...workItemIds.map((id) =>
+          this.cache!.del(WORK_ITEM_REDIS_KEYS.workItem(id)),
+        ),
       ]);
     } catch (_err) {
       // Best effort cache invalidation

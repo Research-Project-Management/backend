@@ -87,7 +87,12 @@ export class RankHandler {
       return { rank: RANK_STEP, needsRebalance: false };
     }
     if (!hasPrev && hasNext) {
-      const rank = nextRank > RANK_STEP ? nextRank - RANK_STEP : nextRank / 2;
+      const rank =
+        nextRank > RANK_STEP
+          ? nextRank - RANK_STEP
+          : nextRank > 1
+            ? nextRank / 2
+            : nextRank - RANK_STEP;
       const gap = Math.abs(nextRank - rank);
       return { rank, needsRebalance: gap < MIN_RANK_PRECISION_GAP };
     }
@@ -187,16 +192,45 @@ export class RankHandler {
       };
     }
 
-    const otherItems = columnWorkItems.filter((item) => item.id !== workItemId);
-    const combined = [
-      ...otherItems,
-      { id: workItemId, columnId: targetColumn, rank },
-    ];
-    const rebalancedUpdates = this.rebalanceColumnRanks(
-      combined,
-      targetColumn,
-      isDoneFn,
-    );
+    const otherItems = [...columnWorkItems]
+      .filter((item) => item.id !== workItemId)
+      .sort((a, b) => {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        return a.id.localeCompare(b.id);
+      });
+
+    let insertIdx = otherItems.length;
+    if (typeof prevRank !== 'number' && typeof nextRank === 'number') {
+      insertIdx = 0;
+    } else if (typeof prevRank === 'number' && typeof nextRank === 'number') {
+      const afterPrevIdx = otherItems.findIndex((item) => item.rank > prevRank);
+      const beforeNextIdx = otherItems.findIndex(
+        (item) => item.rank >= nextRank,
+      );
+      if (beforeNextIdx !== -1) {
+        insertIdx = beforeNextIdx;
+      } else if (afterPrevIdx !== -1) {
+        insertIdx = afterPrevIdx;
+      }
+    }
+
+    const orderedIds = otherItems.map((item) => ({
+      id: item.id,
+      columnId: targetColumn,
+      rank: item.rank,
+    }));
+    orderedIds.splice(insertIdx, 0, {
+      id: workItemId,
+      columnId: targetColumn,
+      rank,
+    });
+
+    const rebalancedUpdates: RankUpdateItem[] = orderedIds.map((item, idx) => ({
+      id: item.id,
+      rank: (idx + 1) * RANK_STEP,
+      columnId: targetColumn,
+      completed: isTargetDone,
+    }));
     const assigned =
       rebalancedUpdates.find((u) => u.id === workItemId)?.rank ?? rank;
 

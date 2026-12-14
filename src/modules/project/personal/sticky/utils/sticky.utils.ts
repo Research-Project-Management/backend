@@ -112,30 +112,100 @@ export function isStickyContentEmpty(
   return plainText.length === 0;
 }
 
+interface HtmlPurifier {
+  sanitize(raw: string, config?: Record<string, unknown>): string;
+}
+
+function isHtmlPurifier(v: unknown): v is HtmlPurifier {
+  return (
+    (typeof v === 'object' || typeof v === 'function') &&
+    v !== null &&
+    'sanitize' in v &&
+    typeof v.sanitize === 'function'
+  );
+}
+
+let stickyDomPurifyInstance: HtmlPurifier | null = null;
+
+function getStickyPurifyInstance(): HtmlPurifier {
+  if (stickyDomPurifyInstance) return stickyDomPurifyInstance;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { JSDOM } = require('jsdom');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const createDOMPurify = require('dompurify');
+    const window = new JSDOM('').window;
+    const rawPurifier: unknown = createDOMPurify(window);
+    stickyDomPurifyInstance = isHtmlPurifier(rawPurifier)
+      ? rawPurifier
+      : { sanitize: (raw: string) => stripStickyHtml(raw) };
+  } catch (_err) {
+    // Fail closed to plain text stripping if DOMPurify/JSDOM cannot initialize
+    stickyDomPurifyInstance = {
+      sanitize: (raw: string) => stripStickyHtml(raw),
+    };
+  }
+  return stickyDomPurifyInstance;
+}
+
 /**
  * Sanitizes rich text HTML content on server before persisting, preventing Stored XSS.
- * High-performance pure sanitizer that strips execution vectors without DOM dependencies.
+ * Uses fail-closed DOMPurify + JSDOM instead of regex filtering.
  */
 export function sanitizeStickyHtml(html?: string | null): string {
   if (!html) return '<p></p>';
 
-  const clean = html
-    // 1. Remove script tags and contents
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    // 2. Remove style tags and contents
-    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
-    // 3. Remove dangerous embed/execution tags
-    .replace(
-      /<\/?(?:iframe|object|embed|applet|meta|link|base|form)\b[^>]*>/gi,
-      '',
-    )
-    // 4. Remove all on* event handlers (e.g. onerror=, onload=, onclick=)
-    .replace(/\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    // 5. Remove javascript: pseudo-protocol in attributes
-    .replace(/(href|src)\s*=\s*["']?\s*javascript:[^"'>\s]*/gi, '$1=""')
+  const purified = getStickyPurifyInstance()
+    .sanitize(html, {
+      ALLOWED_TAGS: [
+        'p',
+        'br',
+        'strong',
+        'b',
+        'em',
+        'i',
+        'u',
+        's',
+        'strike',
+        'h1',
+        'h2',
+        'h3',
+        'h4',
+        'h5',
+        'h6',
+        'blockquote',
+        'pre',
+        'code',
+        'ul',
+        'ol',
+        'li',
+        'a',
+        'span',
+        'div',
+        'hr',
+        'mark',
+        'sub',
+        'sup',
+        'img',
+      ],
+      ALLOWED_ATTR: [
+        'href',
+        'target',
+        'rel',
+        'class',
+        'style',
+        'src',
+        'alt',
+        'width',
+        'height',
+      ],
+      ALLOWED_URI_REGEXP:
+        /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|flux):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
+      ALLOW_DATA_ATTR: false,
+    })
     .trim();
 
-  return clean || '<p></p>';
+  return purified || '<p></p>';
 }
 
 /**

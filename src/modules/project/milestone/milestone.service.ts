@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { MilestoneDomain } from './domain/milestone.domain';
 import { MilestoneDomainError } from './domain/milestone.policy';
@@ -15,10 +16,27 @@ import type {
   MilestoneDetail,
   MilestoneWithProgress,
 } from './types/milestone.types';
+import { RedisCacheService, isUuid } from '@/core';
+import { CACHE_KEYS } from '@/modules/project/project/core/constants/cache.constant';
 
 @Injectable()
 export class MilestoneService {
-  constructor(private readonly milestoneRepo: MilestoneRepository) {}
+  constructor(
+    private readonly milestoneRepo: MilestoneRepository,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) {}
+
+  private async invalidateOverviewCache(projectId: string): Promise<void> {
+    if (!this.cache) return;
+    try {
+      await Promise.all([
+        this.cache.del(CACHE_KEYS.overview(projectId)),
+        this.cache.del(CACHE_KEYS.detail(projectId)),
+      ]);
+    } catch (_err) {
+      // Best-effort cache invalidation
+    }
+  }
 
   async list(
     projectId: string,
@@ -47,6 +65,24 @@ export class MilestoneService {
     userId: string,
     dto: CreateMilestoneDto,
   ): Promise<MilestoneWithProgress> {
+    if (
+      !isUuid(projectId) ||
+      projectId.trim().toLowerCase() === userId.trim().toLowerCase()
+    ) {
+      throw new BadRequestException(
+        'Milestones cannot be created inside a personal space',
+      );
+    }
+
+    if (typeof this.milestoneRepo.findProject === 'function') {
+      const project = await this.milestoneRepo.findProject(projectId);
+      if (!project) {
+        throw new BadRequestException(
+          'Milestones can only be created inside an active project space',
+        );
+      }
+    }
+
     const sequence =
       dto.sequence ?? (await this.milestoneRepo.nextSequence(projectId));
 
@@ -68,7 +104,9 @@ export class MilestoneService {
       throw err;
     }
 
-    return this.milestoneRepo.create(entity.toCreateData());
+    const created = await this.milestoneRepo.create(entity.toCreateData());
+    await this.invalidateOverviewCache(projectId);
+    return created;
   }
 
   async update(
@@ -97,7 +135,9 @@ export class MilestoneService {
       throw err;
     }
 
-    return this.milestoneRepo.update(milestoneId, updateData);
+    const updated = await this.milestoneRepo.update(milestoneId, updateData);
+    await this.invalidateOverviewCache(projectId);
+    return updated;
   }
 
   async remove(
@@ -106,6 +146,7 @@ export class MilestoneService {
   ): Promise<{ deleted: true; id: string }> {
     await this.findById(projectId, milestoneId);
     await this.milestoneRepo.delete(milestoneId);
+    await this.invalidateOverviewCache(projectId);
     return { deleted: true, id: milestoneId };
   }
 
@@ -115,7 +156,23 @@ export class MilestoneService {
     workItemIds: string[],
   ): Promise<MilestoneDetail> {
     await this.findById(projectId, milestoneId);
-    await this.milestoneRepo.linkWorkItems(projectId, milestoneId, workItemIds);
+    const uniqueIds = Array.from(new Set(workItemIds.filter(Boolean)));
+    if (
+      uniqueIds.length > 0 &&
+      typeof this.milestoneRepo.countValidWorkItems === 'function'
+    ) {
+      const validCount = await this.milestoneRepo.countValidWorkItems(
+        projectId,
+        uniqueIds,
+      );
+      if (validCount !== uniqueIds.length) {
+        throw new BadRequestException(
+          'One or more work items do not belong to this project',
+        );
+      }
+    }
+    await this.milestoneRepo.linkWorkItems(projectId, milestoneId, uniqueIds);
+    await this.invalidateOverviewCache(projectId);
     return this.findById(projectId, milestoneId);
   }
 
@@ -126,6 +183,7 @@ export class MilestoneService {
   ): Promise<MilestoneDetail> {
     await this.findById(projectId, milestoneId);
     await this.milestoneRepo.unlinkWorkItem(projectId, milestoneId, workItemId);
+    await this.invalidateOverviewCache(projectId);
     return this.findById(projectId, milestoneId);
   }
 }

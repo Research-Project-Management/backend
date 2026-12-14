@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ProjectState, EntityType } from '@prisma/client';
 import { StateRepository } from './state.repository';
@@ -12,9 +18,18 @@ import {
   UpdateProjectStateItemDto,
   ReorderProjectStatesDto,
 } from './dto/project-state.dto';
-import { RedisCacheService } from '@/core';
+import { RedisCacheService, isUuid } from '@/core';
 import { CACHE_KEYS } from '@/modules/project/project/core/constants/cache.constant';
 import { DomainActivityEvent } from '@/modules/project/insight/activity/events/activity.events';
+
+function isPrismaUniqueError(err: unknown): boolean {
+  return Boolean(
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'P2002',
+  );
+}
 
 @Injectable()
 export class StateService {
@@ -76,7 +91,17 @@ export class StateService {
     dto: CreateProjectStateDto,
     actorId?: string,
   ): Promise<ProjectState> {
-    const created = await this.stateRepo.createProjectState(projectId, dto);
+    let created: ProjectState;
+    try {
+      created = await this.stateRepo.createProjectState(projectId, dto);
+    } catch (err) {
+      if (isPrismaUniqueError(err)) {
+        throw new ConflictException(
+          `State "${dto.name.trim()}" already exists in this project`,
+        );
+      }
+      throw err;
+    }
     await this.invalidateProjectCache(projectId);
 
     this.eventEmitter?.emit(
@@ -114,11 +139,25 @@ export class StateService {
       );
     }
 
-    const updated = await this.stateRepo.updateProjectStateItem(
-      projectId,
-      stateId,
-      dto,
-    );
+    if (dto.name !== undefined && !dto.name.trim()) {
+      throw new BadRequestException('State name cannot be empty');
+    }
+
+    let updated: ProjectState;
+    try {
+      updated = await this.stateRepo.updateProjectStateItem(
+        projectId,
+        stateId,
+        dto,
+      );
+    } catch (err) {
+      if (isPrismaUniqueError(err)) {
+        throw new ConflictException(
+          `State "${dto.name?.trim()}" already exists in this project`,
+        );
+      }
+      throw err;
+    }
     await this.invalidateProjectCache(projectId);
 
     this.eventEmitter?.emit(
@@ -206,10 +245,30 @@ export class StateService {
     stateId: string,
     fallbackStateId?: string,
     actorId?: string,
-  ): Promise<{ success: boolean; message: string }> {
+  ): Promise<{ success: boolean; deletedId: string; message: string }> {
     const state = await this.stateRepo.findProjectStateById(projectId, stateId);
     if (!state) {
       throw new NotFoundException(`State with ID "${stateId}" not found`);
+    }
+
+    if (fallbackStateId) {
+      if (!isUuid(fallbackStateId)) {
+        throw new BadRequestException('Invalid fallbackStateId');
+      }
+      if (fallbackStateId === stateId) {
+        throw new BadRequestException(
+          'Fallback state cannot be the state being deleted',
+        );
+      }
+      const fallbackState = await this.stateRepo.findProjectStateById(
+        projectId,
+        fallbackStateId,
+      );
+      if (!fallbackState) {
+        throw new BadRequestException(
+          `Fallback state "${fallbackStateId}" not found in this project`,
+        );
+      }
     }
 
     await this.stateRepo.deleteProjectState(
@@ -234,6 +293,7 @@ export class StateService {
 
     return {
       success: true,
+      deletedId: stateId,
       message: `State "${state.name}" deleted successfully`,
     };
   }

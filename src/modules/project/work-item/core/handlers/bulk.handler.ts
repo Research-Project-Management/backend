@@ -1,4 +1,9 @@
-import { Injectable, BadRequestException, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+  Optional,
+} from '@nestjs/common';
 import { CoreRepository } from '@/modules/project/work-item/core/core.repository';
 import { EventHandler } from './event.handler';
 import {
@@ -31,13 +36,38 @@ export class BulkHandler {
   private async notifyCacheInvalidated(
     projectId: string | undefined,
     onInvalidateCache?: (projectId: string) => Promise<void>,
+    workItemIds: string[] = [],
   ): Promise<void> {
     if (!projectId) return;
     if (onInvalidateCache) {
       await onInvalidateCache(projectId);
-      return;
     }
-    await invalidateWorkItemCache(this.cache, { projectId });
+    await Promise.all([
+      invalidateWorkItemCache(this.cache, { projectId }),
+      ...workItemIds.map((workItemId) =>
+        invalidateWorkItemCache(this.cache, { projectId, workItemId }),
+      ),
+    ]);
+  }
+
+  private async verifyItemsInProject(projectId: string, rawIds: string[]) {
+    if (!projectId) {
+      throw new BadRequestException('Project context is required');
+    }
+    const validIds = rawIds.filter(isUuid);
+    if (validIds.length !== rawIds.length) {
+      throw new BadRequestException('All workItemIds must be valid UUIDs');
+    }
+    if (validIds.length === 0) return [];
+
+    const items = await this.coreRepository.findWorkItemsByIds(validIds);
+    const foreignItem = items.find((i) => i.projectId !== projectId);
+    if (foreignItem || items.length !== validIds.length) {
+      throw new ForbiddenException(
+        'One or more work items do not belong to the target project',
+      );
+    }
+    return items;
   }
 
   private async resolveEffectiveProjectId(
@@ -46,9 +76,7 @@ export class BulkHandler {
   ): Promise<string> {
     if (projectId) return projectId;
     if (rawIds.length > 0) {
-      const firstItem = await this.coreRepository.findWorkItemById(
-        rawIds[0],
-      );
+      const firstItem = await this.coreRepository.findWorkItemById(rawIds[0]);
       if (firstItem) return firstItem.projectId;
     }
     return '';
@@ -121,7 +149,11 @@ export class BulkHandler {
       );
     }
 
-    await this.notifyCacheInvalidated(effectiveProjectId, onInvalidateCache);
+    await this.notifyCacheInvalidated(
+      effectiveProjectId,
+      onInvalidateCache,
+      itemIds,
+    );
 
     return {
       message:
@@ -174,6 +206,7 @@ export class BulkHandler {
       ? await this.coreRepository.findProjectWithStates(effectiveProjectId)
       : null;
     const canonicalProjectId = rawProject?.id || effectiveProjectId;
+    await this.verifyItemsInProject(canonicalProjectId, rawIds);
 
     const data: Prisma.WorkItemUpdateManyMutationInput & {
       assigneeId?: string | null;
@@ -186,10 +219,13 @@ export class BulkHandler {
         payload.columnId,
         false,
       );
-      data.columnId = targetState ? targetState.id : payload.columnId;
-      data.completed = targetState
-        ? isStateCompleted(targetState)
-        : isStateCompleted(data.columnId);
+      if (!targetState) {
+        throw new BadRequestException(
+          'Invalid columnId/stateId: state does not belong to this project',
+        );
+      }
+      data.columnId = targetState.id;
+      data.completed = isStateCompleted(targetState);
     } else if (payload.completed !== undefined) {
       if (payload.completed) {
         const completedState = rawProject?.states?.find((s) =>
@@ -238,7 +274,8 @@ export class BulkHandler {
       data.labels = [];
     } else if (payload.labels !== undefined && Array.isArray(payload.labels)) {
       data.labels = payload.labels.filter(
-        (l: unknown): l is string => typeof l === 'string' && l.trim().length > 0,
+        (l: unknown): l is string =>
+          typeof l === 'string' && l.trim().length > 0,
       );
     }
 
@@ -248,7 +285,7 @@ export class BulkHandler {
       rawIds,
       data,
     );
-    await this.notifyCacheInvalidated(targetProjId, onInvalidateCache);
+    await this.notifyCacheInvalidated(targetProjId, onInvalidateCache, rawIds);
     this.eventHandler.emitBulkUpdated(targetProjId, userId, rawIds);
     return {
       message: `${result.count} work items updated successfully`,
@@ -273,11 +310,39 @@ export class BulkHandler {
       throw new BadRequestException('Project context required for bulk delete');
     }
 
+    const targetItems = await this.verifyItemsInProject(
+      effectiveProjectId,
+      rawIds,
+    );
+    if (userId) {
+      const role = await this.coreRepository.findProjectMemberRole(
+        effectiveProjectId,
+        userId,
+      );
+      if (role === 'reviewer') {
+        throw new ForbiddenException('Reviewers cannot delete work items');
+      }
+      if (role === 'contributor') {
+        const hasForeignAuthor = targetItems.some(
+          (item) => item.createdById !== userId,
+        );
+        if (hasForeignAuthor) {
+          throw new ForbiddenException(
+            'Contributors can only bulk-delete work items they authored',
+          );
+        }
+      }
+    }
+
     const result = await this.coreRepository.bulkDeleteWorkItems(
       effectiveProjectId,
       rawIds,
     );
-    await this.notifyCacheInvalidated(effectiveProjectId, onInvalidateCache);
+    await this.notifyCacheInvalidated(
+      effectiveProjectId,
+      onInvalidateCache,
+      rawIds,
+    );
     this.eventHandler.emitBulkDeleted(effectiveProjectId, userId, rawIds);
     return {
       message: `${result.count} work items deleted successfully`,

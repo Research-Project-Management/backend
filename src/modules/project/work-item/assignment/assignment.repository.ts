@@ -174,9 +174,22 @@ export class AssignmentRepository {
     assigneeId: string | null,
   ): Promise<number> {
     return this.prismaService.$transaction(async (tx) => {
-      const result = await tx.workItem.updateMany({
+      const matched = await tx.workItem.findMany({
         where: {
           id: { in: workItemIds },
+          projectId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      const scopedIds = matched.map((m) => m.id);
+      if (scopedIds.length === 0) {
+        return 0;
+      }
+
+      const result = await tx.workItem.updateMany({
+        where: {
+          id: { in: scopedIds },
           projectId,
           deletedAt: null,
         },
@@ -186,12 +199,12 @@ export class AssignmentRepository {
       });
 
       await tx.workItemAssignee.deleteMany({
-        where: { workItemId: { in: workItemIds } },
+        where: { workItemId: { in: scopedIds } },
       });
 
       if (assigneeId) {
         await tx.workItemAssignee.createMany({
-          data: workItemIds.map((workItemId) => ({
+          data: scopedIds.map((workItemId) => ({
             workItemId,
             userId: assigneeId,
             isPrimary: true,

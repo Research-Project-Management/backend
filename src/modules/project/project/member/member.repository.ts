@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { Role, Prisma } from '@prisma/client';
 import { MinimalUser } from '../core/types/project.type';
@@ -248,24 +248,169 @@ export class MemberRepository {
 
   /**
    * Unassign active work items assigned to a member who is leaving/removed from the project.
+   * Cleans up co-assignees, promotes next remaining assignee when primary leaves, and removes
+   * membership from project chat channels inside a transaction.
    */
   async unassignMemberWorkItems(
     projectId: string,
     userId: string,
   ): Promise<number> {
-    if (!isUuid(projectId) || !isUuid(userId)) return 0;
+    const affectedIds = await this.cleanupMemberAssignmentsTx(
+      this.prisma,
+      projectId,
+      userId,
+    );
+    return affectedIds.length;
+  }
 
-    const result = await this.prisma.workItem.updateMany({
+  private async cleanupMemberAssignmentsTx(
+    db: Prisma.TransactionClient | PrismaService,
+    projectId: string,
+    userId: string,
+  ): Promise<string[]> {
+    if (!isUuid(projectId) || !isUuid(userId)) return [];
+
+    const affectedItems = await db.workItem.findMany({
       where: {
         projectId,
-        assigneeId: userId,
         deletedAt: null,
+        OR: [{ assigneeId: userId }, { assignees: { some: { userId } } }],
       },
-      data: {
-        assigneeId: null,
+      select: {
+        id: true,
+        assigneeId: true,
+        assignees: {
+          where: { userId: { not: userId } },
+          orderBy: [{ isPrimary: 'desc' }, { assignedAt: 'asc' }],
+          select: { userId: true },
+        },
       },
     });
-    return result.count;
+
+    await db.workItemAssignee.deleteMany({
+      where: {
+        userId,
+        workItem: { projectId },
+      },
+    });
+
+    await db.conversationMember.deleteMany({
+      where: {
+        userId,
+        conversation: { projectId },
+      },
+    });
+
+    const primaryClearedIds: string[] = [];
+    for (const item of affectedItems) {
+      if (item.assigneeId !== userId) continue;
+      const replacement = item.assignees[0];
+      if (replacement) {
+        await db.workItem.update({
+          where: { id: item.id },
+          data: { assigneeId: replacement.userId },
+        });
+        await db.workItemAssignee.update({
+          where: {
+            workItemId_userId: {
+              workItemId: item.id,
+              userId: replacement.userId,
+            },
+          },
+          data: { isPrimary: true },
+        });
+      } else {
+        primaryClearedIds.push(item.id);
+      }
+    }
+
+    if (primaryClearedIds.length > 0) {
+      await db.workItem.updateMany({
+        where: { id: { in: primaryClearedIds } },
+        data: { assigneeId: null },
+      });
+    }
+
+    return affectedItems.map((i) => i.id);
+  }
+
+  async removeMemberWithCleanup(
+    projectId: string,
+    userId: string,
+  ): Promise<{
+    blockedLastOwner: boolean;
+    affectedWorkItemIds: string[];
+  }> {
+    if (!isUuid(projectId) || !isUuid(userId)) {
+      return { blockedLastOwner: false, affectedWorkItemIds: [] };
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.projectMember.findUnique({
+        where: { projectId_userId: { projectId, userId } },
+        select: { role: true },
+      });
+      if (!existing) {
+        return { blockedLastOwner: false, affectedWorkItemIds: [] };
+      }
+
+      if (existing.role === Role.owner) {
+        const ownerCount = await tx.projectMember.count({
+          where: { projectId, role: Role.owner },
+        });
+        if (ownerCount <= 1) {
+          return { blockedLastOwner: true, affectedWorkItemIds: [] };
+        }
+      }
+
+      const affectedWorkItemIds = await this.cleanupMemberAssignmentsTx(
+        tx,
+        projectId,
+        userId,
+      );
+
+      await tx.projectMember.delete({
+        where: { projectId_userId: { projectId, userId } },
+      });
+
+      return { blockedLastOwner: false, affectedWorkItemIds };
+    });
+  }
+
+  async updateMemberRoleAtomic(
+    projectId: string,
+    userId: string,
+    role: Role,
+  ): Promise<{
+    blockedLastOwner: boolean;
+    member?: ProjectMemberWithUser;
+  }> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.projectMember.findUnique({
+        where: { projectId_userId: { projectId, userId } },
+        select: { role: true },
+      });
+      if (!existing) {
+        return { blockedLastOwner: false };
+      }
+      if (existing.role === Role.owner && role !== Role.owner) {
+        const ownerCount = await tx.projectMember.count({
+          where: { projectId, role: Role.owner },
+        });
+        if (ownerCount <= 1) {
+          return { blockedLastOwner: true };
+        }
+      }
+
+      const updated = await tx.projectMember.update({
+        where: { projectId_userId: { projectId, userId } },
+        data: { role },
+        include: {
+          user: { select: USER_SELECT },
+        },
+      });
+      return { blockedLastOwner: false, member: mapMember(updated) };
+    });
   }
 
   /**
@@ -281,6 +426,26 @@ export class MemberRepository {
     newOwner: ProjectMemberWithUser;
   }> {
     return this.prisma.$transaction(async (tx) => {
+      const project = await tx.project.findUnique({
+        where: { id: projectId },
+        select: { identifier: true },
+      });
+      if (project?.identifier) {
+        const collision = await tx.project.findFirst({
+          where: {
+            id: { not: projectId },
+            createdById: newOwnerId,
+            identifier: project.identifier,
+          },
+          select: { id: true },
+        });
+        if (collision) {
+          throw new ConflictException(
+            `Target owner already has a project with identifier "${project.identifier}"`,
+          );
+        }
+      }
+
       await tx.project.update({
         where: { id: projectId },
         data: { createdById: newOwnerId },

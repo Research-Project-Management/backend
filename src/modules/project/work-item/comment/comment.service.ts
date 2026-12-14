@@ -129,7 +129,11 @@ export class CommentService {
     }
 
     // Delete allows author or owner moderation
-    if (comment.authorId === userId || role === Role.OWNER || this.isProjectCreatorForComment(comment, userId)) {
+    if (
+      comment.authorId === userId ||
+      role === Role.OWNER ||
+      this.isProjectCreatorForComment(comment, userId)
+    ) {
       return comment;
     }
 
@@ -181,11 +185,21 @@ export class CommentService {
       });
     }
 
+    const commentProjectId =
+      'workItem' in comment &&
+      comment.workItem &&
+      typeof comment.workItem === 'object' &&
+      'projectId' in comment.workItem &&
+      typeof comment.workItem.projectId === 'string'
+        ? comment.workItem.projectId
+        : undefined;
+
     this.eventEmitter?.emit('comment.created', {
       workItemId,
       commentId: comment.id,
       authorId: userId,
       content: comment.content,
+      ...(commentProjectId ? { projectId: commentProjectId } : {}),
     });
 
     return { comment };
@@ -196,7 +210,11 @@ export class CommentService {
     userId: string,
     updateCommentDto: UpdateCommentDto,
   ) {
-    await this.assertCanModifyComment(commentId, userId, 'update');
+    const existing = await this.assertCanModifyComment(
+      commentId,
+      userId,
+      'update',
+    );
 
     const comment = await this.commentRepository.updateComment(commentId, {
       ...(updateCommentDto.content !== undefined && {
@@ -213,6 +231,7 @@ export class CommentService {
       workItemId: comment?.workItemId,
       commentId: comment?.id,
       authorId: userId,
+      projectId: existing.workItem?.projectId,
     });
 
     return { comment };
@@ -231,16 +250,13 @@ export class CommentService {
       workItemId: existing.workItemId,
       commentId,
       authorId: userId,
+      projectId: existing.workItem?.projectId,
     });
 
     return { success: true };
   }
 
-  async addReply(
-    commentId: string,
-    userId: string,
-    addReplyDto: AddReplyDto,
-  ) {
+  async addReply(commentId: string, userId: string, addReplyDto: AddReplyDto) {
     const existing = await this.commentRepository.findCommentById(commentId);
     if (!existing) {
       throw new NotFoundException('Comment not found');
@@ -263,13 +279,33 @@ export class CommentService {
     userId: string,
     reactCommentDto: ReactCommentDto,
   ) {
+    if (typeof this.commentRepository.toggleReactionTx === 'function') {
+      const comment = await this.commentRepository.toggleReactionTx(
+        commentId,
+        userId,
+        reactCommentDto.emoji,
+      );
+      if (!comment) {
+        throw new NotFoundException('Comment not found');
+      }
+      return { comment };
+    }
+
     const existing = await this.commentRepository.findCommentById(commentId);
     if (!existing) {
       throw new NotFoundException('Comment not found');
     }
 
-    const reactions = (existing.reactions as Record<string, string[]>) || {};
-    const users = reactions[reactCommentDto.emoji] || [];
+    const raw = existing.reactions;
+    const reactions: Record<string, string[]> =
+      raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? { ...(raw as Record<string, string[]>) }
+        : {};
+    const users =
+      Object.prototype.hasOwnProperty.call(reactions, reactCommentDto.emoji) &&
+      Array.isArray(reactions[reactCommentDto.emoji])
+        ? [...reactions[reactCommentDto.emoji]]
+        : [];
     const index = users.indexOf(userId);
 
     if (index > -1) {

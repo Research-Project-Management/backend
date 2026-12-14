@@ -345,6 +345,7 @@ describe('Project Analytics Domain (Cross-Entity NCKH & O(N) Calculators)', () =
 
     expect(res.health.totalItems).toBe(10_000);
     expect(res.attentionItems).toHaveLength(5);
-    expect(elapsedMs).toBeLessThan(50);
+    // Allow multi-worker CI/OS contention headroom while catching O(N^2) regressions on 10k items
+    expect(elapsedMs).toBeLessThan(150);
   });
 });

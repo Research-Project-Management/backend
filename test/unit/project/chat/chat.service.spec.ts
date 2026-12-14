@@ -33,7 +33,9 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
     project: {
       findMany: jest.Mock;
       findUnique: jest.Mock;
+      findFirst: jest.Mock;
     };
+    $transaction: jest.Mock;
     user: { findUnique: jest.Mock };
     message: {
       findUnique: jest.Mock;
@@ -69,7 +71,12 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
       project: {
         findMany: jest.fn(),
         findUnique: jest.fn(),
+        findFirst: jest.fn(),
       },
+      $transaction: jest.fn(
+        async (cb: (tx: typeof mockPrisma) => Promise<unknown>) =>
+          cb(mockPrisma),
+      ),
       user: { findUnique: jest.fn() },
       message: {
         findUnique: jest.fn(),
@@ -138,7 +145,7 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
           members: [{ userId: 'user-researcher', role: 'contributor' }],
         },
       });
-      mockPrisma.conversationMember.create.mockResolvedValueOnce({
+      mockPrisma.conversationMember.upsert.mockResolvedValueOnce({
         conversationId: 'conv-chan',
         userId: 'user-researcher',
       });
@@ -148,9 +155,9 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
         'user-researcher',
       );
       expect(joined.id).toBe('conv-chan');
-      expect(mockPrisma.conversationMember.create).toHaveBeenCalledWith(
+      expect(mockPrisma.conversationMember.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({
+          create: expect.objectContaining({
             conversationId: 'conv-chan',
             userId: 'user-researcher',
           }),
@@ -246,16 +253,18 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
         type: ConversationType.direct,
         members: [],
       });
-      await expect(chatService.markAsRead('conv-1', 'outsider')).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        chatService.markAsRead('conv-1', 'outsider'),
+      ).rejects.toThrow(ForbiddenException);
 
       mockPrisma.conversation.findUnique.mockResolvedValueOnce({
         id: 'conv-1',
         type: ConversationType.direct,
         members: [{ userId: 'member-1' }],
       });
-      mockPrisma.conversationMember.updateMany.mockResolvedValueOnce({ count: 1 });
+      mockPrisma.conversationMember.updateMany.mockResolvedValueOnce({
+        count: 1,
+      });
       await expect(
         chatService.markAsRead('conv-1', 'member-1'),
       ).resolves.toMatchObject({ success: true });
@@ -288,61 +297,71 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
 
   describe('ProjectChannelService - Access, Auto-Provisioning & Channel Lifecycle', () => {
     it('enforces project member/admin permissions, auto-provisions #general, normalizes slugs, and protects #general from deletion', async () => {
-      mockPrisma.project.findUnique.mockResolvedValueOnce(null);
+      const PROJ_1 = '11111111-1111-4111-8111-111111111111';
+      const PROJ_MISSING = '22222222-2222-4222-8222-222222222222';
+      const CHAN_GEN = '33333333-3333-4333-8333-333333333333';
+      const CHAN_CUSTOM = '44444444-4444-4444-8444-444444444444';
+
       await expect(
-        channelService.checkProjectAccess('proj-missing', 'user-1'),
+        channelService.checkProjectAccess('proj-invalid', 'user-1'),
+      ).rejects.toThrow(BadRequestException);
+
+      mockPrisma.project.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        channelService.checkProjectAccess(PROJ_MISSING, 'user-1'),
       ).rejects.toThrow(NotFoundException);
 
-      mockPrisma.project.findUnique.mockResolvedValueOnce({
-        id: 'proj-1',
+      mockPrisma.project.findFirst.mockResolvedValueOnce({
+        id: PROJ_1,
         createdById: 'owner-id',
         members: [],
       });
       await expect(
-        channelService.checkProjectAccess('proj-1', 'outsider'),
+        channelService.checkProjectAccess(PROJ_1, 'outsider'),
       ).rejects.toThrow(ForbiddenException);
 
-      mockPrisma.project.findUnique.mockResolvedValueOnce({
-        id: 'proj-1',
+      mockPrisma.project.findFirst.mockResolvedValueOnce({
+        id: PROJ_1,
         createdById: 'owner-id',
         members: [{ userId: 'user-coord', role: 'coordinator' }],
       });
       await expect(
-        channelService.checkProjectAdmin('proj-1', 'user-coord'),
+        channelService.checkProjectAdmin(PROJ_1, 'user-coord'),
       ).resolves.toBe(true);
 
-      mockPrisma.project.findUnique.mockResolvedValueOnce({
-        id: 'proj-1',
+      mockPrisma.project.findFirst.mockResolvedValueOnce({
+        id: PROJ_1,
         createdById: 'owner-id',
         members: [{ userId: 'user-regular', role: 'contributor' }],
       });
       await expect(
-        channelService.checkProjectAdmin('proj-1', 'user-regular'),
+        channelService.checkProjectAdmin(PROJ_1, 'user-regular'),
       ).rejects.toThrow(ForbiddenException);
 
       // Auto-provision #general when empty
-      mockPrisma.project.findUnique
+      mockPrisma.project.findFirst
         .mockResolvedValueOnce({
-          id: 'proj-1',
+          id: PROJ_1,
           createdById: 'user-owner',
           members: [{ userId: 'user-member-1' }],
         })
         .mockResolvedValueOnce({
-          id: 'proj-1',
+          id: PROJ_1,
           createdById: 'user-owner',
           members: [{ userId: 'user-member-1' }],
-        })
-        .mockResolvedValueOnce({
-          name: 'Project Alpha',
-          identifier: 'PAL',
         });
+      mockPrisma.project.findUnique.mockResolvedValueOnce({
+        name: 'Project Alpha',
+        identifier: 'PAL',
+      });
       mockPrisma.conversation.findMany.mockResolvedValueOnce([]);
+      mockPrisma.conversation.findFirst.mockResolvedValueOnce(null);
       mockPrisma.conversation.create.mockResolvedValueOnce({
-        id: 'chan-new-gen',
+        id: CHAN_GEN,
         name: 'general',
         type: ConversationType.project_channel,
         topic: 'General project discussions and coordination',
-        projectId: 'proj-1',
+        projectId: PROJ_1,
         isDefault: true,
         createdById: 'user-owner',
         members: [{ isMuted: false, isPinned: false }],
@@ -351,7 +370,7 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
       });
 
       const provisioned = await channelService.getProjectChannels(
-        'proj-1',
+        PROJ_1,
         'user-owner',
       );
       expect(provisioned).toHaveLength(1);
@@ -362,24 +381,23 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
       });
 
       // Slug normalization + duplicate check
-      mockPrisma.project.findUnique.mockResolvedValue({
-        id: 'proj-1',
+      mockPrisma.project.findFirst.mockResolvedValue({
+        id: PROJ_1,
         createdById: 'user-owner',
         members: [{ userId: 'user-1' }],
       });
       mockPrisma.conversation.findFirst.mockResolvedValueOnce(null);
       mockPrisma.conversation.create.mockImplementationOnce(
         async ({ data }: { data: Record<string, unknown> }) => ({
-          id: 'c-new',
+          id: CHAN_CUSTOM,
           ...data,
         }),
       );
 
-      const created = await channelService.createChannel(
-        'proj-1',
-        'user-owner',
-        { name: ' #Experiment Results 2026 ', topic: 'Data benchmarks' },
-      );
+      const created = await channelService.createChannel(PROJ_1, 'user-owner', {
+        name: ' #Experiment Results 2026 ',
+        topic: 'Data benchmarks',
+      });
       expect(created.name).toBe('experiment-results-2026');
       expect(created.isDefault).toBe(false);
 
@@ -388,29 +406,29 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
         name: 'benchmarks',
       });
       await expect(
-        channelService.createChannel('proj-1', 'user-owner', {
+        channelService.createChannel(PROJ_1, 'user-owner', {
           name: 'benchmarks',
         }),
       ).rejects.toThrow(BadRequestException);
 
       // Protect default #general from deletion, allow custom channel deletion
       mockPrisma.conversation.findUnique.mockResolvedValueOnce({
-        id: 'c-gen',
-        projectId: 'proj-1',
+        id: CHAN_GEN,
+        projectId: PROJ_1,
         isDefault: true,
       });
       await expect(
-        channelService.deleteChannel('proj-1', 'c-gen', 'user-owner'),
+        channelService.deleteChannel(PROJ_1, CHAN_GEN, 'user-owner'),
       ).rejects.toThrow(BadRequestException);
 
       mockPrisma.conversation.findUnique.mockResolvedValueOnce({
-        id: 'c-custom',
-        projectId: 'proj-1',
+        id: CHAN_CUSTOM,
+        projectId: PROJ_1,
         isDefault: false,
       });
-      mockPrisma.conversation.delete.mockResolvedValueOnce({ id: 'c-custom' });
+      mockPrisma.conversation.delete.mockResolvedValueOnce({ id: CHAN_CUSTOM });
       await expect(
-        channelService.deleteChannel('proj-1', 'c-custom', 'user-owner'),
+        channelService.deleteChannel(PROJ_1, CHAN_CUSTOM, 'user-owner'),
       ).resolves.toEqual({ success: true });
     });
   });

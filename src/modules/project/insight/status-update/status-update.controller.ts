@@ -5,6 +5,7 @@ import {
   Patch,
   Delete,
   Param,
+  ParseUUIDPipe,
   Body,
   UseGuards,
   HttpCode,
@@ -16,43 +17,44 @@ import {
   ApiOperation,
   ApiResponse,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '@/modules/identity/auth';
-import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+  CurrentMember,
+  MemberAccessContext,
+} from '@/modules/project/project/access';
 import { StatusUpdateService } from './status-update.service';
 import { CreateProjectStatusUpdateDto } from './dto/create-status-update.dto';
 import { UpdateProjectStatusUpdateDto } from './dto/update-status-update.dto';
 
 @ApiTags('Project Status Updates')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard)
-@Controller('api/v1/projects')
+@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@Controller('api/v1/spaces/:spaceId/status-updates')
 export class StatusUpdateController {
   constructor(private readonly service: StatusUpdateService) {}
 
-  @Get(':projectId/updates')
-  @UseGuards(ProjectAccessGuard)
+  @Get()
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({
     summary: 'List all status updates for a project (chronological)',
   })
   @ApiResponse({ status: 200, description: 'List of status updates' })
-  getUpdates(@Param('projectId') projectId: string) {
-    return this.service.getUpdates(projectId);
+  getUpdates(@Param('spaceId', ParseUUIDPipe) spaceId: string) {
+    return this.service.getUpdates(spaceId);
   }
 
-  @Get(':projectId/updates/latest')
-  @UseGuards(ProjectAccessGuard)
+  @Get('latest')
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
   @ApiOperation({ summary: 'Get the latest status update for a project' })
   @ApiResponse({ status: 200, description: 'Latest status update or null' })
-  getLatestUpdate(@Param('projectId') projectId: string) {
-    return this.service.getLatestUpdate(projectId);
+  getLatestUpdate(@Param('spaceId', ParseUUIDPipe) spaceId: string) {
+    return this.service.getLatestUpdate(spaceId);
   }
 
-  @Post(':projectId/updates')
+  @Post()
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Post a new status update for a project' })
   @ApiResponse({
@@ -60,15 +62,14 @@ export class StatusUpdateController {
     description: 'Status update created successfully',
   })
   createUpdate(
-    @Param('projectId') projectId: string,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() dto: CreateProjectStatusUpdateDto,
   ) {
-    return this.service.createUpdate(projectId, userId, dto);
+    return this.service.createUpdate(spaceId, userId, dto);
   }
 
-  @Patch(':projectId/updates/:updateId')
-  @UseGuards(ProjectAccessGuard)
+  @Patch(':updateId')
   @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Edit an existing status update' })
   @ApiResponse({
@@ -76,25 +77,34 @@ export class StatusUpdateController {
     description: 'Status update updated successfully',
   })
   updateUpdate(
-    @Param('projectId') projectId: string,
-    @Param('updateId') updateId: string,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('updateId', ParseUUIDPipe) updateId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentMember() member: MemberAccessContext | undefined,
     @Body() dto: UpdateProjectStatusUpdateDto,
   ) {
-    return this.service.updateUpdate(projectId, updateId, dto);
+    return this.service.updateUpdate(
+      spaceId,
+      updateId,
+      dto,
+      userId,
+      member?.role,
+    );
   }
 
-  @Delete(':projectId/updates/:updateId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator')
+  @Delete(':updateId')
+  @ProjectRoles('owner', 'coordinator', 'contributor')
   @ApiOperation({ summary: 'Delete a status update' })
   @ApiResponse({
     status: 200,
     description: 'Status update deleted successfully',
   })
   deleteUpdate(
-    @Param('projectId') projectId: string,
-    @Param('updateId') updateId: string,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('updateId', ParseUUIDPipe) updateId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentMember() member: MemberAccessContext | undefined,
   ) {
-    return this.service.deleteUpdate(projectId, updateId);
+    return this.service.deleteUpdate(spaceId, updateId, userId, member?.role);
   }
 }

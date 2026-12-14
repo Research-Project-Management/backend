@@ -3,7 +3,6 @@ import {
   Get,
   Post,
   Put,
-  Patch,
   Delete,
   Param,
   Body,
@@ -72,7 +71,6 @@ export class DraftController {
   }
 
   @Put(':id')
-  @Patch(':id')
   @ApiOperation({
     summary: 'Update draft content (Auto-save debounce endpoint)',
   })

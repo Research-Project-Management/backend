@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { WorkItemCacheInvalidationListener } from './common/listeners/work-item-cache-invalidation.listener';
 import { CoreModule } from './core/core.module';
 
 import { LabelModule } from './label/label.module';
@@ -22,6 +23,7 @@ import { DraftModule } from './draft/draft.module';
     AttachmentModule,
     DraftModule,
   ],
+  providers: [WorkItemCacheInvalidationListener],
   exports: [
     CoreModule,
     LabelModule,

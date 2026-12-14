@@ -1,5 +1,4 @@
 import type {
-  AttentionWorkItem,
   BlockingRelationRow,
   MilestoneHealthStatus,
   MilestoneReadinessItem,
@@ -12,6 +11,46 @@ import type {
 const MS_PER_DAY = 86_400_000;
 const STALLED_DAYS = 7;
 const MAX_ATTENTION_ITEMS = 5;
+
+interface AttentionCandidate {
+  item: SummaryWorkItemRow;
+  reason: 'overdue' | 'blocked';
+  daysOverdue: number | null;
+}
+
+function compareAttentionCandidates(
+  a: AttentionCandidate,
+  b: AttentionCandidate,
+): number {
+  const aOver = a.daysOverdue ?? 0;
+  const bOver = b.daysOverdue ?? 0;
+  if (aOver !== bOver) return bOver - aOver;
+  if (a.reason !== b.reason) return a.reason === 'overdue' ? -1 : 1;
+  return a.item.title.localeCompare(b.item.title);
+}
+
+function insertTopAttention(
+  top: AttentionCandidate[],
+  candidate: AttentionCandidate,
+): void {
+  if (
+    top.length === MAX_ATTENTION_ITEMS &&
+    compareAttentionCandidates(candidate, top[MAX_ATTENTION_ITEMS - 1]) >= 0
+  ) {
+    return;
+  }
+  let insertAt = top.length;
+  while (
+    insertAt > 0 &&
+    compareAttentionCandidates(candidate, top[insertAt - 1]) < 0
+  ) {
+    insertAt -= 1;
+  }
+  top.splice(insertAt, 0, candidate);
+  if (top.length > MAX_ATTENTION_ITEMS) {
+    top.pop();
+  }
+}
 
 const EMPTY_ASSETS: ResearchAssetsMetrics = {
   pagesCount: 0,
@@ -111,7 +150,7 @@ export function computeProjectSummary(
   let blockedItems = 0;
   let stalledItems = 0;
 
-  const attentionCandidates: AttentionWorkItem[] = [];
+  const topAttention: AttentionCandidate[] = [];
 
   for (const item of workItems) {
     if (item.stateGroup === 'cancelled') continue;
@@ -149,16 +188,10 @@ export function computeProjectSummary(
                 Math.ceil((nowMs - item.dueDate.getTime()) / MS_PER_DAY),
               )
             : null;
-        attentionCandidates.push({
-          id: item.id,
-          identifier: item.identifier,
-          title: item.title,
+        insertTopAttention(topAttention, {
+          item,
           reason: isOverdue ? 'overdue' : 'blocked',
-          dueDate: item.dueDate
-            ? item.dueDate.toISOString().slice(0, 10)
-            : null,
           daysOverdue,
-          assigneeName: item.primaryAssigneeName,
         });
       }
     }
@@ -172,14 +205,6 @@ export function computeProjectSummary(
       }
     }
   }
-
-  attentionCandidates.sort((a, b) => {
-    const aOver = a.daysOverdue ?? 0;
-    const bOver = b.daysOverdue ?? 0;
-    if (aOver !== bOver) return bOver - aOver;
-    if (a.reason !== b.reason) return a.reason === 'overdue' ? -1 : 1;
-    return a.title.localeCompare(b.title);
-  });
 
   const completionRate =
     totalItems > 0 ? roundOneDecimal((completedItems / totalItems) * 100) : 0;
@@ -236,6 +261,14 @@ export function computeProjectSummary(
     },
     assets: ctx.assets ?? EMPTY_ASSETS,
     milestones: milestoneItems,
-    attentionItems: attentionCandidates.slice(0, MAX_ATTENTION_ITEMS),
+    attentionItems: topAttention.map(({ item, reason, daysOverdue }) => ({
+      id: item.id,
+      identifier: item.identifier,
+      title: item.title,
+      reason,
+      dueDate: item.dueDate ? item.dueDate.toISOString().slice(0, 10) : null,
+      daysOverdue,
+      assigneeName: item.primaryAssigneeName,
+    })),
   };
 }

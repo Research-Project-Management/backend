@@ -79,6 +79,6 @@ export class LinkMilestoneWorkItemsDto {
   })
   @IsArray()
   @ArrayNotEmpty({ message: 'At least one work item ID is required' })
-  @IsUUID('4', { each: true })
+  @IsUUID('all', { each: true })
   workItemIds!: string[];
 }

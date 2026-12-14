@@ -1,4 +1,10 @@
-import { IsBoolean, IsObject, IsOptional } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsObject,
+  IsOptional,
+  IsUUID,
+} from 'class-validator';
 import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { CreateProjectDto } from './create.dto';
 
@@ -38,4 +44,23 @@ export class UpdateProjectDto extends PartialType(CreateProjectDto) {
   @IsObject()
   @IsOptional()
   settings?: Record<string, unknown>;
+}
+
+export class ToggleFavoriteDto {
+  @ApiPropertyOptional({
+    description: 'Explicit favorite state; omit to toggle current state',
+  })
+  @IsBoolean()
+  @IsOptional()
+  isFavorite?: boolean;
+}
+
+export class AssignProjectLabelsDto {
+  @ApiPropertyOptional({
+    description: 'Label UUIDs to assign to this project',
+    type: [String],
+  })
+  @IsArray()
+  @IsUUID('all', { each: true })
+  labelIds!: string[];
 }

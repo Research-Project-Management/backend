@@ -4,12 +4,14 @@ import {
   IsBoolean,
   IsEnum,
   IsInt,
+  IsISO8601,
   IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -50,6 +52,11 @@ export class CreateWorkItemDto {
   @IsOptional()
   columnId?: string;
 
+  @ApiPropertyOptional({ description: 'Alias for columnId' })
+  @IsString()
+  @IsOptional()
+  stateId?: string;
+
   @ApiPropertyOptional({ description: 'Assignee identifier or name' })
   @IsString()
   @IsOptional()
@@ -73,6 +80,10 @@ export class CreateWorkItemDto {
     description: 'Start date (ISO 8601)',
     example: '2026-09-01T00:00:00Z',
   })
+  @Transform(({ value }) =>
+    value instanceof Date ? value.toISOString() : value,
+  )
+  @IsISO8601({}, { message: 'startDate must be a valid ISO 8601 date' })
   @IsOptional()
   startDate?: string | Date;
 
@@ -80,6 +91,10 @@ export class CreateWorkItemDto {
     description: 'Due date (ISO 8601)',
     example: '2026-09-15T00:00:00Z',
   })
+  @Transform(({ value }) =>
+    value instanceof Date ? value.toISOString() : value,
+  )
+  @IsISO8601({}, { message: 'dueDate must be a valid ISO 8601 date' })
   @IsOptional()
   dueDate?: string | Date;
 
@@ -139,6 +154,9 @@ export class CreateWorkItemDto {
       : value,
   )
   @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
   @IsOptional()
   labels?: string[];
 
@@ -191,6 +209,11 @@ export class UpdateWorkItemDto {
   @IsOptional()
   columnId?: string;
 
+  @ApiPropertyOptional({ description: 'Alias for columnId' })
+  @IsString()
+  @IsOptional()
+  stateId?: string;
+
   @ApiPropertyOptional({
     description: 'Milestone ID to assign this work item to (or null to unlink)',
   })
@@ -220,10 +243,18 @@ export class UpdateWorkItemDto {
   assigneeIds?: string[];
 
   @ApiPropertyOptional({ description: 'Start date (ISO 8601)' })
+  @Transform(({ value }) =>
+    value instanceof Date ? value.toISOString() : value,
+  )
+  @IsISO8601({}, { message: 'startDate must be a valid ISO 8601 date' })
   @IsOptional()
   startDate?: string | Date | null;
 
   @ApiPropertyOptional({ description: 'Due date (ISO 8601)' })
+  @Transform(({ value }) =>
+    value instanceof Date ? value.toISOString() : value,
+  )
+  @IsISO8601({}, { message: 'dueDate must be a valid ISO 8601 date' })
   @IsOptional()
   dueDate?: string | Date | null;
 
@@ -273,6 +304,9 @@ export class UpdateWorkItemDto {
       : value,
   )
   @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
   @IsOptional()
   labels?: string[];
 
@@ -393,6 +427,11 @@ export class ReorderWorkItemDto {
   @IsString()
   @IsOptional()
   columnId?: string;
+
+  @ApiPropertyOptional({ description: 'Alias for columnId' })
+  @IsString()
+  @IsOptional()
+  stateId?: string;
 
   @ApiPropertyOptional({
     description: 'Target rank position in column',
@@ -609,7 +648,10 @@ export class QueryWorkItemDto {
     const raw = (obj as Record<string, unknown>)[key];
     if (raw === undefined || raw === null || raw === '') return undefined;
     if (typeof raw === 'boolean') return raw;
-    return String(raw).toLowerCase() === 'true';
+    const lower = String(raw).trim().toLowerCase();
+    if (lower === 'true' || lower === '1') return true;
+    if (lower === 'false' || lower === '0') return false;
+    return raw;
   })
   @IsBoolean()
   completed?: boolean;
@@ -623,7 +665,10 @@ export class QueryWorkItemDto {
     const raw = (obj as Record<string, unknown>)[key];
     if (raw === undefined || raw === null || raw === '') return undefined;
     if (typeof raw === 'boolean') return raw;
-    return String(raw).toLowerCase() === 'true';
+    const lower = String(raw).trim().toLowerCase();
+    if (lower === 'true' || lower === '1') return true;
+    if (lower === 'false' || lower === '0') return false;
+    return raw;
   })
   @IsBoolean()
   archived?: boolean;

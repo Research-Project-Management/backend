@@ -5,10 +5,16 @@
  * for project archiving and project-scoped archived items (work items & pages).
  */
 
-import { DomainBadRequestError, DomainNotFoundError } from '@/core/errors/domain-error';
+import {
+  DomainBadRequestError,
+  DomainNotFoundError,
+} from '@/core/errors/domain-error';
 /** Project member role (mirrors the persisted role values without importing Prisma). */
 type ProjectRole = 'owner' | 'coordinator' | 'contributor' | 'reviewer';
-import { calculateProjectPermissions } from '../../core/utils/permission.util';
+import {
+  calculateProjectPermissions,
+  sanitizeProjectSettingsForRole,
+} from '../../core/utils/permission.util';
 import {
   ArchivedPageSummary,
   ArchivedWorkItemSummary,
@@ -43,6 +49,7 @@ export function enrichArchivedProjectsForUser(
   projects: ProjectWithMembers[],
   userId: string,
   membershipMap: Map<string, ProjectRole>,
+  favoriteIds: ReadonlySet<string> = new Set(),
 ): EnrichedProject[] {
   return projects.map((p) => {
     const yourRole =
@@ -51,12 +58,18 @@ export function enrichArchivedProjectsForUser(
         : membershipMap.get(p.id) ||
           p.members?.find((m) => m.userId === userId)?.role ||
           'reviewer';
-    const permissions = calculateProjectPermissions(yourRole, p.isActive);
+    const permissions = calculateProjectPermissions(
+      yourRole,
+      p.isActive,
+      p.isArchived,
+    );
 
     return {
       ...p,
+      settings: sanitizeProjectSettingsForRole(p.settings, yourRole),
       yourRole,
       permissions,
+      isFavorite: favoriteIds.has(p.id),
       projectLabelsList: p.labels?.map((l) => l.label) || [],
     };
   });

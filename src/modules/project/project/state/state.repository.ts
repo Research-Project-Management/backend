@@ -80,38 +80,45 @@ export class StateRepository {
    * Reset a project's states to the 8 standard default states.
    */
   async resetProjectStates(projectId: string): Promise<ProjectState[]> {
-    await this.prisma.projectState.deleteMany({
-      where: { projectId },
-    });
-
-    const createdStates: ProjectState[] = [];
-    for (const tpl of DEFAULT_PROJECT_STATES) {
-      const state = await this.prisma.projectState.create({
-        data: {
-          projectId,
-          name: tpl.name,
-          description: tpl.description,
-          color: tpl.color,
-          group: tpl.group,
-          sequence: tpl.sequence,
-          isDefault: tpl.isDefault,
-        },
-      });
-      createdStates.push(state);
-    }
-
-    const defaultState =
-      createdStates.find((s) => s.isDefault) || createdStates[0];
-    if (defaultState) {
-      await this.prisma.project.update({
+    return this.prisma.$transaction(async (tx) => {
+      await tx.project.updateMany({
         where: { id: projectId },
-        data: {
-          stateId: defaultState.id,
-        },
+        data: { stateId: null },
       });
-    }
 
-    return createdStates;
+      await tx.projectState.deleteMany({
+        where: { projectId },
+      });
+
+      const createdStates: ProjectState[] = [];
+      for (const tpl of DEFAULT_PROJECT_STATES) {
+        const state = await tx.projectState.create({
+          data: {
+            projectId,
+            name: tpl.name,
+            description: tpl.description,
+            color: tpl.color,
+            group: tpl.group,
+            sequence: tpl.sequence,
+            isDefault: tpl.isDefault,
+          },
+        });
+        createdStates.push(state);
+      }
+
+      const defaultState =
+        createdStates.find((s) => s.isDefault) || createdStates[0];
+      if (defaultState) {
+        await tx.project.update({
+          where: { id: projectId },
+          data: {
+            stateId: defaultState.id,
+          },
+        });
+      }
+
+      return createdStates;
+    });
   }
 
   /**
@@ -144,49 +151,51 @@ export class StateRepository {
     projectId: string,
     dto: CreateProjectStateDto,
   ): Promise<ProjectState> {
-    let sequence = dto.sequence;
-    if (sequence === undefined) {
-      const last = await this.prisma.projectState.findFirst({
-        where: { projectId },
-        orderBy: { sequence: 'desc' },
-        select: { sequence: true },
-      });
-      sequence = (last?.sequence ?? -1) + 1;
-    }
+    return this.prisma.$transaction(async (tx) => {
+      let sequence = dto.sequence;
+      if (sequence === undefined) {
+        const last = await tx.projectState.findFirst({
+          where: { projectId },
+          orderBy: { sequence: 'desc' },
+          select: { sequence: true },
+        });
+        sequence = (last?.sequence ?? -1) + 1;
+      }
 
-    if (dto.isDefault) {
-      await this.prisma.projectState.updateMany({
-        where: { projectId, isDefault: true },
-        data: { isDefault: false },
-      });
-    }
+      if (dto.isDefault) {
+        await tx.projectState.updateMany({
+          where: { projectId, isDefault: true },
+          data: { isDefault: false },
+        });
+      }
 
-    const created = await this.prisma.projectState.create({
-      data: {
-        projectId,
-        name: dto.name.trim(),
-        description: dto.description?.trim() || '',
-        color: dto.color || '#0284c7',
-        group: dto.group || 'execution',
-        sequence,
-        isDefault: dto.isDefault ?? false,
-      },
-    });
-
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      select: { stateId: true },
-    });
-    if (!project?.stateId || dto.isDefault) {
-      await this.prisma.project.update({
-        where: { id: projectId },
+      const created = await tx.projectState.create({
         data: {
-          stateId: created.id,
+          projectId,
+          name: dto.name.trim(),
+          description: dto.description?.trim() || '',
+          color: dto.color || '#0284c7',
+          group: dto.group || 'execution',
+          sequence,
+          isDefault: dto.isDefault ?? false,
         },
       });
-    }
 
-    return created;
+      const project = await tx.project.findUnique({
+        where: { id: projectId },
+        select: { stateId: true },
+      });
+      if (!project?.stateId || dto.isDefault) {
+        await tx.project.update({
+          where: { id: projectId },
+          data: {
+            stateId: created.id,
+          },
+        });
+      }
+
+      return created;
+    });
   }
 
   /**

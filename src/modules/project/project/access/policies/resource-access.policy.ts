@@ -13,6 +13,7 @@ import { PermissionBitmaskUtil } from '../utils/permission-bitmask.util';
 export interface PolicySubject {
   readonly userId: string;
   readonly role: Role;
+  readonly isOperator?: boolean;
   readonly permissionBitmask?: string;
   readonly permissionOverrides?: Record<string, boolean>;
 }
@@ -191,20 +192,25 @@ export class ResourceAccessPolicy {
       throw new NotFoundException('Document not found');
     }
 
-    if (subject.role === Role.OWNER) {
+    if (subject.role === Role.OWNER || subject.isOperator) {
       return;
     }
 
-    // Locked or Published Freeze
-    if (
-      (document.isLocked || document.status === 'published') &&
-      action !== 'update'
-    ) {
+    if (subject.role === Role.REVIEWER) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'FORBIDDEN_REVIEWER_READONLY',
+        message: 'Access denied: Reviewers have read-only access.',
+      });
+    }
+
+    // Locked or Published Freeze: non-owners cannot modify or delete frozen baselines
+    if (document.isLocked || document.status === 'published') {
       throw new ForbiddenException({
         statusCode: 403,
         code: 'FORBIDDEN_DOCUMENT_FROZEN',
         message:
-          'Page is frozen or published. Only project owners can delete or alter baseline structure.',
+          'Page is frozen or published. Only project owners can modify or delete baseline structure.',
       });
     }
 
@@ -221,5 +227,20 @@ export class ResourceAccessPolicy {
         message: 'Access denied: You can only delete pages you authored.',
       });
     }
+
+    // action === 'update' for unlocked/unpublished documents: coordinator and contributor are permitted
+    if (
+      subject.role === Role.COORDINATOR ||
+      subject.role === Role.CONTRIBUTOR ||
+      isAuthor
+    ) {
+      return;
+    }
+
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'FORBIDDEN_DOCUMENT_UPDATE',
+      message: 'Access denied: Insufficient permissions to update this page.',
+    });
   }
 }

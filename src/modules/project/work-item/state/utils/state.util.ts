@@ -1,4 +1,10 @@
-import { StateGroup, STATE_GROUPS } from '@/modules/project/work-item/state/types/state.types';
+import { BadRequestException } from '@nestjs/common';
+import { isUuid } from '@/core';
+import {
+  StateGroup,
+  STATE_GROUPS,
+  WorkItemState,
+} from '@/modules/project/work-item/state/types/state.types';
 
 /**
  * Declarative keyword rules for inferring StateGroup from state identifiers or names.
@@ -18,7 +24,15 @@ export const STATE_GROUP_KEYWORD_RULES: ReadonlyArray<{
   },
   {
     group: 'started',
-    keywords: ['doing', 'progress', 'started', 'review', 'testing', 'qa', 'dev'],
+    keywords: [
+      'doing',
+      'progress',
+      'started',
+      'review',
+      'testing',
+      'qa',
+      'dev',
+    ],
   },
 ];
 
@@ -158,8 +172,7 @@ export async function resolveStateAndCompletionTransition(options: {
 
   if (isCreate) {
     const defaultState = states?.find((s) => s.isDefault) || states?.[0];
-    let targetState =
-      matchProjectState(states, columnId, true) || defaultState;
+    let targetState = matchProjectState(states, columnId, true) || defaultState;
 
     if (completed === true && !isStateCompleted(targetState)) {
       const completedState = states?.find((s) => isStateCompleted(s));
@@ -170,9 +183,17 @@ export async function resolveStateAndCompletionTransition(options: {
       }
     }
 
+    if (!targetState && columnId) {
+      if (isUuid(columnId) || (states && states.length > 0)) {
+        throw new BadRequestException(
+          'Invalid columnId/stateId: state does not belong to this project',
+        );
+      }
+    }
+
     const resolvedCol = targetState
       ? targetState.id
-      : columnId || defaultState?.id || 'backlog';
+      : defaultState?.id || columnId;
     const isCompleted = targetState
       ? isStateCompleted(targetState)
       : isStateCompleted(resolvedCol || '');
@@ -184,16 +205,25 @@ export async function resolveStateAndCompletionTransition(options: {
       options.findStateById
         ? await options.findStateById(columnId, projectId)
         : null;
-    if (!targetState || (targetState.projectId && targetState.projectId !== projectId)) {
+    if (
+      !targetState ||
+      (targetState.projectId && targetState.projectId !== projectId)
+    ) {
       if (!states && options.loadProjectStates) {
         states = await options.loadProjectStates(projectId);
       }
       targetState = matchProjectState(states, columnId, false);
     }
-    const resolvedCol = targetState ? targetState.id : columnId;
-    const isCompleted = targetState
-      ? isStateCompleted(targetState)
-      : isStateCompleted(resolvedCol);
+    if (
+      !targetState ||
+      (targetState.projectId && targetState.projectId !== projectId)
+    ) {
+      throw new BadRequestException(
+        'Invalid columnId/stateId: state does not belong to this project',
+      );
+    }
+    const resolvedCol = targetState.id;
+    const isCompleted = isStateCompleted(targetState);
     return { columnId: resolvedCol, isCompleted };
   }
 
@@ -228,4 +258,82 @@ export async function resolveStateAndCompletionTransition(options: {
   }
 
   return {};
+}
+
+export interface ReorderStateInputItem {
+  id: string;
+  sequence?: number;
+  group?: string;
+  title?: string;
+  accentColor?: string;
+}
+
+/**
+ * Computes normalized reordered states, enforces case-insensitive uniqueness on
+ * state names, and records group transitions entering/leaving `completed`.
+ */
+export function computeReorderedStates(
+  currentStates: WorkItemState[],
+  items: ReorderStateInputItem[],
+): {
+  reordered: WorkItemState[];
+  completedTransitions: Array<{ id: string; isCompleted: boolean }>;
+} {
+  const stateMap = new Map(currentStates.map((state) => [state.id, state]));
+  const reordered: WorkItemState[] = [];
+  const completedTransitions: Array<{ id: string; isCompleted: boolean }> = [];
+
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    const existing = stateMap.get(item.id);
+    if (!existing) continue;
+
+    const sequence =
+      typeof item.sequence === 'number' ? item.sequence : (index + 1) * 1000;
+    const group =
+      item.group && isValidStateGroup(item.group) ? item.group : existing.group;
+    const nextName = item.title?.trim() || existing.name;
+    const nextColor = item.accentColor?.trim() || existing.color;
+
+    if ((existing.group === 'completed') !== (group === 'completed')) {
+      completedTransitions.push({
+        id: existing.id,
+        isCompleted: group === 'completed',
+      });
+    }
+
+    reordered.push({
+      ...existing,
+      sequence,
+      group,
+      title: nextName,
+      name: nextName,
+      color: nextColor,
+      accentColor: nextColor,
+    });
+    stateMap.delete(item.id);
+  }
+
+  let nextSeq = (reordered.length + 1) * 1000;
+  for (const remaining of stateMap.values()) {
+    reordered.push({ ...remaining, sequence: nextSeq });
+    nextSeq += 1000;
+  }
+
+  const seenNames = new Set<string>();
+  for (const st of reordered) {
+    const lower = st.name.toLowerCase();
+    if (seenNames.has(lower)) {
+      throw new BadRequestException(
+        `Duplicate state name "${st.name}" is not allowed`,
+      );
+    }
+    seenNames.add(lower);
+  }
+
+  reordered.sort(
+    (firstState, secondState) => firstState.sequence - secondState.sequence,
+  );
+
+  return { reordered, completedTransitions };
 }

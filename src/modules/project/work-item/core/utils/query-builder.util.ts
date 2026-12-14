@@ -463,7 +463,9 @@ export async function buildWorkItemQuery(
               ? {
                   OR: [
                     { labelId: { in: labelUuids } },
-                    { label: { name: { in: labelNames, mode: 'insensitive' } } },
+                    {
+                      label: { name: { in: labelNames, mode: 'insensitive' } },
+                    },
                   ],
                 }
               : labelUuids.length > 0
@@ -487,8 +489,13 @@ export async function buildWorkItemQuery(
     // 8. Attachments (Attach Center categories)
     const attachFilters = normalizeFilterArray(filter.attach);
     if (attachFilters.length > 0 && prismaService.entityAttachment?.findMany) {
+      let allAtts: Array<{
+        entityId: string | null;
+        mimeType: string | null;
+        metadata: unknown;
+      }> | null = null;
       try {
-        const allAtts = await prismaService.entityAttachment.findMany({
+        allAtts = await prismaService.entityAttachment.findMany({
           where: {
             entityType: EntityType.work_item,
             spaceId: canonicalProjectId,
@@ -499,6 +506,12 @@ export async function buildWorkItemQuery(
             metadata: true,
           },
         });
+      } catch (_err) {
+        // Ignore if table not present in mock
+        allAtts = null;
+      }
+
+      if (allAtts) {
         const matchedIds = new Set<string>();
         const normalizedTokens = attachFilters.map((a) =>
           a.toLowerCase().replace(/^attach:/, ''),
@@ -555,11 +568,12 @@ export async function buildWorkItemQuery(
         }
         andConditions.push({
           id: {
-            in: matchedIds.size > 0 ? Array.from(matchedIds) : ['__no_match__'],
+            in:
+              matchedIds.size > 0
+                ? Array.from(matchedIds)
+                : ['00000000-0000-0000-0000-000000000000'],
           },
         });
-      } catch {
-        // Ignore if table not present in mock
       }
     }
 

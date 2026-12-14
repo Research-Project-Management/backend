@@ -16,9 +16,9 @@ export const CACHE_KEYS = {
   userProjects: (userId: string) => `flux:proj:user:${userId}`,
 
   /**
-   * Project aggregated dashboard overview stats (TTL 15m)
+   * Project aggregated dashboard overview stats (TTL 20s in OverviewService)
    */
-  overview: (projectId: string) => `flux:proj:overview:${projectId}`,
+  overview: (projectId: string) => `flux:insight:overview:v1:${projectId}`,
 
   analyticsProjectInsights: (projectId: string) =>
     `flux:analytics:proj:${projectId}:insights`,

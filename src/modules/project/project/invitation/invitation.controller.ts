@@ -127,7 +127,7 @@ export class InvitationController {
 
   @Get(':projectId/link-sharing')
   @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator')
+  @ProjectRoles('owner')
   @ApiOperation({ summary: 'Get link sharing settings for a project' })
   @ApiResponse({ status: 200, description: 'Project link sharing settings' })
   async getLinkSharing(@Param('projectId') projectId: string) {

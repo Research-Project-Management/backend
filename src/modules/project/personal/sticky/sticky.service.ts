@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  ConflictException,
   UnprocessableEntityException,
   Optional,
   Logger,
@@ -112,7 +113,32 @@ export class StickyService {
   }
 
   async createSticky(userId: string, dto: CreateStickyDto) {
-    const order = await this.stickyRepo.countStickiesByUserId(userId);
+    if (dto.id && typeof this.prisma.sticky?.findUnique === 'function') {
+      const existingById = await this.prisma.sticky.findUnique({
+        where: { id: dto.id },
+        select: { userId: true },
+      });
+      if (existingById) {
+        if (existingById.userId !== userId) {
+          throw new ForbiddenException(
+            'Sticky ID already belongs to another user',
+          );
+        }
+        throw new ConflictException(
+          'A sticky note with this ID already exists',
+        );
+      }
+    }
+
+    const order =
+      typeof this.prisma.sticky?.aggregate === 'function'
+        ? ((
+            await this.prisma.sticky.aggregate({
+              where: { userId, deletedAt: null },
+              _max: { order: true },
+            })
+          )._max?.order ?? -1) + 1
+        : await this.stickyRepo.countStickiesByUserId(userId);
 
     // 1. Authoritative Server Check: Find the latest note
     const latestSticky = await this.prisma.sticky.findFirst({
@@ -210,7 +236,8 @@ export class StickyService {
       return { success: true, count: 0 };
     }
 
-    const stickies = await this.stickyRepo.findStickiesByIds(stickyIds);
+    const uniqueIds = Array.from(new Set(stickyIds));
+    const stickies = await this.stickyRepo.findStickiesByIds(uniqueIds);
 
     for (const sticky of stickies) {
       if (sticky.userId !== userId) {
@@ -220,7 +247,11 @@ export class StickyService {
       }
     }
 
-    const reordered = await this.stickyRepo.reorderStickies(stickyIds);
+    if (stickies.length !== uniqueIds.length) {
+      throw new NotFoundException('One or more sticky notes were not found');
+    }
+
+    const reordered = await this.stickyRepo.reorderStickies(uniqueIds);
 
     await this.invalidateStickyCache(userId);
 

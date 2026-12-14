@@ -104,7 +104,7 @@ export function resolveAttachmentFilterPluralCategory(
   metadata?: unknown,
 ): 'pages' | 'papers' | 'links' | 'files' {
   const single = resolveAttachmentCategory(mimeType, metadata);
-  return `${single}s` as 'pages' | 'papers' | 'links' | 'files';
+  return `${single}s`;
 }
 
 export function formatEntityAttachments(
@@ -361,7 +361,9 @@ export async function saveInitialAttachments(
     if (entityLinks.length > 0) {
       await client.workItemEntityLink
         .createMany({ data: entityLinks, skipDuplicates: true })
-        .catch(() => undefined);
+        .catch((_err) => {
+          // Non-blocking best-effort entity link creation
+        });
     }
   }
 }
@@ -369,6 +371,18 @@ export async function saveInitialAttachments(
 export async function syncAttachments(
   client: {
     entityAttachment?: {
+      findMany?: (args: {
+        where: Prisma.EntityAttachmentWhereInput;
+      }) => Promise<
+        Array<{
+          id: string;
+          url?: string | null;
+          storageKey?: string | null;
+          size?: number | null;
+          createdById?: string | null;
+          metadata?: unknown;
+        }>
+      >;
       deleteMany: (args: {
         where: Prisma.EntityAttachmentWhereInput;
       }) => Promise<unknown>;
@@ -392,12 +406,48 @@ export async function syncAttachments(
   attachments?: WorkItemAttachments | Record<string, unknown>,
 ): Promise<void> {
   if (!client.entityAttachment) return;
+
+  const existingRecords =
+    typeof client.entityAttachment.findMany === 'function'
+      ? await client.entityAttachment.findMany({
+          where: {
+            entityType: EntityType.work_item,
+            entityId: workItemId,
+          },
+        })
+      : [];
+  const byId = new Map(existingRecords.map((r) => [r.id, r]));
+  const byUrl = new Map(
+    existingRecords
+      .filter((r) => Boolean(r.url))
+      .map((r) => [String(r.url), r]),
+  );
+
   const records = buildAttachmentRecords(
     workItemId,
     projectId,
     authorId,
     attachments,
-  );
+  ).map((rec) => {
+    const recMeta = getAttachmentMeta({ metadata: rec.metadata });
+    const match =
+      (rec.url ? byUrl.get(rec.url) : undefined) ||
+      (typeof recMeta.fileId === 'string'
+        ? byId.get(recMeta.fileId)
+        : undefined);
+    if (!match) return rec;
+    const matchMeta = getAttachmentMeta({ metadata: match.metadata });
+    return {
+      ...rec,
+      storageKey: rec.storageKey ?? match.storageKey ?? undefined,
+      size: rec.size && rec.size > 0 ? rec.size : (match.size ?? 0),
+      createdById: rec.createdById ?? match.createdById ?? undefined,
+      metadata: {
+        ...matchMeta,
+        ...recMeta,
+      } as Prisma.InputJsonValue,
+    };
+  });
 
   await client.entityAttachment.deleteMany({
     where: {
@@ -418,13 +468,17 @@ export async function syncAttachments(
           entityType: { in: [EntityType.page, EntityType.paper] },
         },
       })
-      .catch(() => undefined);
+      .catch((_err) => {
+        // Non-blocking cleanup when entity links table is absent
+      });
 
     const entityLinks = extractEntityLinkInputs(workItemId, attachments);
     if (entityLinks.length > 0 && client.workItemEntityLink.createMany) {
       await client.workItemEntityLink
         .createMany({ data: entityLinks, skipDuplicates: true })
-        .catch(() => undefined);
+        .catch((_err) => {
+          // Non-blocking entity link creation
+        });
     }
   }
 }

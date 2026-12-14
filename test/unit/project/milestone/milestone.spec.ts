@@ -11,15 +11,18 @@ import type {
 } from '@/modules/project/milestone/types/milestone.types';
 
 describe('MilestoneService', () => {
+  const PROJ_ID = '01920b92-4444-7444-8444-444444444444';
+  const USER_ID = '01920b92-1111-7111-8111-111111111111';
+
   const sampleMilestone: MilestoneWithProgress = {
     id: 'ms-1',
-    projectId: 'proj-1',
+    projectId: PROJ_ID,
     name: 'Proposal Submission',
     description: 'Submit proposal',
     targetDate: new Date('2026-12-15'),
     status: MilestoneStatus.active,
     sequence: 0,
-    createdById: 'user-1',
+    createdById: USER_ID,
     createdAt: new Date('2026-11-30'),
     updatedAt: new Date('2026-11-30'),
     progress: { totalItems: 4, completedItems: 2, completionPercentage: 50 },
@@ -49,44 +52,44 @@ describe('MilestoneService', () => {
   });
 
   it('lists milestones with total count', async () => {
-    const res = await service.list('proj-1');
+    const res = await service.list(PROJ_ID);
     expect(res.total).toBe(1);
     expect(res.milestones[0].progress.completionPercentage).toBe(50);
   });
 
   it('creates milestone with auto-incremented sequence and trimmed fields', async () => {
-    await service.create('proj-1', 'user-1', {
+    await service.create(PROJ_ID, USER_ID, {
       name: '  Experiment Freeze  ',
       description: '  Lock results  ',
       targetDate: '2026-12-20',
     });
 
-    expect(repo.nextSequence).toHaveBeenCalledWith('proj-1');
+    expect(repo.nextSequence).toHaveBeenCalledWith(PROJ_ID);
     expect(repo.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        projectId: 'proj-1',
+        projectId: PROJ_ID,
         name: 'Experiment Freeze',
         description: 'Lock results',
         sequence: 1,
-        createdById: 'user-1',
+        createdById: USER_ID,
       }),
     );
   });
 
   it('throws NotFoundException when milestone does not exist', async () => {
     repo.findById.mockResolvedValueOnce(null);
-    await expect(service.findById('proj-1', 'missing')).rejects.toThrow(
+    await expect(service.findById(PROJ_ID, 'missing')).rejects.toThrow(
       NotFoundException,
     );
   });
 
   it('updates and deletes an existing milestone', async () => {
-    const updated = await service.update('proj-1', 'ms-1', {
+    const updated = await service.update(PROJ_ID, 'ms-1', {
       status: MilestoneStatus.completed,
     });
     expect(updated.status).toBe(MilestoneStatus.completed);
 
-    const removed = await service.remove('proj-1', 'ms-1');
+    const removed = await service.remove(PROJ_ID, 'ms-1');
     expect(removed).toEqual({ deleted: true, id: 'ms-1' });
     expect(repo.delete).toHaveBeenCalledWith('ms-1');
   });
@@ -104,7 +107,7 @@ describe('MilestoneService', () => {
       status: MilestoneStatus.completed,
     });
     await expect(
-      service.update('proj-1', 'ms-1', { status: MilestoneStatus.cancelled }),
+      service.update(PROJ_ID, 'ms-1', { status: MilestoneStatus.cancelled }),
     ).rejects.toThrow(BadRequestException);
   });
 

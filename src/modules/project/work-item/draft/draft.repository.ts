@@ -48,7 +48,32 @@ export type MappedDraft = WorkItemDraft & {
 export class DraftRepository {
   constructor(private readonly prismaService: PrismaService) {}
 
-  private async hydrateProjects(drafts: WorkItemDraft[]): Promise<MappedDraft[]> {
+  async verifyProjectMembership(
+    projectId: string,
+    userId: string,
+  ): Promise<string | null> {
+    if (!isUuid(projectId) || !isUuid(userId)) return null;
+    const project = await this.prismaService.project?.findFirst?.({
+      where: {
+        id: projectId,
+        deletedAt: null,
+        OR: [{ createdById: userId }, { members: { some: { userId } } }],
+      },
+      select: {
+        createdById: true,
+        members: { where: { userId }, select: { role: true } },
+      },
+    });
+    if (!project) return null;
+    if (project.members?.[0]?.role) return project.members[0].role;
+    if (project.createdById === userId) return 'owner';
+    return null;
+  }
+
+  private async hydrateProjects(
+    drafts: WorkItemDraft[],
+    authorId?: string,
+  ): Promise<MappedDraft[]> {
     if (drafts.length === 0) return [];
     const spaceIds = Array.from(
       new Set(drafts.map((d) => d.spaceId).filter(isUuid)),
@@ -57,7 +82,18 @@ export class DraftRepository {
       spaceIds.length > 0 && this.prismaService.project?.findMany
         ? await this.prismaService.project
             .findMany({
-              where: { id: { in: spaceIds }, deletedAt: null },
+              where: {
+                id: { in: spaceIds },
+                deletedAt: null,
+                ...(authorId
+                  ? {
+                      OR: [
+                        { createdById: authorId },
+                        { members: { some: { userId: authorId } } },
+                      ],
+                    }
+                  : {}),
+              },
               select: {
                 id: true,
                 name: true,
@@ -65,7 +101,10 @@ export class DraftRepository {
                 states: { select: { id: true, name: true, isDefault: true } },
               },
             })
-            .catch(() => [])
+            .catch((_err) => {
+              /* Fallback to empty metadata on partial mock */
+              return [];
+            })
         : [];
     const projectMap = new Map(projects.map((p) => [p.id, p]));
 
@@ -105,7 +144,7 @@ export class DraftRepository {
         createdById: authorId,
       },
     });
-    const [mapped] = await this.hydrateProjects([created]);
+    const [mapped] = await this.hydrateProjects([created], authorId);
     return mapped;
   }
 
@@ -117,7 +156,7 @@ export class DraftRepository {
       },
     });
     if (!draft) return null;
-    const [mapped] = await this.hydrateProjects([draft]);
+    const [mapped] = await this.hydrateProjects([draft], authorId);
     return mapped;
   }
 
@@ -149,7 +188,7 @@ export class DraftRepository {
       }),
     ]);
 
-    const drafts = await this.hydrateProjects(rawDrafts);
+    const drafts = await this.hydrateProjects(rawDrafts, authorId);
     return { total, drafts };
   }
 
@@ -170,7 +209,10 @@ export class DraftRepository {
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(nextContent !== undefined ? { content: nextContent } : {}),
         ...(data.columnId !== undefined
-          ? { stateId: data.columnId && isUuid(data.columnId) ? data.columnId : null }
+          ? {
+              stateId:
+                data.columnId && isUuid(data.columnId) ? data.columnId : null,
+            }
           : {}),
         ...(data.priority !== undefined ? { priority: data.priority } : {}),
         ...(data.startDate !== undefined
@@ -197,7 +239,7 @@ export class DraftRepository {
           : {}),
       },
     });
-    const [mapped] = await this.hydrateProjects([updated]);
+    const [mapped] = await this.hydrateProjects([updated], authorId);
     return mapped;
   }
 

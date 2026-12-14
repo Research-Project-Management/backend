@@ -465,11 +465,7 @@ const evalFinishToStart: RelationConstraintEvaluator = (
   sourceDue,
   targetStart,
 ) => {
-  if (
-    sourceDue &&
-    targetStart &&
-    sourceDue.getTime() > targetStart.getTime()
-  ) {
+  if (sourceDue && targetStart && sourceDue.getTime() > targetStart.getTime()) {
     return {
       isViolated: true,
       reason: `Due date (${sourceDue.toDateString()}) overlaps target start (${targetStart.toDateString()})`,
@@ -547,11 +543,7 @@ export const RELATION_CONSTRAINT_STRATEGIES: Readonly<
     return { isViolated: false, reason: '' };
   },
   finish_to_finish: (_sourceStart, sourceDue, _targetStart, targetDue) => {
-    if (
-      sourceDue &&
-      targetDue &&
-      sourceDue.getTime() > targetDue.getTime()
-    ) {
+    if (sourceDue && targetDue && sourceDue.getTime() > targetDue.getTime()) {
       return {
         isViolated: true,
         reason: `Predecessor due date (${sourceDue.toDateString()}) exceeds successor due date (${targetDue.toDateString()})`,
@@ -560,11 +552,7 @@ export const RELATION_CONSTRAINT_STRATEGIES: Readonly<
     return { isViolated: false, reason: '' };
   },
   finishes_before: (_sourceStart, sourceDue, _targetStart, targetDue) => {
-    if (
-      sourceDue &&
-      targetDue &&
-      sourceDue.getTime() >= targetDue.getTime()
-    ) {
+    if (sourceDue && targetDue && sourceDue.getTime() >= targetDue.getTime()) {
       return {
         isViolated: true,
         reason: `Must finish before target (${targetDue.toDateString()}) but finishes on ${sourceDue.toDateString()}`,
@@ -573,11 +561,7 @@ export const RELATION_CONSTRAINT_STRATEGIES: Readonly<
     return { isViolated: false, reason: '' };
   },
   finishes_after: (_sourceStart, sourceDue, _targetStart, targetDue) => {
-    if (
-      sourceDue &&
-      targetDue &&
-      sourceDue.getTime() <= targetDue.getTime()
-    ) {
+    if (sourceDue && targetDue && sourceDue.getTime() <= targetDue.getTime()) {
       return {
         isViolated: true,
         reason: `Must finish after target (${targetDue.toDateString()}) but finishes on ${sourceDue.toDateString()}`,

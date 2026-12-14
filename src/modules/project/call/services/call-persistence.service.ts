@@ -42,7 +42,7 @@ export class CallPersistenceService {
       data: {
         conversationId: params.conversationId,
         initiatorId: params.initiatorId,
-        type: params.callType as CallType,
+        type: params.callType,
         mode: CallMode.direct,
         status: CallStatus.busy,
         startedAt: params.now,
@@ -65,9 +65,9 @@ export class CallPersistenceService {
       data: {
         conversationId: params.conversationId,
         initiatorId: params.initiatorId,
-        type: params.callType as CallType,
-        mode: params.mode as CallMode,
-        status: params.status as CallStatus,
+        type: params.callType,
+        mode: params.mode,
+        status: params.status,
         startedAt: params.now,
         answeredAt: params.mode === 'huddle' ? params.now : null,
         participants: {
@@ -118,12 +118,15 @@ export class CallPersistenceService {
     endedAt: Date;
     durationSeconds: number;
     endReason: string;
-  }) {
-    await Promise.all([
-      this.prisma.callSession.update({
-        where: { id: params.callId },
+  }): Promise<{ count: number }> {
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.callSession.updateMany({
+        where: {
+          id: params.callId,
+          status: { in: [CallStatus.ringing, CallStatus.active] },
+        },
         data: {
-          status: params.status as CallStatus,
+          status: params.status,
           endedAt: params.endedAt,
           durationSeconds: params.durationSeconds,
           endReason: params.endReason,
@@ -134,6 +137,7 @@ export class CallPersistenceService {
         data: { leftAt: params.endedAt },
       }),
     ]);
+    return { count: updated.count };
   }
 
   public async getParticipantProfile(

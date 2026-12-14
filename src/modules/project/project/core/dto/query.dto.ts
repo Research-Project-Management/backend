@@ -49,7 +49,7 @@ export class ProjectQueryDto {
   @ApiPropertyOptional({
     description: 'Filter by ProjectLabel UUID',
   })
-  @IsUUID('4')
+  @IsUUID('all')
   @IsOptional()
   labelId?: string;
 

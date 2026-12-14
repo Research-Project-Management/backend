@@ -25,7 +25,10 @@ import { QueryProjectMembersDto } from './dto/query.dto';
 import { TransferOwnershipDto } from './dto/transfer.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { ProjectAccessGuard, ProjectRoles } from '@/modules/project/project/access';
+import {
+  ProjectAccessGuard,
+  ProjectRoles,
+} from '@/modules/project/project/access';
 
 @ApiTags('Project Members')
 @ApiBearerAuth('JWT-auth')

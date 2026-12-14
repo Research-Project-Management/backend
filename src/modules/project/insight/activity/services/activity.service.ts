@@ -3,6 +3,7 @@ import {
   Logger,
   Optional,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ActivityRepository } from '../repositories/activity.repository';
 import { shouldRecordActivity } from '../domain/activity.policy';
@@ -89,11 +90,12 @@ export class ActivityService {
     },
   ) {
     const page = Math.max(1, options?.page ?? 1);
-    const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
+    const limit = Math.min(100, Math.max(1, options?.limit ?? 25));
     const offset = (page - 1) * limit;
 
     const isDefaultQuery =
       page === 1 &&
+      limit === 25 &&
       !options?.entityType &&
       !options?.actorId &&
       !options?.from &&
@@ -179,10 +181,10 @@ export class ActivityService {
     }
 
     const page = Math.max(1, options?.page ?? 1);
-    const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
+    const limit = Math.min(100, Math.max(1, options?.limit ?? 25));
     const offset = (page - 1) * limit;
 
-    const isDefaultQuery = page === 1 && !options?.entityType;
+    const isDefaultQuery = page === 1 && limit === 25 && !options?.entityType;
     const cacheKey = ACTIVITY_REDIS_KEYS.userFeed(userId);
 
     if (this.cache && isDefaultQuery) {
@@ -440,6 +442,16 @@ export class ActivityService {
     userId: string,
     limit = 10,
   ): Promise<RecentItemResponse[]> {
+    if (projectId && typeof this.activityRepo.hasProjectAccess === 'function') {
+      const allowed = await this.activityRepo.hasProjectAccess(
+        projectId,
+        userId,
+      );
+      if (!allowed) {
+        throw new ForbiddenException('You do not have access to this project');
+      }
+    }
+
     const cacheKey = ACTIVITY_REDIS_KEYS.userRecent(userId);
 
     if (this.cache && limit === 10 && !projectId) {

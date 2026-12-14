@@ -87,9 +87,15 @@ export class AttachmentRepository {
   }
 
   async findWorkItem(workItemId: string) {
-    if (isUuid(workItemId) || !this.prisma.workItem?.findFirst) {
+    if (!this.prisma.workItem?.findFirst) {
       return this.prisma.workItem.findUnique({
         where: { id: workItemId },
+        select: { id: true, projectId: true },
+      });
+    }
+    if (isUuid(workItemId)) {
+      return this.prisma.workItem.findFirst({
+        where: { id: workItemId, deletedAt: null },
         select: { id: true, projectId: true },
       });
     }
@@ -175,6 +181,7 @@ export class AttachmentRepository {
       where: {
         entityType,
         entityId,
+        workItem: { deletedAt: null, archivedAt: null },
       },
       include: {
         workItem: {

@@ -62,14 +62,8 @@ export interface ArchiveEntityStrategy<TItem> {
     params: ArchiveListParams,
   ): Promise<ArchivePageSlice<TItem>>;
   count(canonicalProjectId: string, search?: string): Promise<number>;
-  archive(
-    canonicalProjectId: string,
-    ids: readonly string[],
-  ): Promise<number>;
-  restore(
-    canonicalProjectId: string,
-    ids: readonly string[],
-  ): Promise<number>;
+  archive(canonicalProjectId: string, ids: readonly string[]): Promise<number>;
+  restore(canonicalProjectId: string, ids: readonly string[]): Promise<number>;
   deletePermanently(
     canonicalProjectId: string,
     ids: readonly string[],
@@ -82,9 +76,7 @@ export interface ArchiveEntityStrategy<TItem> {
  * - Bulk restore / delete: O(K) single atomic updateMany round-trip
  */
 @Injectable()
-export class WorkItemArchiveStrategy
-  implements ArchiveEntityStrategy<ArchivedWorkItemSummary>
-{
+export class WorkItemArchiveStrategy implements ArchiveEntityStrategy<ArchivedWorkItemSummary> {
   readonly entityType = 'work-items' as const;
 
   constructor(private readonly prisma: PrismaService) {}
@@ -116,7 +108,8 @@ export class WorkItemArchiveStrategy
   ): Promise<ArchivePageSlice<ArchivedWorkItemSummary>> {
     const limit = clampArchiveLimit(params.limit);
     const where = this.buildWhere(canonicalProjectId, params.search);
-    const validCursor = params.cursor && isUuid(params.cursor) ? params.cursor : undefined;
+    const validCursor =
+      params.cursor && isUuid(params.cursor) ? params.cursor : undefined;
 
     const rows = await this.prisma.workItem.findMany({
       where,
@@ -223,9 +216,7 @@ export class WorkItemArchiveStrategy
  * - Bulk restore runs inside a single bounded transaction; bulk delete is a single updateMany.
  */
 @Injectable()
-export class PageArchiveStrategy
-  implements ArchiveEntityStrategy<ArchivedPageSummary>
-{
+export class PageArchiveStrategy implements ArchiveEntityStrategy<ArchivedPageSummary> {
   readonly entityType = 'pages' as const;
 
   constructor(private readonly prisma: PrismaService) {}
@@ -233,7 +224,9 @@ export class PageArchiveStrategy
   private async resolveSpaceIds(canonicalProjectId: string): Promise<string[]> {
     const space = await this.prisma.space
       ?.findFirst?.({
-        where: { OR: [{ id: canonicalProjectId }, { projectId: canonicalProjectId }] },
+        where: {
+          OR: [{ id: canonicalProjectId }, { projectId: canonicalProjectId }],
+        },
         select: { id: true },
       })
       .catch(() => null);
@@ -243,15 +236,10 @@ export class PageArchiveStrategy
     );
   }
 
-  private buildNodeWhere(
-    spaceIds: string[],
-    search?: string,
-  ): Prisma.PageNodeWhereInput {
-    const q = search?.trim();
+  private buildNodeWhere(spaceIds: string[]): Prisma.PageNodeWhereInput {
     return {
       spaceId: { in: spaceIds },
       type: 'DOC',
-      ...(q ? { name: { contains: q, mode: 'insensitive' as const } } : {}),
       doc: {
         deletedAt: null,
         ranges: {
@@ -268,12 +256,15 @@ export class PageArchiveStrategy
   ): Promise<ArchivePageSlice<ArchivedPageSummary>> {
     const limit = clampArchiveLimit(params.limit);
     const spaceIds = await this.resolveSpaceIds(canonicalProjectId);
-    const validCursor = params.cursor && isUuid(params.cursor) ? params.cursor : undefined;
+    const validCursor =
+      !params.search?.trim() && params.cursor && isUuid(params.cursor)
+        ? params.cursor
+        : undefined;
 
     const rows = this.prisma.pageNode?.findMany
       ? await this.prisma.pageNode
           .findMany({
-            where: this.buildNodeWhere(spaceIds, params.search),
+            where: this.buildNodeWhere(spaceIds),
             include: {
               doc: {
                 select: {
@@ -288,19 +279,31 @@ export class PageArchiveStrategy
               },
             },
             orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-            take: limit + 1,
+            take: params.search?.trim() ? undefined : limit + 1,
             ...(validCursor ? { cursor: { id: validCursor }, skip: 1 } : {}),
           })
-          .catch(() => [])
+          .catch((_err) => {
+            // Safe fallback if pageNode lookup fails on mocked/partial environments
+            return [];
+          })
       : [];
 
-    const hasMore = rows.length > limit;
-    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const filtered = extractArchivedPagesFromNodes(
+      canonicalProjectId,
+      rows,
+      params.search,
+    );
+    const paged = params.search?.trim()
+      ? filtered.slice(0, limit)
+      : filtered.slice(0, limit);
+    const hasMore = params.search?.trim()
+      ? filtered.length > limit
+      : rows.length > limit;
     const nextCursor =
-      hasMore && pageRows.length > 0 ? pageRows[pageRows.length - 1].id : null;
+      hasMore && paged.length > 0 ? paged[paged.length - 1].id : null;
 
     return {
-      items: extractArchivedPagesFromNodes(canonicalProjectId, pageRows, params.search),
+      items: paged,
       nextCursor,
       hasMore,
     };
@@ -309,31 +312,60 @@ export class PageArchiveStrategy
   async count(canonicalProjectId: string, search?: string): Promise<number> {
     if (!this.prisma.pageNode?.count) return 0;
     const spaceIds = await this.resolveSpaceIds(canonicalProjectId);
+    if (search?.trim() && this.prisma.pageNode?.findMany) {
+      const rows = await this.prisma.pageNode
+        .findMany({
+          where: this.buildNodeWhere(spaceIds),
+          include: {
+            doc: {
+              select: {
+                id: true,
+                lastKnownPath: true,
+                ranges: true,
+                version: true,
+                rev: true,
+                createdAt: true,
+                updatedAt: true,
+              },
+            },
+          },
+        })
+        .catch((_err) => []);
+      return extractArchivedPagesFromNodes(canonicalProjectId, rows, search)
+        .length;
+    }
     return this.prisma.pageNode
-      .count({ where: this.buildNodeWhere(spaceIds, search) })
-      .catch(() => 0);
+      .count({ where: this.buildNodeWhere(spaceIds) })
+      .catch((_err) => 0);
   }
 
   async archive(
-    _canonicalProjectId: string,
+    canonicalProjectId: string,
     ids: readonly string[],
   ): Promise<number> {
     const validIds = sanitizeArchiveBatchIds(ids);
     if (validIds.length === 0) return 0;
 
+    const spaceIds = await this.resolveSpaceIds(canonicalProjectId);
     const docs = await this.prisma.pageDoc
       .findMany({
-        where: { id: { in: validIds }, deletedAt: null },
+        where: {
+          id: { in: validIds },
+          spaceId: { in: spaceIds },
+          deletedAt: null,
+        },
         select: { id: true, ranges: true },
       })
-      .catch(() => []);
+      .catch((_err) => []);
 
     if (docs.length === 0) return 0;
 
     await this.prisma.$transaction(
       docs.map((doc) => {
         const existingRanges =
-          doc.ranges && typeof doc.ranges === 'object' && !Array.isArray(doc.ranges)
+          doc.ranges &&
+          typeof doc.ranges === 'object' &&
+          !Array.isArray(doc.ranges)
             ? (doc.ranges as Record<string, unknown>)
             : {};
         return this.prisma.pageDoc.update({
@@ -342,7 +374,7 @@ export class PageArchiveStrategy
             ranges: {
               ...existingRanges,
               status: 'archived',
-            } as Prisma.InputJsonValue,
+            },
           },
         });
       }),
@@ -352,25 +384,32 @@ export class PageArchiveStrategy
   }
 
   async restore(
-    _canonicalProjectId: string,
+    canonicalProjectId: string,
     ids: readonly string[],
   ): Promise<number> {
     const validIds = sanitizeArchiveBatchIds(ids);
     if (validIds.length === 0) return 0;
 
+    const spaceIds = await this.resolveSpaceIds(canonicalProjectId);
     const docs = await this.prisma.pageDoc
       .findMany({
-        where: { id: { in: validIds }, deletedAt: null },
+        where: {
+          id: { in: validIds },
+          spaceId: { in: spaceIds },
+          deletedAt: null,
+        },
         select: { id: true, ranges: true },
       })
-      .catch(() => []);
+      .catch((_err) => []);
 
     if (docs.length === 0) return 0;
 
     await this.prisma.$transaction(
       docs.map((doc) => {
         const existingRanges =
-          doc.ranges && typeof doc.ranges === 'object' && !Array.isArray(doc.ranges)
+          doc.ranges &&
+          typeof doc.ranges === 'object' &&
+          !Array.isArray(doc.ranges)
             ? (doc.ranges as Record<string, unknown>)
             : {};
         return this.prisma.pageDoc.update({
@@ -379,7 +418,7 @@ export class PageArchiveStrategy
             ranges: {
               ...existingRanges,
               status: 'published',
-            } as Prisma.InputJsonValue,
+            },
           },
         });
       }),
@@ -389,16 +428,22 @@ export class PageArchiveStrategy
   }
 
   async deletePermanently(
-    _canonicalProjectId: string,
+    canonicalProjectId: string,
     ids: readonly string[],
   ): Promise<number> {
     const validIds = sanitizeArchiveBatchIds(ids);
     if (validIds.length === 0) return 0;
 
+    const spaceIds = await this.resolveSpaceIds(canonicalProjectId);
     const result = await this.prisma.pageDoc.updateMany({
       where: {
         id: { in: validIds },
+        spaceId: { in: spaceIds },
         deletedAt: null,
+        ranges: {
+          path: ['status'],
+          equals: 'archived',
+        },
       },
       data: { deletedAt: new Date() },
     });
@@ -421,7 +466,10 @@ export class ArchiveStrategyRegistry {
     public readonly workItems: WorkItemArchiveStrategy,
     public readonly pages: PageArchiveStrategy,
   ) {
-    this.strategies = new Map<ArchiveEntityType, ArchiveEntityStrategy<unknown>>([
+    this.strategies = new Map<
+      ArchiveEntityType,
+      ArchiveEntityStrategy<unknown>
+    >([
       [workItems.entityType, workItems],
       [pages.entityType, pages],
     ]);

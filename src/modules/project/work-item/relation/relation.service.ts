@@ -92,7 +92,7 @@ export class RelationService {
     const jsonRelations: WorkItemRelationItem[] = Array.isArray(
       workItem.relations,
     )
-      ? (workItem.relations as unknown as WorkItemRelationItem[])
+      ? workItem.relations
       : [];
 
     const byTarget = new Map<string, WorkItemRelationItem>();
@@ -480,14 +480,17 @@ export class RelationService {
       createdAt: now,
     });
 
+    const isInverseDuplicate = DUPLICATE_INVERSE_TYPES.has(normalizedInputType);
+    const dbSourceId = isInverseDuplicate ? targetItem.id : sourceItem.id;
+    const dbTargetId = isInverseDuplicate ? sourceItem.id : targetItem.id;
+
     const dbRelationType: WorkItemRelationType = BLOCKING_FORWARD_TYPES.has(
       normalizedInputType,
     )
       ? WorkItemRelationType.blocks
       : BLOCKING_INVERSE_TYPES.has(normalizedInputType)
         ? WorkItemRelationType.blocked_by
-        : DUPLICATE_FORWARD_TYPES.has(normalizedInputType) ||
-            DUPLICATE_INVERSE_TYPES.has(normalizedInputType)
+        : DUPLICATE_FORWARD_TYPES.has(normalizedInputType) || isInverseDuplicate
           ? WorkItemRelationType.duplicate_of
           : WorkItemRelationType.relates_to;
 
@@ -495,14 +498,14 @@ export class RelationService {
       await tx.workItemRelation.upsert({
         where: {
           sourceId_targetId_type: {
-            sourceId: sourceItem.id,
-            targetId: targetItem.id,
+            sourceId: dbSourceId,
+            targetId: dbTargetId,
             type: dbRelationType,
           },
         },
         create: {
-          sourceId: sourceItem.id,
-          targetId: targetItem.id,
+          sourceId: dbSourceId,
+          targetId: dbTargetId,
           type: dbRelationType,
         },
         update: {},

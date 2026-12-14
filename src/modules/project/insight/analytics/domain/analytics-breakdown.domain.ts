@@ -145,8 +145,8 @@ export function computeProjectBreakdown(
       : 'none';
     priorityCounts.set(prio, (priorityCounts.get(prio) ?? 0) + 1);
 
-    const isCompleted = group === 'completed';
-    const isInProgress = group === 'started';
+    const isCompleted = Boolean(item.completed) || group === 'completed';
+    const isInProgress = !isCompleted && group === 'started';
     const isHighPriority = prio === 'urgent' || prio === 'high';
     const isOverdue =
       !isCompleted && item.dueDate !== null && item.dueDate.getTime() < nowMs;

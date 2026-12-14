@@ -1,4 +1,11 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiTags,
   ApiBearerAuth,
@@ -28,8 +35,11 @@ export class HistoryController {
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   async getActivity(
     @Param('workItemId') workItemId: string,
-    @Query('sort') sort?: 'asc' | 'desc',
+    @Query('sort') sort?: string,
   ) {
-    return this.historyService.getActivity(workItemId, sort);
+    if (sort !== undefined && sort !== 'asc' && sort !== 'desc') {
+      throw new BadRequestException('sort must be "asc" or "desc"');
+    }
+    return this.historyService.getActivity(workItemId, sort ?? 'desc');
   }
 }

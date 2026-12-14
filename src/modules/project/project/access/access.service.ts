@@ -69,7 +69,9 @@ export class AccessService {
     if (context) {
       await this.redis
         .set(cacheKey, context, AccessService.ACCESS_CACHE_TTL)
-        .catch(() => {});
+        .catch((_err) => {
+          /* Best-effort Redis cache population for access context */
+        });
       return context;
     }
 
@@ -94,9 +96,9 @@ export class AccessService {
     overrides?: PermissionOverrideMap | null,
     bitmaskHex?: string,
   ): boolean {
-    if (bitmaskHex) {
+    if (bitmaskHex !== undefined && bitmaskHex !== '') {
       const mask = PermissionBitmaskUtil.fromHex(bitmaskHex);
-      if (mask !== 0n) {
+      if (mask !== 0n || bitmaskHex.trim().toLowerCase() === '0x0') {
         return PermissionBitmaskUtil.has(mask, permission);
       }
     }
@@ -114,9 +116,9 @@ export class AccessService {
   ): boolean {
     if (!permissions || permissions.length === 0) return true;
 
-    if (bitmaskHex) {
+    if (bitmaskHex !== undefined && bitmaskHex !== '') {
       const mask = PermissionBitmaskUtil.fromHex(bitmaskHex);
-      if (mask !== 0n) {
+      if (mask !== 0n || bitmaskHex.trim().toLowerCase() === '0x0') {
         return PermissionBitmaskUtil.hasAll(mask, permissions);
       }
     }
@@ -129,7 +131,7 @@ export class AccessService {
       return PermissionBitmaskUtil.hasAll(mask, permissions);
     }
 
-    return permissions.every((p) => this.hasPermission(role!, p, overrides));
+    return false;
   }
 
   /**
@@ -215,8 +217,12 @@ export class AccessService {
     const legacyRoleKey = PROJECT_ACCESS_REDIS_KEYS.role(projectId, userId);
 
     await Promise.all([
-      this.redis.del(contextKey).catch(() => {}),
-      this.redis.del(legacyRoleKey).catch(() => {}),
+      this.redis.del(contextKey).catch((_err) => {
+        // Best-effort cache eviction must not break permission updates
+      }),
+      this.redis.del(legacyRoleKey).catch((_err) => {
+        // Best-effort cache eviction for legacy role key
+      }),
     ]);
   }
 

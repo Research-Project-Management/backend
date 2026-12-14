@@ -57,7 +57,8 @@ export class QueryProjectArchivesDto {
 
 export class BulkArchiveProjectItemsDto {
   @ApiPropertyOptional({
-    description: 'Active work item UUIDs to archive within the project (max 200)',
+    description:
+      'Active work item UUIDs to archive within the project (max 200)',
     type: [String],
   })
   @IsOptional()
@@ -75,7 +76,8 @@ export class BulkArchiveProjectItemsDto {
   ids?: string[];
 
   @ApiPropertyOptional({
-    description: 'Active page document UUIDs to archive within the project (max 200)',
+    description:
+      'Active page document UUIDs to archive within the project (max 200)',
     type: [String],
   })
   @IsOptional()

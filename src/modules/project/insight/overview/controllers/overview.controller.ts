@@ -34,8 +34,8 @@ export class OverviewController {
   })
   @ApiResponse({ status: 200, description: 'Project overview payload' })
   getProjectOverview(
-    @Param('spaceId', ParseUUIDPipe) projectId: string,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
   ): Promise<ProjectOverview> {
-    return this.overviewService.getProjectOverview(projectId);
+    return this.overviewService.getProjectOverview(spaceId);
   }
 }

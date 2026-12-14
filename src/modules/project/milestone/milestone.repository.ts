@@ -186,6 +186,28 @@ export class MilestoneRepository {
     });
   }
 
+  async findProject(projectId: string): Promise<{ id: string } | null> {
+    return this.prisma.project.findFirst({
+      where: { id: projectId, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
+  async countValidWorkItems(
+    projectId: string,
+    workItemIds: string[],
+  ): Promise<number> {
+    if (workItemIds.length === 0) return 0;
+    return this.prisma.workItem.count({
+      where: {
+        projectId,
+        id: { in: workItemIds },
+        deletedAt: null,
+        archivedAt: null,
+      },
+    });
+  }
+
   async linkWorkItems(
     projectId: string,
     milestoneId: string,
