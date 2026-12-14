@@ -5,6 +5,7 @@
  * persists a valid non-null `pageId` scoped to `spaceId`.
  */
 
+import { PageStatus } from '@prisma/client';
 import { isUuid, type PrismaService } from '@/core';
 
 /**
@@ -20,33 +21,80 @@ export function isPersonalSpaceId(
 
 export interface PageScopeDbClient {
   page?: {
-    findUnique?(args: any): PromiseLike<{
+    findUnique?(args: {
+      where: { id: string };
+      select?: {
+        id?: boolean;
+        spaceId?: boolean;
+        rootDocId?: boolean;
+        deletedAt?: boolean;
+      };
+    }): PromiseLike<{
       id: string;
       spaceId?: string;
       rootDocId?: string | null;
       deletedAt?: Date | null;
     } | null>;
 
-    findFirst?(args: any): PromiseLike<{
+    findFirst?(args: {
+      where: { spaceId: string; deletedAt: null };
+      orderBy?: { createdAt: 'asc' | 'desc' };
+      select?: { id?: boolean; rootDocId?: boolean };
+    }): PromiseLike<{
       id: string;
       spaceId?: string;
       rootDocId?: string | null;
     } | null>;
 
-    findMany?(args: any): PromiseLike<Array<{ rootDocId?: string | null }>>;
+    findMany?(args: {
+      where: { spaceId: string; deletedAt: null; rootDocId: { not: null } };
+      select: { rootDocId: boolean };
+    }): PromiseLike<Array<{ rootDocId?: string | null }>>;
 
-    create?(args: any): PromiseLike<{ id: string }>;
+    create?(args: {
+      data: {
+        id: string;
+        spaceId: string;
+        rootDocId: null;
+        title: string;
+        status: PageStatus;
+        compiler: string;
+        texlive: string;
+        spellLang: string;
+      };
+      select?: { id: boolean };
+    }): PromiseLike<{ id: string }>;
 
-    upsert?(args: any): PromiseLike<{ id: string }>;
+    upsert?(args: {
+      where: { id: string };
+      create: {
+        id: string;
+        spaceId: string;
+        rootDocId: null;
+        title: string;
+        status: PageStatus;
+        compiler: string;
+        texlive: string;
+        spellLang: string;
+      };
+      update: Record<string, never>;
+      select?: { id: boolean };
+    }): PromiseLike<{ id: string }>;
   };
   pageDoc?: {
-    findUnique?(args: any): PromiseLike<{
+    findUnique?(args: {
+      where: { id: string };
+      select?: { id?: boolean; spaceId?: boolean; pageId?: boolean };
+    }): PromiseLike<{
       id: string;
       spaceId?: string;
       pageId?: string | null;
     } | null>;
 
-    findFirst?(args: any): PromiseLike<{
+    findFirst?(args: {
+      where: { id: string; spaceId: string; deletedAt: null };
+      select?: { id?: boolean; pageId?: boolean };
+    }): PromiseLike<{
       id: string;
       spaceId?: string;
       pageId?: string | null;
@@ -143,7 +191,7 @@ export async function ensureCanonicalPageId(
     spaceId,
     rootDocId: null,
     title: options?.title || 'Untitled',
-    status: 'draft',
+    status: PageStatus.draft,
     compiler: 'pdflatex',
     texlive: '2025',
     spellLang: 'en_US',

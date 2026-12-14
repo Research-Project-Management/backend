@@ -200,3 +200,13 @@ export class ClsiWordCountDto {
   @IsObject()
   files?: Record<string, string>;
 }
+
+export class CompileProjectBodyDto {
+  @ApiPropertyOptional({
+    description: 'Main TeX file relative path',
+    example: 'main.tex',
+  })
+  @IsOptional()
+  @IsString()
+  mainFile?: string;
+}

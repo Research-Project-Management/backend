@@ -6,8 +6,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -157,4 +159,48 @@ export class UpdatePageMetadataDto {
   @IsOptional()
   @IsUUID()
   rootDocId?: string;
+}
+
+export class UpdatePageContentDto extends UpdatePageMetadataDto {
+  @ApiPropertyOptional({ description: 'Full document text content' })
+  @IsOptional()
+  @IsString()
+  content?: string;
+
+  @ApiPropertyOptional({
+    description: 'Document lines array (alternative to content)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  lines?: string[];
+
+  @ApiPropertyOptional({ description: 'Document version counter' })
+  @IsOptional()
+  @IsNumber()
+  version?: number;
+
+  @ApiPropertyOptional({
+    description: 'Expected revision number for Optimistic Concurrency Control',
+  })
+  @IsOptional()
+  @IsNumber()
+  expectedRev?: number;
+
+  @ApiPropertyOptional({
+    description: 'Expected version alias for Optimistic Concurrency Control',
+  })
+  @IsOptional()
+  @IsNumber()
+  expectedVersion?: number;
+}
+
+export class SetPageFavoriteDto {
+  @ApiPropertyOptional({
+    description: 'Whether the page is marked as a personal favorite',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isFavorite?: boolean;
 }

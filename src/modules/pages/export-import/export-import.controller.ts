@@ -165,7 +165,7 @@ export class ExportImportController {
       `attachment; filename="${encodeURIComponent(filename)}"`,
     );
 
-    if ('raw' in res && Boolean((res as unknown as { raw?: unknown }).raw)) {
+    if ('raw' in res && res.raw) {
       return res.send(result.zipStream);
     }
 

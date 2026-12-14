@@ -22,21 +22,37 @@ export async function ensurePrismaFolderChain(
   db:
     | (PageScopeDbClient & {
         pageNode?: {
-          findMany?(
-            args: any,
-          ): PromiseLike<
+          findMany?(args: {
+            where: {
+              spaceId: string;
+              pageId: string;
+              path: { in: string[] };
+            };
+            select?: { id?: boolean; type?: boolean; path?: boolean };
+          }): PromiseLike<
             Array<{ id?: string; type?: string; path?: string | null }>
           >;
 
-          findUnique?(
-            args: any,
-          ): PromiseLike<{ id?: string; type?: string } | null>;
+          findUnique?(args: {
+            where: { pageId_path: { pageId: string; path: string } };
+          }): PromiseLike<{ id?: string; type?: string } | null>;
 
-          findFirst?(
-            args: any,
-          ): PromiseLike<{ id?: string; type?: string } | null>;
+          findFirst?(args: {
+            where: { spaceId: string; pageId: string; path: string };
+          }): PromiseLike<{ id?: string; type?: string } | null>;
 
-          create?(args: any): PromiseLike<{ id?: string; type?: string }>;
+          create?(args: {
+            data: {
+              spaceId: string;
+              pageId: string;
+              parentId: string | null;
+              type: 'FOLDER';
+              name: string;
+              path: string;
+              depth: number;
+              sortOrder: number;
+            };
+          }): PromiseLike<{ id?: string; type?: string }>;
         };
       })
     | null

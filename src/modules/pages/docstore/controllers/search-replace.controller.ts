@@ -30,6 +30,7 @@ import {
   UserRateLimitGuard,
 } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
+import { ReplaceDocumentsDto, SearchDocumentsDto } from '../dto/doc.dto';
 import { SearchReplaceService } from '../services/search-replace.service';
 
 @ApiTags('Pages - Search & Presence')
@@ -46,17 +47,7 @@ export class SearchReplaceController {
   @HttpCode(HttpStatus.OK)
   async searchDocuments(
     @Param('spaceId') routeSpaceId: string,
-    @Body()
-    body: {
-      spaceId?: string;
-      pageId?: string;
-      query: string;
-      caseSensitive?: boolean;
-      wholeWord?: boolean;
-      useRegex?: boolean;
-      fileIds?: string[];
-      maxResults?: number;
-    },
+    @Body() body: SearchDocumentsDto,
     @Req() req?: AuthenticatedRequest,
     @ResolvedSpace() space?: string | { id: string } | null,
     @Query('pageId') queryPageId?: string,
@@ -84,17 +75,7 @@ export class SearchReplaceController {
   @HttpCode(HttpStatus.OK)
   async replaceDocuments(
     @Param('spaceId') routeSpaceId: string,
-    @Body()
-    body: {
-      spaceId?: string;
-      pageId?: string;
-      query: string;
-      replaceWith: string;
-      fileIds?: string[];
-      caseSensitive?: boolean;
-      wholeWord?: boolean;
-      useRegex?: boolean;
-    },
+    @Body() body: ReplaceDocumentsDto,
     @Req() req?: AuthenticatedRequest,
     @ResolvedSpace() space?: string | { id: string } | null,
     @Query('pageId') queryPageId?: string,

@@ -170,3 +170,92 @@ export class DocResponseDto {
   })
   deleted!: boolean;
 }
+
+export class SearchDocumentsDto {
+  @ApiPropertyOptional({ description: 'Workspace Space UUID override' })
+  @IsOptional()
+  @IsString()
+  spaceId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional Page UUID filter' })
+  @IsOptional()
+  @IsString()
+  pageId?: string;
+
+  @ApiProperty({ description: 'Search query string or regular expression' })
+  @IsString()
+  query!: string;
+
+  @ApiPropertyOptional({ description: 'Case-sensitive search toggle' })
+  @IsOptional()
+  @IsBoolean()
+  caseSensitive?: boolean;
+
+  @ApiPropertyOptional({ description: 'Whole-word match toggle' })
+  @IsOptional()
+  @IsBoolean()
+  wholeWord?: boolean;
+
+  @ApiPropertyOptional({ description: 'Interpret query as regular expression' })
+  @IsOptional()
+  @IsBoolean()
+  useRegex?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Optional list of document IDs to restrict search to',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  fileIds?: string[];
+
+  @ApiPropertyOptional({ description: 'Maximum matches to return' })
+  @IsOptional()
+  @IsNumber()
+  maxResults?: number;
+}
+
+export class ReplaceDocumentsDto {
+  @ApiPropertyOptional({ description: 'Workspace Space UUID override' })
+  @IsOptional()
+  @IsString()
+  spaceId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional Page UUID filter' })
+  @IsOptional()
+  @IsString()
+  pageId?: string;
+
+  @ApiProperty({ description: 'Search query string or regular expression' })
+  @IsString()
+  query!: string;
+
+  @ApiProperty({ description: 'Replacement text' })
+  @IsString()
+  replaceWith!: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional list of document IDs to restrict replacement to',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  fileIds?: string[];
+
+  @ApiPropertyOptional({ description: 'Case-sensitive match toggle' })
+  @IsOptional()
+  @IsBoolean()
+  caseSensitive?: boolean;
+
+  @ApiPropertyOptional({ description: 'Whole-word match toggle' })
+  @IsOptional()
+  @IsBoolean()
+  wholeWord?: boolean;
+
+  @ApiPropertyOptional({ description: 'Interpret query as regular expression' })
+  @IsOptional()
+  @IsBoolean()
+  useRegex?: boolean;
+}

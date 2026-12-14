@@ -13,11 +13,8 @@ import {
   Role,
   ResolvedSpace,
 } from '@/modules/project/project/access';
-import {
-  PageService,
-  type UpdatePageContentParams,
-  type PageDocRanges,
-} from './services/page.service';
+import { PageService, type PageDocRanges } from './services/page.service';
+import { UpdatePageContentDto } from './dto/page.dto';
 
 export type { PageDocRanges };
 
@@ -49,7 +46,7 @@ export class DocController {
   @ApiOperation({ summary: 'Update document content by pageId' })
   async updatePageContent(
     @Param('pageId') pageId: string,
-    @Body() body: UpdatePageContentParams,
+    @Body() body: UpdatePageContentDto,
     @ResolvedSpace() authorizedSpaceId?: string | { id: string } | null,
   ) {
     return this.pageService.updatePageContent(pageId, body, authorizedSpaceId);

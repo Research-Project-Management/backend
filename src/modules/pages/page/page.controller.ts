@@ -34,6 +34,7 @@ import {
   CreatePageFileDto,
   CreateProjectPageDto,
   ImportFileFromProjectDto,
+  SetPageFavoriteDto,
   UpdatePageMetadataDto,
   UpdatePageThumbnailDto,
 } from './dto/page.dto';
@@ -109,7 +110,7 @@ export class PageController {
   async setPageFavorite(
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,
-    @Body() body: { isFavorite?: boolean },
+    @Body() body: SetPageFavoriteDto,
     @Req() req: AuthenticatedRequest,
     @ResolvedSpace() authorizedSpaceId?: string | null,
   ) {
