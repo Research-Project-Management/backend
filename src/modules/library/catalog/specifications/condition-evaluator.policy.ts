@@ -83,6 +83,8 @@ const OPERATOR_ALIASES: Record<string, SavedSearchOperator> = {
   not_equals: 'isNot',
   does_not_contain: 'doesNotContain',
   begins_with: 'beginsWith',
+  startsWith: 'beginsWith',
+  starts_with: 'beginsWith',
   ends_with: 'endsWith',
   greater_than: 'isGreaterThan',
   gt: 'isGreaterThan',
@@ -677,18 +679,17 @@ function evalAttachmentCondition(
       return { attachments: { some: { deletedAt: null } } };
     if (operator === 'isAbsent')
       return { attachments: { none: { deletedAt: null } } };
+    const filter = buildCaseInsensitiveStringFilter(operator, strVal, false);
+    if (!filter) return null;
     const matchClause: Prisma.LibraryItemWhereInput = {
       attachments: {
         some: {
           deletedAt: null,
-          filename: { contains: strVal, mode: 'insensitive' },
+          filename: filter,
         },
       },
     };
-    if (operator === 'contains' || operator === 'is') return matchClause;
-    return operator === 'doesNotContain' || operator === 'isNot'
-      ? { NOT: matchClause }
-      : null;
+    return isNegatedStringOp(operator) ? { NOT: matchClause } : matchClause;
   }
   if (operator === 'isPresent')
     return {
@@ -698,20 +699,19 @@ function evalAttachmentCondition(
     return {
       attachments: { none: { deletedAt: null, fullTextIndexes: { some: {} } } },
     };
+  const filter = buildCaseInsensitiveStringFilter(operator, strVal, true);
+  if (!filter) return null;
   const contentClause: Prisma.LibraryItemWhereInput = {
     attachments: {
       some: {
         deletedAt: null,
         fullTextIndexes: {
-          some: { textContent: { contains: strVal, mode: 'insensitive' } },
+          some: { textContent: filter },
         },
       },
     },
   };
-  if (operator === 'contains' || operator === 'is') return contentClause;
-  return operator === 'doesNotContain' || operator === 'isNot'
-    ? { NOT: contentClause }
-    : null;
+  return isNegatedStringOp(operator) ? { NOT: contentClause } : contentClause;
 }
 
 function evalNoteCondition(
@@ -722,15 +722,17 @@ function evalNoteCondition(
     return { notesList: { some: { deletedAt: null } } };
   if (operator === 'isAbsent')
     return { notesList: { none: { deletedAt: null } } };
-  const noteOr: Prisma.LibraryNoteWhereInput[] = [
-    { title: { contains: strVal, mode: 'insensitive' as const } },
-    { contentMd: { contains: strVal, mode: 'insensitive' as const } },
-  ];
-  if (operator === 'contains' || operator === 'is')
-    return { notesList: { some: { deletedAt: null, OR: noteOr } } };
-  return operator === 'doesNotContain' || operator === 'isNot'
-    ? { NOT: { notesList: { some: { deletedAt: null, OR: noteOr } } } }
-    : null;
+  const filter = buildCaseInsensitiveStringFilter(operator, strVal, true);
+  if (!filter) return null;
+  const noteClause: Prisma.LibraryItemWhereInput = {
+    notesList: {
+      some: {
+        deletedAt: null,
+        OR: [{ title: filter }, { contentMd: filter }],
+      },
+    },
+  };
+  return isNegatedStringOp(operator) ? { NOT: noteClause } : noteClause;
 }
 
 function evalAnnotationCondition(
@@ -751,10 +753,20 @@ function evalAnnotationCondition(
       },
     };
   }
+  const filter = buildCaseInsensitiveStringFilter(operator, strVal, true);
+  if (!filter) return null;
+  const canMatchTagExact =
+    Boolean(strVal) &&
+    (operator === 'is' ||
+      operator === 'equals' ||
+      operator === 'contains' ||
+      operator === 'isNot' ||
+      operator === 'not_equals' ||
+      operator === 'doesNotContain');
   const annOr: Prisma.AnnotationWhereInput[] = [
-    { quoteText: { contains: strVal, mode: 'insensitive' as const } },
-    { comment: { contains: strVal, mode: 'insensitive' as const } },
-    ...(strVal ? [{ tags: { has: strVal } }] : []),
+    { quoteText: filter },
+    { comment: filter },
+    ...(canMatchTagExact ? [{ tags: { has: strVal } }] : []),
   ];
   const matchClause: Prisma.LibraryItemWhereInput = {
     attachments: {
@@ -764,10 +776,7 @@ function evalAnnotationCondition(
       },
     },
   };
-  if (operator === 'contains' || operator === 'is') return matchClause;
-  return operator === 'doesNotContain' || operator === 'isNot'
-    ? { NOT: matchClause }
-    : null;
+  return isNegatedStringOp(operator) ? { NOT: matchClause } : matchClause;
 }
 
 function extractYearNumber(raw: unknown): number {
@@ -809,30 +818,62 @@ function evalPublicationDateStrategy(
   return evalJsonField('publicationDate', operator, strVal);
 }
 
+function parseIsoDateBound(
+  raw: unknown,
+  bound: 'start' | 'end',
+): string | null {
+  const trimmed = toSafeString(raw).trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return bound === 'end' ? `${trimmed}T23:59:59.999Z` : trimmed;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
 function evalAccessedAtStrategy(
   ctx: FieldEvaluatorContext,
 ): Prisma.LibraryItemWhereInput | null {
   const { operator, value, strVal } = ctx;
   const directJson = evalJsonField('accessedAt', operator, strVal);
   if (directJson) return directJson;
-  if (DATE_RANGE_OPERATORS.has(operator)) {
-    if (operator === 'isInTheLast') {
-      const cutoff = parseRelativeDuration(value);
-      if (!cutoff) return null;
-      const yearPrefix = String(cutoff.getUTCFullYear());
-      return {
-        AND: [
-          { metadata: { path: ['accessedAt'], not: Prisma.JsonNull } },
-          { metadata: { path: ['accessedAt'], string_contains: yearPrefix } },
-        ],
-      };
-    }
-    const isoPrefix = strVal.slice(0, 10);
-    if (isoPrefix) {
-      return {
-        metadata: { path: ['accessedAt'], string_starts_with: isoPrefix },
-      };
-    }
+  if (!DATE_RANGE_OPERATORS.has(operator)) return null;
+
+  const isoRangeBounds = (
+    lower: Prisma.JsonFilter<'LibraryItem'>,
+    upper: Prisma.JsonFilter<'LibraryItem'>,
+  ): Prisma.LibraryItemWhereInput => ({
+    AND: [
+      { metadata: { path: ['accessedAt'], not: Prisma.JsonNull } },
+      { metadata: { path: ['accessedAt'], ...lower } },
+      { metadata: { path: ['accessedAt'], ...upper } },
+    ],
+  });
+
+  if (operator === 'isInTheLast') {
+    const cutoff = parseRelativeDuration(value);
+    if (!cutoff) return null;
+    return isoRangeBounds(
+      { gte: cutoff.toISOString() },
+      { lte: '9999-12-31T23:59:59.999Z' },
+    );
+  }
+  if (operator === 'isBetween') {
+    if (!Array.isArray(value) || value.length < 2) return null;
+    const startBound = parseIsoDateBound(value[0], 'start');
+    const endBound = parseIsoDateBound(value[1], 'end');
+    if (!startBound || !endBound) return null;
+    return isoRangeBounds({ gte: startBound }, { lte: endBound });
+  }
+  if (operator === 'isGreaterThan') {
+    const bound = parseIsoDateBound(value ?? strVal, 'end');
+    return bound
+      ? isoRangeBounds({ gt: bound }, { lte: '9999-12-31T23:59:59.999Z' })
+      : null;
+  }
+  if (operator === 'isLessThan') {
+    const bound = parseIsoDateBound(value ?? strVal, 'start');
+    return bound ? isoRangeBounds({ gte: '0000-01-01' }, { lt: bound }) : null;
   }
   return null;
 }

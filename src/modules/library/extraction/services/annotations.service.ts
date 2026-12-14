@@ -500,7 +500,7 @@ export class AnnotationsService {
               id: item.id,
               attachmentId,
               type: item.type,
-              pageIndex: item.pageIndex,
+              pageIndex: item.pageIndex ?? 0,
               pageLabel: item.pageLabel,
               annotationSortIndex: item.annotationSortIndex,
               y: item.y,

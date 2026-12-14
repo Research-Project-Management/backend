@@ -113,7 +113,12 @@ export class CitationController {
     ProjectRole.CONTRIBUTOR,
     ProjectRole.REVIEWER,
   )
-  format(@Body() dto: FormatCitationDto) {
+  format(
+    @CurrentUser('id') userId: string,
+    @Body() dto: FormatCitationDto,
+    @Param('spaceId') spaceId?: string,
+  ) {
+    const resolvedSpaceId = normalizeProjectSpaceId(spaceId) || userId;
     const hasContext = Boolean(
       dto.locator ||
       dto.label ||
@@ -134,6 +139,7 @@ export class CitationController {
             suppressAuthor: dto.suppressAuthor,
           }
         : undefined,
+      resolvedSpaceId,
     );
   }
 
@@ -144,10 +150,16 @@ export class CitationController {
     ProjectRole.CONTRIBUTOR,
     ProjectRole.REVIEWER,
   )
-  formatBatch(@Body() dto: FormatBatchCitationDto) {
+  formatBatch(
+    @CurrentUser('id') userId: string,
+    @Body() dto: FormatBatchCitationDto,
+    @Param('spaceId') spaceId?: string,
+  ) {
+    const resolvedSpaceId = normalizeProjectSpaceId(spaceId) || userId;
     return this.citationService.formatBatchAsync(
       dto.items || [],
       dto.styleId || 'apa-7th',
+      resolvedSpaceId,
     );
   }
 

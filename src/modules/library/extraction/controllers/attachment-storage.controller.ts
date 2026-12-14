@@ -518,37 +518,113 @@ export class AttachmentStorageController {
     }
 
     const range = this.parseByteRangeHeader(req?.headers?.range);
+    return this.streamOwnedBlob({
+      res,
+      fileId,
+      userId,
+      spaceId: effectiveSpaceId,
+      range,
+    });
+  }
+
+  private isRangeOutOfBoundsError(err: unknown): boolean {
+    if (err instanceof RangeError) return true;
+    const code =
+      typeof err === 'object' && err !== null && 'Code' in err
+        ? String((err as { Code?: unknown }).Code)
+        : typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+    if (code === 'ERR_OUT_OF_RANGE' || code === 'InvalidRange') return true;
+    const msg = err instanceof Error ? err.message : String(err);
+    return (
+      msg.includes('ERR_OUT_OF_RANGE') ||
+      msg.includes('InvalidRange') ||
+      msg.includes('"start" must be <= "end"')
+    );
+  }
+
+  private sendRangeNotSatisfiable(res: FastifyReply, totalSize: number) {
+    res.status(416);
+    res.header('Content-Range', `bytes */${totalSize}`);
+    return res.send();
+  }
+
+  private async streamOwnedBlob(params: {
+    res: FastifyReply;
+    fileId: string;
+    userId: string;
+    spaceId: string;
+    range?: { start: number; end?: number };
+    preferredFilename?: string;
+    fallbackMimeType?: string;
+  }) {
+    const {
+      res,
+      fileId,
+      userId,
+      spaceId,
+      range,
+      preferredFilename,
+      fallbackMimeType,
+    } = params;
+    if (!this.filesPort) {
+      throw new NotFoundException('Storage port unavailable');
+    }
+
+    if (range && this.filesPort.findBlobById) {
+      const blob = await this.filesPort.findBlobById(fileId);
+      if (blob) {
+        const totalSize = Number(blob.sizeBytes);
+        if (totalSize <= 0 || range.start >= totalSize) {
+          return this.sendRangeNotSatisfiable(res, totalSize);
+        }
+      }
+    }
 
     if (this.filesPort.getOwnedFileStream) {
-      const fileRecord = (await this.filesPort.getOwnedFileStream({
-        fileId,
-        userId,
-        spaceId: effectiveSpaceId,
-        ...(range ? { range: range } : {}),
-      })) as {
-        stream: NodeJS.ReadableStream;
-        mimeType: string;
-        size: number;
-        filename: string;
-        contentRange?: string;
-        isPartial?: boolean;
-      };
+      try {
+        const fileRecord = (await this.filesPort.getOwnedFileStream({
+          fileId,
+          userId,
+          spaceId,
+          ...(range ? { range } : {}),
+        })) as {
+          stream: NodeJS.ReadableStream;
+          mimeType: string;
+          size: number;
+          filename: string;
+          contentRange?: string;
+          isPartial?: boolean;
+        };
 
-      return this.sendAttachmentPayload(res, {
-        content: fileRecord.stream,
-        filename: fileRecord.filename,
-        size: fileRecord.size,
-        mimeType: fileRecord.mimeType,
-        contentRange: fileRecord.contentRange,
-        isPartial: fileRecord.isPartial ?? Boolean(fileRecord.contentRange),
-      });
+        return this.sendAttachmentPayload(res, {
+          content: fileRecord.stream,
+          filename: preferredFilename || fileRecord.filename,
+          size: fileRecord.size,
+          mimeType: fileRecord.mimeType || fallbackMimeType,
+          contentRange: fileRecord.contentRange,
+          isPartial: fileRecord.isPartial ?? Boolean(fileRecord.contentRange),
+        });
+      } catch (err: unknown) {
+        if (range && this.isRangeOutOfBoundsError(err)) {
+          const blob = this.filesPort.findBlobById
+            ? await this.filesPort.findBlobById(fileId).catch(() => null)
+            : null;
+          return this.sendRangeNotSatisfiable(
+            res,
+            blob ? Number(blob.sizeBytes) : 0,
+          );
+        }
+        throw err;
+      }
     }
 
     if (this.filesPort.readOwnedFile) {
       const fileRecord = await this.filesPort.readOwnedFile({
         fileId,
         userId,
-        spaceId: effectiveSpaceId,
+        spaceId,
       });
 
       let bufferContent = fileRecord.buffer;
@@ -556,24 +632,28 @@ export class AttachmentStorageController {
       let isPartial = false;
       const totalSize = fileRecord.size || bufferContent.length;
 
-      if (range && totalSize > 0) {
-        const start = Math.max(0, Math.min(range.start, totalSize - 1));
+      if (range) {
+        if (totalSize <= 0 || range.start >= totalSize) {
+          return this.sendRangeNotSatisfiable(res, totalSize);
+        }
+        const start = range.start;
         const end =
           range.end !== undefined && range.end >= 0
             ? Math.min(range.end, totalSize - 1)
             : totalSize - 1;
-        if (start <= end) {
-          bufferContent = bufferContent.subarray(start, end + 1);
-          contentRange = `bytes ${start}-${end}/${totalSize}`;
-          isPartial = true;
+        if (start > end) {
+          return this.sendRangeNotSatisfiable(res, totalSize);
         }
+        bufferContent = bufferContent.subarray(start, end + 1);
+        contentRange = `bytes ${start}-${end}/${totalSize}`;
+        isPartial = true;
       }
 
       return this.sendAttachmentPayload(res, {
         content: bufferContent,
-        filename: fileRecord.filename,
+        filename: preferredFilename || fileRecord.filename,
         size: isPartial ? bufferContent.length : totalSize,
-        mimeType: fileRecord.mimeType,
+        mimeType: fileRecord.mimeType || fallbackMimeType,
         contentRange,
         isPartial,
       });
@@ -607,18 +687,19 @@ export class AttachmentStorageController {
     }
 
     if (attachment.fileId && this.filesPort?.getPresignedDownloadUrl) {
-      const presignedUrl = await this.filesPort.getPresignedDownloadUrl(
-        attachment.fileId,
-        3600,
-      );
       const isHtml =
         attachment.mimeType === 'text/html' ||
         (attachment.filename || '').toLowerCase().endsWith('.html');
+      const resolvedFilename =
+        attachment.filename || (isHtml ? 'snapshot.html' : 'attachment.pdf');
+      const presignedUrl = await this.filesPort.getPresignedDownloadUrl(
+        attachment.fileId,
+        { expiresInSeconds: 3600, filename: resolvedFilename },
+      );
       return {
         url: presignedUrl,
         expiresIn: 3600,
-        filename:
-          attachment.filename || (isHtml ? 'snapshot.html' : 'attachment.pdf'),
+        filename: resolvedFilename,
         mimeType: isHtml
           ? 'application/octet-stream'
           : attachment.mimeType || 'application/pdf',
@@ -674,72 +755,16 @@ export class AttachmentStorageController {
     }
 
     if (attachment.fileId && this.filesPort) {
-      const defaultFilename = attachment.filename || 'attachment.pdf';
-      const defaultMimeType = attachment.mimeType;
-
       const range = this.parseByteRangeHeader(req?.headers?.range);
-
-      if (this.filesPort.getOwnedFileStream) {
-        const fileRecord = (await this.filesPort.getOwnedFileStream({
-          fileId: attachment.fileId,
-          userId,
-          spaceId: effectiveSpaceId,
-          ...(range ? { range: range } : {}),
-        })) as {
-          stream: NodeJS.ReadableStream;
-          mimeType: string;
-          size: number;
-          filename: string;
-          contentRange?: string;
-          isPartial?: boolean;
-        };
-
-        return this.sendAttachmentPayload(res, {
-          content: fileRecord.stream,
-          filename:
-            attachment.filename || fileRecord.filename || defaultFilename,
-          size: fileRecord.size,
-          mimeType: fileRecord.mimeType || defaultMimeType,
-          contentRange: fileRecord.contentRange,
-          isPartial: fileRecord.isPartial ?? Boolean(fileRecord.contentRange),
-        });
-      }
-
-      if (this.filesPort.readOwnedFile) {
-        const fileRecord = await this.filesPort.readOwnedFile({
-          fileId: attachment.fileId,
-          userId,
-          spaceId: effectiveSpaceId,
-        });
-
-        let bufferContent = fileRecord.buffer;
-        let contentRange: string | undefined;
-        let isPartial = false;
-        const totalSize = fileRecord.size || bufferContent.length;
-
-        if (range && totalSize > 0) {
-          const start = Math.max(0, Math.min(range.start, totalSize - 1));
-          const end =
-            range.end !== undefined && range.end >= 0
-              ? Math.min(range.end, totalSize - 1)
-              : totalSize - 1;
-          if (start <= end) {
-            bufferContent = bufferContent.subarray(start, end + 1);
-            contentRange = `bytes ${start}-${end}/${totalSize}`;
-            isPartial = true;
-          }
-        }
-
-        return this.sendAttachmentPayload(res, {
-          content: bufferContent,
-          filename:
-            attachment.filename || fileRecord.filename || defaultFilename,
-          size: isPartial ? bufferContent.length : totalSize,
-          mimeType: fileRecord.mimeType || defaultMimeType,
-          contentRange,
-          isPartial,
-        });
-      }
+      return this.streamOwnedBlob({
+        res,
+        fileId: attachment.fileId,
+        userId,
+        spaceId: effectiveSpaceId,
+        range,
+        preferredFilename: attachment.filename || 'attachment.pdf',
+        fallbackMimeType: attachment.mimeType,
+      });
     }
 
     if (attachment.url) {

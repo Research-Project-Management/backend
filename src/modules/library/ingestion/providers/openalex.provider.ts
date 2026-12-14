@@ -261,9 +261,31 @@ export class OpenAlexProvider extends BaseMetadataProvider {
       `${this.BASE_URL}?filter=doi:${filterExpr}&per-page=${Math.min(50, cleanDois.length)}`,
     );
     const response = await this.executeFetch(url, signal);
-    if (response.status === 404 || !response.ok) return resultMap;
+    if (response.status === 404) {
+      await response.body?.cancel().catch(() => {});
+      return resultMap;
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new ProviderFetchError(
+        `OpenAlex API HTTP ${response.status} for batch DOI resolution`,
+        response.status,
+        this.parseRetryAfterHeader(response),
+      );
+    }
 
-    const parsedBatch: unknown = await response.json();
+    let parsedBatch: unknown;
+    try {
+      parsedBatch = await response.json();
+    } catch (_err) {
+      throw new ProviderFetchError(
+        'Failed to parse OpenAlex JSON for batch DOI resolution',
+        undefined,
+        undefined,
+        false,
+        true,
+      );
+    }
     const batchResults =
       isRecord(parsedBatch) && Array.isArray(parsedBatch.results)
         ? parsedBatch.results.filter(isRecord)

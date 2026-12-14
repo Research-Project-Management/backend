@@ -300,7 +300,9 @@ function parseFeedEntryXml(
     ) || rawTitle;
 
   // Links (Atom <link href="..."/> or RSS <link>...</link>)
-  let url = extractTagValue(entryXml, ['link', 'prism:url']);
+  const rssTextLink = extractTagValue(entryXml, ['link', 'prism:url']);
+  let alternateUrl: string | undefined;
+  let fallbackHrefUrl: string | undefined;
   let pdfUrl: string | undefined;
 
   const atomLinks = Array.from(entryXml.matchAll(/<link\b([^>]*)\/?>/gi));
@@ -310,6 +312,7 @@ function parseFeedEntryXml(
     if (!hrefMatch?.[1]) continue;
     const href = decodeHtmlEntities(hrefMatch[1].trim());
     const relMatch = attrs.match(/\brel=["']([^"']+)["']/i);
+    const rel = (relMatch?.[1] ?? 'alternate').trim().toLowerCase();
     const typeMatch = attrs.match(/\btype=["']([^"']+)["']/i);
     const titleAttrMatch = attrs.match(/\btitle=["']([^"']+)["']/i);
 
@@ -318,10 +321,20 @@ function parseFeedEntryXml(
       titleAttrMatch?.[1]?.toLowerCase() === 'pdf'
     ) {
       pdfUrl = href;
-    } else if (!url || relMatch?.[1]?.toLowerCase() === 'alternate') {
-      url = href;
+    } else if (rel === 'alternate' && !alternateUrl) {
+      alternateUrl = href;
+    } else if (
+      !fallbackHrefUrl &&
+      rel !== 'self' &&
+      rel !== 'license' &&
+      rel !== 'replies' &&
+      rel !== 'via' &&
+      rel !== 'enclosure'
+    ) {
+      fallbackHrefUrl = href;
     }
   }
+  const url = alternateUrl || rssTextLink || fallbackHrefUrl;
 
   const rawId =
     extractTagValue(entryXml, ['id', 'guid']) ||
@@ -525,7 +538,26 @@ export function parseFeedXml(xml: string): ParsedFeed {
   const firstEntryIdx = xml.search(/<(?:item|entry)[\s>]/i);
   const headerXml = firstEntryIdx > 0 ? xml.slice(0, firstEntryIdx) : xml;
   const feedTitle = extractTagValue(headerXml, ['title', 'dc:title']);
-  const feedUrl = extractTagValue(headerXml, ['link']);
+  let feedUrl = extractTagValue(headerXml, ['link']);
+  if (!feedUrl) {
+    let fallbackHeaderLink: string | undefined;
+    for (const linkMatch of headerXml.matchAll(/<link\b([^>]*)\/?>/gi)) {
+      const attrs = linkMatch[1] || '';
+      const href = attrs.match(/\bhref=["']([^"']+)["']/i)?.[1]?.trim();
+      if (!href) continue;
+      const decodedHref = decodeHtmlEntities(href);
+      const rel = (attrs.match(/\brel=["']([^"']+)["']/i)?.[1] ?? 'alternate')
+        .trim()
+        .toLowerCase();
+      if (rel === 'alternate') {
+        feedUrl = decodedHref;
+        break;
+      }
+      if (!fallbackHeaderLink && rel !== 'self')
+        fallbackHeaderLink = decodedHref;
+    }
+    if (!feedUrl && fallbackHeaderLink) feedUrl = fallbackHeaderLink;
+  }
   const description = extractTagValue(headerXml, [
     'subtitle',
     'description',

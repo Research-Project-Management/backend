@@ -863,6 +863,17 @@ export class CollectionsService {
     projectId?: string,
   ) {
     if (!itemIds || itemIds.length === 0) return { success: true, count: 0 };
+    const normalizedIds = Array.from(
+      new Set(
+        itemIds
+          .map((id) => (typeof id === 'string' ? id.trim() : ''))
+          .filter(Boolean),
+      ),
+    );
+    if (normalizedIds.some((id) => !isUUID(id))) {
+      throw new BadRequestException('All itemIds must be valid UUIDs');
+    }
+    if (normalizedIds.length === 0) return { success: true, count: 0 };
     const validProjectId = normalizeProjectSpaceId(projectId);
     let ranPostCommitHook = false;
     let removedIds: string[] = [];
@@ -880,8 +891,12 @@ export class CollectionsService {
             throw new NotFoundException(
               `Collection not found: ${collectionId}`,
             );
-          const res = await this.repo.removeItems(collectionId, itemIds, tx);
-          removedIds = Array.isArray(res) ? res : itemIds;
+          const res = await this.repo.removeItems(
+            collectionId,
+            normalizedIds,
+            tx,
+          );
+          removedIds = Array.isArray(res) ? res : normalizedIds;
           if (removedIds.length === 0) return;
           const eventScope = { userId, projectId: validProjectId };
           if (helpers.recordTombstonesBatch) {
@@ -945,8 +960,8 @@ export class CollectionsService {
       );
       if (!collection)
         throw new NotFoundException(`Collection not found: ${collectionId}`);
-      const res = await this.repo.removeItems(collectionId, itemIds);
-      removedIds = Array.isArray(res) ? res : itemIds;
+      const res = await this.repo.removeItems(collectionId, normalizedIds);
+      removedIds = Array.isArray(res) ? res : normalizedIds;
     }
     if (removedIds.length > 0 && !ranPostCommitHook)
       await this.invalidateCollectionsCache(userId, projectId, removedIds);

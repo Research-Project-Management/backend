@@ -8,8 +8,9 @@ import {
 import { VersionMismatchException } from '@/modules/library/core/errors/domain.exception';
 import {
   resolveOrCreateTags,
-  syncSpaceLabelsToLibraryTags,
   syncLibraryTagToSpaceLabel,
+  syncUpdatedLibraryTagToSpaceLabel,
+  syncDeletedLibraryTagToSpaceLabel,
 } from '@/modules/library/catalog/repositories/command-relations.repository';
 import {
   getStringField,
@@ -40,8 +41,6 @@ export class TagsRepository {
     const client = this.getClient(tx);
     const validProjectId = normalizeProjectSpaceId(options?.projectId);
     const spaceId = resolveSpaceId({ userId, projectId: validProjectId });
-
-    await syncSpaceLabelsToLibraryTags(client, spaceId, userId);
 
     const activeFilter: Prisma.LibraryTagWhereInput = options?.includeInactive
       ? {}
@@ -91,7 +90,8 @@ export class TagsRepository {
     const client = this.getClient(tx);
     const effectiveProjectId = normalizeProjectSpaceId(projectId);
     const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
-    const normalizedName = name.trim().toLowerCase();
+    const trimmedName = name.trim();
+    const normalizedName = trimmedName.toLowerCase();
     const resolvedType = type || TagType.manual;
     const defaultColor = color ?? '#3b82f6';
     const scopeWhere: Prisma.LibraryTagWhereInput = { spaceId };
@@ -99,7 +99,7 @@ export class TagsRepository {
     const existingTag = await client.libraryTag.findFirst({
       where: {
         ...scopeWhere,
-        name: { equals: name, mode: 'insensitive' },
+        normalizedName,
       },
     });
 
@@ -108,7 +108,7 @@ export class TagsRepository {
         (color !== undefined && existingTag.color !== color) ||
         (shortcut !== undefined && existingTag.shortcut !== shortcut)
       ) {
-        return client.libraryTag.update({
+        const updatedExisting = await client.libraryTag.update({
           where: { id: existingTag.id },
           data: {
             ...(color !== undefined ? { color } : {}),
@@ -116,6 +116,16 @@ export class TagsRepository {
             version: { increment: 1 },
           },
         });
+        if (color !== undefined && existingTag.color !== color) {
+          await syncLibraryTagToSpaceLabel(
+            client,
+            spaceId,
+            userId,
+            updatedExisting.name,
+            color,
+          );
+        }
+        return updatedExisting;
       }
       return existingTag;
     }
@@ -123,7 +133,7 @@ export class TagsRepository {
     const tagData = {
       spaceId,
       createdById: userId,
-      name,
+      name: trimmedName,
       normalizedName,
       color: defaultColor,
       type: resolvedType,
@@ -148,7 +158,7 @@ export class TagsRepository {
           const raceTag = await client.libraryTag.findFirst({
             where: {
               ...scopeWhere,
-              name: { equals: name, mode: 'insensitive' },
+              normalizedName,
             },
           });
           if (raceTag) createdTag = raceTag;
@@ -159,11 +169,11 @@ export class TagsRepository {
       }
     }
 
-    void syncLibraryTagToSpaceLabel(
+    await syncLibraryTagToSpaceLabel(
       client,
       spaceId,
       userId,
-      name,
+      trimmedName,
       defaultColor,
     );
 
@@ -220,14 +230,20 @@ export class TagsRepository {
       });
     }
 
+    const nextTrimmedName = data.name?.trim();
+    const nextNormalizedName = nextTrimmedName?.toLowerCase();
+    const currentNormalizedName =
+      tag.normalizedName || tag.name.trim().toLowerCase();
+
     if (
-      data.name !== undefined &&
-      data.name.trim().toLowerCase() !== tag.name.trim().toLowerCase()
+      nextTrimmedName !== undefined &&
+      nextNormalizedName !== undefined &&
+      nextNormalizedName !== currentNormalizedName
     ) {
       const targetWhere: Prisma.LibraryTagWhereInput = {
         spaceId,
         id: { not: tag.id },
-        name: { equals: data.name, mode: 'insensitive' },
+        normalizedName: nextNormalizedName,
       };
       const conflictingTag = await client.libraryTag.findFirst({
         where: targetWhere,
@@ -280,6 +296,14 @@ export class TagsRepository {
             },
           }),
         ]);
+        await syncDeletedLibraryTagToSpaceLabel(client, spaceId, tag.name);
+        await syncUpdatedLibraryTagToSpaceLabel(client, {
+          spaceId,
+          userId,
+          previousName: conflictingTag.name,
+          nextName: conflictingTag.name,
+          color: data.color ?? conflictingTag.color,
+        });
         return Object.assign(updatedConflicting, {
           _mergedFromTagId: tag.id,
         });
@@ -287,10 +311,10 @@ export class TagsRepository {
     }
 
     const updatePayload: Prisma.LibraryTagUpdateInput = {
-      ...(data.name !== undefined
+      ...(nextTrimmedName !== undefined && nextNormalizedName !== undefined
         ? {
-            name: data.name,
-            normalizedName: data.name.trim().toLowerCase(),
+            name: nextTrimmedName,
+            normalizedName: nextNormalizedName,
           }
         : {}),
       ...(data.color !== undefined ? { color: data.color } : {}),
@@ -316,12 +340,21 @@ export class TagsRepository {
           providedVersion: expectedVersion,
         });
       }
+      if (nextTrimmedName !== undefined || data.color !== undefined) {
+        await syncUpdatedLibraryTagToSpaceLabel(client, {
+          spaceId,
+          userId,
+          previousName: tag.name,
+          nextName: nextTrimmedName ?? tag.name,
+          color: data.color ?? tag.color,
+        });
+      }
       return {
         ...tag,
-        ...(data.name !== undefined
+        ...(nextTrimmedName !== undefined && nextNormalizedName !== undefined
           ? {
-              name: data.name,
-              normalizedName: data.name.trim().toLowerCase(),
+              name: nextTrimmedName,
+              normalizedName: nextNormalizedName,
             }
           : {}),
         ...(data.color !== undefined ? { color: data.color } : {}),
@@ -332,10 +365,20 @@ export class TagsRepository {
       };
     }
 
-    return client.libraryTag.update({
+    const updatedTag = await client.libraryTag.update({
       where: { id: tag.id },
       data: updatePayload,
     });
+    if (nextTrimmedName !== undefined || data.color !== undefined) {
+      await syncUpdatedLibraryTagToSpaceLabel(client, {
+        spaceId,
+        userId,
+        previousName: tag.name,
+        nextName: nextTrimmedName ?? tag.name,
+        color: data.color ?? tag.color,
+      });
+    }
+    return updatedTag;
   }
 
   async findItemIdsByTagIds(
@@ -366,13 +409,28 @@ export class TagsRepository {
   ): Promise<boolean> {
     const client = this.getClient(tx);
     const validProjectId = normalizeProjectSpaceId(projectId);
+    const spaceId = resolveSpaceId({ userId, projectId: validProjectId });
     const where: Prisma.LibraryTagWhereInput = {
       id,
-      spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+      spaceId,
     };
+    const existingTag =
+      typeof client.libraryTag?.findFirst === 'function'
+        ? await client.libraryTag.findFirst({
+            where,
+            select: { name: true },
+          })
+        : null;
     const result = await client.libraryTag.deleteMany({
       where,
     });
+    if (result.count > 0 && existingTag?.name) {
+      await syncDeletedLibraryTagToSpaceLabel(
+        client,
+        spaceId,
+        existingTag.name,
+      );
+    }
     return result.count > 0;
   }
 
@@ -440,6 +498,7 @@ export class TagsRepository {
       });
     }
 
+    const spaceId = resolveSpaceId({ userId, projectId: validProjectId });
     const automaticTagsToDelete =
       (await client.libraryTag.findMany({
         where: {
@@ -447,7 +506,7 @@ export class TagsRepository {
           type: TagType.automatic,
           itemTags: { none: {} },
         },
-        select: { id: true },
+        select: { id: true, name: true },
       })) || [];
     const deletedTagIds = automaticTagsToDelete.map((t) => t.id);
 
@@ -455,6 +514,11 @@ export class TagsRepository {
       await client.libraryTag.deleteMany({
         where: { id: { in: deletedTagIds } },
       });
+      await syncDeletedLibraryTagToSpaceLabel(
+        client,
+        spaceId,
+        automaticTagsToDelete.map((t) => t.name).filter(Boolean),
+      );
     }
 
     return deletedTagIds;
@@ -710,24 +774,44 @@ export class TagsRepository {
     const sourceTag = await client.libraryTag.findFirst({ where: scopeWhere });
     if (!sourceTag) return null;
 
-    const sourceLinks = await client.libraryItemTag.findMany({
-      where: { tagId: sourceTag.id, item: { deletedAt: null } },
-      select: { itemId: true, type: true },
+    const uniqueParts: string[] = [];
+    const seenLower = new Set<string>();
+    for (const rawPart of parts) {
+      const clean = rawPart.trim();
+      const lower = clean.toLowerCase();
+      if (clean && !seenLower.has(lower)) {
+        seenLower.add(lower);
+        uniqueParts.push(clean);
+      }
+    }
+    if (uniqueParts.length === 0) return null;
+
+    const allSourceLinks = await client.libraryItemTag.findMany({
+      where: { tagId: sourceTag.id },
+      select: {
+        itemId: true,
+        type: true,
+        item: { select: { deletedAt: true } },
+      },
     });
     const affectedItemIds = Array.from(
-      new Set(sourceLinks.map((l) => l.itemId)),
+      new Set(
+        allSourceLinks
+          .filter((l) => !l.item || l.item.deletedAt === null)
+          .map((l) => l.itemId),
+      ),
     );
 
     const firstTag = await this.update(
       userId,
       sourceTag.id,
-      { name: parts[0] },
+      { name: uniqueParts[0] },
       tx,
       validProjectId,
     );
     const resultTags = firstTag ? [firstTag] : [];
 
-    for (const partName of parts.slice(1)) {
+    for (const partName of uniqueParts.slice(1)) {
       const targetTag = await this.create(
         userId,
         partName,
@@ -736,11 +820,11 @@ export class TagsRepository {
         validProjectId,
         tx,
       );
-      if (targetTag) {
+      if (targetTag && targetTag.id !== firstTag?.id) {
         resultTags.push(targetTag);
-        if (sourceLinks.length > 0 && targetTag.id !== firstTag?.id) {
+        if (allSourceLinks.length > 0) {
           await client.libraryItemTag.createMany({
-            data: sourceLinks.map((l) => ({
+            data: allSourceLinks.map((l) => ({
               tagId: targetTag.id,
               itemId: l.itemId,
               type: l.type ?? sourceTag.type ?? TagType.manual,

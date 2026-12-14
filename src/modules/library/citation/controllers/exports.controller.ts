@@ -56,8 +56,8 @@ export class ExportsController {
     @Body() dto: ExportLibraryDto,
     @Param('spaceId') routeProjectId?: string,
   ) {
-    if (routeProjectId) {
-      dto.spaceId = routeProjectId;
+    if (routeProjectId !== undefined) {
+      dto.spaceId = normalizeProjectSpaceId(routeProjectId);
     }
     return this.exportsService.exportLibrary(userId, dto);
   }
@@ -96,16 +96,22 @@ export class ExportsController {
     @Query('collectionId') collectionIdQuery?: string,
     @Query('tagId') tagId?: string,
     @Query('spaceId') projectIdQuery?: string,
+    @Query('includeNotes') includeNotesQuery?: string,
   ) {
     const effectiveProjectId = normalizeProjectSpaceId(
       routeProjectId || projectIdQuery,
     );
     const effectiveFormat = format || 'bibtex';
+    const includeNotes =
+      includeNotesQuery === 'false' || includeNotesQuery === '0'
+        ? false
+        : undefined;
     const queryDto = Object.assign(new ExportLibraryDto(), {
       format: effectiveFormat,
       collectionId: collectionIdQuery,
       tagId,
       spaceId: effectiveProjectId,
+      ...(includeNotes !== undefined ? { includeNotes } : {}),
     });
 
     const result = await this.exportsService.exportLibrary(userId, queryDto);

@@ -126,11 +126,13 @@ export class RetractionScannerProvider {
     isVerifiedClean: boolean;
   }> {
     const mailto = getContactEmail();
+    let oaVerifiedClean = false;
+    let resolvedDoi = doi;
 
     // Tier 1: Check OpenAlex (Full Retraction Watch Registry)
     try {
-      const openalexTarget = doi
-        ? `https://doi.org/${doi}`
+      const openalexTarget = resolvedDoi
+        ? `https://doi.org/${resolvedDoi}`
         : pmid
           ? `pmid:${pmid}`
           : null;
@@ -150,6 +152,10 @@ export class RetractionScannerProvider {
         if (oaRes.ok) {
           const parsedOa: unknown = await oaRes.json();
           const oaData = isRecord(parsedOa) ? parsedOa : null;
+          if (!resolvedDoi && oaData) {
+            const rawOaDoi = getStringField(oaData, 'doi');
+            resolvedDoi = normalizeDoi(rawOaDoi) || resolvedDoi;
+          }
           if (oaData?.is_retracted === true) {
             const oaDoi = getStringField(oaData, 'doi');
             const oaPubDate = getStringField(oaData, 'publication_date');
@@ -169,6 +175,9 @@ export class RetractionScannerProvider {
               isVerifiedClean: false,
             };
           }
+          if (oaData?.is_retracted === false) {
+            oaVerifiedClean = true;
+          }
         } else {
           await oaRes.body?.cancel().catch(() => {});
         }
@@ -181,9 +190,9 @@ export class RetractionScannerProvider {
     }
 
     // Tier 2: Check CrossRef CrossMark (Real-Time Publisher Notices)
-    if (doi) {
+    if (resolvedDoi) {
       try {
-        const crUrl = `https://api.crossref.org/works/${encodeURIComponent(doi)}?mailto=${encodeURIComponent(mailto)}`;
+        const crUrl = `https://api.crossref.org/works/${encodeURIComponent(resolvedDoi)}?mailto=${encodeURIComponent(mailto)}`;
         const crHeaders = {
           'User-Agent': getUserAgent('RetractionScanner'),
           Accept: 'application/json',
@@ -307,11 +316,11 @@ export class RetractionScannerProvider {
       } catch (crErr: unknown) {
         const msg = crErr instanceof Error ? crErr.message : String(crErr);
         this.logger.debug(
-          `[RetractionScanner] Crossref check failed for DOI "${doi}": ${msg}`,
+          `[RetractionScanner] Crossref check failed for DOI "${resolvedDoi}": ${msg}`,
         );
       }
     }
 
-    return { retraction: null, isVerifiedClean: false };
+    return { retraction: null, isVerifiedClean: oaVerifiedClean };
   }
 }

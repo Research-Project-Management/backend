@@ -1,9 +1,7 @@
 import { VersionMismatchException } from '../errors/domain.exception';
 
 type ConflictResolutionStrategy =
-  | 'strict-cas'
-  | 'merge-and-retry'
-  | 'monotonic-lww';
+  'strict-cas' | 'merge-and-retry' | 'monotonic-lww';
 
 interface VersionedSnapshot {
   version: number;
@@ -11,7 +9,10 @@ interface VersionedSnapshot {
   clientUpdatedAt?: Date | null;
 }
 
-interface VersionedMutationCommand<TSnapshot extends VersionedSnapshot, TResult> {
+interface VersionedMutationCommand<
+  TSnapshot extends VersionedSnapshot,
+  TResult,
+> {
   aggregateType: string;
   entityId: string;
   strategy: ConflictResolutionStrategy;
@@ -19,7 +20,9 @@ interface VersionedMutationCommand<TSnapshot extends VersionedSnapshot, TResult>
   clientUpdatedAt?: Date;
   maxAttempts?: number;
   readSnapshot: () => Promise<TSnapshot | null>;
-  applyCasWrite: (snapshot: TSnapshot) => Promise<{ matched: boolean; result?: TResult }>;
+  applyCasWrite: (
+    snapshot: TSnapshot,
+  ) => Promise<{ matched: boolean; result?: TResult }>;
 }
 
 interface VersionedMutationResult<TResult> {

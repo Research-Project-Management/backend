@@ -381,7 +381,10 @@ export class WebSnapshotService {
     const fileKey = `${userId}/library/snapshots/${itemId}_snapshot_${timestamp}.html`;
     const filename = `Snapshot_${sanitizedTitle}_${new Date().toISOString().slice(0, 10)}.html`;
 
-    if (!this.filesPort?.uploadFile && !this.filesPort?.putObject) {
+    const hasFileUploader =
+      typeof this.filesPort?.uploadSystemAsset === 'function' ||
+      typeof this.filesPort?.uploadFile === 'function';
+    if (!hasFileUploader && !this.filesPort?.putObject) {
       throw new AttachmentStorageException(
         'Failed to store web snapshot in storage: Storage provider is not configured',
       );
@@ -394,15 +397,18 @@ export class WebSnapshotService {
     const buffer = Buffer.from(snapshot.htmlContent, 'utf-8');
 
     const targetSpaceId = options?.projectId || userId;
-    if (this.filesPort?.uploadFile) {
+    if (hasFileUploader && this.filesPort) {
       try {
-        const uploadResult = await this.filesPort.uploadFile({
+        const uploadInput = {
           userId,
           spaceId: targetSpaceId,
           filename,
           buffer,
           mimeType: 'text/html; charset=utf-8',
-        });
+        };
+        const uploadResult = this.filesPort.uploadSystemAsset
+          ? await this.filesPort.uploadSystemAsset(uploadInput)
+          : await this.filesPort.uploadFile!(uploadInput);
         fileUrl = uploadResult.url;
         resolvedFileId = uploadResult.fileId;
         uploaded = true;

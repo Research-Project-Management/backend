@@ -1010,11 +1010,14 @@ export function buildImportItemPayload(
     return {
       title: att.name || att.filename || 'document.pdf',
       filename: att.filename || att.name || 'document.pdf',
-      url:
-        att.url ||
-        (att.fileId
-          ? `/api/v1/spaces/${normalizedSpaceSegment}/library/files/${att.fileId}/content`
-          : ''),
+      url: att.fileId
+        ? `/api/v1/spaces/${normalizedSpaceSegment}/library/files/${att.fileId}/content`
+        : att.url && att.url.startsWith('/api/')
+          ? att.url.replace(
+              /\/api\/v1\/spaces\/[^/]+\/library\//,
+              `/api/v1/spaces/${normalizedSpaceSegment}/library/`,
+            )
+          : att.url || '',
       fileId: att.fileId || null,
       fileHash: att.fileHash || '',
       mimeType: att.mimeType || 'application/pdf',

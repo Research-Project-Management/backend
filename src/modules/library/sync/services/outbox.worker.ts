@@ -202,6 +202,21 @@ export class OutboxWorker
       return true;
     }
 
+    const wasExpiredLeaseReclaim =
+      initialEvent.status === OutboxStatus.PROCESSING &&
+      initialEvent.leaseExpiresAt !== null &&
+      new Date(initialEvent.leaseExpiresAt) <= new Date();
+    if (wasExpiredLeaseReclaim && event.retryCount >= this.maxRetries) {
+      this.metricsService?.incrementCounter('outbox_lease_reclaimed_total');
+      await this.outboxRepo.markDeadLetter(
+        event.id,
+        event.retryCount,
+        'Lease expired repeatedly (poison event)',
+        this.workerId,
+      );
+      return false;
+    }
+
     const effectiveHandlers = this.getEffectiveHandlers(event.eventType);
     if (effectiveHandlers.length === 0) {
       const outcome = await this.handleMissingHandler(event);
@@ -570,6 +585,7 @@ export class OutboxWorker
       event,
       leaseMs,
       effectiveHandlers,
+      { recordDispatchMetrics: true },
     );
 
     if (result.status === 'published') {

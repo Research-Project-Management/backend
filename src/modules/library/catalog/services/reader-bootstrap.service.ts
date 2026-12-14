@@ -195,12 +195,32 @@ export class ReaderBootstrapService {
         ? resolvedAttachment.annotations.filter(isRecord)
         : [];
 
+      const bufferedAttachmentId = bufferedProgress?.attachmentId?.trim();
+      const bufferMatchesActiveAttachment =
+        Boolean(bufferedProgress) &&
+        (!bufferedAttachmentId ||
+          !activeAttachmentId ||
+          bufferedAttachmentId === activeAttachmentId);
+      const bufferedByAtt =
+        activeAttachmentId &&
+        isRecord(bufferedProgress?.scrollPosition) &&
+        isRecord(bufferedProgress.scrollPosition.byAttachment) &&
+        isRecord(
+          bufferedProgress.scrollPosition.byAttachment[activeAttachmentId],
+        )
+          ? bufferedProgress.scrollPosition.byAttachment[activeAttachmentId]
+          : undefined;
+
       const resolvedCurrentPage =
+        bufferMatchesActiveAttachment &&
         typeof bufferedProgress?.currentPage === 'number'
           ? bufferedProgress.currentPage
-          : typeof itemRec.currentPage === 'number'
-            ? itemRec.currentPage
-            : null;
+          : !bufferMatchesActiveAttachment &&
+              typeof bufferedByAtt?.currentPage === 'number'
+            ? bufferedByAtt.currentPage
+            : typeof itemRec.currentPage === 'number'
+              ? itemRec.currentPage
+              : null;
       const readingState = {
         readStatus:
           typeof itemRec.readStatus === 'string'
@@ -210,22 +230,29 @@ export class ReaderBootstrapService {
         rating: typeof itemRec.rating === 'number' ? itemRec.rating : 0,
         currentPage: resolvedCurrentPage,
         lastReadPage:
+          bufferMatchesActiveAttachment &&
           typeof bufferedProgress?.currentPage === 'number'
             ? bufferedProgress.currentPage
-            : typeof itemRec.lastReadPage === 'number'
-              ? itemRec.lastReadPage
-              : resolvedCurrentPage,
+            : !bufferMatchesActiveAttachment &&
+                typeof bufferedByAtt?.currentPage === 'number'
+              ? bufferedByAtt.currentPage
+              : typeof itemRec.lastReadPage === 'number'
+                ? itemRec.lastReadPage
+                : resolvedCurrentPage,
         scrollPosition:
+          bufferMatchesActiveAttachment &&
           bufferedProgress?.scrollPosition !== undefined
             ? bufferedProgress.scrollPosition
-            : (itemRec.scrollPosition ?? null),
+            : (bufferedByAtt ?? itemRec.scrollPosition ?? null),
         lastReadAt:
+          bufferMatchesActiveAttachment &&
           typeof bufferedProgress?.lastReadAt === 'string'
             ? bufferedProgress.lastReadAt
             : typeof itemRec.lastReadAt === 'string'
               ? itemRec.lastReadAt
               : null,
         lastOpenedAt:
+          bufferMatchesActiveAttachment &&
           typeof bufferedProgress?.lastOpenedAt === 'string'
             ? bufferedProgress.lastOpenedAt
             : typeof itemRec.lastOpenedAt === 'string'

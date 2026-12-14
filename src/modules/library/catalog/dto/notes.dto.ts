@@ -6,6 +6,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   MaxLength,
 } from 'class-validator';
@@ -109,7 +110,14 @@ export class ExtractNotesFromAnnotationsDto {
   @IsOptional()
   protocol?: 'flux' | 'web' | 'zotero';
 
-  @IsString()
+  @IsUrl(
+    {
+      protocols: ['http', 'https'],
+      require_protocol: true,
+      require_tld: false,
+    },
+    { message: 'webBaseUrl must be a valid http:// or https:// URL' },
+  )
   @IsOptional()
   @MaxLength(500)
   webBaseUrl?: string;

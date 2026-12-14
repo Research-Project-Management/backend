@@ -514,12 +514,13 @@ export class AnnotationsRepository {
             item.y,
             item.x,
           );
+          const pageIndex = item.pageIndex ?? 0;
           const type = item.type ?? AnnotationType.highlight;
           const pageLabel = item.pageLabel ?? '';
           const annotationSortIndex =
             item.annotationSortIndex ??
             buildAnnotationSortIndex(
-              item.pageIndex,
+              pageIndex,
               topLeft?.y ?? item.y,
               topLeft?.x ?? item.x,
             );
@@ -537,7 +538,7 @@ export class AnnotationsRepository {
               ? { imageFileId: item.imageFileId }
               : {}),
             type,
-            pageIndex: item.pageIndex,
+            pageIndex,
             pageLabel,
             annotationSortIndex,
             color,
@@ -558,7 +559,7 @@ export class AnnotationsRepository {
               attachmentId,
               itemId: resolvedItemId ?? null,
               type,
-              pageIndex: item.pageIndex,
+              pageIndex,
               pageLabel,
               annotationSortIndex,
               color,
@@ -588,6 +589,7 @@ export class AnnotationsRepository {
             item.x,
           );
           const resolvedItemId = item.itemId || itemId;
+          const pageIndex = item.pageIndex ?? 0;
           const result = await tx.annotation.create({
             data: {
               ...(item.id ? { id: item.id } : {}),
@@ -597,14 +599,14 @@ export class AnnotationsRepository {
                 ? { imageFileId: item.imageFileId }
                 : {}),
               type: item.type ?? AnnotationType.highlight,
-              pageIndex: item.pageIndex,
+              pageIndex,
               ...(item.pageLabel !== undefined
                 ? { pageLabel: item.pageLabel }
                 : {}),
               annotationSortIndex:
                 item.annotationSortIndex ??
                 buildAnnotationSortIndex(
-                  item.pageIndex,
+                  pageIndex,
                   topLeft?.y ?? item.y,
                   topLeft?.x ?? item.x,
                 ),

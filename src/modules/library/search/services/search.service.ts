@@ -509,24 +509,76 @@ export class SearchEventsSubscriber {
       }
     }
 
-    const resolvedItemId =
+    const isItemAggregateEvent =
+      event.eventType.startsWith('library.item.') ||
+      event.eventType === LIBRARY_EVENT_TYPES.READING_STATE_UPDATED;
+    const isTagAggregateEvent =
+      event.eventType === LIBRARY_EVENT_TYPES.TAG_UPDATED ||
+      event.eventType === LIBRARY_EVENT_TYPES.TAG_DELETED;
+
+    const itemIdsToIndex = new Set<string>();
+    const directItemId =
       getStringField(payload, 'itemId') ||
-      getStringField(payload, 'id') ||
-      event?.aggregateId;
+      (isItemAggregateEvent
+        ? getStringField(payload, 'id') || event?.aggregateId
+        : undefined);
+    if (directItemId) {
+      itemIdsToIndex.add(directItemId);
+    }
+
+    const batchItemIds =
+      getArrayField(payload, 'affectedItemIds') ||
+      getArrayField(payload, 'itemIds');
+    if (batchItemIds) {
+      for (const id of batchItemIds) {
+        if (typeof id === 'string' && id) {
+          itemIdsToIndex.add(id);
+        }
+      }
+    }
+
     const spaceId = this.resolveEventSpaceId(event);
+    if (
+      isTagAggregateEvent &&
+      itemIdsToIndex.size === 0 &&
+      typeof this.searchRepo?.findItemIdsByTagId === 'function'
+    ) {
+      const tagId = getStringField(payload, 'id') || event?.aggregateId;
+      if (tagId) {
+        try {
+          const taggedIds = await this.searchRepo.findItemIdsByTagId(
+            tagId,
+            spaceId,
+          );
+          for (const id of taggedIds) {
+            itemIdsToIndex.add(id);
+          }
+        } catch (err: unknown) {
+          this.logger.warn(
+            `[SearchEvents] Failed to resolve tagged items for ${tagId}: ${getErrorMessage(err, 'Unknown error')}`,
+          );
+        }
+      }
+    }
+
     let cacheAlreadyInvalidated = false;
 
-    if (resolvedItemId && typeof this.searchService?.indexItem === 'function') {
-      try {
-        await this.searchService.indexItem({
-          id: resolvedItemId,
-          projectId: spaceId,
-        });
-        cacheAlreadyInvalidated = true;
-      } catch (err: unknown) {
-        this.logger.warn(
-          `[SearchEvents] Failed to refresh search_vector on ${event.eventType} for ${resolvedItemId}: ${getErrorMessage(err, 'Unknown error')}`,
-        );
+    if (
+      itemIdsToIndex.size > 0 &&
+      typeof this.searchService?.indexItem === 'function'
+    ) {
+      for (const itemId of itemIdsToIndex) {
+        try {
+          await this.searchService.indexItem({
+            id: itemId,
+            projectId: spaceId,
+          });
+          cacheAlreadyInvalidated = true;
+        } catch (err: unknown) {
+          this.logger.warn(
+            `[SearchEvents] Failed to refresh search_vector on ${event.eventType} for ${itemId}: ${getErrorMessage(err, 'Unknown error')}`,
+          );
+        }
       }
     }
 
@@ -575,6 +627,24 @@ export class SearchEventsSubscriber {
           ? pages.map((p) => ({ ...p, itemId: p.itemId ?? payloadItemId }))
           : pages,
       );
+      let spaceId =
+        event && 'eventType' in event
+          ? this.resolveEventSpaceId(event)
+          : getStringField(rawPayload, 'spaceId') ||
+            getStringField(rawPayload, 'projectId') ||
+            getStringField(rawPayload, 'userId');
+      if (
+        !spaceId &&
+        typeof this.searchRepo?.findAttachmentWithItem === 'function'
+      ) {
+        const att = await this.searchRepo
+          .findAttachmentWithItem(attachmentId)
+          .catch(() => null);
+        spaceId = att?.item?.spaceId ?? undefined;
+      }
+      if (spaceId) {
+        await this.searchService?.invalidateFacetsCache?.(spaceId);
+      }
     } catch (err: unknown) {
       this.logger.error(
         `[SearchEvents] Failed to index extracted pages for attachment ${attachmentId}: ${getErrorMessage(err, 'Unknown error')}`,

@@ -76,7 +76,7 @@ export class IdentifyUrlResolver {
   async resolve(
     payload: SubmissionPayload & { kind: 'URL' },
     spaceId?: string,
-    options?: { forceScrape?: boolean },
+    options?: { forceScrape?: boolean; userId?: string },
   ): Promise<MetadataCandidate> {
     const classified = QueryClassifier.classify(payload.url);
     let extractedRaw: Record<string, unknown> = { url: payload.url };
@@ -100,6 +100,7 @@ export class IdentifyUrlResolver {
       try {
         const scraped = await this.urlScraper.scrape(payload.url, {
           spaceId,
+          userId: options?.userId,
           preferredFilename: payload.filename,
         });
 
@@ -188,7 +189,10 @@ export class IdentifyUrlResolver {
 type IdentifierCandidateApplier = (
   rawValue: string,
   doiParser: DoiParser,
-) => { fieldKey: 'doi' | 'arxivId' | 'pmid' | 'isbn'; cleanValue: string };
+) => {
+  fieldKey: 'doi' | 'arxivId' | 'pmid' | 'pmcid' | 'isbn';
+  cleanValue: string;
+};
 
 const IDENTIFIER_CANDIDATE_APPLIERS: Readonly<
   Record<IdentifierType, IdentifierCandidateApplier>
@@ -202,13 +206,21 @@ const IDENTIFIER_CANDIDATE_APPLIERS: Readonly<
     cleanValue:
       normalizeArxivId(rawValue) || rawValue.replace(/^arxiv:\s*/i, '').trim(),
   }),
-  PMID: (rawValue) => ({
-    fieldKey: 'pmid',
-    cleanValue:
-      normalizePmcid(rawValue) ||
-      normalizePmid(rawValue) ||
-      rawValue.replace(/^(?:pmcid|pmc|pmid):\s*/i, '').trim(),
-  }),
+  PMID: (rawValue) => {
+    const pmcid = normalizePmcid(rawValue);
+    if (pmcid) {
+      return {
+        fieldKey: 'pmcid',
+        cleanValue: pmcid,
+      };
+    }
+    return {
+      fieldKey: 'pmid',
+      cleanValue:
+        normalizePmid(rawValue) ||
+        rawValue.replace(/^(?:pmcid|pmc|pmid):\s*/i, '').trim(),
+    };
+  },
   ISBN: (rawValue) => ({
     fieldKey: 'isbn',
     cleanValue:
@@ -245,7 +257,13 @@ const IDENTIFY_PAYLOAD_STRATEGIES: {
   RECORD: async (stage, payload, context) =>
     stage.identifyRecordPayload(payload, context),
   URL: async (stage, payload, context) => {
-    const candidate = await stage.resolveUrlCandidate(payload, context.spaceId);
+    const candidate = await stage.resolveUrlCandidate(
+      payload,
+      context.spaceId,
+      {
+        userId: context.userId,
+      },
+    );
     return candidate ? [candidate] : [];
   },
   FILE: async (stage, payload, context) => {
@@ -477,17 +495,22 @@ export class IdentifyStage implements IWorkflowStage<
   async resolveUrlCandidate(
     payload: SubmissionPayload & { kind: 'URL' },
     spaceId?: string,
+    options?: { userId?: string },
   ): Promise<MetadataCandidate | null> {
     if (!this.urlResolver) return null;
-    return this.urlResolver.resolve(payload, spaceId);
+    return this.urlResolver.resolve(payload, spaceId, options);
   }
 
   async resolveUrlFallback(
     payload: SubmissionPayload & { kind: 'URL' },
     spaceId?: string,
+    options?: { userId?: string },
   ): Promise<MetadataCandidate | null> {
     if (!this.urlResolver) return null;
-    return this.urlResolver.resolve(payload, spaceId, { forceScrape: true });
+    return this.urlResolver.resolve(payload, spaceId, {
+      forceScrape: true,
+      userId: options?.userId,
+    });
   }
 
   async resolveFileCandidate(

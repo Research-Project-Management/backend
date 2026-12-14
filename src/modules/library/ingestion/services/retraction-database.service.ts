@@ -424,6 +424,10 @@ export class RetractionDatabaseService implements OnModuleInit {
 
     this.setMemoryDoi(cleanDoi, details);
     if (cleanPmid) this.setMemoryPmid(cleanPmid, details);
+    if (this.bloomFilter.isReady()) {
+      this.addRetractionToBloom(cleanDoi);
+      if (cleanPmid) this.addRetractionToBloom(cleanPmid);
+    }
     this.cleanDoiCache.delete(cleanDoi);
     await this.cache
       ?.set?.(
@@ -529,6 +533,10 @@ export class RetractionDatabaseService implements OnModuleInit {
           };
           this.setMemoryDoi(cleanDoi, details);
           if (cleanPmid) this.setMemoryPmid(cleanPmid, details);
+          if (this.bloomFilter.isReady()) {
+            this.addRetractionToBloom(cleanDoi);
+            if (cleanPmid) this.addRetractionToBloom(cleanPmid);
+          }
           this.cleanDoiCache.delete(cleanDoi);
           await this.cache
             ?.set?.(

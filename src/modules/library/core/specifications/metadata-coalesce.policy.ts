@@ -79,9 +79,9 @@ export async function resolveOrCreateAutomaticTagsInClient(
   const unresolvedLowerNames = unresolvedTagNames.map((name) =>
     name.trim().toLowerCase(),
   );
-  const preExistingTags =
+  const queriedExistingTags =
     unresolvedLowerNames.length === 0
-      ? Array.from(preloadedTagMap.values())
+      ? []
       : (await db.libraryTag.findMany({
           where: {
             ...scopeWhere,
@@ -89,6 +89,10 @@ export async function resolveOrCreateAutomaticTagsInClient(
           },
           select: { id: true, name: true, normalizedName: true, type: true },
         })) || [];
+  const preExistingTags = [
+    ...Array.from(preloadedTagMap.values()),
+    ...queriedExistingTags,
+  ];
   const existingLowerNames = new Set(
     preExistingTags
       .map((t: { id: string; name?: string; normalizedName?: string }) =>

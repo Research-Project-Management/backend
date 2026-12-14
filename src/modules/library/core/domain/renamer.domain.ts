@@ -466,11 +466,21 @@ function parseInlineMarkdownNodes(rawText: string): TipTapInlineNode[] {
   for (const part of parts) {
     const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (linkMatch) {
-      nodes.push({
-        type: 'text',
-        text: linkMatch[1],
-        marks: [{ type: 'link', attrs: { href: linkMatch[2] } }],
-      });
+      const safeHref =
+        /^(?:https?:\/\/|mailto:|flux:\/\/|zotero:\/\/|\/(?!\/)|#)/i.test(
+          linkMatch[2].trim(),
+        )
+          ? linkMatch[2].trim()
+          : '';
+      if (safeHref) {
+        nodes.push({
+          type: 'text',
+          text: linkMatch[1],
+          marks: [{ type: 'link', attrs: { href: safeHref } }],
+        });
+      } else {
+        nodes.push({ type: 'text', text: linkMatch[1] });
+      }
     } else if (
       part.startsWith('**') &&
       part.endsWith('**') &&

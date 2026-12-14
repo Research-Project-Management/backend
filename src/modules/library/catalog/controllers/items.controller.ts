@@ -17,8 +17,10 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
+  Permission,
   ProjectRoleGuard,
   ProjectRoles,
+  RequirePermission,
 } from '@/modules/project/project/access';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import {
@@ -259,7 +261,7 @@ export class ItemsController {
   }
 
   @Delete('trash')
-  @ProjectRoles('owner')
+  @RequirePermission(Permission.LIBRARY_DELETE)
   @ApiOperation({ summary: 'Permanently empty all trashed items in scope' })
   async emptyTrash(
     @CurrentUser('id') userId: string,
@@ -342,7 +344,7 @@ export class ItemsController {
   }
 
   @Delete(':id/purge')
-  @ProjectRoles('owner')
+  @RequirePermission(Permission.LIBRARY_DELETE)
   @ApiOperation({ summary: 'Permanently purge a deleted item' })
   async purgeItem(
     @Param('id') id: string,
@@ -359,7 +361,7 @@ export class ItemsController {
   }
 
   @Post('bulk-purge')
-  @ProjectRoles('owner')
+  @RequirePermission(Permission.LIBRARY_DELETE)
   @ApiOperation({
     summary: 'Permanently purge multiple deleted items in batch',
   })

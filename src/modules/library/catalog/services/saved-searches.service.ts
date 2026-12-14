@@ -33,10 +33,12 @@ import {
   SingleFlightCoalescer,
 } from '@/modules/library/core';
 import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config';
+import { asRecord } from '@/modules/library/core/domain/type-guards.domain';
 import {
-  asRecord,
-  getStringField,
-} from '@/modules/library/core/domain/type-guards.domain';
+  mergeConditionGroupOptions,
+  resolveSavedSearchProjectId,
+  resolveUpdatedSavedSearchConditions,
+} from '@/modules/library/catalog/specifications/saved-search-options.helper';
 
 @Injectable()
 export class SavedSearchesService {
@@ -98,15 +100,26 @@ export class SavedSearchesService {
         'Saved search conditions must be a valid condition group object',
       );
     }
-    if (dto.scopeOptions && dto.conditions) {
-      dto.conditions.scopeOptions =
-        dto.conditions.scopeOptions || dto.scopeOptions;
-    }
+    const effectiveConditions = mergeConditionGroupOptions(
+      dto.conditions,
+      dto.conjunction,
+      dto.scopeOptions,
+    );
+    const effectiveDto: CreateSavedSearchDto = {
+      ...dto,
+      conjunction:
+        effectiveConditions.conjunction === 'OR'
+          ? 'OR'
+          : effectiveConditions.conjunction === 'AND'
+            ? 'AND'
+            : dto.conjunction,
+      conditions: effectiveConditions,
+    };
     let where: Prisma.LibraryItemWhereInput;
     try {
       where = await this.compileConditions(
         userId,
-        dto.conditions,
+        effectiveConditions,
         effectiveProjectId,
       );
     } catch (err: unknown) {
@@ -133,7 +146,7 @@ export class SavedSearchesService {
           ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const createdRecord = await this.repo.create(
             userId,
-            dto,
+            effectiveDto,
             effectiveProjectId,
             tx,
             initialCount,
@@ -194,6 +207,7 @@ export class SavedSearchesService {
     T extends {
       id: string;
       conditions?: unknown;
+      conjunction?: string | null;
       projectId?: string | null;
       cachedCount?: number | null;
       lastEvaluatedAt?: Date | null;
@@ -236,9 +250,13 @@ export class SavedSearchesService {
           const effectiveProj = normalizeProjectSpaceId(
             fallbackProjectId || saved.projectId || undefined,
           );
+          const effectiveConditions = mergeConditionGroupOptions(
+            saved.conditions,
+            saved.conditions.conjunction ? undefined : saved.conjunction,
+          );
           const where = await this.compileConditions(
             userId,
-            saved.conditions,
+            effectiveConditions,
             effectiveProj,
             sharedDescendantMap,
           );
@@ -287,31 +305,21 @@ export class SavedSearchesService {
     projectId?: string,
   ) {
     const existing = await this.findById(userId, id, projectId);
-    const existingProjectId =
-      getStringField(asRecord(existing), 'projectId') ??
-      (existing.spaceId !== existing.createdById
-        ? existing.spaceId
-        : undefined);
-    const effectiveProjectId = normalizeProjectSpaceId(
-      projectId || existingProjectId,
-    );
+    const effectiveProjectId = resolveSavedSearchProjectId(existing, projectId);
+
+    const { effectiveDto, effectiveConditions, invalidReason } =
+      resolveUpdatedSavedSearchConditions(dto, existing);
+    if (invalidReason) {
+      throw new BadRequestException(invalidReason);
+    }
 
     let recalculatedCount: number | undefined;
-    if (dto.conditions) {
-      if (typeof dto.conditions !== 'object' || Array.isArray(dto.conditions)) {
-        throw new BadRequestException(
-          'Saved search conditions must be a valid condition group object',
-        );
-      }
-      if (dto.scopeOptions) {
-        dto.conditions.scopeOptions =
-          dto.conditions.scopeOptions || dto.scopeOptions;
-      }
+    if (effectiveConditions) {
       let where: Prisma.LibraryItemWhereInput;
       try {
         where = await this.compileConditions(
           userId,
-          dto.conditions,
+          effectiveConditions,
           effectiveProjectId,
         );
       } catch (err: unknown) {
@@ -337,7 +345,7 @@ export class SavedSearchesService {
           await this.repo.update(
             userId,
             id,
-            dto,
+            effectiveDto,
             projectId,
             tx,
             recalculatedCount,
@@ -382,7 +390,7 @@ export class SavedSearchesService {
     await this.repo.update(
       userId,
       id,
-      dto,
+      effectiveDto,
       projectId,
       undefined,
       recalculatedCount,
@@ -399,14 +407,7 @@ export class SavedSearchesService {
     expectedVersion?: number,
   ) {
     const existing = await this.findById(userId, id, projectId);
-    const existingProjectId =
-      getStringField(asRecord(existing), 'projectId') ??
-      (existing.spaceId !== existing.createdById
-        ? existing.spaceId
-        : undefined);
-    const effectiveProjectId = normalizeProjectSpaceId(
-      projectId || existingProjectId,
-    );
+    const effectiveProjectId = resolveSavedSearchProjectId(existing, projectId);
 
     if (this.libraryTx) {
       let ranPostCommitHook = false;
@@ -466,17 +467,18 @@ export class SavedSearchesService {
       throw new BadRequestException('Conditions must be provided for preview');
     }
 
-    if (dto.scopeOptions && dto.conditions) {
-      dto.conditions.scopeOptions =
-        dto.conditions.scopeOptions || dto.scopeOptions;
-    }
+    const effectiveConditions = mergeConditionGroupOptions(
+      dto.conditions,
+      dto.conjunction,
+      dto.scopeOptions,
+    );
 
     const effectiveProjectId = normalizeProjectSpaceId(
       projectId || dto.spaceId,
     );
     const where = await this.compileConditions(
       userId,
-      dto.conditions,
+      effectiveConditions,
       effectiveProjectId,
     );
     const [count, sampleResult] = await Promise.all([
@@ -518,15 +520,14 @@ export class SavedSearchesService {
         'Saved search conditions must be a valid condition group object',
       );
     }
-    const conditions = savedSearch.conditions;
+    const conditions = mergeConditionGroupOptions(
+      savedSearch.conditions,
+      savedSearch.conditions.conjunction ? undefined : savedSearch.conjunction,
+    );
 
-    const savedSearchProjectId =
-      getStringField(asRecord(savedSearch), 'projectId') ??
-      (savedSearch.spaceId !== savedSearch.createdById
-        ? savedSearch.spaceId
-        : undefined);
-    const queryProjectId = normalizeProjectSpaceId(
-      effectiveProjectId || savedSearchProjectId,
+    const queryProjectId = resolveSavedSearchProjectId(
+      savedSearch,
+      effectiveProjectId,
     );
     const where = await this.compileConditions(
       userId,

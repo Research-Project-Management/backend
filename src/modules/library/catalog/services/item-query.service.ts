@@ -100,7 +100,6 @@ const ROLE_PERM_MASK: Readonly<
     PERM_BIT[Permission.LIBRARY_READ] |
     PERM_BIT[Permission.LIBRARY_UPLOAD] |
     PERM_BIT[Permission.LIBRARY_UPDATE] |
-    PERM_BIT[Permission.LIBRARY_DELETE] |
     PERM_BIT[Permission.LIBRARY_EXPORT] |
     PERM_BIT[Permission.LIBRARY_ANNOTATE],
   owner:

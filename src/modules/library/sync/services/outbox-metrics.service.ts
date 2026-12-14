@@ -30,6 +30,7 @@ export class OutboxMetrics {
       Number.isFinite(durationMs) ? durationMs : 0,
     );
     this.incrementCounter('outbox.dispatch.total', 1);
+    this.incrementCounter('outbox_dispatched_total', 1);
     this.incrementCounter(
       success ? 'outbox.dispatch.succeeded' : 'outbox.dispatch.failed',
       1,

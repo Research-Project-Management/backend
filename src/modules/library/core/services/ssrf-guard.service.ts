@@ -14,12 +14,15 @@ import * as zlib from 'node:zlib';
 import { libraryConfig } from '@/modules/library/core/config/library.config';
 import { SingleFlightCoalescer } from '@/modules/library/core/resilience/circuit-breaker';
 import {
-  callOptionalMethod,
   getArrayField,
   getBooleanField,
   getProp,
   isRecord,
 } from '@/modules/library/core/domain/type-guards.domain';
+import {
+  isPrivateOrReservedIPv6,
+  isPrivateOrReservedIpAddress,
+} from '@/modules/library/core/domain/ip-address.domain';
 
 interface SsrfGuardOptions {
   requireHttps?: boolean;
@@ -229,10 +232,16 @@ export class SsrfGuardService {
     return Object.assign(url, { resolvedIps });
   }
 
+  private static isUndiciDispatcher(
+    val: unknown,
+  ): val is { dispatch: unknown; close?: () => Promise<void> } {
+    return isRecord(val) && typeof getProp(val, 'dispatch') === 'function';
+  }
+
   private static createPinnedDispatcher(
     targetUrl: string,
     resolvedIps?: string[],
-  ): { close?: () => Promise<void> } | undefined {
+  ): { dispatch: unknown; close?: () => Promise<void> } | undefined {
     if (!resolvedIps || resolvedIps.length === 0) return undefined;
     let parsedHostname: string;
     try {
@@ -274,12 +283,8 @@ export class SsrfGuardService {
       const instance: unknown = Reflect.construct(agentCtor, [
         { connect: { lookup: lookupFn } },
       ]);
-      if (!isRecord(instance)) return undefined;
-      return {
-        close: async () => {
-          await Promise.resolve(callOptionalMethod(instance, 'close'));
-        },
-      };
+      if (!SsrfGuardService.isUndiciDispatcher(instance)) return undefined;
+      return instance;
     } catch {
       // If undici is unavailable in this runtime, fall back to standard fetch
       return undefined;
@@ -312,7 +317,8 @@ export class SsrfGuardService {
       let targetUrl: URL;
       try {
         targetUrl = new URL(rawUrl);
-      } catch (_err) {
+      } catch {
+        // Reject malformed URLs before issuing any socket connection
         reject(new BadRequestException(`Malformed URL provided: ${rawUrl}`));
         return;
       }
@@ -427,6 +433,36 @@ export class SsrfGuardService {
           const webBody = new ReadableStream<Uint8Array>({
             start(controller) {
               let settled = false;
+              const onAbort = () => {
+                const reason: unknown = init.signal?.reason;
+                const abortErr =
+                  reason instanceof Error
+                    ? reason
+                    : new Error(reason ? String(reason) : 'Request aborted');
+                failStream(abortErr);
+              };
+              const cleanup = () => {
+                init.signal?.removeEventListener('abort', onAbort);
+              };
+              const failStream = (streamErr: Error) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                stream.destroy();
+                if (stream !== res) res.destroy();
+                try {
+                  controller.error(streamErr);
+                } catch (_ctrlErr) {
+                  // Ignore if stream controller already closed/errored
+                }
+              };
+
+              if (init.signal?.aborted) {
+                onAbort();
+                return;
+              }
+              init.signal?.addEventListener('abort', onAbort, { once: true });
+
               stream.on('data', (chunk: Buffer | Uint8Array | string) => {
                 if (settled) return;
                 const bytes =
@@ -440,17 +476,28 @@ export class SsrfGuardService {
               stream.on('end', () => {
                 if (settled) return;
                 settled = true;
+                cleanup();
                 controller.close();
               });
-              stream.on('error', (streamErr: Error) => {
-                if (settled) return;
-                settled = true;
-                controller.error(streamErr);
+              stream.on('error', failStream);
+              if (stream !== res) {
+                res.on('error', failStream);
+              }
+              res.on('aborted', () =>
+                failStream(new Error('Upstream response aborted')),
+              );
+              res.on('close', () => {
+                if (!settled && !res.complete) {
+                  failStream(
+                    new Error('Upstream connection closed prematurely'),
+                  );
+                }
               });
+              req.on('error', failStream);
             },
             cancel() {
               stream.destroy();
-              res.destroy();
+              if (stream !== res) res.destroy();
             },
           });
           resolve(
@@ -481,8 +528,9 @@ export class SsrfGuardService {
           .arrayBuffer()
           .then((ab) => req.end(Buffer.from(ab)))
           .catch((err: unknown) => {
-            req.destroy(err instanceof Error ? err : new Error(String(err)));
-            reject(err);
+            const error = err instanceof Error ? err : new Error(String(err));
+            req.destroy(error);
+            reject(error);
           });
       }
     });
@@ -587,11 +635,7 @@ export class SsrfGuardService {
         };
       }
 
-      try {
-        await res.body?.cancel();
-      } catch {
-        /* ignore body cancel errors on redirect hops */
-      }
+      await res.body?.cancel().catch(() => undefined);
 
       if (hop >= maxRedirects) {
         throw new ForbiddenException(
@@ -686,74 +730,7 @@ export class SsrfGuardService {
    * cloud metadata, or reserved ranges.
    */
   isPrivateOrReservedIp(ip: string): boolean {
-    const normalized = ip.toLowerCase().trim();
-
-    // IPv4 Checks (only if not an IPv6 / IPv4-mapped address)
-    if (!normalized.includes(':') && normalized.includes('.')) {
-      const parts = normalized.split('.').map((p) => parseInt(p, 10));
-      if (
-        parts.length !== 4 ||
-        parts.some((p) => isNaN(p) || p < 0 || p > 255)
-      ) {
-        return true;
-      }
-
-      // 0.0.0.0/8 (Current network)
-      if (parts[0] === 0) return true;
-
-      // 10.0.0.0/8 (RFC 1918 Private)
-      if (parts[0] === 10) return true;
-
-      // 100.64.0.0/10 (RFC 6598 Carrier-Grade NAT)
-      if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
-
-      // 100.100.100.200 (Alibaba Cloud Metadata)
-      if (
-        parts[0] === 100 &&
-        parts[1] === 100 &&
-        parts[2] === 100 &&
-        parts[3] === 200
-      )
-        return true;
-
-      // 127.0.0.0/8 (Loopback)
-      if (parts[0] === 127) return true;
-
-      // 169.254.0.0/16 (Link-Local, includes 169.254.169.254 Cloud Metadata)
-      if (parts[0] === 169 && parts[1] === 254) return true;
-
-      // 172.16.0.0/12 (RFC 1918 Private)
-      if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
-
-      // 192.0.0.0/24 (IETF Protocol Assignments)
-      if (parts[0] === 192 && parts[1] === 0 && parts[2] === 0) return true;
-
-      // 192.0.2.0/24 (Documentation / TEST-NET-1)
-      if (parts[0] === 192 && parts[1] === 0 && parts[2] === 2) return true;
-
-      // 192.168.0.0/16 (RFC 1918 Private)
-      if (parts[0] === 192 && parts[1] === 168) return true;
-
-      // 198.18.0.0/15 (Benchmarking)
-      if (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) return true;
-
-      // 198.51.100.0/24 (Documentation / TEST-NET-2)
-      if (parts[0] === 198 && parts[1] === 51 && parts[2] === 100) return true;
-
-      // 203.0.113.0/24 (Documentation / TEST-NET-3)
-      if (parts[0] === 203 && parts[1] === 0 && parts[2] === 113) return true;
-
-      // 224.0.0.0/4 (Multicast)
-      if (parts[0] >= 224 && parts[0] <= 239) return true;
-
-      // 240.0.0.0/4 (Reserved / Future Use, includes broadcast 255.255.255.255)
-      if (parts[0] >= 240) return true;
-
-      return false;
-    }
-
-    // IPv6 Checks
-    return this.isPrivateIPv6(normalized);
+    return isPrivateOrReservedIpAddress(ip);
   }
 
   /**
@@ -761,167 +738,6 @@ export class SsrfGuardService {
    * Teredo, 6to4, NAT64, documentation, multicast, or embeds a private IPv4 address.
    */
   isPrivateIPv6(normalized: string): boolean {
-    if (normalized === '::1' || normalized === '::') return true;
-    if (/^(?:0{1,4}:){7}0*1$/i.test(normalized)) return true;
-    if (/^(?:0{1,4}:){7}0{1,4}$/i.test(normalized)) return true;
-
-    // Discard prefix (100::/64 RFC 6666)
-    if (normalized.startsWith('100:') || /^0?100:/i.test(normalized))
-      return true;
-
-    // Teredo tunneling (2001:0000::/32 or 2001::/32 RFC 4380)
-    if (
-      normalized === '2001::' ||
-      normalized.startsWith('2001::') ||
-      /^2001:0{1,4}:/i.test(normalized) ||
-      /^2001:0{1,4}$/i.test(normalized)
-    ) {
-      return true;
-    }
-
-    // Documentation prefix (2001:db8::/32 RFC 3849)
-    if (
-      normalized.startsWith('2001:db8:') ||
-      normalized.startsWith('2001:0db8:')
-    )
-      return true;
-
-    // 6to4 prefix (2002::/16 RFC 3056) - extracts embedded IPv4 in 2nd and 3rd 16-bit blocks
-    if (normalized.startsWith('2002:')) {
-      const parts = normalized.split(':');
-      if (parts.length >= 3) {
-        const h1 = parseInt(parts[1], 16);
-        const h2 = parseInt(parts[2], 16);
-        if (!isNaN(h1) && !isNaN(h2)) {
-          const b1 = (h1 >> 8) & 0xff;
-          const b2 = h1 & 0xff;
-          const b3 = (h2 >> 8) & 0xff;
-          const b4 = h2 & 0xff;
-          if (this.isPrivateOrReservedIp(`${b1}.${b2}.${b3}.${b4}`)) {
-            return true;
-          }
-        }
-      }
-    }
-
-    // NAT64 Local-Use Translation Prefix (64:ff9b:1::/48 RFC 8215)
-    if (/^0*64:ff9b:0*1(?::|$)/i.test(normalized)) {
-      return true;
-    }
-
-    // NAT64 Well-Known Prefix (64:ff9b::/96 RFC 6052)
-    if (
-      normalized.startsWith('64:ff9b::') ||
-      normalized.startsWith('0064:ff9b::') ||
-      /^0*64:ff9b:(?:0{1,4}:){4}/i.test(normalized)
-    ) {
-      const remainder = normalized.replace(
-        /^(?:0*64:ff9b::|0*64:ff9b:(?:0{1,4}:){4})/i,
-        '',
-      );
-      if (isIP(remainder) === 4) {
-        return this.isPrivateOrReservedIp(remainder);
-      }
-      const hexParts = remainder.split(':');
-      if (hexParts.length === 2) {
-        const h1 = parseInt(hexParts[0], 16);
-        const h2 = parseInt(hexParts[1], 16);
-        if (!isNaN(h1) && !isNaN(h2)) {
-          const b1 = (h1 >> 8) & 0xff;
-          const b2 = h1 & 0xff;
-          const b3 = (h2 >> 8) & 0xff;
-          const b4 = h2 & 0xff;
-          return this.isPrivateOrReservedIp(`${b1}.${b2}.${b3}.${b4}`);
-        }
-      }
-      return true; // Fail closed for NAT64 gateway prefix
-    }
-
-    // IPv4-mapped IPv6 (::ffff:x.x.x.x, ::ffff:hhhh:hhhh, or expanded 0:0:0:0:0:ffff:...)
-    const mappedMatch = normalized.match(
-      /^(?:::ffff:|(?:0{1,4}:){1,5}ffff:)(.+)$/i,
-    );
-    if (mappedMatch) {
-      const remainder = mappedMatch[1];
-      if (isIP(remainder) === 4) {
-        return this.isPrivateOrReservedIp(remainder);
-      }
-      // Hex representation e.g. ::ffff:7f00:1 or ::ffff:7f00:0001
-      const hexParts = remainder.split(':');
-      if (hexParts.length === 2) {
-        const h1 = parseInt(hexParts[0], 16);
-        const h2 = parseInt(hexParts[1], 16);
-        if (
-          !isNaN(h1) &&
-          !isNaN(h2) &&
-          h1 >= 0 &&
-          h1 <= 0xffff &&
-          h2 >= 0 &&
-          h2 <= 0xffff
-        ) {
-          const b1 = (h1 >> 8) & 0xff;
-          const b2 = h1 & 0xff;
-          const b3 = (h2 >> 8) & 0xff;
-          const b4 = h2 & 0xff;
-          return this.isPrivateOrReservedIp(`${b1}.${b2}.${b3}.${b4}`);
-        }
-      }
-      return true; // Fail closed for any other ::ffff: pattern
-    }
-
-    // IPv4-compatible IPv6 (::x.x.x.x, ::hhhh:hhhh, or expanded 0:0:0:0:0:0:...)
-    const compatMatch = normalized.match(
-      /^(?:::|(?:0{1,4}:){5,6})([^:]+(?::[^:]+)?)$/i,
-    );
-    if (compatMatch) {
-      const remainder = compatMatch[1];
-      if (isIP(remainder) === 4) {
-        return this.isPrivateOrReservedIp(remainder);
-      }
-      const hexParts = remainder.split(':');
-      if (hexParts.length === 2) {
-        const h1 = parseInt(hexParts[0], 16);
-        const h2 = parseInt(hexParts[1], 16);
-        if (!isNaN(h1) && !isNaN(h2)) {
-          const b1 = (h1 >> 8) & 0xff;
-          const b2 = h1 & 0xff;
-          const b3 = (h2 >> 8) & 0xff;
-          const b4 = h2 & 0xff;
-          return this.isPrivateOrReservedIp(`${b1}.${b2}.${b3}.${b4}`);
-        }
-      }
-    }
-
-    // Link-local (fe80::/10)
-    if (
-      normalized.startsWith('fe8') ||
-      normalized.startsWith('fe9') ||
-      normalized.startsWith('fea') ||
-      normalized.startsWith('feb')
-    ) {
-      return true;
-    }
-
-    // Site-local (fec0::/10 RFC 3879 deprecated)
-    if (
-      normalized.startsWith('fec') ||
-      normalized.startsWith('fed') ||
-      normalized.startsWith('fee') ||
-      normalized.startsWith('fef')
-    ) {
-      return true;
-    }
-
-    // Unique Local Addresses (fc00::/7 -> fc00:: to fdff::)
-    if (normalized.startsWith('fc') || normalized.startsWith('fd')) {
-      return true;
-    }
-
-    // Multicast (ff00::/8)
-    if (normalized.startsWith('ff')) {
-      return true;
-    }
-
-    return false;
+    return isPrivateOrReservedIPv6(normalized);
   }
 }

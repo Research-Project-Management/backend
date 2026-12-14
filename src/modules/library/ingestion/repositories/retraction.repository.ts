@@ -515,7 +515,7 @@ export class RetractionRepository {
         .count({
           where: {
             AND: [
-              retractedBaseWhere,
+              baseWhere,
               {
                 metadata: {
                   path: ['retractionNature'],
@@ -656,6 +656,15 @@ export class RetractionRepository {
     return this.prisma.retraction.findFirst({
       where,
     });
+  }
+
+  async findExistingRetractionDois(dois: string[]): Promise<Set<string>> {
+    if (!dois.length || !this.prisma?.retraction?.findMany) return new Set();
+    const existing = await this.prisma.retraction.findMany({
+      where: { doi: { in: dois } },
+      select: { doi: true },
+    });
+    return new Set(existing.map((row) => row.doi));
   }
 
   async bulkCreateRetractions(

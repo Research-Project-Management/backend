@@ -193,8 +193,14 @@ async function syncMergedContributors(
   },
   primaryMeta?: Record<string, unknown>,
 ): Promise<Array<Record<string, unknown>>> {
-  const mapInput = (c: ContributorShape | string, idx: number) =>
-    mapContributorInputForPrimary(primaryId, c, idx);
+  const mapInput = (c: ContributorShape | string, idx: number) => {
+    const { id: _donorId, ...rest } = mapContributorInputForPrimary(
+      primaryId,
+      c,
+      idx,
+    );
+    return rest;
+  };
   if (Array.isArray(chosenContributors)) {
     await tx.contributor.deleteMany({ where: { itemId: primaryId } });
     if (chosenContributors.length === 0) {

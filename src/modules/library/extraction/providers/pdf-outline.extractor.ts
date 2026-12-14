@@ -273,93 +273,101 @@ export async function extractPdfOutlineSections(
   const getDestinationFn = getProp(document, 'getDestination');
   const getPageIndexFn = getProp(document, 'getPageIndex');
 
-  try {
-    if (typeof getOutlineFn === 'function') {
-      const outline: unknown = await Reflect.apply(getOutlineFn, document, []);
-      if (Array.isArray(outline) && outline.length > 0) {
-        const resolvePageNum = async (dest: unknown): Promise<number> => {
+  if (typeof getOutlineFn === 'function') {
+    let outline: unknown;
+    try {
+      outline = await Reflect.apply(getOutlineFn, document, []);
+    } catch (_err) {
+      // Fallback to heading heuristics below
+    }
+    if (Array.isArray(outline) && outline.length > 0) {
+      const resolvePageNum = async (dest: unknown): Promise<number> => {
+        let explicitDest = dest;
+        if (
+          typeof dest === 'string' &&
+          typeof getDestinationFn === 'function'
+        ) {
           try {
-            let explicitDest = dest;
-            if (
-              typeof dest === 'string' &&
-              typeof getDestinationFn === 'function'
-            ) {
-              explicitDest = await Reflect.apply(getDestinationFn, document, [
-                dest,
-              ]);
-            }
-            if (Array.isArray(explicitDest) && explicitDest.length > 0) {
-              const ref: unknown = explicitDest[0];
-              if (typeof ref === 'number') return ref + 1;
-              if (
-                ref &&
-                typeof ref === 'object' &&
-                typeof getPageIndexFn === 'function'
-              ) {
-                const idx: unknown = await Reflect.apply(
-                  getPageIndexFn,
-                  document,
-                  [ref],
-                );
-                if (typeof idx === 'number' && idx >= 0) return idx + 1;
-              }
-            }
-          } catch {
+            explicitDest = await Reflect.apply(getDestinationFn, document, [
+              dest,
+            ]);
+          } catch (_err) {
             // Ignore destination resolution error
+            return 1;
           }
-          return 1;
-        };
+        }
+        if (Array.isArray(explicitDest) && explicitDest.length > 0) {
+          const ref: unknown = explicitDest[0];
+          if (typeof ref === 'number') return ref + 1;
+          if (
+            ref &&
+            typeof ref === 'object' &&
+            typeof getPageIndexFn === 'function'
+          ) {
+            let idx: unknown;
+            try {
+              idx = await Reflect.apply(getPageIndexFn, document, [ref]);
+            } catch (_err) {
+              // Ignore destination resolution error
+              return 1;
+            }
+            if (typeof idx === 'number' && idx >= 0) return idx + 1;
+          }
+        }
+        return 1;
+      };
 
-        let sectionCounter = 0;
-        const traverseOutline = async (
-          items: unknown[],
-          level: number,
-          prefix: string,
-        ): Promise<void> => {
-          const pageNums = await Promise.all(
-            items.map((item) => {
-              const itemTitle = getStringField(item, 'title');
-              const rawTitle = itemTitle
-                ? itemTitle.replace(/\s+/g, ' ').trim()
-                : '';
-              return rawTitle
-                ? resolvePageNum(getProp(item, 'dest'))
-                : Promise.resolve(1);
-            }),
-          );
-          for (let i = 0; i < items.length; i++) {
-            const item = items[i];
+      let sectionCounter = 0;
+      const traverseOutline = async (
+        items: unknown[],
+        level: number,
+        prefix: string,
+      ): Promise<void> => {
+        const pageNums = await Promise.all(
+          items.map((item) => {
             const itemTitle = getStringField(item, 'title');
             const rawTitle = itemTitle
               ? itemTitle.replace(/\s+/g, ' ').trim()
               : '';
-            const num = prefix ? `${prefix}.${i + 1}` : `${i + 1}`;
-            if (rawTitle) {
-              sectionCounter++;
-              const pageNum = pageNums[i] ?? 1;
-              sections.push({
-                id: `sec-${sectionCounter}`,
-                num,
-                title: rawTitle,
-                level,
-                page: pageNum,
-                pageNumber: pageNum,
-                paragraphs: [],
-              });
-            }
-            const childItems = getArrayField(item, 'items');
-            if (childItems && childItems.length > 0) {
-              await traverseOutline(childItems, level + 1, num);
-            }
+            return rawTitle
+              ? resolvePageNum(getProp(item, 'dest'))
+              : Promise.resolve(1);
+          }),
+        );
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const itemTitle = getStringField(item, 'title');
+          const rawTitle = itemTitle
+            ? itemTitle.replace(/\s+/g, ' ').trim()
+            : '';
+          const num = prefix ? `${prefix}.${i + 1}` : `${i + 1}`;
+          if (rawTitle) {
+            sectionCounter++;
+            const pageNum = pageNums[i] ?? 1;
+            sections.push({
+              id: `sec-${sectionCounter}`,
+              num,
+              title: rawTitle,
+              level,
+              page: pageNum,
+              pageNumber: pageNum,
+              paragraphs: [],
+            });
           }
-        };
+          const childItems = getArrayField(item, 'items');
+          if (childItems && childItems.length > 0) {
+            await traverseOutline(childItems, level + 1, num);
+          }
+        }
+      };
 
+      try {
         await traverseOutline(outline, 1, '');
-        if (sections.length > 0) return sections;
+      } catch (_err) {
+        // Fallback to heading heuristics below
       }
+      if (sections.length > 0) return sections;
     }
-  } catch {
-    // Fallback to heading heuristics below
   }
 
   const numberedHeadingRegex =
@@ -555,20 +563,22 @@ function extractRawXmpPacket(buffer: Buffer): string | null {
       compressedSlice = compressedSlice.subarray(0, compressedSlice.length - 1);
     }
 
+    const zlibOpts = { maxOutputLength: 10 * 1024 * 1024 }; // 10MB Zip Bomb protection
+    let decompressed: Buffer | null = null;
     try {
-      let decompressed: Buffer;
-      const zlibOpts = { maxOutputLength: 10 * 1024 * 1024 }; // 10MB Zip Bomb protection
+      decompressed = inflateSync(compressedSlice, zlibOpts);
+    } catch (_zlibErr) {
       try {
-        decompressed = inflateSync(compressedSlice, zlibOpts);
-      } catch {
         decompressed = inflateRawSync(compressedSlice, zlibOpts);
+      } catch (_rawErr) {
+        // Not a valid zlib/deflate metadata stream; continue scanning
       }
+    }
+    if (decompressed) {
       const xmlText = decompressed.toString('utf-8');
       if (xmlText.includes('<x:xmpmeta') || xmlText.includes('<rdf:RDF')) {
         return xmlText;
       }
-    } catch {
-      // Not a valid zlib/deflate metadata stream; continue scanning
     }
   }
 

@@ -57,10 +57,8 @@ export class PdfProvider {
     let sharedDocumentProxy:
       Awaited<ReturnType<typeof getDocumentProxy>> | undefined;
     try {
-      const clonedBinaryDataArray = new Uint8Array(buffer.byteLength);
-      clonedBinaryDataArray.set(buffer);
-      sharedDocumentProxy = await getDocumentProxy(clonedBinaryDataArray);
-    } catch {
+      sharedDocumentProxy = await getDocumentProxy(new Uint8Array(buffer));
+    } catch (_err) {
       // Non-fatal: individual stages handle unparseable buffers gracefully
     }
 
@@ -107,54 +105,55 @@ export class PdfProvider {
             return getDocumentProxy(binaryDataView);
           })());
 
+        let documentInformation:
+          Awaited<ReturnType<typeof getMeta>> | undefined;
         try {
-          const documentInformation = await getMeta(document);
-          if (documentInformation?.info) {
-            const informationRecord = documentInformation.info;
-            if (typeof informationRecord.Title === 'string') {
-              const cleanTitle = informationRecord.Title.trim();
-              if (
-                cleanTitle.length > 5 &&
-                !cleanTitle.toLowerCase().endsWith('.pdf') &&
-                !/^(untitled|document|microsoft word)/i.test(cleanTitle)
-              ) {
-                unpdfExtractedMetadata.title = cleanTitle;
-              }
+          documentInformation = await getMeta(document);
+        } catch (_err) {
+          // Optional metadata inspection
+        }
+        if (documentInformation?.info) {
+          const informationRecord = documentInformation.info;
+          if (typeof informationRecord.Title === 'string') {
+            const cleanTitle = informationRecord.Title.trim();
+            if (
+              cleanTitle.length > 5 &&
+              !cleanTitle.toLowerCase().endsWith('.pdf') &&
+              !/^(untitled|document|microsoft word)/i.test(cleanTitle)
+            ) {
+              unpdfExtractedMetadata.title = cleanTitle;
             }
-            if (typeof informationRecord.Author === 'string') {
-              const cleanAuthor = informationRecord.Author.trim();
-              if (
-                cleanAuthor.length > 2 &&
-                !/^(administrator|user|owner|unknown)$/i.test(cleanAuthor)
-              ) {
-                const authorList = cleanAuthor
-                  .split(/[,;\n]|\band\b/i)
-                  .map((authorItem: string) => authorItem.trim())
-                  .filter(
-                    (authorItem: string) =>
-                      authorItem.length > 1 && !/^\d+$/.test(authorItem),
-                  );
-                if (authorList.length > 0) {
-                  unpdfExtractedMetadata.authors = authorList;
-                }
-              }
-            }
-            if (typeof informationRecord.CreationDate === 'string') {
-              const yearMatch =
-                informationRecord.CreationDate.match(/D:(\d{4})/);
-              if (yearMatch?.[1]) {
-                unpdfExtractedMetadata.year = parseInt(yearMatch[1], 10);
-              }
-            }
-            if (typeof informationRecord.Keywords === 'string') {
-              const keywordList = normalizeTags([informationRecord.Keywords]);
-              if (keywordList.length > 0) {
-                unpdfExtractedMetadata.keywords = keywordList;
+          }
+          if (typeof informationRecord.Author === 'string') {
+            const cleanAuthor = informationRecord.Author.trim();
+            if (
+              cleanAuthor.length > 2 &&
+              !/^(administrator|user|owner|unknown)$/i.test(cleanAuthor)
+            ) {
+              const authorList = cleanAuthor
+                .split(/[,;\n]|\band\b/i)
+                .map((authorItem: string) => authorItem.trim())
+                .filter(
+                  (authorItem: string) =>
+                    authorItem.length > 1 && !/^\d+$/.test(authorItem),
+                );
+              if (authorList.length > 0) {
+                unpdfExtractedMetadata.authors = authorList;
               }
             }
           }
-        } catch {
-          // Optional metadata inspection
+          if (typeof informationRecord.CreationDate === 'string') {
+            const yearMatch = informationRecord.CreationDate.match(/D:(\d{4})/);
+            if (yearMatch?.[1]) {
+              unpdfExtractedMetadata.year = parseInt(yearMatch[1], 10);
+            }
+          }
+          if (typeof informationRecord.Keywords === 'string') {
+            const keywordList = normalizeTags([informationRecord.Keywords]);
+            if (keywordList.length > 0) {
+              unpdfExtractedMetadata.keywords = keywordList;
+            }
+          }
         }
 
         const totalNumPages = document.numPages;
@@ -199,7 +198,7 @@ export class PdfProvider {
           } finally {
             try {
               page?.cleanup?.();
-            } catch {
+            } catch (_err) {
               // Ignore page cleanup errors
             }
           }

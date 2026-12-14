@@ -185,9 +185,7 @@ export class IdentifyFileResolver {
 
   constructor(
     private readonly normalizer: NormalizationPolicy,
-    @Optional()
-    @Inject(FILES_PORT)
-    private readonly filesPort?: IFilesPort,
+    @Optional() @Inject(FILES_PORT) private readonly filesPort?: IFilesPort,
     @Optional()
     @Inject(EXTRACTION_FACADE)
     private readonly extractionFacade?: IExtractionFacade,
@@ -200,6 +198,22 @@ export class IdentifyFileResolver {
       ...(Array.isArray(meta.authors) ? { authors: [...meta.authors] } : {}),
       ...(Array.isArray(meta.creators) ? { creators: [...meta.creators] } : {}),
     };
+  }
+
+  private async mergeFallbackDocumentMetadata(
+    fileBuffer: Buffer,
+    current: ExtractedPdfMetadata,
+  ): Promise<ExtractedPdfMetadata> {
+    const extractedDoc =
+      await this.extractionFacade?.extractDocumentFromBuffer?.(fileBuffer, {
+        maxPages: 3,
+        headerOnly: true,
+        skipTrustedExtraction: true,
+      });
+    const docMeta = toExtractedPdfMetadata(
+      extractedDoc?.metadata || extractedDoc,
+    );
+    return mergeExtractedPdfMetadata(current, docMeta);
   }
 
   private async extractBufferMetadataOnce(
@@ -260,16 +274,11 @@ export class IdentifyFileResolver {
         needsDocumentFallback &&
         this.extractionFacade?.extractDocumentFromBuffer
       ) {
-        const extractedDoc =
-          await this.extractionFacade.extractDocumentFromBuffer(fileBuffer, {
-            maxPages: 3,
-            headerOnly: true,
-            skipTrustedExtraction: true,
-          });
-        const docMeta = toExtractedPdfMetadata(
-          extractedDoc?.metadata || extractedDoc,
-        );
-        result = mergeExtractedPdfMetadata(result, docMeta);
+        try {
+          result = await this.mergeFallbackDocumentMetadata(fileBuffer, result);
+        } catch (_err) {
+          // Preserve partial metadata from extractTrustedMetadata and allow regex fallback
+        }
       }
 
       if (

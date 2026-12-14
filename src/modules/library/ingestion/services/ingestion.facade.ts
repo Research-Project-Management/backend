@@ -13,7 +13,10 @@ import {
 } from '@/modules/library/ingestion/types/ingestion.types';
 import { IngestionService } from './ingestion.service';
 import { DuplicateDetectorService } from './duplicate-detector.service';
-import { QualityService, type QualityAuditReport } from './ingestion-verifier.service';
+import {
+  QualityService,
+  type QualityAuditReport,
+} from './ingestion-verifier.service';
 import { RetractionService } from './retraction.service';
 
 export { INGESTION_FACADE };

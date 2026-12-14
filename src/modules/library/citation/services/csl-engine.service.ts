@@ -279,8 +279,8 @@ export class CslEngineService implements OnModuleInit {
     this.initTemplates();
   }
 
-  public isStyleSupported(styleId: string): boolean {
-    return this.loader.isStyleSupported(styleId);
+  public isStyleSupported(styleId: string, spaceId?: string): boolean {
+    return this.loader.isStyleSupported(styleId, spaceId);
   }
 
   public async ensureTemplate(
@@ -315,7 +315,7 @@ export class CslEngineService implements OnModuleInit {
       normalizedStyle === 'auto' ||
       normalizedStyle === 'auto-numeric'
     ) {
-      return this.formatBatch(cslItems, styleId);
+      return this.formatBatch(cslItems, styleId, undefined, spaceId);
     }
 
     // Yield to the event loop once before multi-item CSL rendering for large batches,
@@ -403,21 +403,43 @@ export class CslEngineService implements OnModuleInit {
     }
 
     if (normalizedStyle === 'tcvn' || normalizedStyle === 'tcvn-numeric') {
-      const tcvnRes = this.formatter.formatTcvn(
-        cslItem,
-        normalizedStyle === 'tcvn-numeric',
-        index,
-      );
+      const tcvnRes = {
+        ...this.formatter.formatTcvn(
+          cslItem,
+          normalizedStyle === 'tcvn-numeric',
+          index,
+        ),
+      };
+      let formattedInText = tcvnRes.inText;
+      if (context?.suppressAuthor && normalizedStyle === 'tcvn') {
+        const yearStr =
+          cslItem.issued?.['date-parts']?.[0]?.[0] || 'không ngày';
+        formattedInText = `(${yearStr})`;
+      }
       if (context?.locator) {
         const locPrefix =
           !context.label || context.label === 'page'
             ? 'tr. '
             : `${context.label} `;
-        tcvnRes.inText = tcvnRes.inText.replace(
+        const locatorSegment = `, ${locPrefix}${context.locator.trim()}`;
+        formattedInText = formattedInText.replace(
           /([)\]])$/,
-          `, ${locPrefix}${context.locator.trim()}$1`,
+          (_match, close: string) => `${locatorSegment}${close}`,
         );
       }
+      if (context?.prefix || context?.suffix) {
+        const prefixStr = context.prefix ? `${context.prefix.trimEnd()} ` : '';
+        const suffixStr = context.suffix
+          ? ` ${context.suffix.trimStart()}`
+          : '';
+        if (normalizedStyle === 'tcvn-numeric') {
+          formattedInText = `${prefixStr}${formattedInText}${suffixStr}`.trim();
+        } else {
+          const inner = formattedInText.replace(/^\((.*)\)$/, '$1');
+          formattedInText = `(${prefixStr}${inner}${suffixStr})`;
+        }
+      }
+      tcvnRes.inText = formattedInText;
       return this.setCache(cacheKey, tcvnRes);
     }
 
@@ -428,13 +450,17 @@ export class CslEngineService implements OnModuleInit {
     const cite = new Cite(cslItem);
     const isSupported = this.loader.isStyleSupported(styleId, spaceId);
     const activeTemplate = isSupported ? normalizedStyle : 'apa';
+    const renderTemplate = isSupported
+      ? (this.loader.getEffectiveTemplateId?.(styleId, spaceId) ??
+        normalizedStyle)
+      : 'apa';
     if (!isSupported) {
       this.logger.warn(
         `CSL style "${styleId}" is not loaded; falling back to "apa" and reporting actual styleId.`,
       );
     }
     let bibliography = cite
-      .format('bibliography', { template: activeTemplate, lang: effectiveLang })
+      .format('bibliography', { template: renderTemplate, lang: effectiveLang })
       .trim();
     if (normalizedStyle === 'ieee') {
       bibliography = bibliography.replace(/[\u201C\u201D]/g, '"');
@@ -442,7 +468,7 @@ export class CslEngineService implements OnModuleInit {
 
     let bibliographyHtml = cite
       .format('bibliography', {
-        template: activeTemplate,
+        template: renderTemplate,
         lang: effectiveLang,
         format: 'html',
       })
@@ -450,7 +476,7 @@ export class CslEngineService implements OnModuleInit {
 
     let inText = cite
       .format('citation', {
-        template: activeTemplate,
+        template: renderTemplate,
         lang: effectiveLang,
         entry: this.buildCiteEntryParam(cslItem.id, context),
       })
@@ -650,6 +676,10 @@ export class CslEngineService implements OnModuleInit {
     const effectiveLang = this.loader.getStyleDefaultLocale(styleId, spaceId);
     const isSupported = this.loader.isStyleSupported(styleId, spaceId);
     const activeTemplate = isSupported ? normalizedStyle : 'apa';
+    const renderTemplate = isSupported
+      ? (this.loader.getEffectiveTemplateId?.(styleId, spaceId) ??
+        normalizedStyle)
+      : 'apa';
     if (!isSupported) {
       this.logger.warn(
         `CSL batch style "${styleId}" is not loaded; falling back to "apa".`,
@@ -657,14 +687,14 @@ export class CslEngineService implements OnModuleInit {
     }
     const cite = new Cite(cslItems);
     let bibliographyText = cite
-      .format('bibliography', { template: activeTemplate, lang: effectiveLang })
+      .format('bibliography', { template: renderTemplate, lang: effectiveLang })
       .trim();
     if (baseStyle === 'ieee') {
       bibliographyText = bibliographyText.replace(/[\u201C\u201D]/g, '"');
     }
     const bibliographyHtml = cite
       .format('bibliography', {
-        template: activeTemplate,
+        template: renderTemplate,
         lang: effectiveLang,
         format: 'html',
       })
@@ -686,21 +716,21 @@ export class CslEngineService implements OnModuleInit {
 
         const rawCit = cite
           .format('citation', {
-            template: activeTemplate,
+            template: renderTemplate,
             lang: effectiveLang,
             entry: item.id,
           })
           .trim();
         const rawBib = cite
           .format('bibliography', {
-            template: activeTemplate,
+            template: renderTemplate,
             lang: effectiveLang,
             entry: item.id,
           })
           .trim();
         const bibHtml = cite
           .format('bibliography', {
-            template: activeTemplate,
+            template: renderTemplate,
             lang: effectiveLang,
             format: 'html',
             entry: item.id,

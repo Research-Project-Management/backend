@@ -7,7 +7,6 @@
   Query,
   Body,
   UseGuards,
-  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
@@ -44,17 +43,10 @@ export class RetractionController {
   @ProjectRoles('owner')
   async seedDatabase(
     @CurrentUser('id') _userId: string,
-    @CurrentUser('role') role?: string,
     @Body('force') force?: boolean,
   ) {
-    if (role !== 'admin' && role !== 'superadmin' && role !== 'system') {
-      throw new ForbiddenException(
-        'System administrator privilege is required to seed the global retraction database',
-      );
-    }
     const allowForce =
       Boolean(force) &&
-      (role === 'superadmin' || role === 'system') &&
       Date.now() - this.lastForceSeedAt >
         RetractionController.FORCE_SEED_COOLDOWN_MS;
     if (allowForce) {

@@ -206,7 +206,7 @@ export class CircuitBreaker {
         /\bstatus(?:\s+code)?\s*(?:=|:)?\s*(?:400|404)\b/i.test(errMessage);
       if (isClientError) {
         this.releaseHalfOpenProbe();
-      } else {
+      } else if (this.failureSequence === failureSeqBefore) {
         this.recordFailure(true);
       }
       if (fallback) {

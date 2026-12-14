@@ -299,11 +299,15 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
     if (this.outboxRepo) {
       const dbKey = this.extractDbIdempotencyKey(key);
       const expiresAt = new Date(Date.now() + leaseTtlSeconds * 1000);
-      await this.outboxRepo.upsertIdempotencyRecord(
-        dbKey,
-        'processing',
-        expiresAt,
-      );
+      if (typeof this.outboxRepo.renewInboxLease === 'function') {
+        await this.outboxRepo.renewInboxLease(dbKey, expiresAt, ownerToken);
+      } else {
+        await this.outboxRepo.upsertIdempotencyRecord(
+          dbKey,
+          'processing',
+          expiresAt,
+        );
+      }
     }
   }
 
@@ -394,34 +398,55 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
     if (this.outboxRepo) {
       try {
         const dbKey = this.extractDbIdempotencyKey(key);
-        const existingRecord =
-          await this.outboxRepo.findIdempotencyRecord(dbKey);
-        if (
-          existingRecord &&
-          new Date(existingRecord.expiresAt).getTime() > now
-        ) {
-          if (existingRecord.status === 'completed') {
-            this.setMemoryEntry(
-              key,
-              'completed',
-              IdempotentConsumerService.DEFAULT_RETENTION_TTL_SECONDS,
-            );
-            return { acquired: false, reason: 'ALREADY_COMPLETED' };
-          }
-          if (
-            existingRecord.status === 'processing' ||
-            existingRecord.status === 'in_progress'
-          ) {
+        const expiresAt = new Date(now + leaseTtlSeconds * 1000);
+        if (typeof this.outboxRepo.tryAcquireInboxLease === 'function') {
+          const dbClaim = await this.outboxRepo.tryAcquireInboxLease(
+            dbKey,
+            'processing',
+            expiresAt,
+            ownerToken,
+          );
+          if (!dbClaim.acquired) {
+            if (dbClaim.reason === 'ALREADY_COMPLETED') {
+              this.setMemoryEntry(
+                key,
+                'completed',
+                IdempotentConsumerService.DEFAULT_RETENTION_TTL_SECONDS,
+              );
+              return { acquired: false, reason: 'ALREADY_COMPLETED' };
+            }
             this.setMemoryEntry(key, 'processing', leaseTtlSeconds);
             return { acquired: false, reason: 'IN_FLIGHT' };
           }
+        } else {
+          const existingRecord =
+            await this.outboxRepo.findIdempotencyRecord(dbKey);
+          if (
+            existingRecord &&
+            new Date(existingRecord.expiresAt).getTime() > now
+          ) {
+            if (existingRecord.status === 'completed') {
+              this.setMemoryEntry(
+                key,
+                'completed',
+                IdempotentConsumerService.DEFAULT_RETENTION_TTL_SECONDS,
+              );
+              return { acquired: false, reason: 'ALREADY_COMPLETED' };
+            }
+            if (
+              existingRecord.status === 'processing' ||
+              existingRecord.status === 'in_progress'
+            ) {
+              this.setMemoryEntry(key, 'processing', leaseTtlSeconds);
+              return { acquired: false, reason: 'IN_FLIGHT' };
+            }
+          }
+          await this.outboxRepo.upsertIdempotencyRecord(
+            dbKey,
+            'processing',
+            expiresAt,
+          );
         }
-        const expiresAt = new Date(now + leaseTtlSeconds * 1000);
-        await this.outboxRepo.upsertIdempotencyRecord(
-          dbKey,
-          'processing',
-          expiresAt,
-        );
       } catch (err: unknown) {
         const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(
@@ -507,11 +532,19 @@ export class IdempotentConsumerService implements IIdempotentConsumer {
       try {
         const dbKey = this.extractDbIdempotencyKey(key);
         const expiresAt = new Date(Date.now() + retentionTtlSeconds * 1000);
-        await this.outboxRepo.upsertIdempotencyRecord(
-          dbKey,
-          'completed',
-          expiresAt,
-        );
+        if (typeof this.outboxRepo.completeInboxLease === 'function') {
+          await this.outboxRepo.completeInboxLease(
+            dbKey,
+            expiresAt,
+            ownerToken,
+          );
+        } else {
+          await this.outboxRepo.upsertIdempotencyRecord(
+            dbKey,
+            'completed',
+            expiresAt,
+          );
+        }
       } catch (err: unknown) {
         const errMsg = getErrorMessage(err, 'Unknown error');
         this.logger.debug(

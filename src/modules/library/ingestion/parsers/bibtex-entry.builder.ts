@@ -407,7 +407,10 @@ export function buildParsedBibtexEntry(
   if (rawFile) {
     const firstFileEntry =
       rawFile.split(/(?<!\\);/)[0]?.trim() || rawFile.trim();
-    const jabrefMatch = firstFileEntry.match(/^[^:]*:(.+):[^:]*$/);
+    const isDirectUrl = /^(?:https?|ftp):\/\//i.test(firstFileEntry);
+    const jabrefMatch = isDirectUrl
+      ? null
+      : firstFileEntry.match(/^[^:]*:(.+):[^:]*$/);
     const extractedPath = jabrefMatch ? jabrefMatch[1] : firstFileEntry;
     const cleanFile = extractedPath.replace(/\\:/g, ':').trim();
     if (cleanFile) fileUrl = cleanFile;

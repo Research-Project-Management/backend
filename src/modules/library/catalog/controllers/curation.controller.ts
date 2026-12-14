@@ -181,12 +181,21 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const expectedVersion =
-      body?.expectedVersion !== undefined
-        ? body.expectedVersion
-        : ifMatch
-          ? parseInt(ifMatch.replace(/["']/g, ''), 10)
-          : undefined;
+    let expectedVersion: number | undefined;
+    if (body?.expectedVersion !== undefined) {
+      expectedVersion = body.expectedVersion;
+    } else if (ifMatch) {
+      const cleaned = ifMatch
+        .trim()
+        .replace(/^W\//i, '')
+        .replace(/["']/g, '')
+        .trim();
+      const parsed = Number(cleaned);
+      if (!cleaned || !Number.isInteger(parsed) || parsed < 0) {
+        throw new BadRequestException('Invalid expectedVersion');
+      }
+      expectedVersion = parsed;
+    }
 
     const resolvedTargetType =
       body?.targetType || body?.targetItemType || 'journalArticle';

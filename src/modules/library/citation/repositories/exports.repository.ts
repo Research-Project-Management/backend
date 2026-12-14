@@ -108,6 +108,7 @@ export class ExportsRepository {
     where: Prisma.LibraryItemWhereInput,
     maxItems: number = EXPORT_MAX_ITEMS,
     chunkSize: number = EXPORT_CHUNK_SIZE,
+    includeNotes: boolean = true,
   ): Promise<{ items: ExportItemRecord[]; truncated: boolean }> {
     const collected: ExportItemRecord[] = [];
     let cursor: string | undefined;
@@ -123,7 +124,9 @@ export class ExportsRepository {
         include: {
           contributors: { orderBy: { orderIndex: 'asc' } },
           itemTags: { include: { tag: true } },
-          notesList: { where: { deletedAt: null } },
+          ...(includeNotes
+            ? { notesList: { where: { deletedAt: null } } }
+            : {}),
           identifiers: true,
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -180,14 +183,18 @@ export class ExportsRepository {
     });
   }
 
-  async findItems(where: Prisma.LibraryItemWhereInput, take?: number) {
+  async findItems(
+    where: Prisma.LibraryItemWhereInput,
+    take?: number,
+    includeNotes: boolean = true,
+  ) {
     return this.prisma.libraryItem.findMany({
       where,
       include: {
         contributors: { orderBy: { orderIndex: 'asc' } },
         attachments: { where: { deletedAt: null } },
         itemTags: { include: { tag: true } },
-        notesList: { where: { deletedAt: null } },
+        ...(includeNotes ? { notesList: { where: { deletedAt: null } } } : {}),
         identifiers: true,
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

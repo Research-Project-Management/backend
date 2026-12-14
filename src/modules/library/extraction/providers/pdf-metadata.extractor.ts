@@ -131,16 +131,10 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
       );
     } finally {
       if (ctx.sharedDoc && ctx.sharedDoc !== pdfDocument) {
-        try {
-          await Promise.resolve(
-            callOptionalMethod(ctx.sharedDoc, 'cleanup'),
-          ).catch(() => undefined);
-          await Promise.resolve(
-            callOptionalMethod(ctx.sharedDoc, 'destroy'),
-          ).catch(() => undefined);
-        } catch {
-          // Ignore PDF.js cleanup errors
-        }
+        await Promise.allSettled([
+          Promise.resolve(callOptionalMethod(ctx.sharedDoc, 'cleanup')),
+          Promise.resolve(callOptionalMethod(ctx.sharedDoc, 'destroy')),
+        ]);
       }
     }
     const gateEvaluation = MetadataQualityGate.evaluate(ctx.merged);
@@ -258,9 +252,20 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
       !ctx.merged.doi ||
       !ctx.merged.year
     ) {
+      let infoMeta:
+        | Awaited<
+            ReturnType<
+              PdfTextMetadataExtractor['extractMetadataFromBufferAsync']
+            >
+          >
+        | undefined;
       try {
-        const infoMeta =
+        infoMeta =
           await this.infoDictExtractor.extractMetadataFromBufferAsync(buffer);
+      } catch (_err) {
+        // Ignore PDF /Info dictionary parse errors
+      }
+      if (infoMeta) {
         const infoTitle =
           infoMeta.title && !PdfMetadataExtractor.isBogusTitle(infoMeta.title)
             ? normalizeTitleCase(infoMeta.title)
@@ -283,84 +288,87 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
           ctx.xmpFound = true;
           ctx.engineUsed = 'XMP';
         }
-      } catch {
-        // Ignore PDF /Info dictionary parse errors
       }
     }
+  }
+
+  private async readProxyFrontMatterText(
+    ctx: PdfExtractionTierContext,
+    buffer: Buffer,
+  ): Promise<string> {
+    let doc = ctx.sharedDoc;
+    if (!doc) {
+      doc = await getDocumentProxy(new Uint8Array(buffer));
+      ctx.sharedDoc = doc;
+    }
+    if (!doc || doc.numPages <= 0) {
+      return '';
+    }
+    const pagesToRead = Math.min(doc.numPages, 3);
+    const readPageText = async (pageNum: number): Promise<string> => {
+      const page = await doc.getPage(pageNum);
+      try {
+        const content = await page.getTextContent();
+        if (Array.isArray(content?.items) && content.items.length > 0) {
+          return content.items
+            .map((it) => {
+              const str = getStringField(it, 'str');
+              if (str === undefined) return '';
+              return str + (getBooleanField(it, 'hasEOL') ? '\n' : ' ');
+            })
+            .join('')
+            .trim();
+        }
+        return '';
+      } finally {
+        try {
+          page?.cleanup?.();
+        } catch (_err) {
+          // Ignore page cleanup errors
+        }
+      }
+    };
+
+    const rawPageTexts = await Promise.all(
+      Array.from({ length: pagesToRead }, (_, idx) => readPageText(idx + 1)),
+    );
+    if (rawPageTexts.some((t) => t.length > 0)) {
+      ctx.rawMatches.frontPageTexts = rawPageTexts;
+    }
+    const pageChunks = rawPageTexts.filter((pText) => pText.length > 0);
+    if (pageChunks.length === 0) {
+      return '';
+    }
+    ctx.pageTexts = pageChunks;
+    const stripped =
+      LayoutExtractor.stripRunningHeadersAndFootersFromText(pageChunks);
+    ctx.runningHeaderFooters = stripped.signatures;
+    return stripped.cleanedText;
   }
 
   private async extractFrontMatterText(
     ctx: PdfExtractionTierContext,
     buffer: Buffer,
   ): Promise<void> {
+    let docText = '';
     try {
-      let docText = '';
+      docText = await this.readProxyFrontMatterText(ctx, buffer);
+    } catch (_err) {
+      // Fall back to extractText below
+    }
+
+    if (docText && docText.trim().length > 0) {
+      ctx.pageText = docText;
+    } else if (!ctx.sharedDoc) {
+      let rawResult: Awaited<ReturnType<typeof extractText>> | undefined;
       try {
-        let doc = ctx.sharedDoc;
-        if (!doc) {
-          const cloned = new Uint8Array(buffer.byteLength);
-          cloned.set(buffer);
-          doc = await getDocumentProxy(cloned);
-          ctx.sharedDoc = doc;
-        }
-        if (doc && doc.numPages > 0) {
-          const pagesToRead = Math.min(doc.numPages, 3);
-          const pageChunks: string[] = [];
-          const readPageText = async (pageNum: number): Promise<string> => {
-            const page = await doc.getPage(pageNum);
-            try {
-              const content = await page.getTextContent();
-              if (Array.isArray(content?.items) && content.items.length > 0) {
-                return content.items
-                  .map((it) => {
-                    const str = getStringField(it, 'str');
-                    if (str === undefined) return '';
-                    return str + (getBooleanField(it, 'hasEOL') ? '\n' : ' ');
-                  })
-                  .join('')
-                  .trim();
-              }
-              return '';
-            } finally {
-              try {
-                page?.cleanup?.();
-              } catch {
-                // Ignore page cleanup errors
-              }
-            }
-          };
-
-          const rawPageTexts = await Promise.all(
-            Array.from({ length: pagesToRead }, (_, idx) =>
-              readPageText(idx + 1),
-            ),
-          );
-          if (rawPageTexts.some((t) => t.length > 0)) {
-            ctx.rawMatches.frontPageTexts = rawPageTexts;
-          }
-          for (const pText of rawPageTexts) {
-            if (pText.length > 0) {
-              pageChunks.push(pText);
-            }
-          }
-          if (pageChunks.length > 0) {
-            ctx.pageTexts = pageChunks;
-            const stripped =
-              LayoutExtractor.stripRunningHeadersAndFootersFromText(pageChunks);
-            ctx.runningHeaderFooters = stripped.signatures;
-            docText = stripped.cleanedText;
-          }
-        }
-      } catch {
-        // Fall back to extractText below
+        rawResult = await extractText(new Uint8Array(buffer), {
+          mergePages: false,
+        });
+      } catch (_err) {
+        // unpdf text extraction failure is non-fatal if XMP succeeded
       }
-
-      if (docText && docText.trim().length > 0) {
-        ctx.pageText = docText;
-      } else if (!ctx.sharedDoc) {
-        const cloned = new Uint8Array(buffer.byteLength);
-        cloned.set(buffer);
-        const rawResult = await extractText(cloned, { mergePages: false });
+      if (rawResult !== undefined) {
         const pages = Array.isArray(rawResult)
           ? rawResult
           : typeof rawResult === 'object' &&
@@ -385,8 +393,6 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
         ctx.runningHeaderFooters = stripped.signatures;
         ctx.pageText = stripped.cleanedText;
       }
-    } catch {
-      // unpdf text extraction failure is non-fatal if XMP succeeded
     }
   }
 
@@ -444,19 +450,25 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
     buffer: Buffer,
     _pdfDocument: Awaited<ReturnType<typeof getDocumentProxy>> | undefined,
   ): Promise<void> {
-    try {
-      if (
-        !ctx.merged.title ||
-        PdfMetadataExtractor.isBogusTitle(ctx.merged.title) ||
-        !ctx.merged.authors ||
-        ctx.merged.authors.length === 0
-      ) {
-        let layoutResults = await LayoutExtractor.extract(
+    if (
+      !ctx.merged.title ||
+      PdfMetadataExtractor.isBogusTitle(ctx.merged.title) ||
+      !ctx.merged.authors ||
+      ctx.merged.authors.length === 0
+    ) {
+      let layoutResults:
+        Awaited<ReturnType<typeof LayoutExtractor.extract>> | undefined;
+      try {
+        layoutResults = await LayoutExtractor.extract(
           buffer,
           ctx.sharedDoc,
           ctx.runningHeaderFooters,
         );
+      } catch (_err) {
+        // Layout heuristic extraction failure is non-fatal
+      }
 
+      if (layoutResults) {
         if (
           !layoutResults.title &&
           !layoutResults.authors?.length &&
@@ -492,8 +504,6 @@ export class PdfMetadataExtractor implements IPdfMetadataExtractorPort {
               : 'LAYOUT';
         }
       }
-    } catch {
-      // Layout heuristic extraction failure is non-fatal
     }
   }
 

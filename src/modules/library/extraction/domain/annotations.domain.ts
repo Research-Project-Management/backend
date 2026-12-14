@@ -53,16 +53,20 @@ export class AnnotationNormalizer {
         height: number;
       }>
     | null {
-    if (!Array.isArray(coords) || coords.length === 0) {
+    const normalizedInput =
+      !Array.isArray(coords) && isRecord(coords) ? [coords] : coords;
+    if (!Array.isArray(normalizedInput) || normalizedInput.length === 0) {
       return null;
     }
 
     // Format 1: 4-number tuple [x1, y1, x2, y2]
     if (
-      coords.length === 4 &&
-      coords.every((c) => typeof c === 'number' || typeof c === 'string')
+      normalizedInput.length === 4 &&
+      normalizedInput.every(
+        (c) => typeof c === 'number' || typeof c === 'string',
+      )
     ) {
-      const numeric = coords.map((c) => Number(c));
+      const numeric = normalizedInput.map((c) => Number(c));
       if (numeric.some((n) => isNaN(n) || !isFinite(n))) {
         return null;
       }
@@ -86,7 +90,7 @@ export class AnnotationNormalizer {
       height: number;
     }> = [];
 
-    for (const item of coords) {
+    for (const item of normalizedInput) {
       if (!isRecord(item)) {
         return null;
       }

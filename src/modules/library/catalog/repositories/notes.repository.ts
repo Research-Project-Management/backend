@@ -182,14 +182,22 @@ export function buildItemWhereClause(
     if (view === 'unfiled') {
       where.collectionItems = { none: { collection: { deletedAt: null } } };
     } else if (view === 'my-publications' || view === 'publications') {
-      andSpecs.push(
-        new ItemWhereSpecification({
-          OR: [
-            { metadata: { path: ['isMyPublication'], equals: true } },
-            { publications: { some: { userId } } },
-          ],
-        }),
-      );
+      if (validProjectId && isUuid(validProjectId)) {
+        andSpecs.push(
+          new ItemWhereSpecification({
+            publications: { some: { userId } },
+          }),
+        );
+      } else {
+        andSpecs.push(
+          new ItemWhereSpecification({
+            OR: [
+              { metadata: { path: ['isMyPublication'], equals: true } },
+              { publications: { some: { userId } } },
+            ],
+          }),
+        );
+      }
     } else if (view === 'starred') {
       stateSpecs.push(
         new ItemWhereSpecification({

@@ -183,7 +183,12 @@ export class AttachmentsService {
         storageKey = existingWithHash.storageKey;
         if (existingWithHash.fileId) {
           resolvedFileId = existingWithHash.fileId;
-          if (this.filesPort?.acquireBlob) {
+          const alreadyOnItem = await this.attachmentsRepo.findFirst({
+            itemId: targetItemId,
+            fileId: existingWithHash.fileId,
+            deletedAt: null,
+          });
+          if (!alreadyOnItem && this.filesPort?.acquireBlob) {
             const acquired = await this.filesPort.acquireBlob(
               existingWithHash.fileId,
             );
@@ -293,6 +298,15 @@ export class AttachmentsService {
             )
               ? userId
               : undefined;
+          const trimmedTitle = input.title?.trim();
+          const effectiveMetadata =
+            trimmedTitle ||
+            (input.metadata && Object.keys(input.metadata).length > 0)
+              ? {
+                  ...(input.metadata ?? {}),
+                  ...(trimmedTitle ? { title: trimmedTitle } : {}),
+                }
+              : undefined;
           const createData: Prisma.AttachmentCreateInput = {
             item: { connect: { id: targetItemId } },
             ...(validCreatorId ? { createdById: validCreatorId } : {}),
@@ -311,8 +325,8 @@ export class AttachmentsService {
             size: sizeBigInt,
             fileHash: input.fileHash ?? '',
             fileId: resolvedFileId,
-            ...(input.metadata && Object.keys(input.metadata).length > 0
-              ? { metadata: toJsonObject(input.metadata) }
+            ...(effectiveMetadata
+              ? { metadata: toJsonObject(effectiveMetadata) }
               : {}),
             revisions: {
               create: {
@@ -598,17 +612,26 @@ export class AttachmentsService {
       await Promise.all(
         candidateFileIds.map(async (fid) => {
           try {
-            if (targetSpaceId) {
-              const stillReferencedInSpace =
-                await this.attachmentsRepo.findFirst({
-                  fileId: fid,
-                  deletedAt: null,
-                  id: { not: attachment.id },
-                  item: { spaceId: targetSpaceId, deletedAt: null },
-                });
-              if (stillReferencedInSpace) {
-                return;
-              }
+            const refCount = this.attachmentsRepo.countFileIdReferences
+              ? await this.attachmentsRepo.countFileIdReferences(
+                  fid,
+                  attachment.id,
+                  undefined,
+                  undefined,
+                  targetSpaceId || undefined,
+                )
+              : (await this.attachmentsRepo.findFirst({
+                    fileId: fid,
+                    deletedAt: null,
+                    id: { not: attachment.id },
+                    ...(targetSpaceId
+                      ? { item: { spaceId: targetSpaceId, deletedAt: null } }
+                      : {}),
+                  }))
+                ? 1
+                : 0;
+            if (refCount > 0) {
+              return;
             }
             if (
               targetSpaceId &&

@@ -39,6 +39,7 @@ interface HttpRequestOptions {
   maxBytes?: number;
   resilienceKey?: string;
   requireSsrfCheck?: boolean;
+  skipCircuitBreaker?: boolean;
   body?: string | Buffer | URLSearchParams;
   signal?: AbortSignal;
 }
@@ -254,6 +255,9 @@ export class HttpClient {
     url: string,
     options: HttpRequestOptions = {},
   ): Promise<{ response: Response; finalUrl: string }> {
+    if (options.skipCircuitBreaker) {
+      return this.fetchWithRedirects(url, options);
+    }
     const resilienceKey = options.resilienceKey ?? new URL(url).hostname;
     return this.resilienceRegistry.execute(
       resilienceKey,

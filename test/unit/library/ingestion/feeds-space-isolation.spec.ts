@@ -9,8 +9,10 @@ import { FeedsController } from '@/modules/library/ingestion/controllers/feeds.c
 import { FeedsRepository } from '@/modules/library/ingestion/repositories/feeds.repository';
 import {
   canonicalizeFeedUrl,
+  FeedsEngine,
   FeedsService,
 } from '@/modules/library/ingestion/services/feeds.service';
+import type { RedisCacheService } from '@/core';
 
 describe('Library Space-Scoped Feeds Isolation', () => {
   const USER_A = '11111111-1111-4111-8111-111111111111';
@@ -240,6 +242,51 @@ describe('Library Space-Scoped Feeds Isolation', () => {
           where: { id: FEED_ID },
           data: expect.objectContaining({ etag: '"v1"', errorCount: 0 }),
         }),
+      );
+    });
+
+    it('acquires and releases Redis distributed scheduler lock in FeedsEngine.pollAllFeeds and skips when held elsewhere', async () => {
+      const findActiveFeedsForPolling = jest.fn().mockResolvedValue([]);
+      const mockRepo = fromPartial<FeedsRepository>({
+        isAvailable: true,
+        findActiveFeedsForPolling,
+      });
+      const redisClient = {
+        set: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce('OK'),
+        eval: jest.fn().mockResolvedValue(1),
+      };
+      const mockCache = fromPartial<RedisCacheService>({
+        isReady: () => true,
+        getClient: () => redisClient as never,
+      });
+
+      const engine = new FeedsEngine(
+        fromPartial({ fetchAcademicFeed: jest.fn() }),
+        mockRepo,
+        undefined,
+        undefined,
+        mockCache,
+      );
+
+      // Lock held by another worker -> skip DB sweep
+      await engine.pollAllFeeds();
+      expect(findActiveFeedsForPolling).not.toHaveBeenCalled();
+
+      // Lock acquired -> run sweep and release via Lua eval
+      await engine.pollAllFeeds();
+      expect(redisClient.set).toHaveBeenLastCalledWith(
+        'flux:feeds:scheduler-lock',
+        expect.any(String),
+        'EX',
+        900,
+        'NX',
+      );
+      expect(findActiveFeedsForPolling).toHaveBeenCalledTimes(1);
+      expect(redisClient.eval).toHaveBeenCalledWith(
+        expect.stringContaining('redis.call("get", KEYS[1])'),
+        1,
+        'flux:feeds:scheduler-lock',
+        expect.any(String),
       );
     });
   });

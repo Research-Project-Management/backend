@@ -569,7 +569,9 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
           (cb: (tx: unknown, h: typeof helpers) => unknown) =>
             cb(
               {
-                tag: { findFirst: jest.fn().mockResolvedValue({ id: 'tag-1' }) },
+                tag: {
+                  findFirst: jest.fn().mockResolvedValue({ id: 'tag-1' }),
+                },
                 libraryTag: {
                   findFirst: jest.fn().mockResolvedValue({ id: 'tag-1' }),
                 },
@@ -671,6 +673,113 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
         expect.objectContaining({
           entityType: 'ItemTag',
           entityId: `tag-1:${mockItemId}`,
+        }),
+      );
+    });
+
+    it('keeps TagsRepository.findMany strictly read-only without resurrecting tags from spaceLabel, while syncing creates/updates/deletes', async () => {
+      const spaceLabelFindMany = jest
+        .fn()
+        .mockResolvedValue([{ name: 'GhostLabel', color: '#ff0000' }]);
+      const spaceLabelFindFirst = jest.fn().mockResolvedValue(null);
+      const spaceLabelCreate = jest.fn().mockResolvedValue({ id: 'sl-1' });
+      const spaceLabelUpdate = jest.fn().mockResolvedValue({ id: 'sl-1' });
+      const spaceLabelDeleteMany = jest.fn().mockResolvedValue({ count: 1 });
+      const libraryTagFindMany = jest.fn().mockResolvedValue([]);
+      const libraryTagFindFirst = jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'tag-10',
+          spaceId: mockProjectId,
+          name: 'ML',
+          normalizedName: 'ml',
+          color: '#3b82f6',
+          type: TagType.manual,
+          version: 1,
+        })
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ name: 'ML-Renamed' });
+      const libraryTagCreate = jest.fn().mockResolvedValue({
+        id: 'tag-10',
+        spaceId: mockProjectId,
+        name: 'ML',
+        color: '#3b82f6',
+        type: TagType.manual,
+      });
+      const libraryTagUpdate = jest.fn().mockResolvedValue({
+        id: 'tag-10',
+        spaceId: mockProjectId,
+        name: 'ML-Renamed',
+        color: '#10b981',
+        version: 2,
+      });
+      const libraryTagDeleteMany = jest.fn().mockResolvedValue({ count: 1 });
+
+      const repo = new TagsRepository(
+        fromPartial<PrismaService>({
+          libraryTag: {
+            findMany: libraryTagFindMany,
+            findFirst: libraryTagFindFirst,
+            create: libraryTagCreate,
+            update: libraryTagUpdate,
+            deleteMany: libraryTagDeleteMany,
+          },
+          spaceLabel: {
+            findMany: spaceLabelFindMany,
+            findFirst: spaceLabelFindFirst,
+            create: spaceLabelCreate,
+            update: spaceLabelUpdate,
+            deleteMany: spaceLabelDeleteMany,
+          },
+        }),
+      );
+
+      // 1. findMany must NOT sync from spaceLabel or mutate libraryTag
+      await expect(
+        repo.findMany(mockUserId, { projectId: mockProjectId }),
+      ).resolves.toEqual([]);
+      expect(spaceLabelFindMany).not.toHaveBeenCalled();
+      expect(libraryTagCreate).not.toHaveBeenCalled();
+
+      // 2. create awaits syncLibraryTagToSpaceLabel
+      await repo.create(
+        mockUserId,
+        'ML',
+        '#3b82f6',
+        TagType.manual,
+        mockProjectId,
+      );
+      expect(spaceLabelCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          spaceId: mockProjectId,
+          name: 'ML',
+          type: 'library',
+        }),
+      });
+
+      // 3. update propagates rename/color to spaceLabel
+      spaceLabelFindFirst.mockResolvedValueOnce({ id: 'sl-1' });
+      await repo.update(
+        mockUserId,
+        'tag-10',
+        { name: 'ML-Renamed', color: '#10b981' },
+        undefined,
+        mockProjectId,
+      );
+      expect(spaceLabelUpdate).toHaveBeenCalledWith({
+        where: { id: 'sl-1' },
+        data: { name: 'ML-Renamed', color: '#10b981' },
+      });
+
+      // 4. delete propagates deletion to spaceLabel
+      await repo.delete(mockUserId, 'tag-10', undefined, mockProjectId);
+      expect(spaceLabelDeleteMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            spaceId: mockProjectId,
+            type: 'library',
+          }),
         }),
       );
     });

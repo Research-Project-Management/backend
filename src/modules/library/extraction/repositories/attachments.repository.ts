@@ -155,10 +155,6 @@ export class AttachmentsRepository {
         ) {
           updatePayload.filename = createPayload.filename;
         }
-        const rawTitle = getStringField(createPayload, 'title');
-        if (rawTitle) {
-          Reflect.set(updatePayload, 'title', rawTitle);
-        }
         if (typeof createPayload.url === 'string' && createPayload.url) {
           updatePayload.url = createPayload.url;
         }
@@ -183,13 +179,15 @@ export class AttachmentsRepository {
         ) {
           updatePayload.size = createPayload.size;
         }
-        if (isRecord(createPayload.metadata)) {
+        const rawTitle = getStringField(createPayload, 'title');
+        if (isRecord(createPayload.metadata) || rawTitle) {
           const existingMeta = isRecord(existingSameFile.metadata)
             ? existingSameFile.metadata
             : {};
           updatePayload.metadata = toJsonObject({
             ...existingMeta,
-            ...createPayload.metadata,
+            ...(isRecord(createPayload.metadata) ? createPayload.metadata : {}),
+            ...(rawTitle ? { title: rawTitle } : {}),
           });
         }
         const updated = await client.attachment.update({
@@ -290,37 +288,69 @@ export class AttachmentsRepository {
       deletedAt: null,
       ...(spaceId ? { spaceId } : {}),
     };
-    const [attCount, revCount] = await Promise.all([
-      client.attachment?.count
-        ? client.attachment.count({
-            where: {
-              fileId,
-              deletedAt: null,
-              item: activeItemFilter,
-              ...(excludeAttachmentId
-                ? { id: { not: excludeAttachmentId } }
-                : {}),
-              ...(excludeItemId ? { itemId: { not: excludeItemId } } : {}),
-            },
-          })
-        : Promise.resolve(0),
-      client.attachmentRevision?.count
-        ? client.attachmentRevision.count({
-            where: {
-              fileId,
-              ...(excludeAttachmentId
-                ? { attachmentId: { not: excludeAttachmentId } }
-                : {}),
-              attachment: {
+    const [attCount, revCount, structureCount, annotationImgCount] =
+      await Promise.all([
+        client.attachment?.count
+          ? client.attachment.count({
+              where: {
+                fileId,
                 deletedAt: null,
                 item: activeItemFilter,
+                ...(excludeAttachmentId
+                  ? { id: { not: excludeAttachmentId } }
+                  : {}),
                 ...(excludeItemId ? { itemId: { not: excludeItemId } } : {}),
               },
-            },
-          })
-        : Promise.resolve(0),
-    ]);
-    return attCount + revCount;
+            })
+          : Promise.resolve(0),
+        client.attachmentRevision?.count
+          ? client.attachmentRevision.count({
+              where: {
+                fileId,
+                ...(excludeAttachmentId
+                  ? { attachmentId: { not: excludeAttachmentId } }
+                  : {}),
+                attachment: {
+                  deletedAt: null,
+                  item: activeItemFilter,
+                  ...(excludeItemId ? { itemId: { not: excludeItemId } } : {}),
+                },
+              },
+            })
+          : Promise.resolve(0),
+        client.attachmentStructure?.count
+          ? client.attachmentStructure.count({
+              where: {
+                fulltextFileId: fileId,
+                attachment: {
+                  deletedAt: null,
+                  item: activeItemFilter,
+                  ...(excludeAttachmentId
+                    ? { id: { not: excludeAttachmentId } }
+                    : {}),
+                  ...(excludeItemId ? { itemId: { not: excludeItemId } } : {}),
+                },
+              },
+            })
+          : Promise.resolve(0),
+        client.annotation?.count
+          ? client.annotation.count({
+              where: {
+                imageFileId: fileId,
+                deletedAt: null,
+                attachment: {
+                  deletedAt: null,
+                  item: activeItemFilter,
+                  ...(excludeAttachmentId
+                    ? { id: { not: excludeAttachmentId } }
+                    : {}),
+                  ...(excludeItemId ? { itemId: { not: excludeItemId } } : {}),
+                },
+              },
+            })
+          : Promise.resolve(0),
+      ]);
+    return attCount + revCount + structureCount + annotationImgCount;
   }
 
   async reassignToItem(
@@ -764,6 +794,20 @@ export class AttachmentsRepository {
       .count;
     await this.syncItemAttachmentCounts(itemId, client);
     return count;
+  }
+
+  async restoreManyByIds(
+    ids: string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<number> {
+    if (!ids.length) return 0;
+    const client = this.getClient(tx);
+    if (!client.attachment?.updateMany) return 0;
+    const res = await client.attachment.updateMany({
+      where: { id: { in: ids } },
+      data: { deletedAt: null },
+    });
+    return res.count;
   }
 
   async softDeleteByItemId(

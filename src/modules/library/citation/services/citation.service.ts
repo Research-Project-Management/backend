@@ -143,9 +143,11 @@ export class CitationService {
     styleId: CitationStyleId = 'apa-7th',
     index: number = 1,
     context?: CitationContextOptions,
+    spaceId?: string,
   ): FormattedCitationResult {
     const isSupported =
-      this.registry.has(styleId) || this.cslEngine.isStyleSupported(styleId);
+      this.registry.has(styleId) ||
+      this.cslEngine.isStyleSupported(styleId, spaceId);
     if (!isSupported) {
       throw new BadRequestException(`Unsupported citation style: ${styleId}`);
     }
@@ -155,7 +157,7 @@ export class CitationService {
       cslItem,
       styleId,
       index,
-      undefined,
+      spaceId,
       context,
     );
     return {
@@ -175,16 +177,17 @@ export class CitationService {
     styleId: CitationStyleId = 'apa-7th',
     index: number = 1,
     context?: CitationContextOptions,
+    spaceId?: string,
   ): Promise<FormattedCitationResult> {
-    const loaded = await this.cslEngine.ensureTemplate(styleId);
-    if (loaded && !this.registry.has(styleId)) {
-      this.registry.registerStyle({
-        id: styleId,
-        name: styleId,
-        category: 'author-date',
-      });
+    const loaded = await this.cslEngine.ensureTemplate(styleId, spaceId);
+    if (
+      !loaded &&
+      !this.cslEngine.isStyleSupported(styleId, spaceId) &&
+      !this.registry.has(styleId)
+    ) {
+      throw new BadRequestException(`Unsupported citation style: ${styleId}`);
     }
-    return this.formatItem(item, styleId, index, context);
+    return this.formatItem(item, styleId, index, context, spaceId);
   }
 
   /**
@@ -193,6 +196,7 @@ export class CitationService {
   formatBatch(
     items: CitationItemInput[],
     styleId: CitationStyleId = 'apa-7th',
+    spaceId?: string,
   ): {
     styleId: CitationStyleId;
     combinedInText: string;
@@ -206,13 +210,19 @@ export class CitationService {
     }>;
   } {
     const isSupported =
-      this.registry.has(styleId) || this.cslEngine.isStyleSupported(styleId);
+      this.registry.has(styleId) ||
+      this.cslEngine.isStyleSupported(styleId, spaceId);
     if (!isSupported) {
       throw new BadRequestException(`Unsupported citation style: ${styleId}`);
     }
 
     const cslItems = items.map((it) => CslJsonMapper.toCsl(it));
-    const res = this.cslEngine.formatBatch(cslItems, styleId);
+    const res = this.cslEngine.formatBatch(
+      cslItems,
+      styleId,
+      undefined,
+      spaceId,
+    );
     return {
       styleId,
       combinedInText: res.combinedInText,
@@ -228,16 +238,17 @@ export class CitationService {
   async formatBatchAsync(
     items: CitationItemInput[],
     styleId: CitationStyleId = 'apa-7th',
+    spaceId?: string,
   ) {
-    const loaded = await this.cslEngine.ensureTemplate(styleId);
-    if (loaded && !this.registry.has(styleId)) {
-      this.registry.registerStyle({
-        id: styleId,
-        name: styleId,
-        category: 'author-date',
-      });
+    const loaded = await this.cslEngine.ensureTemplate(styleId, spaceId);
+    if (
+      !loaded &&
+      !this.cslEngine.isStyleSupported(styleId, spaceId) &&
+      !this.registry.has(styleId)
+    ) {
+      throw new BadRequestException(`Unsupported citation style: ${styleId}`);
     }
-    return this.formatBatch(items, styleId);
+    return this.formatBatch(items, styleId, spaceId);
   }
 
   /**
@@ -301,7 +312,7 @@ export class CitationService {
     if (
       !styleLoaded &&
       !this.registry.has(normalizedStyleId) &&
-      !this.cslEngine.isStyleSupported(normalizedStyleId)
+      !this.cslEngine.isStyleSupported(normalizedStyleId, spaceId)
     ) {
       throw new BadRequestException(
         `Unsupported citation style: ${normalizedStyleId}`,

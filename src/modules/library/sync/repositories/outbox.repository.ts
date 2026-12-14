@@ -13,6 +13,12 @@ import {
   evaluateOutboxFailureDecision,
   computeOutboxDiagnostics,
 } from '../domain/sync-compaction.policy';
+import {
+  completeInboxLeaseInDb,
+  renewInboxLeaseInDb,
+  splitInboxConsumerKey,
+  tryAcquireInboxLeaseInDb,
+} from './inbox-lease.helper';
 import type {
   ClaimedOutboxEvent,
   OutboxDiagnosticSummary,
@@ -21,7 +27,6 @@ import type {
   PublishOutboxInput,
 } from '../types/sync.types';
 
-export { evaluateOutboxFailureDecision, computeOutboxDiagnostics };
 export type {
   OutboxMetricsRecorder,
   OutboxDiagnosticSummary,
@@ -399,15 +404,8 @@ export class OutboxRepository {
       WHERE e.id = c.id
       RETURNING 
         e.id,
-        COALESCE(
-          to_jsonb(e) ->> 'space_id',
-          to_jsonb(e) ->> 'project_id',
-          to_jsonb(e) ->> 'user_id'
-        ) AS "spaceId",
-        COALESCE(
-          to_jsonb(e) ->> 'actor_id',
-          to_jsonb(e) ->> 'user_id'
-        ) AS "actorId",
+        e.space_id AS "spaceId",
+        e.actor_id AS "actorId",
         e.aggregate_id AS "aggregateId",
         e.event_type AS "eventType",
         e.payload,
@@ -546,14 +544,52 @@ export class OutboxRepository {
     };
   }
 
-  private splitInboxConsumerKey(rawKey: string): {
-    consumer: string;
-    eventId: string;
-  } {
-    const idx = rawKey.indexOf(':');
-    return idx <= 0
-      ? { consumer: 'default', eventId: rawKey }
-      : { consumer: rawKey.slice(0, idx), eventId: rawKey.slice(idx + 1) };
+  private splitInboxConsumerKey(rawKey: string) {
+    return splitInboxConsumerKey(rawKey);
+  }
+
+  async tryAcquireInboxLease(
+    idempotencyKey: string,
+    status: string,
+    expiresAt: Date,
+    ownerToken: string,
+  ): Promise<{
+    acquired: boolean;
+    reason?: 'ALREADY_COMPLETED' | 'IN_FLIGHT';
+  }> {
+    return tryAcquireInboxLeaseInDb(
+      this.prisma,
+      idempotencyKey,
+      status,
+      expiresAt,
+      ownerToken,
+    );
+  }
+
+  async renewInboxLease(
+    idempotencyKey: string,
+    expiresAt: Date,
+    ownerToken?: string,
+  ): Promise<boolean> {
+    return renewInboxLeaseInDb(
+      this.prisma,
+      idempotencyKey,
+      expiresAt,
+      ownerToken,
+    );
+  }
+
+  async completeInboxLease(
+    idempotencyKey: string,
+    expiresAt: Date,
+    ownerToken?: string,
+  ): Promise<void> {
+    return completeInboxLeaseInDb(
+      this.prisma,
+      idempotencyKey,
+      expiresAt,
+      ownerToken,
+    );
   }
 
   async findInboxRecord(

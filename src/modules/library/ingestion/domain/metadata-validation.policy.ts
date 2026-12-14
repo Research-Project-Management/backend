@@ -37,12 +37,13 @@ export function validateMetadata(metadata: unknown): ItemMetadata | null {
   }
 
   const rawYear = metadata.year;
-  const year =
-    typeof rawYear === 'number'
-      ? rawYear
-      : typeof rawYear === 'string'
-        ? parseInt(rawYear, 10)
-        : undefined;
+  let year: number | undefined;
+  if (typeof rawYear === 'number') {
+    year = Number.isFinite(rawYear) ? rawYear : undefined;
+  } else if (typeof rawYear === 'string') {
+    const parsedYear = parseInt(rawYear, 10);
+    year = Number.isFinite(parsedYear) ? parsedYear : undefined;
+  }
   const rawTagsInput = Array.isArray(metadata.tags)
     ? metadata.tags.filter(
         (t): t is string | { tag?: string; name?: string } =>

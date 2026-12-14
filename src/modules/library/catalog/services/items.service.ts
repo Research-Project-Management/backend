@@ -712,10 +712,10 @@ export class ItemService {
               itemIds: [id],
               userId,
               projectId: validProjectId,
-              filePaths: purgeRes.storagePaths,
+              filePaths: [],
               purgedAt: new Date().toISOString(),
               cascadedInTx: true,
-              storageDeletedInTx: false,
+              storageDeletedInTx: true,
             },
           );
         }

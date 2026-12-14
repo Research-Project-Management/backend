@@ -16,6 +16,7 @@ interface CreateCollectionInput {
   color?: string;
   icon?: string;
   parentId?: string | null;
+  sortOrder?: number;
   createdById?: string;
   projectId?: string | null;
 }
@@ -137,6 +138,9 @@ export class CollectionsRepository {
         color: input.color ?? '#3370ff',
         icon: input.icon ?? '',
         parentId: input.parentId ?? null,
+        ...(input.sortOrder !== undefined
+          ? { sortOrder: input.sortOrder }
+          : {}),
         createdById: input.createdById || userId,
         version: 1,
       },

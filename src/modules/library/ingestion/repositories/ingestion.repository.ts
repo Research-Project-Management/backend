@@ -751,17 +751,28 @@ export class IngestionRepository {
       );
     }
     const existingCases = parseReviewCases(run.reviewData);
-    const matchedCase: IngestionReviewCase = existingCases.find(
-      (c) => c.id === id,
-    ) ??
-      existingCases[0] ??
-      parseReviewCase(run?.reviewData) ?? {
+    let matchedCase: IngestionReviewCase;
+    if (existingCases.length > 0) {
+      const exactMatch = existingCases.find(
+        (c) =>
+          c.id === id ||
+          (c.ingestionRunId === id && existingCases.length === 1),
+      );
+      if (!exactMatch) {
+        throw new NotFoundException(
+          `Review case ${id} not found in run ${run.id}`,
+        );
+      }
+      matchedCase = exactMatch;
+    } else {
+      matchedCase = parseReviewCase(run?.reviewData) ?? {
         id,
         ingestionRunId: run.id,
         reason: '',
         status: 'PENDING',
         createdAt: new Date(),
       };
+    }
     const isResolved =
       status === 'APPROVED' ||
       status === 'REJECTED' ||
@@ -804,9 +815,7 @@ export class IngestionRepository {
         reviewData: toJsonValue(storedReviewData),
         ...(allResolved && (status === 'APPROVED' || status === 'RESOLVED')
           ? { status: IngestionStatus.COMPLETED }
-          : allResolved && (status === 'REJECTED' || status === 'DISMISSED')
-            ? { status: IngestionStatus.FAILED_FINAL }
-            : {}),
+          : {}),
       },
     });
     if (allResolved) {
@@ -887,6 +896,12 @@ export class IngestionRepository {
             ...itemIds.map((itemId) => ({
               reviewData: { path: ['targetItemId'], equals: itemId },
             })),
+            ...itemIds.map((itemId) => ({
+              reviewData: {
+                path: ['cases'],
+                array_contains: [{ targetItemId: itemId }],
+              },
+            })),
           ],
           reviewData: { not: Prisma.JsonNull },
         },
@@ -910,14 +925,20 @@ export class IngestionRepository {
               }
             : c,
         );
+        const allCasesResolved =
+          updatedCases.length === 0 ||
+          updatedCases.every((c) => {
+            const st = (c.status || '').toUpperCase();
+            return st !== 'OPEN' && st !== 'PENDING';
+          });
         return [
           client.ingestionRun.update({
             where: { id: run.id },
             data: {
               reviewData: toJsonValue({
                 ...existingReviewData,
-                status: 'RESOLVED',
-                resolvedAt,
+                status: allCasesResolved ? 'RESOLVED' : currentStatus,
+                ...(allCasesResolved ? { resolvedAt } : {}),
                 ...(updatedCases.length > 0 ? { cases: updatedCases } : {}),
               }),
             },

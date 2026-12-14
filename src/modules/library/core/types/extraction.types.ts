@@ -159,7 +159,7 @@ export interface UpsertAnnotationItem {
   itemId?: string;
   imageFileId?: string | null;
   type?: AnnotationType;
-  pageIndex: number;
+  pageIndex?: number;
   pageLabel?: string;
   y?: number;
   x?: number;

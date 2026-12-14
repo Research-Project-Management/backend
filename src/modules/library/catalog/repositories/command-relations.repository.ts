@@ -510,9 +510,33 @@ export async function setMyPublicationInClient(
   });
   if (!existing) throw new NotFoundException(`CatalogItem ${id} not found`);
   if (isMyPublication) {
+    let resolvedContributorId: string | undefined;
+    const rawContributorId = options?.contributorId;
+    if (typeof rawContributorId === 'string') {
+      const trimmedContributorId = rawContributorId.trim();
+      if (trimmedContributorId) {
+        if (!isUuid(trimmedContributorId)) {
+          throw new BadRequestException(
+            `Invalid contributorId format: ${trimmedContributorId}`,
+          );
+        }
+        if (typeof client.contributor?.findFirst === 'function') {
+          const ownedContributor = await client.contributor.findFirst({
+            where: { id: trimmedContributorId, itemId: id },
+            select: { id: true },
+          });
+          if (!ownedContributor) {
+            throw new BadRequestException(
+              `Contributor ${trimmedContributorId} does not belong to item ${id}`,
+            );
+          }
+        }
+        resolvedContributorId = trimmedContributorId;
+      }
+    }
     const updatePayload = {
-      ...(options?.contributorId !== undefined && {
-        contributorId: options.contributorId,
+      ...(resolvedContributorId !== undefined && {
+        contributorId: resolvedContributorId,
       }),
       ...(options?.isPublic !== undefined && { isPublic: options.isPublic }),
       ...(options?.openAccessLicense !== undefined && {
@@ -645,92 +669,55 @@ export async function resolveCreateItemRelations(
   return built;
 }
 
-interface SpaceLabelFindManyDelegate {
-  findMany(args: Record<string, unknown>): Promise<unknown>;
+interface SpaceLabelSyncDelegate {
+  findFirst?(args: Record<string, unknown>): Promise<unknown>;
+  create?(args: Record<string, unknown>): Promise<unknown>;
+  update?(args: Record<string, unknown>): Promise<unknown>;
+  deleteMany?(args: Record<string, unknown>): Promise<unknown>;
 }
 
-interface SpaceLabelUpsertDelegate {
-  findFirst(args: Record<string, unknown>): Promise<unknown>;
-  create(args: Record<string, unknown>): Promise<unknown>;
+function getSpaceLabelDelegate(client: unknown): SpaceLabelSyncDelegate | null {
+  if (!isRecord(client) || !isRecord(client.spaceLabel)) {
+    return null;
+  }
+  return client.spaceLabel as SpaceLabelSyncDelegate;
 }
 
-function hasSpaceLabelFindMany(
-  client: unknown,
-): client is { spaceLabel: SpaceLabelFindManyDelegate } {
-  return (
-    isRecord(client) &&
-    isRecord(client.spaceLabel) &&
-    typeof client.spaceLabel.findMany === 'function'
-  );
-}
-
-function hasSpaceLabelUpsert(
-  client: unknown,
-): client is { spaceLabel: SpaceLabelUpsertDelegate } {
-  return (
-    isRecord(client) &&
-    isRecord(client.spaceLabel) &&
-    typeof client.spaceLabel.findFirst === 'function' &&
-    typeof client.spaceLabel.create === 'function'
-  );
-}
-
-export async function syncSpaceLabelsToLibraryTags(
-  client: Prisma.TransactionClient | PrismaService,
+async function upsertSyncedSpaceLabel(
+  spaceLabel: SpaceLabelSyncDelegate,
   spaceId: string,
   userId: string,
+  cleanName: string,
+  color?: string | null,
 ): Promise<void> {
-  const canCreateMany = typeof client.libraryTag?.createMany === 'function';
-  const canUpsert = typeof client.libraryTag?.upsert === 'function';
-  if (!hasSpaceLabelFindMany(client) || (!canCreateMany && !canUpsert)) {
-    return;
-  }
-  try {
-    const rawSpaceLabels = await client.spaceLabel.findMany({
-      where: { spaceId, type: 'library' },
-      select: { name: true, color: true, createdById: true },
+  const existing = await spaceLabel.findFirst?.({
+    where: {
+      spaceId,
+      type: 'library',
+      name: { equals: cleanName, mode: 'insensitive' },
+    },
+  });
+  if (!existing) {
+    await spaceLabel.create?.({
+      data: {
+        spaceId,
+        createdById: userId,
+        name: cleanName,
+        color: color || '#3b82f6',
+        type: 'library',
+      },
     });
-    if (!Array.isArray(rawSpaceLabels) || rawSpaceLabels.length === 0) return;
-
-    const tagPayloads = rawSpaceLabels
-      .filter(isRecord)
-      .map((sl) => {
-        const labelName = getStringField(sl, 'name') ?? '';
-        return {
-          spaceId,
-          createdById: getStringField(sl, 'createdById') || userId,
-          name: labelName,
-          normalizedName: labelName.trim().toLowerCase(),
-          color: getStringField(sl, 'color') || '#3b82f6',
-          type: TagType.manual,
-        };
-      })
-      .filter((t) => Boolean(t.name.trim()));
-    if (tagPayloads.length === 0) return;
-
-    if (canCreateMany) {
-      await client.libraryTag.createMany({
-        data: tagPayloads,
-        skipDuplicates: true,
-      });
-    } else if (canUpsert) {
-      await Promise.all(
-        tagPayloads.map((tag) =>
-          client.libraryTag.upsert({
-            where: {
-              spaceId_normalizedName: {
-                spaceId,
-                normalizedName: tag.normalizedName,
-              },
-            },
-            update: {},
-            create: tag,
-          }),
-        ),
-      );
-    }
-  } catch {
-    // Non-blocking sync
+  } else if (
+    color &&
+    isRecord(existing) &&
+    typeof existing.id === 'string' &&
+    existing.color !== color &&
+    typeof spaceLabel.update === 'function'
+  ) {
+    await spaceLabel.update({
+      where: { id: existing.id },
+      data: { color },
+    });
   }
 }
 
@@ -741,27 +728,164 @@ export async function syncLibraryTagToSpaceLabel(
   name: string,
   color?: string | null,
 ): Promise<void> {
-  if (!hasSpaceLabelUpsert(client)) return;
+  const spaceLabel = getSpaceLabelDelegate(client);
+  if (
+    !spaceLabel ||
+    typeof spaceLabel.findFirst !== 'function' ||
+    typeof spaceLabel.create !== 'function'
+  ) {
+    return;
+  }
+  const cleanName = name.trim();
+  if (!cleanName) return;
   try {
-    const existing = await client.spaceLabel.findFirst({
+    await upsertSyncedSpaceLabel(spaceLabel, spaceId, userId, cleanName, color);
+  } catch (_err) {
+    // Non-blocking sync to space_labels
+  }
+}
+
+async function applyUpdatedLibraryTagToSpaceLabel(
+  spaceLabel: SpaceLabelSyncDelegate,
+  params: {
+    spaceId: string;
+    userId: string;
+    previousClean: string;
+    nextClean: string;
+    color?: string | null;
+  },
+): Promise<void> {
+  const existing = await spaceLabel.findFirst?.({
+    where: {
+      spaceId: params.spaceId,
+      type: 'library',
+      name: {
+        equals: params.previousClean || params.nextClean,
+        mode: 'insensitive',
+      },
+    },
+  });
+  const isRename =
+    params.previousClean.toLowerCase() !== params.nextClean.toLowerCase();
+  const targetConflict = isRename
+    ? await spaceLabel.findFirst?.({
+        where: {
+          spaceId: params.spaceId,
+          type: 'library',
+          name: { equals: params.nextClean, mode: 'insensitive' },
+        },
+      })
+    : null;
+
+  if (
+    targetConflict &&
+    isRecord(targetConflict) &&
+    typeof targetConflict.id === 'string'
+  ) {
+    if (
+      existing &&
+      isRecord(existing) &&
+      typeof existing.id === 'string' &&
+      existing.id !== targetConflict.id &&
+      typeof spaceLabel.deleteMany === 'function'
+    ) {
+      await spaceLabel.deleteMany({ where: { id: existing.id } });
+    }
+    if (params.color && typeof spaceLabel.update === 'function') {
+      await spaceLabel.update({
+        where: { id: targetConflict.id },
+        data: { color: params.color },
+      });
+    }
+    return;
+  }
+
+  if (
+    existing &&
+    isRecord(existing) &&
+    typeof existing.id === 'string' &&
+    typeof spaceLabel.update === 'function'
+  ) {
+    await spaceLabel.update({
+      where: { id: existing.id },
+      data: {
+        name: params.nextClean,
+        ...(params.color !== undefined && params.color !== null
+          ? { color: params.color }
+          : {}),
+      },
+    });
+    return;
+  }
+
+  if (typeof spaceLabel.create === 'function') {
+    await spaceLabel.create({
+      data: {
+        spaceId: params.spaceId,
+        createdById: params.userId,
+        name: params.nextClean,
+        color: params.color || '#3b82f6',
+        type: 'library',
+      },
+    });
+  }
+}
+
+export async function syncUpdatedLibraryTagToSpaceLabel(
+  client: Prisma.TransactionClient | PrismaService,
+  params: {
+    spaceId: string;
+    userId: string;
+    previousName: string;
+    nextName: string;
+    color?: string | null;
+  },
+): Promise<void> {
+  const spaceLabel = getSpaceLabelDelegate(client);
+  if (!spaceLabel || typeof spaceLabel.findFirst !== 'function') return;
+  const previousClean = params.previousName.trim();
+  const nextClean = params.nextName.trim();
+  if (!nextClean) return;
+
+  try {
+    await applyUpdatedLibraryTagToSpaceLabel(spaceLabel, {
+      spaceId: params.spaceId,
+      userId: params.userId,
+      previousClean,
+      nextClean,
+      color: params.color,
+    });
+  } catch (_err) {
+    // Non-blocking sync to space_labels
+  }
+}
+
+export async function syncDeletedLibraryTagToSpaceLabel(
+  client: Prisma.TransactionClient | PrismaService,
+  spaceId: string,
+  names: string | readonly string[],
+): Promise<void> {
+  const spaceLabel = getSpaceLabelDelegate(client);
+  if (!spaceLabel || typeof spaceLabel.deleteMany !== 'function') return;
+  const cleanNames = Array.from(
+    new Set(
+      (Array.isArray(names) ? names : [names])
+        .map((n) => n.trim())
+        .filter(Boolean),
+    ),
+  );
+  if (cleanNames.length === 0) return;
+  try {
+    await spaceLabel.deleteMany({
       where: {
         spaceId,
         type: 'library',
-        name: { equals: name.trim(), mode: 'insensitive' },
+        OR: cleanNames.map((name) => ({
+          name: { equals: name, mode: 'insensitive' },
+        })),
       },
     });
-    if (!existing) {
-      await client.spaceLabel.create({
-        data: {
-          spaceId,
-          createdById: userId,
-          name: name.trim(),
-          color: color || '#3b82f6',
-          type: 'library',
-        },
-      });
-    }
-  } catch {
-    // Non-blocking sync
+  } catch (_err) {
+    // Non-blocking sync to space_labels
   }
 }

@@ -63,13 +63,15 @@ export class FeedRetrievalService {
     feedUrl: string,
     forceRefresh = false,
     userId?: string,
+    options?: { bypassCooldown?: boolean },
   ): Promise<ParsedFeed> {
     if (!feedUrl || typeof feedUrl !== 'string') {
       throw new BadRequestException('A valid feed URL is required');
     }
     const trimmed = feedUrl.trim();
+    const bypassCooldown = options?.bypassCooldown === true;
 
-    if (this.feedsRepo?.isAvailable) {
+    if (!bypassCooldown && this.feedsRepo?.isAvailable) {
       try {
         const cachedFeed = await this.feedsRepo.findFeedWithRecentItemsByUrl(
           trimmed,

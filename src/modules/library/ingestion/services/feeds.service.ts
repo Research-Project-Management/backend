@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   Injectable,
   Logger,
@@ -722,6 +723,11 @@ export class FeedsEngine implements OnModuleInit, OnModuleDestroy {
   private readonly BULKHEAD_MAX_CONCURRENCY = 3;
   private readonly FAILURE_THRESHOLD = 3;
   private readonly RESET_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+  private static readonly SCHEDULER_LOCK_KEY = 'flux:feeds:scheduler-lock';
+  private static readonly POLL_LOCK_TTL_SECONDS = 900;
+  private static readonly PRUNE_LOCK_TTL_SECONDS = 900;
+  private static readonly RELEASE_LOCK_LUA =
+    'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end';
   private readonly feedFetcher: {
     fetchAcademicFeed: FeedRetrievalService['fetchAcademicFeed'];
   };
@@ -732,8 +738,64 @@ export class FeedsEngine implements OnModuleInit, OnModuleDestroy {
     @Optional()
     private readonly resilienceRegistry: ResilienceRegistryService = new ResilienceRegistryService(),
     @Optional() feedRetrievalService?: FeedRetrievalService,
+    @Optional() private readonly cache?: RedisCacheService,
   ) {
     this.feedFetcher = feedRetrievalService ?? urlCaptureOrFeedRetrieval;
+  }
+
+  private async withSchedulerLock<T>(
+    ttlSeconds: number,
+    fn: () => Promise<T>,
+  ): Promise<{ acquired: boolean; result?: T }> {
+    const client = this.cache?.isReady?.() ? this.cache.getClient?.() : null;
+    if (!client || typeof client.set !== 'function') {
+      // Safely degrade in unit tests or Redis-disabled single-process runs
+      return { acquired: true, result: await fn() };
+    }
+
+    const token = randomUUID();
+    let acquiredRedisLock = false;
+    try {
+      const setRes = await client.set(
+        FeedsEngine.SCHEDULER_LOCK_KEY,
+        token,
+        'EX',
+        ttlSeconds,
+        'NX',
+      );
+      if (setRes !== 'OK') {
+        return { acquired: false };
+      }
+      acquiredRedisLock = true;
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Feeds scheduler lock acquisition failed, degrading to local execution: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return { acquired: true, result: await fn() };
+    }
+
+    try {
+      return { acquired: true, result: await fn() };
+    } finally {
+      if (acquiredRedisLock) {
+        try {
+          if (typeof client.eval === 'function') {
+            await client.eval(
+              FeedsEngine.RELEASE_LOCK_LUA,
+              1,
+              FeedsEngine.SCHEDULER_LOCK_KEY,
+              token,
+            );
+          } else if (typeof client.del === 'function') {
+            await client.del(FeedsEngine.SCHEDULER_LOCK_KEY);
+          }
+        } catch (err: unknown) {
+          this.logger.warn(
+            `Feeds scheduler lock release warning: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+    }
   }
 
   private scheduleTimeout(fn: () => void, delayMs: number): NodeJS.Timeout {
@@ -862,53 +924,69 @@ export class FeedsEngine implements OnModuleInit, OnModuleDestroy {
     this.isPollingActive = true;
 
     try {
-      const activeFeeds = await this.feedsRepo.findActiveFeedsForPolling(100);
-      if (activeFeeds.length === 0 || this.isShuttingDown) return;
+      await this.withSchedulerLock(
+        FeedsEngine.POLL_LOCK_TTL_SECONDS,
+        async () => {
+          const activeFeeds =
+            await this.feedsRepo!.findActiveFeedsForPolling(100);
+          if (activeFeeds.length === 0 || this.isShuttingDown) return;
 
-      this.logger.log(
-        `Starting background feed refresh for ${activeFeeds.length} active feeds (Bulkhead limit: ${this.BULKHEAD_MAX_CONCURRENCY})...`,
+          this.logger.log(
+            `Starting background feed refresh for ${activeFeeds.length} active feeds (Bulkhead limit: ${this.BULKHEAD_MAX_CONCURRENCY})...`,
+          );
+
+          for (
+            let i = 0;
+            i < activeFeeds.length;
+            i += this.BULKHEAD_MAX_CONCURRENCY
+          ) {
+            if (this.isShuttingDown) break;
+            const chunk = activeFeeds.slice(
+              i,
+              i + this.BULKHEAD_MAX_CONCURRENCY,
+            );
+
+            await Promise.all(
+              chunk.map(async (feed) => {
+                if (this.isShuttingDown) return;
+                if (!this.canExecute(feed.url)) {
+                  this.logger.debug(
+                    `Skipping feed "${redactFeedUrl(feed.url)}" — Circuit Breaker is OPEN.`,
+                  );
+                  return;
+                }
+
+                try {
+                  await this.feedFetcher.fetchAcademicFeed(
+                    feed.url,
+                    false,
+                    undefined,
+                    { bypassCooldown: true },
+                  );
+                  this.recordSuccess(feed.url);
+                  await this.feedsRepo?.markFeedPollSuccess(feed.id);
+                } catch (fetchErr: unknown) {
+                  const errMsg =
+                    fetchErr instanceof Error
+                      ? fetchErr.message
+                      : String(fetchErr);
+                  this.logger.warn(
+                    `Failed background fetch for feed "${redactFeedUrl(feed.url)}": ${errMsg}`,
+                  );
+                  this.recordFailure(feed.url, errMsg);
+                  await this.feedsRepo?.markFeedPollFailure(feed.id);
+                }
+              }),
+            );
+
+            if (this.isShuttingDown) break;
+            const jitterDelay = 3000 + Math.floor(Math.random() * 1000);
+            await new Promise<void>((resolve) => {
+              this.scheduleTimeout(resolve, jitterDelay);
+            });
+          }
+        },
       );
-
-      for (
-        let i = 0;
-        i < activeFeeds.length;
-        i += this.BULKHEAD_MAX_CONCURRENCY
-      ) {
-        if (this.isShuttingDown) break;
-        const chunk = activeFeeds.slice(i, i + this.BULKHEAD_MAX_CONCURRENCY);
-
-        await Promise.all(
-          chunk.map(async (feed) => {
-            if (this.isShuttingDown) return;
-            if (!this.canExecute(feed.url)) {
-              this.logger.debug(
-                `Skipping feed "${redactFeedUrl(feed.url)}" — Circuit Breaker is OPEN.`,
-              );
-              return;
-            }
-
-            try {
-              await this.feedFetcher.fetchAcademicFeed(feed.url, false);
-              this.recordSuccess(feed.url);
-              await this.feedsRepo?.markFeedPollSuccess(feed.id);
-            } catch (fetchErr: unknown) {
-              const errMsg =
-                fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
-              this.logger.warn(
-                `Failed background fetch for feed "${redactFeedUrl(feed.url)}": ${errMsg}`,
-              );
-              this.recordFailure(feed.url, errMsg);
-              await this.feedsRepo?.markFeedPollFailure(feed.id);
-            }
-          }),
-        );
-
-        if (this.isShuttingDown) break;
-        const jitterDelay = 3000 + Math.floor(Math.random() * 1000);
-        await new Promise<void>((resolve) => {
-          this.scheduleTimeout(resolve, jitterDelay);
-        });
-      }
     } finally {
       this.isPollingActive = false;
     }
@@ -921,77 +999,91 @@ export class FeedsEngine implements OnModuleInit, OnModuleDestroy {
     if (!this.feedsRepo?.isAvailable || this.isShuttingDown) return 0;
 
     try {
-      const feeds = await this.feedsRepo.findFeedsWithRetentionPreferences();
-      if (feeds.length === 0 || this.isShuttingDown) return 0;
+      const lockOutcome = await this.withSchedulerLock(
+        FeedsEngine.PRUNE_LOCK_TTL_SECONDS,
+        async () => {
+          const feeds =
+            await this.feedsRepo!.findFeedsWithRetentionPreferences();
+          if (feeds.length === 0 || this.isShuttingDown) return 0;
 
-      let totalPurged = 0;
-      const now = Date.now();
-      const hardCapDate = new Date(
-        now - systemHardCapDays * 24 * 60 * 60 * 1000,
+          let totalPurged = 0;
+          const now = Date.now();
+          const hardCapDate = new Date(
+            now - systemHardCapDays * 24 * 60 * 60 * 1000,
+          );
+
+          for (const feed of feeds) {
+            if (this.isShuttingDown) break;
+            let readRetentionDays = defaultRetentionDays;
+            let unreadRetentionDays = defaultRetentionDays;
+
+            if (feed.subscriptions.length > 0) {
+              const readPrefs = feed.subscriptions.map(
+                (s) => s.cleanupReadAfter ?? s.cleanupUnreadAfter,
+              );
+              const unreadPrefs = feed.subscriptions.map(
+                (s) => s.cleanupUnreadAfter,
+              );
+              readRetentionDays = readPrefs.some((days) => days <= 0)
+                ? systemHardCapDays
+                : Math.min(Math.max(...readPrefs), systemHardCapDays);
+              unreadRetentionDays = unreadPrefs.some((days) => days <= 0)
+                ? systemHardCapDays
+                : Math.min(Math.max(...unreadPrefs), systemHardCapDays);
+            }
+
+            const subscriberUserIds = feed.subscriptions
+              .map(
+                (s) =>
+                  (
+                    s as {
+                      userId?: string;
+                      createdById?: string;
+                      spaceId?: string;
+                    }
+                  ).userId ??
+                  (s as { createdById?: string }).createdById ??
+                  (s as { spaceId?: string }).spaceId,
+              )
+              .filter(
+                (uid): uid is string => typeof uid === 'string' && Boolean(uid),
+              );
+
+            const readCutoffDate = new Date(
+              now - readRetentionDays * 24 * 60 * 60 * 1000,
+            );
+            const unreadCutoffDate = new Date(
+              now - unreadRetentionDays * 24 * 60 * 60 * 1000,
+            );
+            const [purgedRead, purgedUnread, purgedHardCap] = await Promise.all(
+              [
+                this.feedsRepo!.deleteFeedItemsOlderThan(
+                  readCutoffDate,
+                  feed.id,
+                  'read',
+                  subscriberUserIds,
+                ),
+                this.feedsRepo!.deleteFeedItemsOlderThan(
+                  unreadCutoffDate,
+                  feed.id,
+                  'unread',
+                  subscriberUserIds,
+                ),
+                this.feedsRepo!.deleteFeedItemsOlderThan(hardCapDate, feed.id),
+              ],
+            );
+            totalPurged += purgedRead + purgedUnread + purgedHardCap;
+          }
+
+          if (totalPurged > 0) {
+            this.logger.log(
+              `Feed Retention Pruner: Safely purged ${totalPurged} feed items based on subscriber preferences.`,
+            );
+          }
+          return totalPurged;
+        },
       );
-
-      for (const feed of feeds) {
-        if (this.isShuttingDown) break;
-        let readRetentionDays = defaultRetentionDays;
-        let unreadRetentionDays = defaultRetentionDays;
-
-        if (feed.subscriptions.length > 0) {
-          const readPrefs = feed.subscriptions.map(
-            (s) => s.cleanupReadAfter ?? s.cleanupUnreadAfter,
-          );
-          const unreadPrefs = feed.subscriptions.map(
-            (s) => s.cleanupUnreadAfter,
-          );
-          readRetentionDays = readPrefs.some((days) => days <= 0)
-            ? systemHardCapDays
-            : Math.min(Math.max(...readPrefs), systemHardCapDays);
-          unreadRetentionDays = unreadPrefs.some((days) => days <= 0)
-            ? systemHardCapDays
-            : Math.min(Math.max(...unreadPrefs), systemHardCapDays);
-        }
-
-        const subscriberUserIds = feed.subscriptions
-          .map(
-            (s) =>
-              (s as { userId?: string; createdById?: string; spaceId?: string })
-                .userId ??
-              (s as { createdById?: string }).createdById ??
-              (s as { spaceId?: string }).spaceId,
-          )
-          .filter(
-            (uid): uid is string => typeof uid === 'string' && Boolean(uid),
-          );
-
-        const readCutoffDate = new Date(
-          now - readRetentionDays * 24 * 60 * 60 * 1000,
-        );
-        const unreadCutoffDate = new Date(
-          now - unreadRetentionDays * 24 * 60 * 60 * 1000,
-        );
-        const [purgedRead, purgedUnread, purgedHardCap] = await Promise.all([
-          this.feedsRepo.deleteFeedItemsOlderThan(
-            readCutoffDate,
-            feed.id,
-            'read',
-            subscriberUserIds,
-          ),
-          this.feedsRepo.deleteFeedItemsOlderThan(
-            unreadCutoffDate,
-            feed.id,
-            'unread',
-            subscriberUserIds,
-          ),
-          this.feedsRepo.deleteFeedItemsOlderThan(hardCapDate, feed.id),
-        ]);
-        totalPurged += purgedRead + purgedUnread + purgedHardCap;
-      }
-
-      if (totalPurged > 0) {
-        this.logger.log(
-          `Feed Retention Pruner: Safely purged ${totalPurged} feed items based on subscriber preferences.`,
-        );
-      }
-      return totalPurged;
+      return lockOutcome.result ?? 0;
     } catch (err: unknown) {
       this.logger.warn(
         `Retention pruning failed: ${err instanceof Error ? err.message : String(err)}`,

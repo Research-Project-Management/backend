@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional, Inject } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isUUID } from 'class-validator';
 import { ExtractionRepository } from '@/modules/library/extraction/repositories/extraction.repository';
 import { IFilesPort } from '@/modules/files/types/files.type';
 import { FILES_PORT } from '@/modules/files/files.constant';
@@ -385,31 +386,45 @@ export class ExtractionMetadataSynchronizer {
             }
           }
 
-          if (tagsToSync.length > 0 && existingTagsCount < 15) {
-            const effectiveUserId = attachment.item?.userId || 'system';
+          const syncProjectId = normalizeProjectSpaceId(
+            attachment.item?.projectId ??
+              (resolvedOwnerSpaceId &&
+              resolvedOwnerSpaceId !== resolvedOwnerUserId
+                ? resolvedOwnerSpaceId
+                : undefined),
+          );
+
+          if (
+            tagsToSync.length > 0 &&
+            existingTagsCount < 15 &&
+            isUUID(resolvedOwnerUserId)
+          ) {
             await this.extractionRepo.syncItemTags(
               {
-                userId: effectiveUserId,
+                userId: resolvedOwnerUserId,
                 itemId: attachment.itemId,
                 rawTags: tagsToSync.slice(
                   0,
                   Math.max(1, 25 - existingTagsCount),
                 ),
-                projectId: attachment.item?.projectId,
+                projectId: syncProjectId,
                 ...(skipVersionIncrement ? { skipVersionIncrement: true } : {}),
               },
               tx,
             );
           }
 
-          if (notesToSync.length > 0 && existingNotesCount === 0) {
-            const effectiveUserId = attachment.item?.userId || 'system';
+          if (
+            notesToSync.length > 0 &&
+            existingNotesCount === 0 &&
+            isUUID(resolvedOwnerUserId)
+          ) {
             await this.extractionRepo.createItemNotes(
               {
-                userId: effectiveUserId,
+                userId: resolvedOwnerUserId,
                 itemId: attachment.itemId,
                 notes: notesToSync,
-                projectId: attachment.item?.projectId,
+                projectId: syncProjectId,
                 ...(skipVersionIncrement ? { skipVersionIncrement: true } : {}),
               },
               tx,

@@ -194,12 +194,15 @@ export const SearchQueryEngine = {
             const branches = groupBody.split('|').map((b) => b.trim());
             const firstChars = new Set<string>();
             for (const branch of branches) {
-              const lead = branch[0] || '';
+              const lead = (branch[0] || '').toLowerCase();
               if (
                 !lead ||
                 lead === '.' ||
                 lead === '[' ||
                 lead === '\\' ||
+                lead === '(' ||
+                lead === '^' ||
+                lead === '$' ||
                 firstChars.has(lead)
               ) {
                 return false;

@@ -3,9 +3,10 @@ import {
   IsOptional,
   IsArray,
   ArrayMaxSize,
-  IsNumber,
+  IsInt,
   IsBoolean,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
@@ -44,7 +45,7 @@ export class CreatorDto {
 
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   fieldMode?: number;
 
   @IsOptional()
@@ -53,7 +54,7 @@ export class CreatorDto {
   shortName?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   orderIndex?: number;
 }
 
@@ -94,7 +95,7 @@ export class CreateItemDto {
   contributors?: CreatorDto[];
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   year?: number | null;
 
   @IsOptional()
@@ -280,11 +281,13 @@ export class CreateItemDto {
   citationKey?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(0)
   citationCount?: number | null;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(0)
   referenceCount?: number | null;
 
   @IsOptional()
@@ -377,9 +380,7 @@ export class CreateItemDto {
   @MaxLength(255)
   mimeType?: string;
 
-  @IsOptional()
-  @IsNumber()
-  size?: number;
+  @IsOptional() @IsInt() @Min(0) size?: number;
 
   @IsOptional()
   @IsString()
@@ -512,7 +513,7 @@ export class CreateItemDto {
   @IsOptional() @IsBoolean() isStarred?: boolean;
   @IsOptional() @IsBoolean() silent?: boolean;
   @IsOptional() @IsString() @MaxLength(50) readStatus?: string;
-  @IsOptional() @IsNumber() rating?: number;
+  @IsOptional() @IsInt() rating?: number;
   @IsOptional() @IsBoolean() isMyPublication?: boolean;
   @IsOptional() @IsBoolean() isRetracted?: boolean;
   @IsOptional() @IsString() @MaxLength(255) retractionNature?: string;
@@ -575,9 +576,7 @@ export class CreateItemDto {
 }
 
 export class UpdateItemDto extends PartialType(CreateItemDto) {
-  @IsOptional()
-  @IsNumber()
-  expectedVersion?: number;
+  @IsOptional() @IsInt() @Min(0) expectedVersion?: number;
 }
 
 export * from './item-query.dto';

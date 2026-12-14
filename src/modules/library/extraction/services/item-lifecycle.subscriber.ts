@@ -229,8 +229,11 @@ export class ItemLifecycleSubscriber {
           (attachment: { id: string }) => attachment.id,
         );
 
-        if (attachmentIds.length > 0 && this.annotationsRepo) {
-          await this.annotationsRepo.restoreByAttachmentIds?.(attachmentIds);
+        if (attachmentIds.length > 0) {
+          await this.attachmentsRepo.restoreManyByIds?.(attachmentIds);
+          if (this.annotationsRepo) {
+            await this.annotationsRepo.restoreByAttachmentIds?.(attachmentIds);
+          }
         }
       }
       await this.attachmentsRepo?.syncItemAttachmentCounts?.(itemId);

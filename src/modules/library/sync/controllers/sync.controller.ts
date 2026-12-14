@@ -315,7 +315,10 @@ export class SyncController {
         workerId: this.outboxWorker?.getWorkerId() ?? 'disabled',
         metrics: {
           dispatches:
-            this.outboxMetrics?.getCounter('outbox_dispatched_total') ?? 0,
+            this.outboxMetrics?.getCounter('outbox_dispatched_total') ||
+            this.outboxMetrics?.getCounter('outbox.dispatch.total') ||
+            0,
+          ...(this.outboxMetrics?.getSnapshot?.() ?? {}),
         },
       },
     };

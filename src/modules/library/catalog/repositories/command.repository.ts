@@ -617,6 +617,20 @@ export class CommandRepository {
   ) {
     if (!isUuid(id) || !isUuid(userId))
       throw new NotFoundException(`Trashed item ${id} not found`);
+    if (!tx && typeof this.prisma?.$transaction === 'function') {
+      return this.prisma.$transaction((innerTx) =>
+        this.executeRestore(userId, id, expectedVersion, innerTx, projectId),
+      );
+    }
+    return this.executeRestore(userId, id, expectedVersion, tx, projectId);
+  }
+  private async executeRestore(
+    userId: string,
+    id: string,
+    expectedVersion?: number,
+    tx?: Prisma.TransactionClient,
+    projectId?: string,
+  ) {
     const client = this.getClient(tx);
     const validProjectId = normalizeProjectSpaceId(projectId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
@@ -650,6 +664,37 @@ export class CommandRepository {
           providedVersion: expectedVersion,
         });
       }
+      if (typeof client.libraryItem.updateMany === 'function') {
+        const affected = await client.libraryItem.updateMany({
+          where: {
+            id,
+            deletedAt: { not: null },
+            version: expectedVersion,
+            ...scopeFilter,
+          },
+          data: {
+            deletedAt: null,
+            deletedById: null,
+            updatedById: userId,
+            ...(cleanedMetadata !== undefined
+              ? { metadata: cleanedMetadata }
+              : {}),
+            version: { increment: 1 },
+          },
+        });
+        if (affected.count === 0) {
+          const fresh = await client.libraryItem.findUnique({
+            where: { id },
+            select: { version: true },
+          });
+          throw new VersionMismatchException({
+            aggregateType: 'CatalogItem',
+            entityId: id,
+            currentVersion: fresh?.version ?? existing.version,
+            providedVersion: expectedVersion,
+          });
+        }
+      }
     }
     const deletedFilter = existing.deletedAt
       ? { gte: existing.deletedAt }
@@ -673,53 +718,6 @@ export class CommandRepository {
       client.libraryNote.count({ where: { itemId: id, deletedAt: null } }),
       client.attachment.count({ where: { itemId: id, deletedAt: null } }),
     ]);
-    if (
-      expectedVersion !== undefined &&
-      typeof client.libraryItem.updateMany === 'function'
-    ) {
-      const affected = await client.libraryItem.updateMany({
-        where: {
-          id,
-          deletedAt: { not: null },
-          version: expectedVersion,
-          ...scopeFilter,
-        },
-        data: {
-          deletedAt: null,
-          deletedById: null,
-          updatedById: userId,
-          noteCount: activeNoteCount,
-          attachmentCount: activeAttCount,
-          hasFile: activeAttCount > 0,
-          ...(cleanedMetadata !== undefined
-            ? { metadata: cleanedMetadata }
-            : {}),
-          version: { increment: 1 },
-        },
-      });
-      if (affected.count === 0) {
-        const fresh = await client.libraryItem.findUnique({
-          where: { id },
-          select: { version: true },
-        });
-        throw new VersionMismatchException({
-          aggregateType: 'CatalogItem',
-          entityId: id,
-          currentVersion: fresh?.version ?? existing.version,
-          providedVersion: expectedVersion,
-        });
-      }
-      if (typeof client.libraryItem.findUnique === 'function') {
-        const reloaded = await client.libraryItem.findUnique({
-          where: { id },
-          include: buildCommandMutationInclude(userId, {
-            includeAttachmentRevisions: true,
-            orderNotes: true,
-          }),
-        });
-        if (reloaded) return reloaded;
-      }
-    }
     return client.libraryItem.update({
       where: { id },
       data: {
@@ -729,8 +727,10 @@ export class CommandRepository {
         noteCount: activeNoteCount,
         attachmentCount: activeAttCount,
         hasFile: activeAttCount > 0,
-        ...(cleanedMetadata !== undefined ? { metadata: cleanedMetadata } : {}),
-        version: { increment: 1 },
+        ...(expectedVersion === undefined && cleanedMetadata !== undefined
+          ? { metadata: cleanedMetadata }
+          : {}),
+        ...(expectedVersion === undefined ? { version: { increment: 1 } } : {}),
       },
       include: buildCommandMutationInclude(userId, {
         includeAttachmentRevisions: true,

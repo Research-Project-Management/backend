@@ -649,6 +649,7 @@ export async function executeCopyCollectionSubtree(
           color: source.color ?? undefined,
           icon: source.icon ?? undefined,
           parentId: destParentId,
+          sortOrder: isRoot ? undefined : source.sortOrder,
           projectId: effectiveProjectId ?? null,
           createdById: userId,
         },
@@ -737,10 +738,8 @@ export async function executeCopyCollectionSubtree(
       }
 
       const children = childrenByParent.get(source.id) ?? [];
-      if (children.length > 0) {
-        await Promise.all(
-          children.map((child) => cloneNode(child, created.id, false)),
-        );
+      for (const child of children) {
+        await cloneNode(child, created.id, false);
       }
 
       return created;

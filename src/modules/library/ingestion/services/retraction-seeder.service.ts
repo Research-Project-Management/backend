@@ -176,10 +176,15 @@ export class RetractionSeederService {
 
     const flushBatch = async (batch: Prisma.RetractionCreateManyInput[]) => {
       if (!batch.length) return 0;
+      const existingDois = this.repo.findExistingRetractionDois
+        ? await this.repo.findExistingRetractionDois(batch.map((it) => it.doi))
+        : new Set<string>();
       const count = await this.repo.bulkCreateRetractions(batch);
       if (count > 0) {
         for (const item of batch) {
-          deltaDois.push(item.doi);
+          if (item.isRetracted && !existingDois.has(item.doi)) {
+            deltaDois.push(item.doi);
+          }
         }
       }
       return count;

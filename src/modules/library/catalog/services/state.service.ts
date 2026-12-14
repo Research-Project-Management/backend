@@ -253,7 +253,55 @@ export class StateService {
       tx: Prisma.TransactionClient,
       helpers: TransactionHelpers,
     ) => {
-      const existing = await this.stateRepository.findState(userId, itemId, tx);
+      const [existing, buffered] = await Promise.all([
+        this.stateRepository.findState(userId, itemId, tx),
+        this.writeBehind?.getBufferedProgress
+          ? this.writeBehind.getBufferedProgress(userId, itemId)
+          : Promise.resolve(null),
+      ]);
+
+      const scrollAttachmentId = isRecord(dto.scrollPosition)
+        ? getStringField(dto.scrollPosition, 'attachmentId')?.trim()
+        : undefined;
+      const bufferedAttachmentId = buffered?.attachmentId?.trim() || undefined;
+      const resolvedAttachmentId =
+        dto.attachmentId?.trim() ||
+        scrollAttachmentId ||
+        bufferedAttachmentId ||
+        undefined;
+
+      const baseScrollPosition =
+        buffered?.scrollPosition !== undefined
+          ? buffered.scrollPosition
+          : existing?.scrollPosition;
+
+      const mergedScrollPosition =
+        dto.scrollPosition !== undefined
+          ? mergeScrollPosition(
+              baseScrollPosition,
+              dto.scrollPosition,
+              resolvedAttachmentId,
+            )
+          : buffered?.scrollPosition !== undefined &&
+              isValidScrollPosition(buffered.scrollPosition)
+            ? mergeScrollPosition(
+                existing?.scrollPosition,
+                buffered.scrollPosition,
+                resolvedAttachmentId,
+              )
+            : undefined;
+
+      if (
+        mergedScrollPosition !== undefined &&
+        !isValidScrollPosition(mergedScrollPosition)
+      ) {
+        throw new BadRequestException(
+          'scrollPosition payload exceeds maximum allowed size of 16KB or is invalid',
+        );
+      }
+
+      const effectiveCurrentPage =
+        dto.currentPage !== undefined ? dto.currentPage : buffered?.currentPage;
 
       const currentStatus = toReadingStatus(
         existing?.readStatus,
@@ -266,8 +314,8 @@ export class StateService {
         dto.readStatus === undefined &&
         shouldAutoAdvanceToReading(
           currentStatus,
-          dto.currentPage,
-          dto.scrollPosition,
+          effectiveCurrentPage,
+          mergedScrollPosition,
         )
       ) {
         targetStatus = ReadingStatus.READING;
@@ -287,30 +335,6 @@ export class StateService {
         targetStatus === ReadingStatus.READING ||
         targetStatus === ReadingStatus.COMPLETED;
 
-      const scrollAttachmentId = isRecord(dto.scrollPosition)
-        ? getStringField(dto.scrollPosition, 'attachmentId')?.trim()
-        : undefined;
-      const resolvedAttachmentId =
-        dto.attachmentId?.trim() || scrollAttachmentId || undefined;
-
-      const mergedScrollPosition =
-        dto.scrollPosition !== undefined
-          ? mergeScrollPosition(
-              existing?.scrollPosition,
-              dto.scrollPosition,
-              resolvedAttachmentId,
-            )
-          : undefined;
-
-      if (
-        mergedScrollPosition !== undefined &&
-        !isValidScrollPosition(mergedScrollPosition)
-      ) {
-        throw new BadRequestException(
-          'scrollPosition payload exceeds maximum allowed size of 16KB or is invalid',
-        );
-      }
-
       const upsertData: UpsertStateData = {
         ...(resolvedAttachmentId ? { attachmentId: resolvedAttachmentId } : {}),
         isStarred:
@@ -320,7 +344,7 @@ export class StateService {
           dto.rating !== undefined
             ? dto.rating
             : (existing?.rating ?? undefined),
-        currentPage: dto.currentPage,
+        currentPage: effectiveCurrentPage,
         scrollPosition: mergedScrollPosition,
         lastOpenedAt: now,
         lastReadAt: isNowReadingOrCompleted
@@ -369,13 +393,14 @@ export class StateService {
         );
       }
 
-      helpers?.onAfterCommit?.(() =>
-        this.invalidateStateCache(itemId, userId, effectiveProjectId, {
+      helpers?.onAfterCommit?.(async () => {
+        await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
+        await this.invalidateStateCache(itemId, userId, effectiveProjectId, {
           skipScopeInvalidation: isEphemeralProgressOnly,
           onlyUserStateOverlay: isEphemeralProgressOnly,
           preserveContentCaches: true,
-        }),
-      );
+        });
+      });
 
       return {
         response: this.toResponse(updated),
@@ -390,6 +415,7 @@ export class StateService {
         return execute(tx, helpers);
       });
     if (!ranPostCommitHook) {
+      await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
       await this.invalidateStateCache(itemId, userId, effectiveProjectId, {
         skipScopeInvalidation: isEphemeralProgressOnly,
         onlyUserStateOverlay: isEphemeralProgressOnly,
@@ -413,6 +439,22 @@ export class StateService {
       helpers: TransactionHelpers,
     ) => {
       const nextStatus = ReadingStatus.COMPLETED;
+      const [existing, buffered] = await Promise.all([
+        this.stateRepository.findState(userId, itemId, tx),
+        this.writeBehind?.getBufferedProgress
+          ? this.writeBehind.getBufferedProgress(userId, itemId)
+          : Promise.resolve(null),
+      ]);
+      const bufferedAttachmentId = buffered?.attachmentId?.trim() || undefined;
+      const mergedBufferedScroll =
+        buffered?.scrollPosition !== undefined &&
+        isValidScrollPosition(buffered.scrollPosition)
+          ? mergeScrollPosition(
+              existing?.scrollPosition,
+              buffered.scrollPosition,
+              bufferedAttachmentId,
+            )
+          : undefined;
 
       const now = new Date();
       const updated = await this.stateRepository.upsertState(
@@ -422,6 +464,15 @@ export class StateService {
           readStatus: nextStatus,
           lastReadAt: now,
           lastOpenedAt: now,
+          ...(typeof buffered?.currentPage === 'number'
+            ? { currentPage: buffered.currentPage }
+            : {}),
+          ...(mergedBufferedScroll !== undefined
+            ? { scrollPosition: mergedBufferedScroll }
+            : {}),
+          ...(bufferedAttachmentId
+            ? { attachmentId: bufferedAttachmentId }
+            : {}),
         },
         tx,
       );
@@ -451,9 +502,10 @@ export class StateService {
         },
       );
 
-      helpers?.onAfterCommit?.(() =>
-        this.invalidateStateCache(itemId, userId, effectiveProjectId),
-      );
+      helpers?.onAfterCommit?.(async () => {
+        await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
+        await this.invalidateStateCache(itemId, userId, effectiveProjectId);
+      });
 
       return this.toResponse(updated);
     };
@@ -466,6 +518,7 @@ export class StateService {
       },
     );
     if (!ranPostCommitHook) {
+      await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
       await this.invalidateStateCache(itemId, userId, effectiveProjectId);
     }
     return result;

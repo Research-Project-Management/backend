@@ -207,6 +207,11 @@ export class DomainRateLimiterService {
         await this.sleep(waitMs, signal);
       } catch (sleepErr) {
         if (signal?.aborted) {
+          const currentLocal = this.lastExecutionMap.get(normalizedDomain) ?? 0;
+          this.setLastExecution(
+            normalizedDomain,
+            Math.max(lastExec, currentLocal - minIntervalMs),
+          );
           void this.refundSlot(normalizedDomain, minIntervalMs).catch(
             () => undefined,
           );

@@ -315,7 +315,12 @@ export class AnnotationsController {
     const normalizedUpserts = (body.upserts ?? []).map((u) => ({
       id: u.id,
       type: u.type,
-      pageIndex: u.pageIndex ?? u.pageNumber ?? 0,
+      pageIndex:
+        u.pageIndex ??
+        (typeof u.pageNumber === 'number'
+          ? Math.max(0, Math.trunc(u.pageNumber) - 1)
+          : undefined) ??
+        (u.id ? undefined : 0),
       pageLabel: u.pageLabel,
       annotationSortIndex: u.annotationSortIndex,
       y: u.y,

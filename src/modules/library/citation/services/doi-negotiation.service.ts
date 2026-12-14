@@ -147,6 +147,7 @@ export class DoiContentNegotiationService {
                 headers,
                 signal: controller.signal,
                 timeoutMs,
+                skipCircuitBreaker: Boolean(this.resilienceRegistry),
               })
             ).response
           : await fetch(url, {
@@ -322,6 +323,7 @@ export class DoiContentNegotiationService {
                 headers,
                 signal: controller.signal,
                 timeoutMs,
+                skipCircuitBreaker: Boolean(this.resilienceRegistry),
               })
             ).response
           : await fetch(url, {
@@ -360,7 +362,7 @@ export class DoiContentNegotiationService {
           return null;
         }
 
-        const json = (await response.json()) as unknown;
+        const json: unknown = await response.json();
         clearTimeout(timer);
         if (!json || typeof json !== 'object') return null;
 

@@ -143,17 +143,19 @@ export class PipelineService {
   ): Promise<void> {
     const explicitFinalAttempt =
       options?.isFinalAttempt ?? envelope?.isFinalAttempt;
-    let preserveBlobForRetry = false;
+    let completedSuccessfully = false;
+    let nonRetryableFailure = false;
     try {
       await this.executePipelineStages(runId, spaceId, envelope, {
         isFinalAttempt: explicitFinalAttempt ?? true,
       });
+      completedSuccessfully = true;
     } catch (err: unknown) {
       const nonRetryable = this.isNonRetryableError(err);
       const retryable = !nonRetryable && this.isRetryableError(err);
       const errMsg = err instanceof Error ? err.message : String(err);
-      if (retryable && explicitFinalAttempt !== true) {
-        preserveBlobForRetry = true;
+      if (nonRetryable) {
+        nonRetryableFailure = true;
       }
       if (explicitFinalAttempt === false && nonRetryable) {
         await this.repo
@@ -181,7 +183,7 @@ export class PipelineService {
       }
       throw err;
     } finally {
-      if (!preserveBlobForRetry) {
+      if (completedSuccessfully || nonRetryableFailure) {
         await this.cleanupOffloadedPayload(envelope);
       }
       if (
@@ -442,6 +444,7 @@ export class PipelineService {
             const scrapedFallback = await this.identify.resolveUrlFallback(
               envelope.payload,
               spaceId,
+              { userId: resolvedScope.userId },
             );
             if (scrapedFallback) {
               const fallbackCandidate = applyUserOverridesToCandidate(

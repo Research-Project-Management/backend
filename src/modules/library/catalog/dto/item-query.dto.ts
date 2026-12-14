@@ -2,7 +2,7 @@ import {
   IsString,
   IsOptional,
   IsArray,
-  IsNumber,
+  IsInt,
   IsBoolean,
   Min,
   Max,
@@ -12,7 +12,7 @@ import {
   MaxLength,
   IsObject,
 } from 'class-validator';
-import { Type, Transform } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 
@@ -55,6 +55,16 @@ const parseCsvStrings = ({ value }: { value: unknown }) => {
       .map((s) => s.trim())
       .filter(Boolean);
   return undefined;
+};
+
+const parseOptionalIntParam = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed === '' ? undefined : Number(trimmed);
+  }
+  return value;
 };
 
 export class CursorPaginationQueryDto {
@@ -103,8 +113,8 @@ export class CursorPaginationQueryDto {
   smartFilter?: string;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parseOptionalIntParam)
+  @IsInt()
   year?: number;
 
   @IsOptional()
@@ -116,8 +126,8 @@ export class CursorPaginationQueryDto {
   sortOrder?: 'asc' | 'desc';
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parseOptionalIntParam)
+  @IsInt()
   @Min(0)
   skip?: number;
 
@@ -130,14 +140,14 @@ export class CursorPaginationQueryDto {
   cursor?: string;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parseOptionalIntParam)
+  @IsInt()
   @Min(1)
   page?: number;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parseOptionalIntParam)
+  @IsInt()
   @Min(1)
   @Max(1000)
   limit?: number = 50;
@@ -170,13 +180,13 @@ export class CursorPaginationQueryDto {
   type?: string;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parseOptionalIntParam)
+  @IsInt()
   fromYear?: number;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
+  @Transform(parseOptionalIntParam)
+  @IsInt()
   toYear?: number;
 
   @IsOptional()
@@ -379,7 +389,8 @@ export class TypeConversionDto {
   targetItemType?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(0)
   expectedVersion?: number;
 
   @IsOptional()
@@ -507,7 +518,8 @@ export class ReResolveMetadataDto {
   fields?: string[];
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(0)
   expectedVersion?: number;
 
   @IsOptional()

@@ -220,6 +220,7 @@ export function isBogusTitle(t?: string): boolean {
     lower.startsWith('microsoft') ||
     lower.startsWith('untitled') ||
     lower.startsWith('document') ||
+    lower.startsWith('uploaded document') ||
     lower.startsWith('arxiv:') ||
     lower === 'technical report' ||
     /^arxiv\s*:\s*[a-z0-9\-./]+/i.test(lower) ||

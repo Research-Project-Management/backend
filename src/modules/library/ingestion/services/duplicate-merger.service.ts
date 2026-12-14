@@ -518,15 +518,15 @@ export class DuplicateMergerService {
         );
         await helpers.appendChange(eventScope, {
           entityType: 'Item',
-          entityId: primary.id,
+          entityId: activePrimary.id,
           action: 'update',
           version: updatedPrimary.version,
           data: domainPrimary,
         });
         const audit: PrismaMergeAuditTrail = buildMergeAuditTrail({
-          primary,
-          duplicates,
-          uniqueDupIds,
+          primary: activePrimary,
+          duplicates: activeDuplicates,
+          uniqueDupIds: activeDupIds,
           finalPrimary,
           primaryMeta,
           backfillFields,
@@ -541,8 +541,8 @@ export class DuplicateMergerService {
               cacheCoordinator: this.cacheCoordinator,
               catalogFacade: this.catalogFacade,
               logger: this.logger,
-              primaryId: primary.id,
-              uniqueDupIds,
+              primaryId: activePrimary.id,
+              uniqueDupIds: activeDupIds,
               userId: String(userId),
               effectiveProjectId,
             }),
@@ -551,8 +551,8 @@ export class DuplicateMergerService {
 
         return {
           primaryItem: domainPrimary,
-          mergedCount: duplicates.length,
-          softDeletedItemIds: uniqueDupIds,
+          mergedCount: activeDuplicates.length,
+          softDeletedItemIds: activeDupIds,
           audit,
         };
       },
@@ -564,8 +564,8 @@ export class DuplicateMergerService {
         cacheCoordinator: this.cacheCoordinator,
         catalogFacade: this.catalogFacade,
         logger: this.logger,
-        primaryId: primary.id,
-        uniqueDupIds,
+        primaryId: txResult.primaryItem.id,
+        uniqueDupIds: txResult.softDeletedItemIds,
         userId: String(userId),
         effectiveProjectId,
       });

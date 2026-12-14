@@ -219,8 +219,11 @@ export class CslRepositoryService implements OnModuleInit {
     }
 
     if (this.exportsRepo) {
+      let dbRow: Awaited<
+        ReturnType<ExportsRepository['findCustomStyle']>
+      > | null = null;
       try {
-        const dbRow =
+        dbRow =
           (await this.exportsRepo.findCustomStyle(scopeKey, normalized)) ??
           (!scopeKey.startsWith('proj:') && scopeKey !== 'global'
             ? await this.exportsRepo.findCustomStyle(
@@ -228,18 +231,18 @@ export class CslRepositoryService implements OnModuleInit {
                 normalized,
               )
             : null);
-        if (dbRow?.xmlContent && dbRow.xmlContent.includes('<style')) {
-          if (this.cache) {
-            await this.cache.set(
-              LIBRARY_REDIS_KEYS.cslStyleXml(normalized, scopeKey),
-              dbRow.xmlContent,
-              86400 * 365,
-            );
-          }
-          return dbRow.xmlContent;
-        }
-      } catch {
+      } catch (_err) {
         // Non-fatal fallback
+      }
+      if (dbRow?.xmlContent && dbRow.xmlContent.includes('<style')) {
+        if (this.cache) {
+          await this.cache.set(
+            LIBRARY_REDIS_KEYS.cslStyleXml(normalized, scopeKey),
+            dbRow.xmlContent,
+            86400 * 365,
+          );
+        }
+        return dbRow.xmlContent;
       }
     }
 
@@ -252,9 +255,10 @@ export class CslRepositoryService implements OnModuleInit {
       }
       const parentSlug = this.extractDependentParentSlug(xml);
       if (parentSlug && parentSlug !== normalized) {
+        // Resolve public parent styles in global scope so private custom styles never overwrite global Redis cache.
         const parentXml = await this.fetchCslXml(
           parentSlug,
-          spaceId,
+          undefined,
           depth + 1,
         );
         if (parentXml && this.isValidCslXml(parentXml)) {
@@ -463,17 +467,19 @@ export class CslRepositoryService implements OnModuleInit {
   public async getCustomStyles(spaceId?: string): Promise<CslStyleMetadata[]> {
     const scopeKey = spaceId?.trim() || 'global';
     if (this.cache) {
+      let styles: CslStyleMetadata[] | null | undefined;
       try {
-        const listKey = LIBRARY_REDIS_KEYS.cslCustomStylesList(scopeKey);
-        const styles = await this.cache.get<CslStyleMetadata[]>(listKey);
-        if (Array.isArray(styles) && styles.length > 0) {
-          return styles.slice(
-            0,
-            CslRepositoryService.MAX_CUSTOM_STYLES_PER_SCOPE,
-          );
-        }
-      } catch {
+        styles = await this.cache.get<CslStyleMetadata[]>(
+          LIBRARY_REDIS_KEYS.cslCustomStylesList(scopeKey),
+        );
+      } catch (_err) {
         // Fallback to DB
+      }
+      if (Array.isArray(styles) && styles.length > 0) {
+        return styles.slice(
+          0,
+          CslRepositoryService.MAX_CUSTOM_STYLES_PER_SCOPE,
+        );
       }
     }
     if (this.exportsRepo) {
@@ -846,6 +852,20 @@ export class CslLocaleLoaderService {
     return `${scopeKey}::${normalized}`;
   }
 
+  public getEffectiveTemplateId(styleId: string, spaceId?: string): string {
+    this.initTemplates();
+    const normalized = this.normalizeStyle(styleId);
+    if (
+      this.staticTemplateIds.has(normalized) ||
+      BUILTIN_SPECIAL_STYLES.has(normalized)
+    ) {
+      return normalized;
+    }
+    const scopedId = this.getScopedStyleId(normalized, spaceId);
+    const digest = this.templateDigestMap.get(scopedId);
+    return digest ? `${scopedId}@${digest}` : scopedId;
+  }
+
   public isStyleSupported(styleId: string, spaceId?: string): boolean {
     if (!styleId) return false;
     this.initTemplates();
@@ -875,34 +895,66 @@ export class CslLocaleLoaderService {
     const scopedId = this.getScopedStyleId(normalized, spaceId);
     try {
       const csl = getPluginConfig('@csl');
-      if (csl?.templates?.has(scopedId) && !rawXml) {
-        this.dynamicTemplateIds.delete(scopedId);
-        this.dynamicTemplateIds.add(scopedId);
-        return true;
-      }
       const xml =
         rawXml ||
         (this.cslRepo
           ? await this.cslRepo.fetchCslXml(normalized, spaceId)
           : null);
-      if (!xml) return false;
+      if (!xml) {
+        if (csl?.templates?.has(scopedId)) {
+          this.dynamicTemplateIds.delete(scopedId);
+          this.dynamicTemplateIds.add(scopedId);
+          return true;
+        }
+        return false;
+      }
       if (csl?.templates) {
-        if (this.dynamicTemplateIds.size >= MAX_DYNAMIC_CSL_STYLES) {
+        const digest = createHash('sha256')
+          .update(xml)
+          .digest('hex')
+          .slice(0, 12);
+        const versionedId = `${scopedId}@${digest}`;
+        if (
+          this.templateDigestMap.get(scopedId) === digest &&
+          csl.templates.has(versionedId)
+        ) {
+          this.dynamicTemplateIds.delete(scopedId);
+          this.dynamicTemplateIds.add(scopedId);
+          return true;
+        }
+        const prevDigest = this.templateDigestMap.get(scopedId);
+        if (prevDigest && prevDigest !== digest) {
+          this.evictTemplateFromStore(
+            csl.templates,
+            `${scopedId}@${prevDigest}`,
+          );
+        }
+        if (
+          !this.dynamicTemplateIds.has(scopedId) &&
+          this.dynamicTemplateIds.size >= MAX_DYNAMIC_CSL_STYLES
+        ) {
           const oldestId = this.dynamicTemplateIds.values().next().value;
           if (oldestId) {
+            const oldestDigest = this.templateDigestMap.get(oldestId);
             this.dynamicTemplateIds.delete(oldestId);
             this.templateDigestMap.delete(oldestId);
             this.evictTemplateFromStore(csl.templates, oldestId);
+            if (oldestDigest) {
+              this.evictTemplateFromStore(
+                csl.templates,
+                `${oldestId}@${oldestDigest}`,
+              );
+            }
           }
         }
+        this.evictTemplateFromStore(csl.templates, scopedId);
         csl.templates.add(scopedId, xml);
+        csl.templates.add(versionedId, xml);
+        this.dynamicTemplateIds.delete(scopedId);
         this.dynamicTemplateIds.add(scopedId);
-        this.templateDigestMap.set(
-          scopedId,
-          createHash('sha256').update(xml).digest('hex').slice(0, 12),
-        );
+        this.templateDigestMap.set(scopedId, digest);
         this.logger.log(
-          `Dynamically registered on-demand scoped CSL template: "${scopedId}"`,
+          `Dynamically registered on-demand scoped CSL template: "${versionedId}"`,
         );
         return true;
       }
@@ -922,18 +974,21 @@ export class CslLocaleLoaderService {
   public getStyleDefaultLocale(styleId: string, spaceId?: string): string {
     this.initTemplates();
     const scopedId = this.getScopedStyleId(styleId, spaceId);
+    const effectiveId = this.getEffectiveTemplateId(styleId, spaceId);
+    let csl: ReturnType<typeof getPluginConfig> | undefined;
     try {
-      const csl = getPluginConfig('@csl');
-      const xml =
-        typeof csl?.templates?.get === 'function'
-          ? csl.templates.get(scopedId)
-          : csl?.templates?.data?.[scopedId];
-      if (typeof xml === 'string') {
-        const match = xml.match(/\bdefault-locale\s*=\s*["']([^"']+)["']/i);
-        if (match?.[1]?.trim()) return match[1].trim();
-      }
-    } catch {
+      csl = getPluginConfig('@csl');
+    } catch (_err) {
       // Fallback to en-US
+    }
+    const xml =
+      typeof csl?.templates?.get === 'function'
+        ? (csl.templates.get(effectiveId) ?? csl.templates.get(scopedId))
+        : (csl?.templates?.data?.[effectiveId] ??
+          csl?.templates?.data?.[scopedId]);
+    if (typeof xml === 'string') {
+      const match = xml.match(/\bdefault-locale\s*=\s*["']([^"']+)["']/i);
+      if (match?.[1]?.trim()) return match[1].trim();
     }
     return 'en-US';
   }

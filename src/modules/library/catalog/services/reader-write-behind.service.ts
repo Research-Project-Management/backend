@@ -169,6 +169,23 @@ export class ReaderWriteBehindService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Removes any buffered reading progress entry after an authoritative DB write.
+   */
+  async clearBufferedProgress(userId: string, itemId: string): Promise<void> {
+    const client = this.cache?.getClient();
+    if (!this.cache?.isReady() || !client) return;
+
+    try {
+      const hashKey = LIBRARY_REDIS_KEYS.readerProgress(userId);
+      await client.hdel(hashKey, itemId);
+    } catch (err) {
+      this.logger.debug(
+        `Failed to clear buffered progress for user ${userId}, item ${itemId}: ${getErrorMessage(err)}`,
+      );
+    }
+  }
+
+  /**
    * Atomically deletes hash fields only if their current Redis value still matches
    * the exact JSON snapshot that was flushed to PostgreSQL (prevents lost updates
    * when a newer heartbeat arrives mid-flush).

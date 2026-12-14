@@ -86,6 +86,9 @@ export async function invalidateLibraryScopeCaches(
           rawCache.del(LIBRARY_REDIS_KEYS.itemUserOverlay(id, userId)),
         );
       }
+      if (hasDelPattern) {
+        tasks.push(rawCache.delPattern!(`${LIBRARY_REDIS_KEYS.item(id)}:u:*`));
+      }
     } else {
       tasks.push(
         rawCache.del(LIBRARY_REDIS_KEYS.item(id)),

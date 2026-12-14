@@ -162,12 +162,16 @@ export class FeedsRepository {
       throw new ServiceUnavailableException('Database is unavailable');
     const { userId, feedId, customTitle, cleanupDays } = params;
     const effectiveSpaceId = params.spaceId || userId;
+    const hasExplicitReadDays =
+      params.cleanupReadAfter !== undefined || cleanupDays !== undefined;
+    const hasExplicitUnreadDays =
+      params.cleanupUnreadAfter !== undefined || cleanupDays !== undefined;
     const readDays =
       params.cleanupReadAfter !== undefined
         ? params.cleanupReadAfter
         : cleanupDays !== undefined
           ? cleanupDays
-          : 7;
+          : 30;
     const unreadDays =
       params.cleanupUnreadAfter !== undefined
         ? params.cleanupUnreadAfter
@@ -189,8 +193,8 @@ export class FeedsRepository {
         ...(trimmedCustomTitle !== undefined
           ? { customTitle: trimmedCustomTitle || null }
           : {}),
-        cleanupReadAfter: readDays,
-        cleanupUnreadAfter: unreadDays,
+        ...(hasExplicitReadDays ? { cleanupReadAfter: readDays } : {}),
+        ...(hasExplicitUnreadDays ? { cleanupUnreadAfter: unreadDays } : {}),
       },
       include: { feed: { select: FEED_SUMMARY_SELECT } },
     });
@@ -294,6 +298,20 @@ export class FeedsRepository {
     return {};
   }
 
+  private async queryAuthorMatchedFeedItemIds(
+    feedId: string,
+    search: string,
+  ): Promise<string[]> {
+    if (!this.prisma) return [];
+    const likePattern = `%${search.replace(/[%_\\]/g, '\\$&')}%`;
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM feed_items
+      WHERE feed_id = ${feedId}::uuid
+        AND authors::text ILIKE ${likePattern} ESCAPE '\'
+    `;
+    return Array.isArray(rows) ? rows.map((r) => r.id).filter(Boolean) : [];
+  }
+
   async findFeedItemsForUser(params: {
     userId: string;
     feedId: string;
@@ -356,6 +374,17 @@ export class FeedsRepository {
 
     const trimmedSearch = search?.trim();
     if (trimmedSearch) {
+      let authorMatchedIds: string[] = [];
+      if (typeof this.prisma?.$queryRaw === 'function') {
+        try {
+          authorMatchedIds = await this.queryAuthorMatchedFeedItemIds(
+            feedId,
+            trimmedSearch,
+          );
+        } catch (_err) {
+          // Non-fatal fallback to standard Prisma text fields
+        }
+      }
       retentionConditions.push({
         OR: [
           { title: { contains: trimmedSearch, mode: 'insensitive' } },
@@ -363,6 +392,9 @@ export class FeedsRepository {
           { doi: { contains: trimmedSearch, mode: 'insensitive' } },
           { arxivId: { contains: trimmedSearch, mode: 'insensitive' } },
           { primaryCategory: { contains: trimmedSearch, mode: 'insensitive' } },
+          ...(authorMatchedIds.length > 0
+            ? [{ id: { in: authorMatchedIds } }]
+            : []),
         ],
       });
     }
@@ -747,8 +779,10 @@ export class FeedsRepository {
             };
       whereClause = {
         ...(feedId ? { feedId } : {}),
-        readStates: { none: { savedItemId: { not: null } } },
-        ...readFilter,
+        AND: [
+          { readStates: { none: { savedItemId: { not: null } } } },
+          readFilter,
+        ],
       };
     } else if (readStatus === 'unread') {
       const unreadFilter: Prisma.FeedItemWhereInput =

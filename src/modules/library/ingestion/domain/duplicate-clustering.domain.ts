@@ -203,7 +203,7 @@ export function isLocalOrElectronicPageRange(raw: string): boolean {
   if (/^(?:e\d+|art(?:icle)?[\s.:#-]*\d+|\d{5,})\b/i.test(trimmed)) {
     return true;
   }
-  if (/^1(?:\s*[-â€“â€”]\s*\d+|\s*pp?\.?)?$/i.test(trimmed)) {
+  if (/^1(?:\s*[-\u2010-\u2015\u2212]\s*\d+|\s*pp?\.?)?$/i.test(trimmed)) {
     return true;
   }
   return false;

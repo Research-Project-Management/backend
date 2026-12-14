@@ -18,7 +18,6 @@ import { PipelineService } from './pipeline.service';
 import { IngestionRepository } from '@/modules/library/ingestion/repositories/ingestion.repository';
 import { IngestionStatus } from '@prisma/client';
 import {
-  LIBRARY_INGESTION_QUEUE,
   LIBRARY_INGESTION_QUEUE_STANDARD,
   LIBRARY_INGESTION_JOB,
 } from '@/modules/library/ingestion/types/ingestion.types';
@@ -67,11 +66,8 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     @Optional()
     @InjectQueue(LIBRARY_INGESTION_QUEUE_STANDARD)
     standardQueue?: Queue,
-    @Optional()
-    @InjectQueue(LIBRARY_INGESTION_QUEUE)
-    legacyQueue?: Queue,
   ) {
-    this.bullQueue = standardQueue ?? legacyQueue;
+    this.bullQueue = standardQueue;
     if (this.bullQueue?.on) {
       this.bullQueue.on('error', (err: Error) => {
         const message = err instanceof Error ? err.message : String(err);

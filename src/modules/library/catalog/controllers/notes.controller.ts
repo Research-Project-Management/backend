@@ -143,14 +143,14 @@ export class NoteController {
     const effectiveProjectId = normalizeProjectSpaceId(
       paramProjectId || queryProjectId,
     );
-    const parsedVersion =
-      rawExpectedVersion !== undefined && rawExpectedVersion !== ''
-        ? Number(rawExpectedVersion)
-        : undefined;
-    const expectedVersion =
-      parsedVersion !== undefined && Number.isFinite(parsedVersion)
-        ? parsedVersion
-        : undefined;
+    let expectedVersion: number | undefined;
+    if (rawExpectedVersion !== undefined && rawExpectedVersion !== '') {
+      const parsedVersion = Number(rawExpectedVersion);
+      if (!Number.isInteger(parsedVersion) || parsedVersion < 0) {
+        throw new BadRequestException('Invalid expectedVersion');
+      }
+      expectedVersion = parsedVersion;
+    }
     return this.notesService.deleteNote(
       currentUserId,
       id,

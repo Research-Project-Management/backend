@@ -1,13 +1,19 @@
 import { Prisma, TagType } from '@prisma/client';
-import { generateCitationKey } from '@/modules/library/core/domain/identifier.domain';
+import {
+  extractFileIdFromUrl,
+  generateCitationKey,
+} from '@/modules/library/core/domain/identifier.domain';
 import {
   cleanAbstractText,
+  deriveFirstAuthor,
+  extractExtraKeyValues,
   getEffectiveBaseFieldMap,
   getEffectiveReverseBaseFieldMap,
   getPrimaryCreatorRoleForType,
   getValidCreatorMapForType,
   harmonizeFields,
   isPreprintDoi,
+  isUuid,
   normalizeTags,
   sanitizeItemTitle,
   resolveSpaceId,
@@ -24,11 +30,6 @@ import {
   UpdateItemData,
   ItemDetail,
 } from '@/modules/library/core/types/bibliographic.types';
-import {
-  isUuid,
-  deriveFirstAuthor,
-  extractExtraKeyValues,
-} from '@/modules/library/core';
 import {
   resolveExtraPlainText,
   extractNonColumnExtraFields,
@@ -978,6 +979,7 @@ export function buildCommandCreateInput(
 
   const rawFileId =
     data.fileId ||
+    extractFileIdFromUrl(data.fileUrl) ||
     data.fileUrl?.match(/\/api\/files\/([a-zA-Z0-9-]+)\/content/)?.[1] ||
     null;
   const resolvedFileId = rawFileId && isUuid(rawFileId) ? rawFileId : null;
@@ -1232,7 +1234,10 @@ export function buildCommandUpdateInput(
       : getExistingNullableStr('abstract');
 
   const existingNoteList = existingRec.notesList || existingRec.notes;
-  const existingProjectId = getStringField(existingRec, 'projectId') ?? null;
+  const rawSpaceId = getStringField(existingRec, 'spaceId');
+  const existingProjectId =
+    getStringField(existingRec, 'projectId') ??
+    (rawSpaceId && rawSpaceId !== userId ? rawSpaceId : null);
   const newNotesToCreate = prepareNotesToCreate(
     data.notes,
     userId,

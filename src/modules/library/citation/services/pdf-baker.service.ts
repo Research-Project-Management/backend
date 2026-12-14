@@ -159,7 +159,10 @@ export class PdfBakerService {
   async burnAnnotationsToPdf(
     rawPdfBuffer: Buffer | Uint8Array,
     annotations: BurnableAnnotation[],
-    options?: { mode?: 'interactive' | 'flattened' | 'hybrid' },
+    options?: {
+      mode?: 'interactive' | 'flattened' | 'hybrid';
+      oneBasedPageIndex?: boolean;
+    },
   ): Promise<Uint8Array> {
     const mode = options?.mode ?? 'hybrid';
     const shouldDrawFlattened = mode === 'flattened' || mode === 'hybrid';
@@ -169,28 +172,11 @@ export class PdfBakerService {
     const pages = pdfDoc.getPages();
     const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    const hasZeroBased = annotations.some((a) => a.pageIndex === 0);
-    const hasOneBasedPageLabel = annotations.some(
-      (a) =>
-        a.pageIndex >= 1 &&
-        typeof a.pageLabel === 'string' &&
-        a.pageLabel.trim() === String(a.pageIndex),
-    );
-    const hasOutOfZeroBounds = annotations.some(
-      (a) => a.pageIndex === pages.length && pages.length > 0,
-    );
-    const batchIsOneBased =
-      !hasZeroBased && (hasOneBasedPageLabel || hasOutOfZeroBounds);
-
     let processedCount = 0;
     for (const ann of annotations) {
-      const isAnnOneBased =
-        ann.pageIndex >= 1 &&
-        (batchIsOneBased ||
-          (typeof ann.pageLabel === 'string' &&
-            ann.pageLabel.trim() === String(ann.pageIndex)) ||
-          ann.pageIndex === pages.length);
-      const targetPageIndex = isAnnOneBased ? ann.pageIndex - 1 : ann.pageIndex;
+      const targetPageIndex = options?.oneBasedPageIndex
+        ? ann.pageIndex - 1
+        : ann.pageIndex;
 
       if (targetPageIndex < 0 || targetPageIndex >= pages.length) {
         continue;

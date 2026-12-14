@@ -181,12 +181,9 @@ export class SearchRepository implements OnModuleInit {
             textWhere = this.buildTextWhereIlike(q, resolvedOptions.searchMode);
           } else {
             const rawRunner =
-              typeof client.$queryRawUnsafe === 'function'
-                ? client
-                : this.prisma;
-            let ftsRows = await rawRunner.$queryRawUnsafe<
-              Array<{ id: string }>
-            >(builtIds.sql, ...builtIds.params);
+              typeof client.$queryRaw === 'function' ? client : this.prisma;
+            let ftsRows =
+              await rawRunner.$queryRaw<Array<{ id: string }>>(builtIds);
             if (ftsRows.length === 0 && ftsSanitized.trim().length >= 3) {
               const trgmBuilt = buildSearchTrgmFallbackSqlQuery({
                 userId,
@@ -196,9 +193,8 @@ export class SearchRepository implements OnModuleInit {
               });
               if (trgmBuilt) {
                 try {
-                  ftsRows = await rawRunner.$queryRawUnsafe<
-                    Array<{ id: string }>
-                  >(trgmBuilt.sql, ...trgmBuilt.params);
+                  ftsRows =
+                    await rawRunner.$queryRaw<Array<{ id: string }>>(trgmBuilt);
                 } catch (err) {
                   // pg_trgm may be missing. Inside a transaction the failed
                   // statement aborts the tx, so we must not continue using it.
@@ -347,11 +343,8 @@ export class SearchRepository implements OnModuleInit {
 
     const client = this.getClient(tx);
     const rawRunner =
-      typeof client.$queryRawUnsafe === 'function' ? client : this.prisma;
-    let rows = await rawRunner.$queryRawUnsafe<Array<{ id: string }>>(
-      built.sql,
-      ...built.params,
-    );
+      typeof client.$queryRaw === 'function' ? client : this.prisma;
+    let rows = await rawRunner.$queryRaw<Array<{ id: string }>>(built);
 
     if (rows.length === 0 && !options.cursor && queryText.trim().length >= 3) {
       const trgmBuilt = buildSearchTrgmFallbackSqlQuery({
@@ -362,12 +355,9 @@ export class SearchRepository implements OnModuleInit {
       });
       if (trgmBuilt) {
         try {
-          rows = await rawRunner.$queryRawUnsafe<Array<{ id: string }>>(
-            trgmBuilt.sql,
-            ...trgmBuilt.params,
-          );
-        } catch {
-          // pg_trgm extension may not be installed in all environments; ignore silently
+          rows = await rawRunner.$queryRaw<Array<{ id: string }>>(trgmBuilt);
+        } catch (_err) {
+          // pg_trgm extension may not be installed in all environments; ignore when unavailable
         }
       }
     }
@@ -593,15 +583,17 @@ export class SearchRepository implements OnModuleInit {
     if (!normalizedScope) return;
     let baseVer = Number(this.scopeVersions.get(normalizedScope) || '1') || 1;
     if (this.cache?.get) {
+      let redisVer: string | null | undefined;
       try {
-        const redisVer = await this.cache.get<string>(
+        redisVer = await this.cache.get<string>(
           LIBRARY_REDIS_KEYS.searchVersion(normalizedScope),
         );
-        const parsedRedis = Number(redisVer);
-        if (Number.isFinite(parsedRedis) && parsedRedis > baseVer)
-          baseVer = parsedRedis;
-      } catch {
+      } catch (_err) {
         // Non-fatal fallback to local version
+      }
+      const parsedRedis = Number(redisVer);
+      if (Number.isFinite(parsedRedis) && parsedRedis > baseVer) {
+        baseVer = parsedRedis;
       }
     }
     let nextVer = String(baseVer + 1);
@@ -612,13 +604,18 @@ export class SearchRepository implements OnModuleInit {
         incr?: (key: string, ttlSeconds?: number) => Promise<number>;
       };
       if (typeof cacheWithIncr.incr === 'function') {
+        let incremented: number | undefined;
         try {
-          const incremented = await cacheWithIncr.incr(versionKey, 86400);
-          if (Number.isFinite(incremented) && incremented > 0) {
-            nextVer = String(incremented);
-          }
-        } catch {
+          incremented = await cacheWithIncr.incr(versionKey, 86400);
+        } catch (_err) {
           // Fallback to set
+        }
+        if (
+          incremented !== undefined &&
+          Number.isFinite(incremented) &&
+          incremented > 0
+        ) {
+          nextVer = String(incremented);
         }
       }
       this.setLocalScopeVersion(normalizedScope, nextVer);
@@ -791,6 +788,24 @@ export class SearchRepository implements OnModuleInit {
     }
 
     return { indexed: Boolean(itemId), spaceId: resolvedScope };
+  }
+
+  async findItemIdsByTagId(tagId: string, spaceId?: string): Promise<string[]> {
+    if (!tagId || typeof this.prisma?.libraryItemTag?.findMany !== 'function') {
+      return [];
+    }
+    const rows = await this.prisma.libraryItemTag.findMany({
+      where: {
+        tagId,
+        item: {
+          deletedAt: null,
+          ...(spaceId ? { spaceId } : {}),
+        },
+      },
+      select: { itemId: true },
+      take: 500,
+    });
+    return rows.map((r) => r.itemId);
   }
 
   async deleteFullTextIndexByItemId(itemId: string): Promise<void> {

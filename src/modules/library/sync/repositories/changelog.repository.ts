@@ -9,6 +9,10 @@ import {
   normalizeProjectSpaceId,
   toJsonValue,
 } from '@/modules/library/core';
+import {
+  findOpenSyntheticDeleteIdsMap,
+  tryCoalesceSyntheticDeleteChange,
+} from './changelog-coalesce.helper';
 
 export type { AppendChangeInput, RecordTombstoneInput };
 
@@ -147,11 +151,24 @@ export class ChangeLogRepository {
   ): Promise<LibraryChange> {
     const client = this.getClient(tx);
     const { userId, spaceId } = this.resolveScope(scope);
+    const actorId = this.resolveActorId(userId, entry.actorId);
+
+    if (entry.action === 'delete') {
+      const coalesced = await tryCoalesceSyntheticDeleteChange({
+        client,
+        spaceId,
+        actorId,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        version: entry.version,
+        data: entry.data,
+      });
+      if (coalesced) return coalesced;
+    }
 
     // Strictly append-only CDC: every mutation (including repeated delete/restore/delete cycles)
     // allocates a fresh sequence number and inserts a new immutable LibraryChange row.
     const seq = await this.allocateNextSequence(scope, 1, tx);
-    const actorId = this.resolveActorId(userId, entry.actorId);
 
     return client.libraryChange.create({
       data: {
@@ -200,15 +217,43 @@ export class ChangeLogRepository {
     }
 
     const createRows: Prisma.LibraryChangeCreateManyInput[] = [];
+    let coalescedCount = 0;
 
     for (const group of byScope.values()) {
       const { spaceId } = group.scope;
+      const syntheticMap = await findOpenSyntheticDeleteIdsMap({
+        client,
+        spaceId,
+        deleteEntries: group.items.filter((it) => it.action === 'delete'),
+      });
+      const itemsToCreate: AppendChangeInput[] = [];
+      for (const entry of group.items) {
+        const key = `${entry.entityType}:${entry.entityId}`;
+        const syntheticId =
+          entry.action === 'delete' ? syntheticMap.get(key) : undefined;
+        if (syntheticId) {
+          syntheticMap.delete(key);
+          const effectiveUserId = entry.userId || group.scope.userId || null;
+          await client.libraryChange.update({
+            where: { id: syntheticId },
+            data: {
+              actorId: this.resolveActorId(effectiveUserId, entry.actorId),
+              version: entry.version,
+              data: toJsonValue(entry.data) ?? Prisma.JsonNull,
+            },
+          });
+          coalescedCount++;
+        } else {
+          itemsToCreate.push(entry);
+        }
+      }
+      if (itemsToCreate.length === 0) continue;
       const seqs = await this.allocateSequenceBatch(
         group.scope,
-        group.items.length,
+        itemsToCreate.length,
         tx,
       );
-      group.items.forEach((entry, idx) => {
+      itemsToCreate.forEach((entry, idx) => {
         const effectiveUserId = entry.userId || group.scope.userId || null;
         createRows.push({
           spaceId,
@@ -223,15 +268,15 @@ export class ChangeLogRepository {
       });
     }
 
-    if (createRows.length === 0) return 0;
+    if (createRows.length === 0) return coalescedCount;
     if (client.libraryChange?.createMany) {
       const res = await client.libraryChange.createMany({ data: createRows });
-      return res.count;
+      return res.count + coalescedCount;
     }
     for (const row of createRows) {
       await client.libraryChange.create({ data: row });
     }
-    return createRows.length;
+    return createRows.length + coalescedCount;
   }
 
   async recordTombstone(
@@ -398,33 +443,25 @@ export class ChangeLogRepository {
     for (const group of byScope.values()) {
       const { userId, projectId, spaceId } = group.scope;
       const scopeWhere = this.buildScopeWhere(userId, projectId);
-      const entityIds = Array.from(
-        new Set(group.items.map((it) => it.entityId)),
-      );
-      const entityTypes = Array.from(
-        new Set(group.items.map((it) => it.entityType)),
+      const uniquePairs = Array.from(
+        new Map(
+          group.items.map((it) => [
+            `${it.entityType}:${it.entityId}`,
+            { entityType: it.entityType, entityId: it.entityId },
+          ]),
+        ).values(),
       );
 
-      if (client.tombstone?.deleteMany) {
+      if (client.tombstone?.deleteMany && uniquePairs.length > 0) {
         await client.tombstone.deleteMany({
-          where: {
-            ...scopeWhere,
-            entityType:
-              entityTypes.length === 1 ? entityTypes[0] : { in: entityTypes },
-            entityId: { in: entityIds },
-          },
+          where: { ...scopeWhere, OR: uniquePairs },
         });
       }
 
       const existingDeleteSeqByKey = new Map<string, bigint>();
-      if (client.libraryChange?.findMany) {
+      if (client.libraryChange?.findMany && uniquePairs.length > 0) {
         const existingChanges = await client.libraryChange.findMany({
-          where: {
-            ...scopeWhere,
-            entityType:
-              entityTypes.length === 1 ? entityTypes[0] : { in: entityTypes },
-            entityId: { in: entityIds },
-          },
+          where: { ...scopeWhere, OR: uniquePairs },
           distinct: ['entityType', 'entityId'],
           orderBy: { seq: 'desc' },
           select: {

@@ -161,6 +161,10 @@ export class PreviewSavedSearchDto {
   scopeOptions?: SavedSearchScopeOptions;
 
   @IsOptional()
+  @IsIn(['AND', 'OR'])
+  conjunction?: 'AND' | 'OR';
+
+  @IsOptional()
   @IsString()
   @MaxLength(50)
   sortBy?: string;

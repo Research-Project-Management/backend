@@ -3,6 +3,10 @@
  */
 import { parseAnnotationSortIndex as canonicalParseAnnotationSortIndex } from '@/modules/library/core';
 import { stripNoteHtml } from '@/modules/library/core/domain/renamer.domain';
+import {
+  isSafeHttpBaseUrl,
+  sanitizeMarkdownNoteWithPurifier,
+} from './note-sanitizer.helper';
 
 interface NoteAnnotationSource {
   id?: string;
@@ -152,8 +156,8 @@ function getPurifyInstance(): HtmlPurifier {
 export function sanitizeNoteContent(content?: string | null): string {
   if (!content || typeof content !== 'string') return '';
   const purify = getPurifyInstance();
-  return purify
-    .sanitize(content, {
+  return sanitizeMarkdownNoteWithPurifier(content, (raw) =>
+    purify.sanitize(raw, {
       ALLOWED_TAGS: [
         'p',
         'br',
@@ -205,12 +209,8 @@ export function sanitizeNoteContent(content?: string | null): string {
       ALLOWED_URI_REGEXP:
         /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|flux|zotero):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
       ALLOW_DATA_ATTR: false,
-    })
-    .replace(/^(\s*)(?:&gt;)+/gm, (match, ws: string) => {
-      const count = (match.match(/&gt;/g) || []).length;
-      return `${ws}${'>'.repeat(count)}`;
-    })
-    .trim();
+    }),
+  );
 }
 
 export function isLiteratureNoteCandidate(
@@ -408,7 +408,10 @@ function formatAnnotationBlocksMarkdown(
       const attId = ann.attachmentId || '0';
       backlinkUrl = `zotero://open-pdf/0_${attId}/${pageNum}?annotation=${ann.id || ''}`;
     } else if (protocol === 'web') {
-      const base = (options?.webBaseUrl || '').replace(/\/$/, '');
+      const rawBase = (options?.webBaseUrl || '').trim();
+      const base = isSafeHttpBaseUrl(rawBase)
+        ? rawBase.replace(/\/+$/, '')
+        : '';
       const canonicalPath = `${projectPrefix}/library/papers/${targetItemId}?${attachmentParam}page=${pageNum}&annotation=${ann.id || ''}`;
       backlinkUrl = base ? `${base}${canonicalPath}` : canonicalPath;
     } else {
