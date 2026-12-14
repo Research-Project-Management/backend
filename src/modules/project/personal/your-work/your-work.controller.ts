@@ -29,10 +29,11 @@ export class YourWorkController {
   })
   async getYourWork(
     @CurrentUser('id') userId: string,
+    @Query('spaceId') querySpaceId?: string,
     @Query('projectId') queryProjectId?: string,
   ): Promise<YourWorkSummaryDto> {
     const targetProjectId = normalizeYourWorkScopeProjectId(
-      queryProjectId,
+      querySpaceId ?? queryProjectId,
       userId,
     );
     return this.yourWorkService.getYourWork(targetProjectId, userId);

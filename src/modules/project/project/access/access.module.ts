@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
-import { AccessRepository } from './access.repository';
-import { AccessService } from './access.service';
+import { AccessCoreModule } from './access-core.module';
 import { ProjectAccessGuard } from './guards/project-access.guard';
 import { OperatorGuard } from './guards/operator.guard';
 import { AccessController } from './access.controller';
@@ -9,10 +8,9 @@ import { AccessConfigService } from './config/access.config';
 import { ResourceAccessPolicy } from './policies/resource-access.policy';
 
 @Module({
+  imports: [AccessCoreModule],
   controllers: [AccessController],
   providers: [
-    AccessRepository,
-    AccessService,
     ProjectAccessGuard,
     OperatorGuard,
     ProjectResourceResolver,
@@ -20,8 +18,7 @@ import { ResourceAccessPolicy } from './policies/resource-access.policy';
     ResourceAccessPolicy,
   ],
   exports: [
-    AccessRepository,
-    AccessService,
+    AccessCoreModule,
     ProjectAccessGuard,
     OperatorGuard,
     ProjectResourceResolver,

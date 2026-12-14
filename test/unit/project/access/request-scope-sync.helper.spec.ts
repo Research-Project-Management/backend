@@ -1,10 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
-import type { PrismaService } from '@/core';
-import {
-  PERSONAL_ALIASES,
-  resolveSingleContextHint,
-} from '@/modules/project/project/access/resolvers/request-scope-sync.helper';
+import { PERSONAL_SPACE_ALIASES, type PrismaService } from '@/core';
+import { resolveSingleContextHint } from '@/modules/project/project/access/resolvers/request-scope-sync.helper';
 
 describe('resolveSingleContextHint', () => {
   const userId = 'e0000000-0000-4000-8000-000000000009';
@@ -31,8 +28,8 @@ describe('resolveSingleContextHint', () => {
     }
 
     expect(mockFindFirst).not.toHaveBeenCalled();
-    expect(PERSONAL_ALIASES.has('undefined')).toBe(false);
-    expect(PERSONAL_ALIASES.has('null')).toBe(false);
+    expect(PERSONAL_SPACE_ALIASES.has('undefined')).toBe(false);
+    expect(PERSONAL_SPACE_ALIASES.has('null')).toBe(false);
   });
 
   it('continues resolving intentional personal space aliases to currentUserId', async () => {

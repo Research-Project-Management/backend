@@ -1,15 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { isUUID } from 'class-validator';
-import type { PrismaService } from '@/core';
-
-export const PERSONAL_ALIASES = new Set([
-  '',
-  'me',
-  'user',
-  'personal',
-  'global',
-  'default',
-]);
+import { PERSONAL_SPACE_ALIASES, type PrismaService } from '@/core';
 
 const INVALID_CONTEXT_LITERALS = new Set(['undefined', 'null']);
 
@@ -64,7 +55,7 @@ export async function resolveSingleContextHint(
       message: 'Invalid or unknown project identifier',
     });
   }
-  if (PERSONAL_ALIASES.has(normalized)) {
+  if (PERSONAL_SPACE_ALIASES.has(normalized)) {
     return {
       provided: true,
       isPersonal: true,

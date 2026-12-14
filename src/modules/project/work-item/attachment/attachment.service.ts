@@ -2,7 +2,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  BadRequestException,
   ForbiddenException,
   Optional,
   Inject,
@@ -11,10 +10,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { FastifyRequest } from 'fastify';
 import { AttachmentRepository } from './attachment.repository';
 import { FILES_PORT } from '@/modules/files/files.constant';
-import {
-  IFilesPort,
-  getFileContentPath,
-} from '@/modules/files/types/files.type';
+import { IFilesPort } from '@/modules/files/types/files.type';
 
 import { PrismaService, RedisCacheService, isUuid } from '@/core';
 import {
@@ -28,13 +24,25 @@ import {
 } from './dto/attachment.dto';
 import { EntityType } from '@prisma/client';
 import { formatWorkItem } from '@/modules/project/work-item/core/utils/core.util';
-import {
-  formatEntityAttachments,
-  getAttachmentMeta,
-} from '@/modules/project/work-item/core/utils/attachment.util';
+import { formatEntityAttachments } from '@/modules/project/work-item/core/utils/attachment.util';
 import { USER_MINIMAL_SELECT } from '@/modules/project/work-item/common/types/shared.types';
 import { invalidateWorkItemCache } from '@/modules/project/work-item/common/constants/redis.constant';
 import { AccessService } from '@/modules/project/project/access';
+import type { AttachmentHelperDeps } from './helpers/attachment.helper-types';
+import {
+  assertUploadedBlobOwnershipHelper,
+  generatePresignedAttachmentUpload,
+  uploadMultipartAttachmentHelper,
+} from './helpers/attachment-upload.helper';
+import {
+  assertAttachmentAccessHelper,
+  deleteAttachmentRecordHelper,
+  detachFileAttachmentHelper,
+  detachLinkAttachmentHelper,
+  detachLinkedEntityHelper,
+  linkWorkItemEntityHelper,
+  queryWorkItemsByLinkedEntityHelper,
+} from './helpers/attachment-link.helper';
 
 @Injectable()
 export class AttachmentService {
@@ -50,6 +58,38 @@ export class AttachmentService {
     @Optional() private readonly cache?: RedisCacheService,
     @Optional() private readonly accessService?: AccessService,
   ) {}
+
+  private buildDeps(): AttachmentHelperDeps {
+    return {
+      attachmentRepository: this.attachmentRepository,
+      prismaService: this.prismaService,
+      filesPort: this.filesPort,
+      eventEmitter: this.eventEmitter,
+      cache: this.cache,
+      accessService: this.accessService,
+      logger: this.logger,
+      assertProjectWriteAccess: (projectId, userId) =>
+        this.assertProjectWriteAccess(projectId, userId),
+      invalidateCache: (projectId, workItemId) =>
+        this.invalidateCache(projectId, workItemId),
+      findWorkItem: (workItemId) => this.findWorkItem(workItemId),
+      requireWorkItem: (workItemId) => this.requireWorkItem(workItemId),
+      emitAttachmentEvent: (event, payload) =>
+        this.emitAttachmentEvent(event, payload),
+      buildAttachmentMutationResponse: (
+        workItemId,
+        message,
+        extraKey,
+        extraValue,
+      ) =>
+        this.buildAttachmentMutationResponse(
+          workItemId,
+          message,
+          extraKey,
+          extraValue,
+        ),
+    };
+  }
 
   private async assertProjectWriteAccess(
     projectId: string | null | undefined,
@@ -67,64 +107,6 @@ export class AttachmentService {
       throw new ForbiddenException(
         'Reviewers cannot modify project attachments',
       );
-    }
-  }
-
-  private async assertUploadedBlobOwnership(
-    projectId: string | null | undefined,
-    userId: string,
-    storageKey?: string,
-    url?: string,
-    metadata?: Record<string, unknown>,
-  ): Promise<void> {
-    const metaFileId =
-      metadata && typeof metadata.fileId === 'string'
-        ? metadata.fileId
-        : undefined;
-    const urlMatch = url?.match(
-      /\/api\/v1\/(?:files|experiments\/files)\/([a-zA-Z0-9_-]+)/,
-    );
-    const fileId = metaFileId || urlMatch?.[1];
-
-    if (
-      fileId &&
-      isUuid(fileId) &&
-      typeof this.filesPort?.verifyBlobOwnership === 'function'
-    ) {
-      const owned = await this.filesPort.verifyBlobOwnership({
-        fileId,
-        userId,
-        spaceId: projectId ?? userId,
-      });
-      if (!owned) {
-        throw new ForbiddenException(
-          'You do not have permission to attach this file',
-        );
-      }
-    }
-
-    if (
-      storageKey &&
-      !storageKey.startsWith('http://') &&
-      !storageKey.startsWith('https://') &&
-      this.prismaService?.fileBlob?.findFirst
-    ) {
-      const blob = await this.prismaService.fileBlob.findFirst({
-        where: { storageKey },
-        select: { id: true },
-      });
-      if (blob && typeof this.filesPort?.verifyBlobOwnership === 'function') {
-        const owned = await this.filesPort.verifyBlobOwnership({
-          fileId: blob.id,
-          userId,
-          spaceId: projectId ?? userId,
-        });
-        if (!owned) {
-          throw new ForbiddenException(
-            'You do not have permission to attach this storage object',
-          );
-        }
-      }
     }
   }
 
@@ -177,164 +159,15 @@ export class AttachmentService {
     this.eventEmitter?.emit(event, payload);
   }
 
-  /**
-   * Generates a presigned upload URL for direct cloud upload (R2/S3).
-   */
   async generatePresignedUpload(
     dto: PresignAttachmentDto,
     userId: string,
   ): Promise<PresignedAttachmentResponse> {
-    if (dto.size && dto.size > 100 * 1024 * 1024) {
-      throw new BadRequestException('Attachment size exceeds 100MB limit');
-    }
-
-    const cleanName = dto.filename.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const contentType =
-      dto.contentType || dto.mimeType || 'application/octet-stream';
-
-    if (this.filesPort?.presignUpload) {
-      const presigned = await this.filesPort.presignUpload({
-        userId,
-        filename: cleanName,
-        mimeType: contentType,
-        sizeBytes: dto.size || 0,
-      });
-      const resolvedFileId = presigned.fileUuid || presigned.blob?.id || '';
-      const fileUrl = presigned.url || getFileContentPath(resolvedFileId);
-      return {
-        signedUrl: presigned.uploadUrl || '',
-        uploadUrl: presigned.uploadUrl || '',
-        storageKey: presigned.storageKey,
-        fileUrl,
-        publicUrl: fileUrl,
-        entityType: dto.entityType || EntityType.work_item,
-        entityId: dto.entityId || '',
-      };
-    }
-
-    throw new BadRequestException(
-      'Object storage direct upload is not configured',
-    );
+    return generatePresignedAttachmentUpload(this.buildDeps(), dto, userId);
   }
 
-  /**
-   * Direct multipart file upload streaming into storage and recording metadata.
-   */
   async uploadMultipart(req: FastifyRequest, authorId: string) {
-    if (!req.isMultipart?.()) {
-      throw new BadRequestException('Content-Type must be multipart/form-data');
-    }
-
-    let buffer: Buffer | null = null;
-    let filename = 'attachment';
-    let mimeType = 'application/octet-stream';
-    const fields: Record<string, string> = {};
-
-    for await (const part of req.parts()) {
-      if (part.type === 'file') {
-        filename = part.filename;
-        mimeType = part.mimetype;
-        buffer = await part.toBuffer();
-      } else {
-        fields[part.fieldname] = String(part.value);
-      }
-    }
-
-    if (!buffer) {
-      throw new BadRequestException(
-        'No file payload found in multipart request',
-      );
-    }
-
-    const params = req.params as Record<string, string | undefined> | undefined;
-    const routeWorkItemId = params?.workItemId || params?.id;
-    const entityId = routeWorkItemId || fields.entityId;
-    if (!entityId) {
-      throw new BadRequestException(
-        'entityId is required in multipart form data or URL parameter',
-      );
-    }
-
-    const entityType = (fields.entityType || 'work_item') as EntityType;
-    let resolvedEntityId = entityId;
-    let resolvedProjectId = fields.projectId;
-
-    if (entityType === EntityType.work_item) {
-      const workItem = await this.findWorkItem(entityId);
-      if (workItem) {
-        resolvedEntityId = workItem.id;
-        resolvedProjectId = workItem.projectId;
-      } else if (routeWorkItemId) {
-        throw new NotFoundException(`Work item ${routeWorkItemId} not found`);
-      }
-    }
-
-    if (resolvedProjectId) {
-      await this.assertProjectWriteAccess(resolvedProjectId, authorId);
-    }
-
-    if (!this.filesPort) {
-      throw new BadRequestException('Storage provider is not available');
-    }
-
-    const uploadRes = await this.filesPort.uploadFile({
-      userId: authorId,
-      filename,
-      buffer,
-      mimeType,
-      spaceId: resolvedProjectId ?? authorId,
-    });
-    const url = uploadRes.url;
-    const finalKey = uploadRes.path;
-    const fileId = uploadRes.fileId;
-
-    const attachment = await this.attachmentRepository.create(
-      {
-        entityType,
-        entityId: resolvedEntityId,
-        filename,
-        url,
-        storageKey: finalKey,
-        size: buffer.length,
-        mimeType,
-        projectId: resolvedProjectId,
-        metadata: {
-          ...(fileId ? { fileId } : {}),
-          source: 'work-item',
-          category: 'file',
-          name: filename,
-        },
-      },
-      authorId,
-    );
-
-    if (entityType === EntityType.work_item) {
-      await this.invalidateCache(resolvedProjectId, resolvedEntityId);
-    }
-
-    this.emitAttachmentEvent('attachment.created', {
-      attachmentId: attachment.id,
-      entityType,
-      entityId: resolvedEntityId,
-      authorId,
-      ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
-    });
-
-    return {
-      ...attachment,
-      id: attachment.id,
-      file: {
-        id: attachment.id,
-        name: filename,
-        filename,
-        url,
-        size: buffer.length,
-        type: mimeType,
-        mimeType,
-        fileId,
-        createdAt: attachment.createdAt,
-      },
-    };
+    return uploadMultipartAttachmentHelper(this.buildDeps(), req, authorId);
   }
 
   private async getFormattedWorkItem(workItemId: string) {
@@ -393,9 +226,6 @@ export class AttachmentService {
     };
   }
 
-  /**
-   * Retrieves all attachments for a work item.
-   */
   async getAttachments(workItemId: string) {
     const workItem = await this.requireWorkItem(workItemId);
     const records = await this.attachmentRepository.findByEntity(
@@ -416,16 +246,14 @@ export class AttachmentService {
     };
   }
 
-  /**
-   * Adds an attachment to a work item.
-   */
   async addAttachment(
     workItemId: string,
     dto: AddAttachmentDto,
     authorId: string,
   ) {
     const workItem = await this.requireWorkItem(workItemId);
-    await this.assertUploadedBlobOwnership(
+    await assertUploadedBlobOwnershipHelper(
+      this.buildDeps(),
       workItem.projectId,
       authorId,
       dto.storageKey,
@@ -448,7 +276,6 @@ export class AttachmentService {
     );
 
     await this.invalidateCache(workItem.projectId, workItem.id);
-
     this.emitAttachmentEvent('attachment.created', {
       attachmentId: attachment.id,
       entityType: EntityType.work_item,
@@ -460,9 +287,6 @@ export class AttachmentService {
     return attachment;
   }
 
-  /**
-   * Removes an attachment from a work item.
-   */
   async removeAttachment(
     workItemId: string,
     attachmentId: string,
@@ -486,96 +310,8 @@ export class AttachmentService {
     return res;
   }
 
-  private async linkEntity(
-    workItemId: string,
-    entityType: EntityType,
-    entityId: string,
-    description?: string,
-  ): Promise<void> {
-    try {
-      if (this.attachmentRepository.upsertEntityLink) {
-        await this.attachmentRepository.upsertEntityLink(
-          workItemId,
-          entityType,
-          entityId,
-          description,
-        );
-      } else if (this.prismaService?.workItemEntityLink) {
-        await this.prismaService.workItemEntityLink.upsert({
-          where: {
-            workItemId_entityType_entityId: {
-              workItemId,
-              entityType,
-              entityId,
-            },
-          },
-          create: { workItemId, entityType, entityId, description },
-          update: { description },
-        });
-      }
-    } catch (err) {
-      this.logger.warn(
-        `Failed to link ${entityType} to work item ${workItemId}: ${(err as Error).message}`,
-      );
-    }
-  }
-
-  private async unlinkEntity(
-    workItemId: string,
-    entityType: EntityType,
-    entityId: string,
-  ): Promise<void> {
-    try {
-      if (this.attachmentRepository.deleteEntityLink) {
-        await this.attachmentRepository.deleteEntityLink(
-          workItemId,
-          entityType,
-          entityId,
-        );
-      } else if (this.prismaService?.workItemEntityLink) {
-        await this.prismaService.workItemEntityLink.deleteMany({
-          where: { workItemId, entityType, entityId },
-        });
-      }
-    } catch (err) {
-      this.logger.warn(
-        `Failed to unlink ${entityType} from work item ${workItemId}: ${(err as Error).message}`,
-      );
-    }
-  }
-
-  private async detachLinkedEntity(
-    workItemId: string,
-    targetId: string,
-    entityType: 'page' | 'paper',
-  ) {
-    const workItem = await this.requireWorkItem(workItemId);
-    const metaKey = entityType === 'page' ? 'pageId' : 'paperId';
-    const prismaEntityType =
-      entityType === 'page' ? EntityType.page : EntityType.paper;
-    const label = entityType === 'page' ? 'Page' : 'Paper';
-
-    const records = await this.attachmentRepository.findByEntity(
-      EntityType.work_item,
-      workItem.id,
-    );
-    const target = records.find(
-      (r) => r.id === targetId || getAttachmentMeta(r)[metaKey] === targetId,
-    );
-    if (target) {
-      await this.attachmentRepository.delete(target.id);
-    }
-
-    const resolvedEntityId = getAttachmentMeta(target)[metaKey] || targetId;
-    await this.unlinkEntity(workItem.id, prismaEntityType, resolvedEntityId);
-
-    return this.buildAttachmentMutationResponse(
-      workItem.id,
-      `${label} detached successfully`,
-    );
-  }
-
   async attachPage(workItemId: string, dto: AttachPageDto, authorId: string) {
+    const deps = this.buildDeps();
     const workItem = await this.requireWorkItem(workItemId);
     const title = dto.title?.trim() || 'Untitled Page';
     const pageId = dto.pageId;
@@ -593,9 +329,13 @@ export class AttachmentService {
       },
       authorId,
     );
-
-    await this.linkEntity(workItem.id, EntityType.page, pageId, title);
-
+    await linkWorkItemEntityHelper(
+      deps,
+      workItem.id,
+      EntityType.page,
+      pageId,
+      title,
+    );
     return this.buildAttachmentMutationResponse(
       workItem.id,
       'Page attached successfully',
@@ -610,10 +350,16 @@ export class AttachmentService {
   }
 
   async detachPage(workItemId: string, pageId: string, _authorId?: string) {
-    return this.detachLinkedEntity(workItemId, pageId, 'page');
+    return detachLinkedEntityHelper(
+      this.buildDeps(),
+      workItemId,
+      pageId,
+      'page',
+    );
   }
 
   async attachPaper(workItemId: string, dto: AttachPaperDto, authorId: string) {
+    const deps = this.buildDeps();
     const workItem = await this.requireWorkItem(workItemId);
     const title = dto.title?.trim() || 'Untitled Paper';
     const paperId = dto.paperId;
@@ -638,9 +384,13 @@ export class AttachmentService {
       },
       authorId,
     );
-
-    await this.linkEntity(workItem.id, EntityType.paper, paperId, title);
-
+    await linkWorkItemEntityHelper(
+      deps,
+      workItem.id,
+      EntityType.paper,
+      paperId,
+      title,
+    );
     return this.buildAttachmentMutationResponse(
       workItem.id,
       'Paper attached successfully',
@@ -657,12 +407,19 @@ export class AttachmentService {
   }
 
   async detachPaper(workItemId: string, paperId: string, _authorId?: string) {
-    return this.detachLinkedEntity(workItemId, paperId, 'paper');
+    return detachLinkedEntityHelper(
+      this.buildDeps(),
+      workItemId,
+      paperId,
+      'paper',
+    );
   }
 
   async attachFile(workItemId: string, dto: AttachFileDto, authorId: string) {
+    const deps = this.buildDeps();
     const workItem = await this.requireWorkItem(workItemId);
-    await this.assertUploadedBlobOwnership(
+    await assertUploadedBlobOwnershipHelper(
+      deps,
       workItem.projectId,
       authorId,
       undefined,
@@ -686,7 +443,6 @@ export class AttachmentService {
       },
       authorId,
     );
-
     return this.buildAttachmentMutationResponse(
       workItem.id,
       'File attached successfully',
@@ -703,38 +459,12 @@ export class AttachmentService {
   }
 
   async detachFile(workItemId: string, fileId: string, authorId?: string) {
-    const workItem = await this.requireWorkItem(workItemId);
-    const records = await this.attachmentRepository.findByEntity(
-      EntityType.work_item,
-      workItem.id,
-    );
-    const target = records.find(
-      (r) =>
-        r.id === fileId ||
-        getAttachmentMeta(r).fileId === fileId ||
-        Boolean(r.url?.includes(fileId)),
-    );
-
-    if (target) {
-      if (getAttachmentMeta(target).source === 'work-item') {
-        await this.deleteAttachment(target.id, authorId);
-      } else {
-        await this.assertAttachmentAccess(target, authorId, true);
-        await this.attachmentRepository.delete(target.id);
-        await this.invalidateCache(workItem.projectId, workItem.id);
-        this.emitAttachmentEvent('attachment.deleted', {
-          attachmentId: target.id,
-          entityType: EntityType.work_item,
-          entityId: workItem.id,
-          authorId,
-          projectId: workItem.projectId,
-        });
-      }
-    }
-
-    return this.buildAttachmentMutationResponse(
-      workItem.id,
-      'File detached successfully',
+    return detachFileAttachmentHelper(
+      this.buildDeps(),
+      workItemId,
+      fileId,
+      authorId,
+      (id, actorId) => this.deleteAttachment(id, actorId),
     );
   }
 
@@ -755,16 +485,11 @@ export class AttachmentService {
       },
       authorId,
     );
-
     return this.buildAttachmentMutationResponse(
       workItem.id,
       'Link attached successfully',
       'link',
-      {
-        title,
-        url: dto.url,
-        addedAt: attachment.createdAt.toISOString(),
-      },
+      { title, url: dto.url, addedAt: attachment.createdAt.toISOString() },
     );
   }
 
@@ -773,263 +498,41 @@ export class AttachmentService {
     linkIndexOrId: string | number,
     _authorId?: string,
   ) {
-    const workItem = await this.requireWorkItem(workItemId);
-    const records = await this.attachmentRepository.findByEntity(
-      EntityType.work_item,
-      workItem.id,
-    );
-    const linkRecords = records.filter(
-      (r) =>
-        getAttachmentMeta(r).category === 'link' ||
-        r.mimeType === 'text/uri-list',
-    );
-
-    const idx = Number(linkIndexOrId);
-    const target =
-      linkRecords.find((r) => r.id === String(linkIndexOrId)) ||
-      (!Number.isNaN(idx) ? linkRecords[idx] : undefined);
-
-    if (target) {
-      await this.attachmentRepository.delete(target.id);
-    }
-
-    return this.buildAttachmentMutationResponse(
-      workItem.id,
-      'Link detached successfully',
+    return detachLinkAttachmentHelper(
+      this.buildDeps(),
+      workItemId,
+      linkIndexOrId,
     );
   }
 
-  private async assertAttachmentAccess(
-    attachment: {
-      projectId?: string | null;
-      spaceId?: string | null;
-      authorId?: string | null;
-      createdById?: string | null;
-      uploadedBy?: string | null;
-    },
-    userId: string | undefined,
-    requireWrite = false,
-  ): Promise<void> {
-    if (!userId || !this.prismaService) return;
-    const effectiveSpaceId = attachment.projectId ?? attachment.spaceId;
-    if (effectiveSpaceId && effectiveSpaceId === userId) {
-      return;
-    }
-    if (effectiveSpaceId) {
-      if (this.accessService) {
-        const context = await this.accessService.getMemberAccessContext(
-          effectiveSpaceId,
-          userId,
-        );
-        if (!context) {
-          throw new ForbiddenException(
-            'You do not have access to this attachment',
-          );
-        }
-        if (requireWrite && context.role === 'reviewer') {
-          throw new ForbiddenException(
-            'Reviewers cannot delete project attachments',
-          );
-        }
-        return;
-      }
-
-      const [member, ownedProject] = await Promise.all([
-        this.prismaService.projectMember.findUnique({
-          where: {
-            projectId_userId: { projectId: effectiveSpaceId, userId },
-          },
-          select: { role: true },
-        }),
-        this.prismaService.project?.findFirst
-          ? this.prismaService.project.findFirst({
-              where: { id: effectiveSpaceId, deletedAt: null },
-              select: { createdById: true },
-            })
-          : Promise.resolve(null),
-      ]);
-      const isCreator = ownedProject?.createdById === userId;
-      if (!member && !isCreator) {
-        throw new ForbiddenException(
-          'You do not have access to this attachment',
-        );
-      }
-      if (requireWrite && !isCreator && member?.role === 'reviewer') {
-        throw new ForbiddenException(
-          'Reviewers cannot delete project attachments',
-        );
-      }
-      return;
-    }
-    const ownerId =
-      attachment.createdById ?? attachment.authorId ?? attachment.uploadedBy;
-    if (ownerId && ownerId !== userId) {
-      throw new ForbiddenException('You do not have access to this attachment');
-    }
-  }
-
-  /**
-   * Retrieves a single attachment by ID.
-   */
   async getAttachmentById(id: string, userId?: string) {
     const attachment = await this.attachmentRepository.findById(id);
     if (!attachment) {
       throw new NotFoundException(`Attachment ${id} not found`);
     }
-    await this.assertAttachmentAccess(attachment, userId, false);
+    await assertAttachmentAccessHelper(
+      this.buildDeps(),
+      attachment,
+      userId,
+      false,
+    );
     return attachment;
   }
 
-  /**
-   * Deletes an attachment from database and underlying storage.
-   */
   async deleteAttachment(id: string, authorId?: string) {
-    const attachment = await this.attachmentRepository.findById(id);
-    if (!attachment) {
-      throw new NotFoundException(`Attachment ${id} not found`);
-    }
-    await this.assertAttachmentAccess(attachment, authorId, true);
-
-    const metaFileId = getAttachmentMeta(attachment).fileId;
-    const urlMatch = attachment.url?.match(
-      /\/api\/v1\/(?:files|experiments\/files)\/([a-zA-Z0-9_-]+)/,
-    );
-    const fileId = metaFileId || urlMatch?.[1];
-
-    const targetSpaceId = attachment.projectId ?? authorId;
-    if (fileId && this.filesPort?.deleteFile) {
-      try {
-        if (targetSpaceId) {
-          await this.filesPort.deleteFile(fileId, { spaceId: targetSpaceId });
-        } else {
-          await this.filesPort.deleteFile(fileId);
-        }
-      } catch (err: unknown) {
-        this.logger.warn(
-          `Failed to delete storage file ${fileId}: ${(err as Error).message}`,
-        );
-      }
-    } else if (attachment.storageKey && this.filesPort?.deleteObject) {
-      try {
-        await this.filesPort.deleteObject(attachment.storageKey);
-      } catch (err: unknown) {
-        this.logger.warn(
-          `Failed to delete storage object ${attachment.storageKey}: ${(err as Error).message}`,
-        );
-      }
-    }
-
-    await this.attachmentRepository.delete(id);
-
-    if (attachment.entityType === EntityType.work_item) {
-      await this.invalidateCache(attachment.projectId, attachment.entityId);
-    }
-
-    this.emitAttachmentEvent('attachment.deleted', {
-      attachmentId: id,
-      entityType: attachment.entityType,
-      entityId: attachment.entityId,
-      authorId,
-      ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
-    });
-
-    return { success: true, id };
+    return deleteAttachmentRecordHelper(this.buildDeps(), id, authorId);
   }
 
-  /**
-   * Retrieves all work items linked to a specific entity (e.g. page or paper).
-   */
   async getWorkItemsByLinkedEntity(
     entityType: EntityType,
     entityId: string,
     userId?: string,
   ) {
-    if (
-      !entityId?.trim() ||
-      (entityType !== EntityType.paper && !isUuid(entityId))
-    ) {
-      return [];
-    }
-
-    const links = this.attachmentRepository.findLinkedWorkItems
-      ? await this.attachmentRepository.findLinkedWorkItems(
-          entityType,
-          entityId,
-        )
-      : this.prismaService?.workItemEntityLink
-        ? await this.prismaService.workItemEntityLink.findMany({
-            where: {
-              entityType,
-              entityId,
-              workItem: { deletedAt: null, archivedAt: null },
-            },
-            include: {
-              workItem: {
-                select: {
-                  id: true,
-                  identifier: true,
-                  title: true,
-                  stateId: true,
-                  state: true,
-                  priority: true,
-                  projectId: true,
-                  createdAt: true,
-                  updatedAt: true,
-                },
-              },
-            },
-            orderBy: { createdAt: 'desc' },
-          })
-        : [];
-
-    let authorizedLinks = links;
-    if (userId && this.prismaService && links.length > 0) {
-      const projectIds = Array.from(
-        new Set(
-          links
-            .map((l) => l.workItem?.projectId)
-            .filter((pid): pid is string => Boolean(pid)),
-        ),
-      );
-      if (projectIds.length > 0) {
-        const [memberships, ownedProjects] = await Promise.all([
-          this.prismaService.projectMember.findMany({
-            where: { userId, projectId: { in: projectIds } },
-            select: { projectId: true },
-          }),
-          this.prismaService.project?.findMany
-            ? this.prismaService.project.findMany({
-                where: {
-                  id: { in: projectIds },
-                  createdById: userId,
-                  deletedAt: null,
-                },
-                select: { id: true },
-              })
-            : Promise.resolve([]),
-        ]);
-        const allowed = new Set([
-          ...memberships.map((m) => m.projectId),
-          ...ownedProjects.map((p) => p.id),
-        ]);
-        authorizedLinks = links.filter((l) =>
-          Boolean(l.workItem?.projectId && allowed.has(l.workItem.projectId)),
-        );
-      } else {
-        authorizedLinks = [];
-      }
-    }
-
-    return authorizedLinks.map((link) => ({
-      linkId: link.id,
-      entityType: link.entityType,
-      entityId: link.entityId,
-      description: link.description,
-      createdAt: link.createdAt,
-      workItem: {
-        ...link.workItem,
-        columnId: link.workItem.stateId,
-      },
-    }));
+    return queryWorkItemsByLinkedEntityHelper(
+      this.buildDeps(),
+      entityType,
+      entityId,
+      userId,
+    );
   }
 }

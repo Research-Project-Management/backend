@@ -38,6 +38,3 @@ export class MemberAccessResponseDto {
   })
   permissions!: readonly Permission[];
 }
-
-export const ProjectRoleResponseDto = MemberAccessResponseDto;
-export type ProjectRoleResponseDto = MemberAccessResponseDto;

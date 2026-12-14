@@ -170,9 +170,9 @@ export class BulkHandler {
     userId?: string,
     onInvalidateCache?: (projectId: string) => Promise<void>,
   ) {
-    const payload: BulkUpdatePayload =
-      bulkUpdateWorkItemDto.data ||
-      (bulkUpdateWorkItemDto as unknown as BulkUpdatePayload);
+    const payload: BulkUpdatePayload = bulkUpdateWorkItemDto.data ?? {
+      ...bulkUpdateWorkItemDto,
+    };
 
     const rawIds = this.normalizeIds(
       bulkUpdateWorkItemDto.workItemIds || bulkUpdateWorkItemDto.ids || [],

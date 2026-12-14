@@ -16,7 +16,10 @@ import {
   summarizeDiff,
 } from '@/modules/project/work-item/history/history.service';
 import { LabelRepository } from '@/modules/project/work-item/label/label.repository';
+import { LabelController } from '@/modules/project/work-item/label/label.controller';
 import { LabelService } from '@/modules/project/work-item/label/label.service';
+import { YourWorkController } from '@/modules/project/personal/your-work/your-work.controller';
+import { YourWorkService } from '@/modules/project/personal/your-work/your-work.service';
 import { StateRepository } from '@/modules/project/work-item/state/state.repository';
 import { StateService } from '@/modules/project/work-item/state/state.service';
 
@@ -596,6 +599,135 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       expect(summarizeDiff('dueDate', null, '2026-12-01')).toBe(
         'Changed due date to 2026-12-01 (was (none))',
       );
+    });
+
+    it('syncs type=library labels to libraryTag on create/update/delete, routes spaces/personal/labels/:labelId, and honors querySpaceId in YourWorkController', async () => {
+      const libraryTagUpsert = jest.fn().mockResolvedValue({ id: 'lt-1' });
+      const libraryTagFindFirst = jest
+        .fn()
+        .mockResolvedValueOnce({
+          id: 'lt-1',
+          name: 'NLP',
+          normalizedName: 'nlp',
+        })
+        .mockResolvedValueOnce(null);
+      const libraryTagUpdate = jest.fn().mockResolvedValue({ id: 'lt-1' });
+      const libraryTagDeleteMany = jest.fn().mockResolvedValue({ count: 1 });
+      const spaceLabelFindUnique = jest
+        .fn()
+        .mockResolvedValueOnce({
+          id: 'lbl-lib',
+          name: 'NLP',
+          type: 'library',
+          spaceId: 'proj-1',
+        })
+        .mockResolvedValueOnce({ children: [] });
+
+      const labelRepo = new LabelRepository(
+        fromPartial<PrismaService>({
+          spaceLabel: {
+            create: jest.fn().mockResolvedValue({
+              id: 'lbl-lib',
+              name: 'NLP',
+              color: '#3b82f6',
+              type: 'library',
+              spaceId: 'proj-1',
+              createdById: 'u-1',
+            }),
+            findUnique: spaceLabelFindUnique,
+            update: jest.fn().mockResolvedValue({
+              id: 'lbl-lib',
+              name: 'NLP-v2',
+              color: '#10b981',
+              type: 'library',
+              spaceId: 'proj-1',
+              createdById: 'u-1',
+            }),
+            delete: jest.fn().mockResolvedValue({
+              id: 'lbl-lib',
+              name: 'NLP-v2',
+              type: 'library',
+              spaceId: 'proj-1',
+              createdById: 'u-1',
+            }),
+          },
+          libraryTag: {
+            upsert: libraryTagUpsert,
+            findFirst: libraryTagFindFirst,
+            update: libraryTagUpdate,
+            deleteMany: libraryTagDeleteMany,
+          },
+        }),
+      );
+
+      await labelRepo.create({
+        name: 'NLP',
+        color: '#3b82f6',
+        type: 'library',
+        spaceId: 'proj-1',
+        createdById: 'u-1',
+      });
+      expect(libraryTagUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            spaceId_normalizedName: {
+              spaceId: 'proj-1',
+              normalizedName: 'nlp',
+            },
+          },
+        }),
+      );
+
+      await labelRepo.update('lbl-lib', { name: 'NLP-v2', color: '#10b981' });
+      expect(libraryTagUpdate).toHaveBeenCalledWith({
+        where: { id: 'lt-1' },
+        data: { name: 'NLP-v2', normalizedName: 'nlp-v2', color: '#10b981' },
+      });
+
+      await labelRepo.delete('lbl-lib');
+      expect(libraryTagDeleteMany).toHaveBeenCalledWith({
+        where: { spaceId: 'proj-1', normalizedName: 'nlp-v2' },
+      });
+
+      // Personal-space LabelController routes
+      const mockLabelSvc = fromPartial<LabelService>({
+        getPersonalLabelById: jest
+          .fn()
+          .mockResolvedValue({ label: { id: 'lbl-p1' } }),
+        updateLabel: jest
+          .fn()
+          .mockResolvedValue({ label: { id: 'lbl-p1', name: 'Renamed' } }),
+        deleteLabel: jest
+          .fn()
+          .mockResolvedValue({ message: 'Label deleted successfully' }),
+      });
+      const labelController = new LabelController(mockLabelSvc);
+      await labelController.getProjectLabelById('personal', 'lbl-p1', 'u-1');
+      expect(mockLabelSvc.getPersonalLabelById).toHaveBeenCalledWith(
+        'lbl-p1',
+        'u-1',
+      );
+
+      await labelController.updateProjectLabel('personal', 'lbl-p1', 'u-1', {
+        name: 'Renamed',
+      });
+      expect(mockLabelSvc.updateLabel).toHaveBeenCalledWith(
+        'lbl-p1',
+        { name: 'Renamed' },
+        'u-1',
+      );
+
+      await labelController.deleteProjectLabel('personal', 'lbl-p1', 'u-1');
+      expect(mockLabelSvc.deleteLabel).toHaveBeenCalledWith('lbl-p1', 'u-1');
+
+      // YourWorkController honors spaceId query param
+      const getYourWorkSvc = jest.fn().mockResolvedValue({});
+      const yourWorkController = new YourWorkController(
+        fromPartial<YourWorkService>({ getYourWork: getYourWorkSvc }),
+      );
+      const spaceUuid = '11111111-1111-4111-8111-111111111111';
+      await yourWorkController.getYourWork('u-1', spaceUuid, undefined);
+      expect(getYourWorkSvc).toHaveBeenCalledWith(spaceUuid, 'u-1');
     });
   });
 });

@@ -1,4 +1,13 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import type { RedisCacheService } from '@/core';
+import {
+  WORK_ITEM_REDIS_KEYS,
+  invalidateWorkItemCache,
+} from '@/modules/project/work-item/common/constants/redis.constant';
 
 export const DEFAULT_LABEL_PALETTE = [
   '#ef4444', // Red
@@ -96,4 +105,151 @@ export function assertValidParentLabelRecord(
         : 'Nesting is limited to 1 level deep. Parent label cannot be a sub-label.',
     );
   }
+}
+
+export async function invalidateLabelCacheEntries(
+  cache: RedisCacheService | undefined,
+  userId?: string,
+  projectId?: string,
+  options?: { isLibraryType?: boolean },
+): Promise<void> {
+  if (!cache) return;
+  const promises: Promise<unknown>[] = [];
+  if (userId) {
+    promises.push(cache.del(WORK_ITEM_REDIS_KEYS.labels(userId)));
+  }
+  if (projectId) {
+    promises.push(
+      cache.del(WORK_ITEM_REDIS_KEYS.projectLabels(projectId)),
+      invalidateWorkItemCache(cache, { projectId }),
+    );
+    if (typeof cache.delPattern === 'function') {
+      promises.push(
+        cache.delPattern(`${WORK_ITEM_REDIS_KEYS.projectLabels(projectId)}:*`),
+      );
+    }
+  }
+  if (options?.isLibraryType) {
+    const scopeKeys = projectId
+      ? [projectId, `proj:${projectId}`]
+      : userId
+        ? [userId, `u:${userId}`]
+        : [];
+    const cacheWithIncr = cache as RedisCacheService & {
+      incr?: (key: string) => Promise<number>;
+    };
+    for (const scopeKey of scopeKeys) {
+      promises.push(cache.del(`library:${scopeKey}:tags:v0`));
+      if (typeof cacheWithIncr.incr === 'function') {
+        promises.push(cacheWithIncr.incr(`library:ver:scope:${scopeKey}`));
+      }
+      if (typeof cache.delPattern === 'function') {
+        promises.push(cache.delPattern(`library:${scopeKey}:tags*`));
+      }
+    }
+  }
+  await Promise.all(promises);
+}
+
+export function hasLibraryLabelInHierarchy(
+  type: string | null | undefined,
+  children: ReadonlyArray<{ type?: string | null }> | undefined,
+  normalizeSubsystem: (value?: string) => string | null | undefined,
+): boolean {
+  return (
+    normalizeSubsystem(type ?? undefined) === 'library' ||
+    Boolean(
+      children?.some(
+        (c) => normalizeSubsystem(c.type ?? undefined) === 'library',
+      ),
+    )
+  );
+}
+
+export function assertMemberHasAllowedRole(
+  role: string | null | undefined,
+  allowedRoles: readonly string[],
+): void {
+  if (!role) {
+    throw new ForbiddenException('You do not have access to this project');
+  }
+  if (!allowedRoles.includes(role)) {
+    throw new ForbiddenException(
+      'You do not have permission to perform this action',
+    );
+  }
+}
+
+export async function importLabelRowsBatch<TLabel>(
+  rows: ReadonlyArray<{
+    name?: string;
+    type?: string;
+    color?: string;
+    description?: string;
+  }>,
+  options: {
+    projectId: string;
+    userId: string;
+    initialSortOrder: number;
+    normalizeType: (value?: string) => string | null | undefined;
+    findByNameInProject: (
+      projectId: string,
+      name: string,
+      type: string,
+    ) => Promise<unknown>;
+    createLabel: (data: {
+      name: string;
+      color: string;
+      description: string | null;
+      type: string;
+      sortOrder: number;
+      parentId: null;
+      spaceId: string;
+      projectId: string;
+      createdById: string;
+    }) => Promise<TLabel>;
+  },
+): Promise<{ createdLabels: TLabel[]; skipped: number; failed: number }> {
+  const createdLabels: TLabel[] = [];
+  let skipped = 0;
+  let failed = 0;
+  let nextSortOrder = options.initialSortOrder;
+
+  for (const row of rows) {
+    const trimmedName = row.name?.trim();
+    if (!trimmedName) {
+      failed += 1;
+      continue;
+    }
+    const labelType = options.normalizeType(row.type) || 'work_item';
+    try {
+      const duplicate = await options.findByNameInProject(
+        options.projectId,
+        trimmedName,
+        labelType,
+      );
+      if (duplicate) {
+        skipped += 1;
+        continue;
+      }
+      const label = await options.createLabel({
+        name: trimmedName,
+        color: row.color?.trim() || pickDefaultLabelColor(),
+        description: row.description?.trim() || null,
+        type: labelType,
+        sortOrder: nextSortOrder,
+        parentId: null,
+        spaceId: options.projectId,
+        projectId: options.projectId,
+        createdById: options.userId,
+      });
+      nextSortOrder += 10000;
+      createdLabels.push(label);
+    } catch (_err) {
+      // Count row failure individually so valid rows in the import batch proceed
+      failed += 1;
+    }
+  }
+
+  return { createdLabels, skipped, failed };
 }

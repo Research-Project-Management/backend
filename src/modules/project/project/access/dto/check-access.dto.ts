@@ -33,6 +33,3 @@ export class CheckAccessDto {
   @IsOptional()
   minRole?: Role;
 }
-
-export const CheckAuthzDto = CheckAccessDto;
-export type CheckAuthzDto = CheckAccessDto;

@@ -47,22 +47,6 @@ export class AccessController {
     return this.buildAccessResponse(projectId, userId);
   }
 
-  // Legacy route compatibility for frontend
-  @Get('spaces/:spaceId/permissions')
-  @ApiOperation({
-    summary: 'Legacy endpoint: Get user role and permissions in a project',
-  })
-  @ApiResponse({
-    status: 200,
-    type: MemberAccessResponseDto,
-  })
-  async getProjectPermissions(
-    @Param('spaceId') spaceId: string,
-    @CurrentUser('id') userId: string,
-  ): Promise<MemberAccessResponseDto> {
-    return this.buildAccessResponse(spaceId, userId);
-  }
-
   @Post('access/check')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -118,16 +102,6 @@ export class AccessController {
     };
   }
 
-  // Legacy route compatibility
-  @Post('check')
-  @HttpCode(HttpStatus.OK)
-  async checkLegacy(
-    @CurrentUser('id') userId: string,
-    @Body() dto: CheckAccessDto,
-  ) {
-    return this.checkAccess(userId, dto);
-  }
-
   @Get('access/matrix')
   @ApiOperation({
     summary: 'Get the 4-role baseline permission definitions and matrix',
@@ -139,12 +113,6 @@ export class AccessController {
       hierarchy: RoleHierarchy,
       permissions: ROLE_PERMISSIONS,
     };
-  }
-
-  // Legacy route compatibility
-  @Get('matrix')
-  getMatrixLegacy() {
-    return this.getPermissionMatrix();
   }
 
   private async buildAccessResponse(

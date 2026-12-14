@@ -15,6 +15,7 @@ import {
 } from './dto/comment.dto';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { toPrismaInputJson } from '@/modules/project/work-item/common/types/shared.types';
 
 export interface CommentAuthor {
   id: string;
@@ -171,7 +172,9 @@ export class CommentService {
       authorId: userId,
       content: createCommentDto.content,
       attachments:
-        createCommentDto.attachments as unknown as Prisma.InputJsonValue,
+        createCommentDto.attachments !== undefined
+          ? (toPrismaInputJson(createCommentDto.attachments) ?? undefined)
+          : undefined,
     });
 
     // Emit mention events for each @mentioned user
@@ -222,7 +225,7 @@ export class CommentService {
       }),
       ...(updateCommentDto.attachments !== undefined && {
         attachments:
-          updateCommentDto.attachments as unknown as Prisma.InputJsonValue,
+          toPrismaInputJson(updateCommentDto.attachments) ?? undefined,
       }),
       isEdited: true,
     });
@@ -268,7 +271,7 @@ export class CommentService {
     replies.push(newReply);
 
     const comment = await this.commentRepository.updateComment(commentId, {
-      replies: replies as unknown as Prisma.InputJsonValue,
+      replies: toPrismaInputJson(replies) ?? [],
     });
 
     return { comment };

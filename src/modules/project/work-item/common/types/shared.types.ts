@@ -144,3 +144,29 @@ export async function resolveWorkItemUuid(
     return null;
   }
 }
+
+export function toPrismaInputJson(value: unknown): Prisma.JsonValue {
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      item === undefined ? null : toPrismaInputJson(item),
+    );
+  }
+  if (typeof value === 'object') {
+    const obj: Record<string, Prisma.JsonValue> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        obj[k] = toPrismaInputJson(v);
+      }
+    }
+    return obj;
+  }
+  return String(value);
+}

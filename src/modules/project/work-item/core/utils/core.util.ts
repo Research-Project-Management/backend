@@ -1,5 +1,6 @@
 import { WorkItemPriority, Prisma } from '@prisma/client';
 import { BadRequestException } from '@nestjs/common';
+import { toPrismaInputJson } from '@/modules/project/work-item/common/types/shared.types';
 import type { WorkItemWithRelations } from '@/modules/project/work-item/core/types/core.types';
 
 export const MAX_HIERARCHY_DEPTH = 10;
@@ -43,6 +44,8 @@ export async function validateHierarchyCycle(
     curr = await findWorkItemById(curr.parentWorkItemId);
   }
 }
+
+export { toPrismaInputJson };
 
 export const PRIORITY_MAP: Record<string, WorkItemPriority> = {
   none: WorkItemPriority.none,
@@ -346,26 +349,28 @@ export const formatWorkItem = (
     }
   }
 
-  const relations =
+  const relations: Prisma.JsonArray =
     (Array.isArray(record.outgoingRelations) &&
       record.outgoingRelations.length > 0) ||
     (Array.isArray(record.incomingRelations) &&
       record.incomingRelations.length > 0)
       ? [
-          ...(record.outgoingRelations || []).map((r) => ({
+          ...(record.outgoingRelations || []).map((r): Prisma.JsonObject => ({
             id: r.id,
             type: jsonSubtypeMap.get(r.targetId) || r.type,
             targetId: r.targetId,
             targetWorkItemId: r.targetId,
-            targetWorkItem: r.targetWorkItem
+            ...(r.targetWorkItem
               ? {
-                  id: r.targetWorkItem.id,
-                  title: r.targetWorkItem.title,
-                  identifier: r.targetWorkItem.identifier,
+                  targetWorkItem: {
+                    id: r.targetWorkItem.id,
+                    title: r.targetWorkItem.title,
+                    identifier: r.targetWorkItem.identifier,
+                  },
                 }
-              : undefined,
+              : {}),
           })),
-          ...(record.incomingRelations || []).map((r) => ({
+          ...(record.incomingRelations || []).map((r): Prisma.JsonObject => ({
             id: r.id,
             type:
               jsonSubtypeMap.get(r.sourceId) ||
@@ -376,16 +381,24 @@ export const formatWorkItem = (
                   : r.type),
             targetId: r.sourceId,
             targetWorkItemId: r.sourceId,
-            targetWorkItem: r.sourceWorkItem
+            ...(r.sourceWorkItem
               ? {
-                  id: r.sourceWorkItem.id,
-                  title: r.sourceWorkItem.title,
-                  identifier: r.sourceWorkItem.identifier,
+                  targetWorkItem: {
+                    id: r.sourceWorkItem.id,
+                    title: r.sourceWorkItem.title,
+                    identifier: r.sourceWorkItem.identifier,
+                  },
                 }
-              : undefined,
+              : {}),
           })),
         ]
-      : (rawRelationsSource as unknown[]) || [];
+      : Array.isArray(rawRelationsSource)
+        ? rawRelationsSource.map((item) =>
+            item === null || item === undefined
+              ? null
+              : toPrismaInputJson(item),
+          )
+        : [];
 
   const state: StateMinimal | null = record.state
     ? {
@@ -467,7 +480,7 @@ export const formatWorkItem = (
     assignees,
     assigneeIds,
     completed: isCompleted,
-    relations: relations as unknown as Prisma.JsonValue,
+    relations,
     labels,
     childWorkItems,
     childWorkItemCount,

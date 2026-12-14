@@ -56,7 +56,4 @@ export const CurrentRole = createParamDecorator(
 );
 
 // ─── Aliases & Compatibility Exports ─────────────────────────────────────────
-export const PROJECT_ROLES_KEY = ROLES_KEY;
 export const ProjectRoles = Roles;
-export const RequireProjectRole = RequireRole;
-export type ProjectRoleInput = RoleInput;

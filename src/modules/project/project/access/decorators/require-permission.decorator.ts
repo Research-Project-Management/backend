@@ -17,4 +17,3 @@ export const RequirePermissions = (
 ): CustomDecorator<string> => SetMetadata(PERMISSIONS_KEY, permissions);
 
 export const RequirePermission = RequirePermissions;
-export const Permissions = RequirePermissions;

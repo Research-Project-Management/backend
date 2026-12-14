@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import { Prisma, SpaceLabel } from '@prisma/client';
 import { Label, LabelWithChildren, ReorderLabelItem } from './dto/label.dto';
@@ -44,6 +44,8 @@ export function normalizeLabelSubsystemType(type?: string): string | undefined {
 
 @Injectable()
 export class LabelRepository {
+  private readonly logger = new Logger(LabelRepository.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async findProjectLabels(
@@ -226,34 +228,66 @@ export class LabelRepository {
     });
 
     if (created.type === 'library' && this.prisma.libraryTag) {
-      const normalized = created.name.trim().toLowerCase();
       try {
-        await this.prisma.libraryTag.upsert({
-          where: {
-            spaceId_normalizedName: {
-              spaceId: created.spaceId,
-              normalizedName: normalized,
-            },
-          },
-          update: {
-            name: created.name,
-            color: created.color,
-          },
-          create: {
-            spaceId: created.spaceId,
-            name: created.name,
-            normalizedName: normalized,
-            color: created.color,
-            createdById: created.createdById,
-            type: 'manual',
-          },
-        });
-      } catch (_err) {
-        // Best-effort sync to library_tags must not fail label creation
+        await this.upsertSyncedLibraryTag(created);
+      } catch (err: unknown) {
+        this.logger.warn(
+          `Best-effort library_tags sync failed on label create: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 
     return mapLabel(created);
+  }
+
+  private async upsertSyncedLibraryTag(label: {
+    spaceId: string;
+    name: string;
+    color: string;
+    createdById: string;
+  }): Promise<void> {
+    const normalized = label.name.trim().toLowerCase();
+    if (!normalized) return;
+    await this.prisma.libraryTag.upsert({
+      where: {
+        spaceId_normalizedName: {
+          spaceId: label.spaceId,
+          normalizedName: normalized,
+        },
+      },
+      update: {
+        name: label.name.trim(),
+        color: label.color,
+      },
+      create: {
+        spaceId: label.spaceId,
+        name: label.name.trim(),
+        normalizedName: normalized,
+        color: label.color,
+        createdById: label.createdById,
+        type: 'manual',
+      },
+    });
+  }
+
+  private async deleteSyncedLibraryTags(
+    spaceId: string,
+    names: readonly string[],
+  ): Promise<void> {
+    if (!this.prisma.libraryTag || names.length === 0) return;
+    const normalizedNames = Array.from(
+      new Set(names.map((n) => n.trim().toLowerCase()).filter(Boolean)),
+    );
+    if (normalizedNames.length === 0) return;
+    await this.prisma.libraryTag.deleteMany({
+      where: {
+        spaceId,
+        normalizedName:
+          normalizedNames.length === 1
+            ? normalizedNames[0]
+            : { in: normalizedNames },
+      },
+    });
   }
 
   async update(
@@ -274,11 +308,17 @@ export class LabelRepository {
       data: updateData,
     });
 
-    if (updated.type === 'library' && this.prisma.libraryTag) {
+    if (this.prisma.libraryTag) {
       try {
-        await this.syncUpdatedLibraryTag(updated, before?.name);
-      } catch (_err) {
-        // Best-effort sync to library_tags must not fail label update
+        if (before?.type === 'library' && updated.type !== 'library') {
+          await this.deleteSyncedLibraryTags(updated.spaceId, [before.name]);
+        } else if (updated.type === 'library') {
+          await this.syncUpdatedLibraryTag(updated, before?.name);
+        }
+      } catch (err: unknown) {
+        this.logger.warn(
+          `Best-effort library_tags sync failed on label update: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 
@@ -290,51 +330,99 @@ export class LabelRepository {
       spaceId: string;
       name: string;
       color: string;
+      createdById: string;
     },
     previousName?: string,
   ): Promise<void> {
     const previousNormalized = (previousName ?? updated.name)
       .trim()
       .toLowerCase();
-    const nextNormalized = updated.name.trim().toLowerCase();
+    const nextTrimmed = updated.name.trim();
+    const nextNormalized = nextTrimmed.toLowerCase();
+    if (!nextNormalized) return;
+
     const existing = await this.prisma.libraryTag.findFirst({
       where: {
         spaceId: updated.spaceId,
         OR: [
           { normalizedName: previousNormalized },
-          { name: { equals: updated.name, mode: 'insensitive' } },
+          { normalizedName: nextNormalized },
+          { name: { equals: nextTrimmed, mode: 'insensitive' } },
         ],
       },
     });
-    if (existing) {
-      await this.prisma.libraryTag.update({
-        where: { id: existing.id },
-        data: {
-          name: updated.name,
+    if (!existing) {
+      await this.upsertSyncedLibraryTag(updated);
+      return;
+    }
+
+    if (previousNormalized !== nextNormalized) {
+      const targetConflict = await this.prisma.libraryTag.findFirst({
+        where: {
+          spaceId: updated.spaceId,
           normalizedName: nextNormalized,
-          color: updated.color,
+          id: { not: existing.id },
         },
       });
+      if (targetConflict) {
+        await this.prisma.libraryTag.update({
+          where: { id: targetConflict.id },
+          data: { name: nextTrimmed, color: updated.color },
+        });
+        await this.prisma.libraryTag.deleteMany({
+          where: { id: existing.id },
+        });
+        return;
+      }
     }
+
+    await this.prisma.libraryTag.update({
+      where: { id: existing.id },
+      data: {
+        name: nextTrimmed,
+        normalizedName: nextNormalized,
+        color: updated.color,
+      },
+    });
   }
 
   async delete(labelId: string): Promise<Label> {
+    const existingWithChildren =
+      typeof this.prisma.spaceLabel.findUnique === 'function'
+        ? await this.prisma.spaceLabel
+            .findUnique({
+              where: { id: labelId },
+              select: {
+                children: { select: { name: true, type: true } },
+              },
+            })
+            .catch(() => null)
+        : null;
+
     const deleted = await this.prisma.spaceLabel.delete({
       where: { id: labelId },
     });
 
-    if (deleted.type === 'library' && this.prisma.libraryTag) {
-      const normalized = deleted.name.trim().toLowerCase();
+    const libraryNamesToDelete: string[] = [];
+    if (deleted.type === 'library') {
+      libraryNamesToDelete.push(deleted.name);
+    }
+    for (const child of existingWithChildren?.children ?? []) {
+      if (child.type === 'library' && child.name) {
+        libraryNamesToDelete.push(child.name);
+      }
+    }
+
+    if (libraryNamesToDelete.length > 0 && this.prisma.libraryTag) {
       try {
-        await this.prisma.libraryTag.deleteMany({
-          where: {
-            spaceId: deleted.spaceId,
-            normalizedName: normalized,
-            itemTags: { none: {} },
-          },
-        });
-      } catch (_err) {
-        // Best-effort cleanup in library_tags must not fail label deletion
+        await this.deleteSyncedLibraryTags(
+          deleted.spaceId,
+          libraryNamesToDelete,
+        );
+      } catch (err: unknown) {
+        this.logger.warn(
+          `Best-effort library_tags cleanup failed on label delete: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 

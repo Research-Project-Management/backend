@@ -219,5 +219,24 @@ describe('ProjectResourceResolver', () => {
         source: 'hint',
       });
     }
+
+    await expect(
+      resolver.resolveAuthoritativeProjectId({
+        url: '/api/v1/spaces/personal/labels/f0000000-0000-4000-8000-000000000099',
+        user: { sub: personalUserId, id: personalUserId },
+        params: {
+          spaceId: 'personal',
+          labelId: 'f0000000-0000-4000-8000-000000000099',
+        },
+        headers: {},
+        query: {},
+        body: {},
+      }),
+    ).resolves.toEqual({
+      projectId: personalUserId,
+      spaceId: personalUserId,
+      isPersonalSpace: true,
+      source: 'param',
+    });
   });
 });

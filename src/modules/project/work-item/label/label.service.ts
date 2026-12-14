@@ -22,13 +22,14 @@ import {
 } from './dto/label.dto';
 import { RedisCacheService } from '@/core';
 import { AccessService } from '@/modules/project/project/access';
-import {
-  WORK_ITEM_REDIS_KEYS,
-  invalidateWorkItemCache,
-} from '@/modules/project/work-item/common/constants/redis.constant';
+import { WORK_ITEM_REDIS_KEYS } from '@/modules/project/work-item/common/constants/redis.constant';
 import {
   DEFAULT_LABEL_PALETTE,
+  assertMemberHasAllowedRole,
   assertValidParentLabelRecord,
+  hasLibraryLabelInHierarchy,
+  importLabelRowsBatch,
+  invalidateLabelCacheEntries,
   isPersonalLabelProjectId,
   normalizeRequestedLabelType,
   pickDefaultLabelColor,
@@ -58,14 +59,7 @@ export class LabelService {
       projectId,
       userId,
     );
-    if (!context) {
-      throw new ForbiddenException('You do not have access to this project');
-    }
-    if (!allowedRoles.includes(context.role)) {
-      throw new ForbiddenException(
-        'You do not have permission to perform this action',
-      );
-    }
+    assertMemberHasAllowedRole(context?.role, allowedRoles);
   }
 
   private async validatePersonalParentLabel(
@@ -84,26 +78,12 @@ export class LabelService {
     });
   }
 
-  private async invalidateLabelCache(userId?: string, projectId?: string) {
-    if (!this.cache) return;
-    const promises: Promise<unknown>[] = [];
-    if (userId) {
-      promises.push(this.cache.del(WORK_ITEM_REDIS_KEYS.labels(userId)));
-    }
-    if (projectId) {
-      promises.push(
-        this.cache.del(WORK_ITEM_REDIS_KEYS.projectLabels(projectId)),
-        invalidateWorkItemCache(this.cache, { projectId }),
-      );
-      if (typeof this.cache.delPattern === 'function') {
-        promises.push(
-          this.cache.delPattern(
-            `${WORK_ITEM_REDIS_KEYS.projectLabels(projectId)}:*`,
-          ),
-        );
-      }
-    }
-    await Promise.all(promises);
+  private async invalidateLabelCache(
+    userId?: string,
+    projectId?: string,
+    options?: { isLibraryType?: boolean },
+  ) {
+    await invalidateLabelCacheEntries(this.cache, userId, projectId, options);
   }
 
   private pickDefaultColor(): string {
@@ -186,6 +166,22 @@ export class LabelService {
     return { label };
   }
 
+  async getPersonalLabelById(labelId: string, userId: string) {
+    const label = await this.labelRepository.findById(labelId);
+    if (!label) {
+      throw new NotFoundException('Label not found');
+    }
+    if (label.projectId) {
+      throw new ForbiddenException('Label does not belong to personal space');
+    }
+    if (label.createdById !== userId) {
+      throw new ForbiddenException(
+        'You do not have permission to view this label',
+      );
+    }
+    return { label };
+  }
+
   async createProjectLabel(
     projectId: string,
     userId: string,
@@ -243,7 +239,9 @@ export class LabelService {
       createdById: userId,
     });
 
-    await this.invalidateLabelCache(userId, projectId);
+    await this.invalidateLabelCache(userId, projectId, {
+      isLibraryType: labelType === 'library',
+    });
     return { label };
   }
 
@@ -312,7 +310,9 @@ export class LabelService {
       ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
     });
 
-    await this.invalidateLabelCache(existing.createdById, projectId);
+    await this.invalidateLabelCache(existing.createdById, projectId, {
+      isLibraryType: existingType === 'library' || targetType === 'library',
+    });
     return { label: updated };
   }
 
@@ -342,7 +342,14 @@ export class LabelService {
 
     await this.labelRepository.delete(labelId);
 
-    await this.invalidateLabelCache(label.createdById, projectId);
+    const hasLibraryLabel = hasLibraryLabelInHierarchy(
+      label.type,
+      label.children,
+      normalizeLabelSubsystemType,
+    );
+    await this.invalidateLabelCache(label.createdById, projectId, {
+      isLibraryType: hasLibraryLabel,
+    });
     return { message: 'Label deleted successfully', labelId };
   }
 
@@ -373,49 +380,26 @@ export class LabelService {
     }
 
     const rows = dto.labels || [];
-    const createdLabels: Label[] = [];
-    let skipped = 0;
-    let failed = 0;
-    let nextSortOrder =
+    const initialSortOrder =
       ((await this.labelRepository.getLastSortOrder(projectId)) ?? 0) + 10000;
+    const { createdLabels, skipped, failed } = await importLabelRowsBatch(
+      rows,
+      {
+        projectId,
+        userId,
+        initialSortOrder,
+        normalizeType: normalizeLabelSubsystemType,
+        findByNameInProject: (pid, name, type) =>
+          this.labelRepository.findByNameInProject(pid, name, type),
+        createLabel: (data) => this.labelRepository.create(data),
+      },
+    );
 
-    for (const row of rows) {
-      const trimmedName = row.name?.trim();
-      if (!trimmedName) {
-        failed += 1;
-        continue;
-      }
-      const labelType = normalizeLabelSubsystemType(row.type) || 'work_item';
-      try {
-        const duplicate = await this.labelRepository.findByNameInProject(
-          projectId,
-          trimmedName,
-          labelType,
-        );
-        if (duplicate) {
-          skipped += 1;
-          continue;
-        }
-        const label = await this.labelRepository.create({
-          name: trimmedName,
-          color: row.color?.trim() || this.pickDefaultColor(),
-          description: row.description?.trim() || null,
-          type: labelType,
-          sortOrder: nextSortOrder,
-          parentId: null,
-          spaceId: projectId,
-          projectId,
-          createdById: userId,
-        });
-        nextSortOrder += 10000;
-        createdLabels.push(label);
-      } catch (_err) {
-        // Count row failure individually so valid rows in the import batch proceed
-        failed += 1;
-      }
-    }
-
-    await this.invalidateLabelCache(userId, projectId);
+    await this.invalidateLabelCache(userId, projectId, {
+      isLibraryType: createdLabels.some(
+        (l) => normalizeLabelSubsystemType(l.type) === 'library',
+      ),
+    });
     return {
       created: createdLabels.length,
       skipped,
@@ -485,7 +469,9 @@ export class LabelService {
       createdById: userId,
     });
 
-    await this.invalidateLabelCache(userId);
+    await this.invalidateLabelCache(userId, undefined, {
+      isLibraryType: labelType === 'library',
+    });
     return { label };
   }
 
@@ -557,7 +543,9 @@ export class LabelService {
       ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
     });
 
-    await this.invalidateLabelCache(userId, label.projectId || undefined);
+    await this.invalidateLabelCache(userId, label.projectId || undefined, {
+      isLibraryType: existingType === 'library' || targetType === 'library',
+    });
     return { label };
   }
 
@@ -581,7 +569,14 @@ export class LabelService {
     }
 
     await this.labelRepository.delete(labelId);
-    await this.invalidateLabelCache(userId, label.projectId || undefined);
+    const hasLibraryLabel = hasLibraryLabelInHierarchy(
+      label.type,
+      label.children,
+      normalizeLabelSubsystemType,
+    );
+    await this.invalidateLabelCache(userId, label.projectId || undefined, {
+      isLibraryType: hasLibraryLabel,
+    });
     return { message: 'Label deleted successfully' };
   }
 }

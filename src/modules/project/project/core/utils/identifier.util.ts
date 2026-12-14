@@ -64,5 +64,3 @@ export function deriveProjectPrefix(
   }
   return 'PROJ';
 }
-
-export const isValidProjectPrefix = isValidPrefix;

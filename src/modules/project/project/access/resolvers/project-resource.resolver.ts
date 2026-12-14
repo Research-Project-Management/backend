@@ -158,7 +158,6 @@ export class ProjectResourceResolver {
       if (
         authoritativeResourceSpaceId &&
         normalizedParamSpace &&
-        !paramRes.isPersonal &&
         authoritativeResourceSpaceId.toLowerCase() !==
           normalizedParamSpace.toLowerCase()
       ) {
@@ -192,9 +191,13 @@ export class ProjectResourceResolver {
 
       if (paramRes.provided && paramRes.isPersonal && currentUserId) {
         const url = request.url || request.raw?.url || '';
-        if (url.includes('/pages') || url.includes('/editor-bootstrap')) {
+        const isPersonalPagesRoute =
+          url.includes('/pages') || url.includes('/editor-bootstrap');
+        if (isPersonalPagesRoute || url.includes('/labels')) {
           syncScope(currentUserId, true);
-          applyPersonalPagesRequestParams(request, currentUserId);
+          if (isPersonalPagesRoute) {
+            applyPersonalPagesRequestParams(request, currentUserId);
+          }
           return {
             projectId: currentUserId,
             spaceId: currentUserId,
