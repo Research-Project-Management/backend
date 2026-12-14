@@ -706,6 +706,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         .useValue({
           $connect: jest.fn(),
           $disconnect: jest.fn(),
+          $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
           $queryRawUnsafe: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
           onModuleInit: jest.fn(),
           onModuleDestroy: jest.fn(),

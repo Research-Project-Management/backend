@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { PrismaService } from '@/core';
+import { PrismaService, isPersonalSpaceAlias } from '@/core';
 import { AccessService } from '@/modules/project/project/access';
 import {
   EXPERIMENTS_DOMAIN_EVENTS,
@@ -12,12 +12,6 @@ import type {
   ExperimentsAccessPort,
   ResolvedExperimentSpaceAccess,
 } from '../ports/experiments';
-
-const PERSONAL_SPACE_ALIASES: ReadonlySet<string> = new Set([
-  'personal',
-  'user',
-  'me',
-]);
 
 @Injectable()
 export class ExperimentsAccessAdapter implements ExperimentsAccessPort {
@@ -35,10 +29,7 @@ export class ExperimentsAccessAdapter implements ExperimentsAccessPort {
       return null;
     }
 
-    if (
-      PERSONAL_SPACE_ALIASES.has(normalized.toLowerCase()) ||
-      normalized === userId
-    ) {
+    if (isPersonalSpaceAlias(normalized) || normalized === userId) {
       const existing = await this.prisma.space.findUnique({
         where: { id: userId },
         select: { id: true, ownerUserId: true },

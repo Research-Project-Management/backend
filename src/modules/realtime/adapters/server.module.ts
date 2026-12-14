@@ -7,15 +7,14 @@ import { CallPersistenceService } from '@/modules/project/call/services/call-per
 import { CallStateStoreService } from '@/modules/project/call/services/call-state-store.service';
 import { CallService } from '@/modules/project/call/services/call.service';
 import { IdentityFacade } from '@/modules/identity/identity.facade';
-import { UserRepository } from '@/modules/identity/user/user.repository';
+import { UserCoreModule } from '@/modules/identity/user/user-core.module';
 import {
   DocArchiveRepository,
   DocstoreRepository,
   DocstoreService,
   IDocPersistor,
 } from '@/modules/pages/docstore';
-import { AccessRepository } from '@/modules/project/project/access/access.repository';
-import { AccessService } from '@/modules/project/project/access/access.service';
+import { AccessCoreModule } from '@/modules/project/project/access/access-core.module';
 import { CALL_REALTIME_PORT } from '../ports/call';
 import { CHAT_REALTIME_PORT } from '../ports/chat';
 import { EXPERIMENTS_ACCESS_PORT } from '../ports/experiments';
@@ -28,13 +27,16 @@ import { WorkItemsAccessAdapter } from './work-items';
 
 @Global()
 @Module({
-  imports: [ConfigModule, PrismaModule, RedisModule],
+  imports: [
+    ConfigModule,
+    PrismaModule,
+    RedisModule,
+    UserCoreModule,
+    AccessCoreModule,
+  ],
   providers: [
-    UserRepository,
     RealtimeIdentityLookup,
     { provide: IdentityFacade, useExisting: RealtimeIdentityLookup },
-    AccessRepository,
-    AccessService,
     WorkItemsAccessAdapter,
     { provide: WORK_ITEMS_ACCESS_PORT, useExisting: WorkItemsAccessAdapter },
     ExperimentsAccessAdapter,
@@ -55,7 +57,7 @@ import { WorkItemsAccessAdapter } from './work-items';
   ],
   exports: [
     IdentityFacade,
-    AccessService,
+    AccessCoreModule,
     DocstoreService,
     CHAT_REALTIME_PORT,
     CALL_REALTIME_PORT,

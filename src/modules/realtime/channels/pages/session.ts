@@ -323,12 +323,12 @@ export class PagesSessionService {
     }
 
     if (syncYjsLifecycle && this.yjs) {
+      type ServerWithOptionalAdapter = Server & {
+        adapter?: { rooms?: Map<string, Set<string>> };
+      };
       const adapterRooms =
-        (
-          server as unknown as {
-            adapter?: { rooms?: Map<string, Set<string>> };
-          }
-        )?.adapter?.rooms ?? server?.sockets?.adapter?.rooms;
+        (server as ServerWithOptionalAdapter | undefined)?.adapter?.rooms ??
+        server?.sockets?.adapter?.rooms;
       const room = adapterRooms?.get?.(PAGES_ROOMS.doc(spaceId, docId));
       if (!room || room.size === 0) {
         this.runBackground('evictDoc', spaceId, docId, () =>
