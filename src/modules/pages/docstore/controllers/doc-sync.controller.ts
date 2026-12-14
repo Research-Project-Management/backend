@@ -57,27 +57,21 @@ export class DocSyncController {
     this.liveCollab = liveCollab ?? NOOP_LIVE_COLLABORATION;
   }
 
-  @Post([
-    'pages/:rootPageId/sync-incremental',
-    'docs/:rootPageId/sync-incremental',
-    'spaces/:spaceId/sync-incremental',
-    'spaces/:spaceId/docs/:rootPageId/sync-incremental',
-  ])
+  @Post('docs/:rootPageId/sync-incremental')
   @RequireRole(Role.CONTRIBUTOR)
   @HttpCode(HttpStatus.OK)
   async syncIncremental(
     @Param('rootPageId') rootPageId: string,
     @Body() body: { dirtyFileIds?: string[]; forceAll?: boolean },
-    @Param('spaceId') routeSpaceId?: string,
     @ResolvedSpace() project?: string | { id: string } | null,
   ) {
-    const effectiveTargetId = rootPageId || routeSpaceId;
+    const effectiveTargetId = rootPageId;
     if (!effectiveTargetId || !isUuid(effectiveTargetId)) {
       throw new BadRequestException(
         'A valid UUID is required for sync-incremental',
       );
     }
-    const activeProjectId = resolveActiveProjectId(project) || routeSpaceId;
+    const activeProjectId = resolveActiveProjectId(project);
     const doc = activeProjectId
       ? await this.pageScopeRepo.findDocInProject(
           activeProjectId,

@@ -303,9 +303,7 @@ describe('Pages Citations Seam', () => {
                 entryType: 'article',
                 fields: {
                   title:
-                    pageId === 'page-b'
-                      ? 'BERT'
-                      : 'Attention Is All You Need',
+                    pageId === 'page-b' ? 'BERT' : 'Attention Is All You Need',
                 },
               }),
             ],

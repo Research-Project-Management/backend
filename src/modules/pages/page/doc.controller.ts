@@ -30,10 +30,9 @@ export class DocController {
   constructor(private readonly pageService: PageService) {}
 
   /**
-   * GET /api/v1/pages/pages/:pageId
    * GET /api/v1/pages/docs/:pageId
    */
-  @Get(['pages/:pageId', 'docs/:pageId'])
+  @Get('docs/:pageId')
   @ApiOperation({ summary: 'Get document by pageId from database' })
   async getPageById(
     @Param('pageId') pageId: string,
@@ -43,29 +42,16 @@ export class DocController {
   }
 
   /**
-   * PUT /api/v1/pages/pages/:pageId
    * PUT /api/v1/pages/docs/:pageId
-   * PUT /api/v1/pages/spaces/:projectId/docs/:pageId
-   * PUT /api/v1/pages/spaces/:projectId/docs/doc/:pageId
    */
-  @Put([
-    'pages/:pageId',
-    'docs/:pageId',
-    'spaces/:spaceId/docs/:pageId',
-    'spaces/:spaceId/docs/doc/:pageId',
-  ])
+  @Put('docs/:pageId')
   @RequireRole(Role.CONTRIBUTOR)
   @ApiOperation({ summary: 'Update document content by pageId' })
   async updatePageContent(
     @Param('pageId') pageId: string,
     @Body() body: UpdatePageContentParams,
-    @Param('spaceId') routeSpaceId?: string,
     @ResolvedSpace() authorizedSpaceId?: string | { id: string } | null,
   ) {
-    return this.pageService.updatePageContent(
-      pageId,
-      body,
-      authorizedSpaceId || routeSpaceId,
-    );
+    return this.pageService.updatePageContent(pageId, body, authorizedSpaceId);
   }
 }

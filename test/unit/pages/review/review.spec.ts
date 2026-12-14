@@ -332,7 +332,13 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
       );
 
       await expect(
-        failingService.accept(DOC_ID, CHG_CAS_ID, SPACE_ID, SPACE_ID, AUTHOR_ID),
+        failingService.accept(
+          DOC_ID,
+          CHG_CAS_ID,
+          SPACE_ID,
+          SPACE_ID,
+          AUTHOR_ID,
+        ),
       ).rejects.toThrow(ConflictException);
       expect(revertClaimedChanges).toHaveBeenCalledWith(
         SPACE_ID,

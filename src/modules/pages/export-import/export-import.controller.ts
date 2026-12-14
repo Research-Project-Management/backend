@@ -220,7 +220,7 @@ export class ExportImportController {
     );
   }
 
-  @Post(['spaces/:spaceId/import/convert', 'spaces/:spaceId/convert'])
+  @Post('spaces/:spaceId/import/convert')
   @UseGuards(UserRateLimitGuard)
   @RequireRole(Role.CONTRIBUTOR)
   @UserRateLimit('import')

@@ -264,20 +264,22 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
         saveSnapshot: jest.fn(async (s: Snapshot) => s),
       } as unknown as HistoryRepository;
       const mockCollector = {
-        collectCurrentState: jest.fn().mockResolvedValue(
-          new Map([
-            [
-              '/chapter1.tex',
-              FileSnapshotVo.createDoc(
+        collectCurrentState: jest
+          .fn()
+          .mockResolvedValue(
+            new Map([
+              [
                 '/chapter1.tex',
-                DOC_ID,
-                ['Restored line'],
-                'hash-new',
-                false,
-              ),
-            ],
-          ]),
-        ),
+                FileSnapshotVo.createDoc(
+                  '/chapter1.tex',
+                  DOC_ID,
+                  ['Restored line'],
+                  'hash-new',
+                  false,
+                ),
+              ],
+            ]),
+          ),
       } as unknown as SnapshotCollectorAdapter;
       const mockRestorer = {
         restoreSingleFileToState: jest.fn().mockResolvedValue({
@@ -387,21 +389,23 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
         } as never,
         {} as never,
         {
-          collectCurrentState: jest.fn().mockResolvedValue(
-            new Map([
-              [
-                '/figure.png',
-                FileSnapshotVo.createFile(
+          collectCurrentState: jest
+            .fn()
+            .mockResolvedValue(
+              new Map([
+                [
                   '/figure.png',
-                  FILE_ID,
-                  HASH_V2,
-                  250,
-                  KEY_V2,
-                  BLOB_V2_ID,
-                ),
-              ],
-            ]),
-          ),
+                  FileSnapshotVo.createFile(
+                    '/figure.png',
+                    FILE_ID,
+                    HASH_V2,
+                    250,
+                    KEY_V2,
+                    BLOB_V2_ID,
+                  ),
+                ],
+              ]),
+            ),
         } as never,
         { acquireBlob, releaseBlob, releaseQuota } as never,
         {
@@ -509,7 +513,13 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
         files: new Map([
           [
             '/main.tex',
-            FileSnapshotVo.createDoc('/main.tex', DOC_ID, ['hello'], sha256Hello, true),
+            FileSnapshotVo.createDoc(
+              '/main.tex',
+              DOC_ID,
+              ['hello'],
+              sha256Hello,
+              true,
+            ),
           ],
         ]),
       });
@@ -521,14 +531,22 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
           saveSnapshot,
         } as never,
         {
-          collectCurrentState: jest.fn().mockResolvedValue(
-            new Map([
-              [
-                '/main.tex',
-                FileSnapshotVo.createDoc('/main.tex', DOC_ID, ['hello'], '', true),
-              ],
-            ]),
-          ),
+          collectCurrentState: jest
+            .fn()
+            .mockResolvedValue(
+              new Map([
+                [
+                  '/main.tex',
+                  FileSnapshotVo.createDoc(
+                    '/main.tex',
+                    DOC_ID,
+                    ['hello'],
+                    '',
+                    true,
+                  ),
+                ],
+              ]),
+            ),
         } as never,
       );
 
@@ -557,7 +575,13 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
                   pageId: PAGE_A_ID,
                   isAutomatic: true,
                   labels: [],
-                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V1 }],
+                  files: [
+                    {
+                      pathname: '/main.tex',
+                      kind: 'doc',
+                      contentHash: HASH_V1,
+                    },
+                  ],
                 },
                 {
                   id: 'snap-2-dup',
@@ -565,7 +589,13 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
                   pageId: PAGE_A_ID,
                   isAutomatic: true,
                   labels: [],
-                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V1 }],
+                  files: [
+                    {
+                      pathname: '/main.tex',
+                      kind: 'doc',
+                      contentHash: HASH_V1,
+                    },
+                  ],
                 },
                 {
                   id: 'snap-3-labelled',
@@ -573,7 +603,13 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
                   pageId: PAGE_A_ID,
                   isAutomatic: true,
                   labels: [{ id: 'lbl-1' }],
-                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V1 }],
+                  files: [
+                    {
+                      pathname: '/main.tex',
+                      kind: 'doc',
+                      contentHash: HASH_V1,
+                    },
+                  ],
                 },
                 {
                   id: 'snap-4-changed',
@@ -581,7 +617,13 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
                   pageId: PAGE_A_ID,
                   isAutomatic: true,
                   labels: [],
-                  files: [{ pathname: '/main.tex', kind: 'doc', contentHash: HASH_V2 }],
+                  files: [
+                    {
+                      pathname: '/main.tex',
+                      kind: 'doc',
+                      contentHash: HASH_V2,
+                    },
+                  ],
                 },
               ];
             }
@@ -614,10 +656,12 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
               },
             ];
           }),
-          deleteMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
-            deletedBatches.push(where.id.in);
-            return { count: where.id.in.length };
-          }),
+          deleteMany: jest.fn(
+            async ({ where }: { where: { id: { in: string[] } } }) => {
+              deletedBatches.push(where.id.in);
+              return { count: where.id.in.length };
+            },
+          ),
         },
       } as never);
 

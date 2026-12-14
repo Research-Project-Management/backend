@@ -59,8 +59,8 @@ import {
 } from '@/modules/pages/history/domain/snapshot';
 
 const SCALE_ROOT = path.resolve(
-  __dirname,
-  '../../../../datasets/pages-scale/16-enterprise-scale-and-chaos',
+  process.cwd(),
+  '../datasets/pages-scale/16-enterprise-scale-and-chaos',
 );
 const MONOGRAPH_DIR = path.join(SCALE_ROOT, 'scale-01-500file-monograph');
 const CHAOS_JSON_PATH = path.join(

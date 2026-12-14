@@ -703,7 +703,9 @@ describe('Pages Git Smart-HTTP Bridge Seam', () => {
           findUnique: jest.fn().mockResolvedValue({ role: 'reviewer' }),
         },
         project: {
-          findFirst: jest.fn().mockResolvedValue({ createdById: 'other-owner' }),
+          findFirst: jest
+            .fn()
+            .mockResolvedValue({ createdById: 'other-owner' }),
         },
       } as never);
 

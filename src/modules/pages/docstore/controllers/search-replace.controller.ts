@@ -40,13 +40,12 @@ import { SearchReplaceService } from '../services/search-replace.service';
 export class SearchReplaceController {
   constructor(private readonly searchReplaceService: SearchReplaceService) {}
 
-  @Post(['spaces/:spaceId/search', 'pages/:pageId/search', 'docs/search'])
+  @Post('spaces/:spaceId/search')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit('search-replace')
   @HttpCode(HttpStatus.OK)
   async searchDocuments(
-    @Param('spaceId') routeSpaceId: string | undefined,
-    @Param('pageId') routePageId: string | undefined,
+    @Param('spaceId') routeSpaceId: string,
     @Body()
     body: {
       spaceId?: string;
@@ -64,7 +63,7 @@ export class SearchReplaceController {
   ) {
     const { spaceId: targetSpaceId, pageId: resolvedPageId } =
       resolvePageControllerCoordinates(
-        { spaceId: routeSpaceId || body?.spaceId, pageId: routePageId },
+        { spaceId: routeSpaceId || body?.spaceId },
         space,
         queryPageId || body?.pageId,
         req,
@@ -78,14 +77,13 @@ export class SearchReplaceController {
     });
   }
 
-  @Post(['spaces/:spaceId/replace', 'pages/:pageId/replace', 'docs/replace'])
+  @Post('spaces/:spaceId/replace')
   @UseGuards(UserRateLimitGuard)
   @RequireRole(Role.CONTRIBUTOR)
   @UserRateLimit('search-replace')
   @HttpCode(HttpStatus.OK)
   async replaceDocuments(
-    @Param('spaceId') routeSpaceId: string | undefined,
-    @Param('pageId') routePageId: string | undefined,
+    @Param('spaceId') routeSpaceId: string,
     @Body()
     body: {
       spaceId?: string;
@@ -103,7 +101,7 @@ export class SearchReplaceController {
   ) {
     const { spaceId: targetSpaceId, pageId: resolvedPageId } =
       resolvePageControllerCoordinates(
-        { spaceId: routeSpaceId || body?.spaceId, pageId: routePageId },
+        { spaceId: routeSpaceId || body?.spaceId },
         space,
         queryPageId || body?.pageId,
         req,
