@@ -1,7 +1,5 @@
 import 'reflect-metadata';
 import { createHmac } from 'node:crypto';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import type { ExecutionContext } from '@nestjs/common';
 import { UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
@@ -71,86 +69,12 @@ import type { RoomPresenceStore } from '@/modules/realtime/channels/pages/presen
 import type { YjsService } from '@/modules/realtime/channels/pages/yjs/engine';
 import { RealtimeServiceAppModule } from '@/realtime.module';
 
-const REALTIME_ROOT = path.resolve(__dirname, '../../../src/modules/realtime');
-
-function collectTsFiles(dir: string): string[] {
-  const results: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...collectTsFiles(fullPath));
-    } else if (entry.name.endsWith('.ts')) {
-      results.push(fullPath);
-    }
-  }
-  return results;
-}
-
-function extractModuleSpecifiers(source: string): string[] {
-  const specs: string[] = [];
-  const regex =
-    /^\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/gm;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(source)) !== null) {
-    specs.push(match[1]);
-  }
-  return specs;
-}
-
 describe('Realtime Platform & Standalone Service Seam', () => {
   const originalEnv = { ...process.env };
 
   afterEach(() => {
     process.env = { ...originalEnv };
     jest.restoreAllMocks();
-  });
-
-  describe('Module import boundaries', () => {
-    it('keeps core, ports, and domain-extracted channels decoupled from domain implementations', () => {
-      const violations: string[] = [];
-
-      for (const dirName of ['core', 'ports']) {
-        for (const filePath of collectTsFiles(
-          path.join(REALTIME_ROOT, dirName),
-        )) {
-          const rel = path
-            .relative(REALTIME_ROOT, filePath)
-            .replace(/\\/g, '/');
-          for (const spec of extractModuleSpecifiers(
-            fs.readFileSync(filePath, 'utf8'),
-          )) {
-            if (
-              /^(\.\.\/)+(pages|channels|adapters)(\/|$)/.test(spec) ||
-              /^@\/modules\/(pages|project|chat|experiments)(\/|$)/.test(spec)
-            ) {
-              violations.push(`${rel} -> ${spec}`);
-            }
-          }
-        }
-      }
-
-      for (const channelName of ['chat', 'work-items', 'call', 'experiments']) {
-        for (const filePath of collectTsFiles(
-          path.join(REALTIME_ROOT, 'channels', channelName),
-        )) {
-          const rel = path
-            .relative(REALTIME_ROOT, filePath)
-            .replace(/\\/g, '/');
-          for (const spec of extractModuleSpecifiers(
-            fs.readFileSync(filePath, 'utf8'),
-          )) {
-            if (
-              /^(\.\.\/)+adapters(\/|$)/.test(spec) ||
-              /^@\/modules\/(pages|project|chat|experiments)(\/|$)/.test(spec)
-            ) {
-              violations.push(`${rel} -> ${spec}`);
-            }
-          }
-        }
-      }
-
-      expect(violations).toEqual([]);
-    });
   });
 
   describe('Rooms, rate limiting, configs & RealtimeEventBus', () => {

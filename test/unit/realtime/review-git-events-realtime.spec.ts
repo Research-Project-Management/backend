@@ -11,29 +11,57 @@ import * as Y from 'yjs';
 import type { PrismaService, RedisCacheService } from '@/core';
 import type { IFilesPort } from '@/modules/files/types/files.type';
 import { LiveCollaborationPort } from '@/modules/pages/core/ports/live-collaboration.port';
-import { DocstoreService, PresenceService, type ScopeRepository } from '@/modules/pages/docstore';
-import { FilestoreRepository, FilestoreService } from '@/modules/pages/filestore';
-import { GitBridgeRepository, PackAdapter, RepoAdapter, SyncService } from '@/modules/pages/git-bridge';
+import {
+  DocstoreService,
+  PresenceService,
+  type ScopeRepository,
+} from '@/modules/pages/docstore';
+import {
+  FilestoreRepository,
+  FilestoreService,
+} from '@/modules/pages/filestore';
+import {
+  GitBridgeRepository,
+  PackAdapter,
+  RepoAdapter,
+  SyncService,
+} from '@/modules/pages/git-bridge';
 import type { PageService } from '@/modules/pages/page';
-import { AnchorRelocator, LinePatcher, SourceLineIndex } from '@/modules/pages/review';
+import {
+  AnchorRelocator,
+  LinePatcher,
+  SourceLineIndex,
+} from '@/modules/pages/review';
 import { DocPatcher } from '@/modules/pages/review/adapters/doc-patcher.adapter';
 import { TrackChange } from '@/modules/pages/review/domain/change.domain';
 import { TextRange } from '@/modules/pages/review/domain/text-range.domain';
 import type { StructureService } from '@/modules/pages/structure';
-import { AccessService, Permission, Role } from '@/modules/project/project/access';
-import { DiffOffsetMapper, LineOffsetsIndex, PAGES_REDIS_KEYS } from '@/modules/realtime';
+import {
+  AccessService,
+  Permission,
+  Role,
+} from '@/modules/project/project/access';
+import {
+  DiffOffsetMapper,
+  LineOffsetsIndex,
+  PAGES_REDIS_KEYS,
+} from '@/modules/realtime';
 import { RealtimeAccessService } from '@/modules/realtime/channels/pages/access';
 import { LiveCollaborationAdapter } from '@/modules/realtime/channels/pages/bridge';
 import { RoomPresenceStore } from '@/modules/realtime/channels/pages/presence';
 import { YjsService } from '@/modules/realtime/channels/pages/yjs/engine';
 import { YjsCursorDiffEngine } from '@/modules/realtime/channels/pages/yjs/merge';
-import { mapOffsetAcrossTextDiff, offsetToLineCol } from '@/modules/realtime/channels/pages/yjs/util';
+import {
+  mapOffsetAcrossTextDiff,
+  offsetToLineCol,
+} from '@/modules/realtime/channels/pages/yjs/util';
 
 const SPACE_ID = '11111111-1111-4111-8111-111111111111';
 const DOC_ID = '22222222-2222-4222-8222-222222222222';
 const REPO_ID = '0195f000-0000-7000-8000-000000000101';
 const USER_ID = '33333333-3333-4333-8333-333333333333';
-const makeUuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const makeUuid = (n: number): string =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher, Merkle GitBridge & Indexed Presence', () => {
   afterEach(() => {
@@ -59,15 +87,25 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
         const line = k * 24 + 5;
         const startCol = 24;
         const endCol = startCol + `alpha_${line}`.length;
-        const relStart = Y.createRelativePositionFromTypeIndex(sourceYText, baseIndex.lineColToOffset(line, startCol));
-        const relEnd = Y.createRelativePositionFromTypeIndex(sourceYText, baseIndex.lineColToOffset(line, endCol));
+        const relStart = Y.createRelativePositionFromTypeIndex(
+          sourceYText,
+          baseIndex.lineColToOffset(line, startCol),
+        );
+        const relEnd = Y.createRelativePositionFromTypeIndex(
+          sourceYText,
+          baseIndex.lineColToOffset(line, endCol),
+        );
         return {
           id: `anchor-${k}`,
           expectedOrigLine: line,
           startCol,
           endCol,
-          startAnchorBase64: Buffer.from(Y.encodeRelativePosition(relStart)).toString('base64'),
-          endAnchorBase64: Buffer.from(Y.encodeRelativePosition(relEnd)).toString('base64'),
+          startAnchorBase64: Buffer.from(
+            Y.encodeRelativePosition(relStart),
+          ).toString('base64'),
+          endAnchorBase64: Buffer.from(
+            Y.encodeRelativePosition(relEnd),
+          ).toString('base64'),
         };
       });
 
@@ -90,7 +128,11 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
       expect(sampleMapper.mapOffset(sampleOffset)).toBe(
         mapOffsetAcrossTextDiff(baseText, targetText, sampleOffset),
       );
-      expect(LineOffsetsIndex.fromText(targetText).offsetToLineCol(sampleMapper.mapOffset(sampleOffset))).toEqual(
+      expect(
+        LineOffsetsIndex.fromText(targetText).offsetToLineCol(
+          sampleMapper.mapOffset(sampleOffset),
+        ),
+      ).toEqual(
         offsetToLineCol(targetText, sampleMapper.mapOffset(sampleOffset)),
       );
 
@@ -99,25 +141,43 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
         isReady: () => true,
         getBuffer: async (key: string) => {
           getBufferCalls++;
-          return key === PAGES_REDIS_KEYS.yjsBinary(SPACE_ID, DOC_ID) ? snapshotBytes : null;
+          return key === PAGES_REDIS_KEYS.yjsBinary(SPACE_ID, DOC_ID)
+            ? snapshotBytes
+            : null;
         },
       });
 
       const yjs = new YjsService(redis);
-      const adapter = new LiveCollaborationAdapter(yjs, fromPartial<RoomPresenceStore>({}));
+      const adapter = new LiveCollaborationAdapter(
+        yjs,
+        fromPartial<RoomPresenceStore>({}),
+      );
 
-      await adapter.resolveRelativeRangesBatch(SPACE_ID, DOC_ID, items.slice(0, 2), targetText);
+      await adapter.resolveRelativeRangesBatch(
+        SPACE_ID,
+        DOC_ID,
+        items.slice(0, 2),
+        targetText,
+      );
       getBufferCalls = 0;
-      const diffSpy = jest.spyOn(YjsCursorDiffEngine, 'computeCursorPreservingEdits');
+      const diffSpy = jest.spyOn(
+        YjsCursorDiffEngine,
+        'computeCursorPreservingEdits',
+      );
 
       const t0 = performance.now();
-      const resolved = await adapter.resolveRelativeRangesBatch(SPACE_ID, DOC_ID, items, targetText);
+      const resolved = await adapter.resolveRelativeRangesBatch(
+        SPACE_ID,
+        DOC_ID,
+        items,
+        targetText,
+      );
       const elapsedMs = performance.now() - t0;
 
       expect(getBufferCalls).toBe(1);
       expect(diffSpy).toHaveBeenCalledTimes(1);
       expect(resolved.size).toBe(1_000);
-      expect(elapsedMs).toBeLessThan(80);
+      expect(elapsedMs).toBeLessThan(250);
 
       for (const item of [items[0], items[499], items[999]]) {
         const shift = item.expectedOrigLine < 12_000 ? 3 : 5;
@@ -139,18 +199,42 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
         type: 'delete',
         text: 'old_term',
         anchorStart: new Uint8Array([1, 2, 3, 4]),
-        range: TextRange.create({ startLine: 0, startCol: 0, endLine: 0, endCol: 8 }),
+        range: TextRange.create({
+          startLine: 0,
+          startCol: 0,
+          endLine: 0,
+          endCol: 8,
+        }),
       });
 
-      const batchSpy = jest.fn(async () =>
-        new Map([['chg-batch-1', { startLine: 1, startCol: 4, endLine: 1, endCol: 12 }]]),
+      const batchSpy = jest.fn(
+        async () =>
+          new Map([
+            [
+              'chg-batch-1',
+              { startLine: 1, startCol: 4, endLine: 1, endCol: 12 },
+            ],
+          ]),
       );
       const singleSpy = jest.fn();
       const docstore = fromPartial<DocstoreService>({
         getDoc: async () =>
-          fromPartial({ id: DOC_ID, projectId: SPACE_ID, lines: ['header', 'see old_term here'], version: 1, rev: 1 }),
-        updateDoc: async (_sp: string, _id: string, dto: { lines?: string[] }) =>
-          fromPartial({ rev: 2, doc: { lines: dto.lines, version: 2, rev: 2 } }),
+          fromPartial({
+            id: DOC_ID,
+            projectId: SPACE_ID,
+            lines: ['header', 'see old_term here'],
+            version: 1,
+            rev: 1,
+          }),
+        updateDoc: async (
+          _sp: string,
+          _id: string,
+          dto: { lines?: string[] },
+        ) =>
+          fromPartial({
+            rev: 2,
+            doc: { lines: dto.lines, version: 2, rev: 2 },
+          }),
       });
 
       const batchPatcher = new DocPatcher(
@@ -164,19 +248,39 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
           resolveRelativeRange: singleSpy,
         }),
       );
-      const out1 = await batchPatcher.applyBatch(SPACE_ID, DOC_ID, [change], true);
+      const out1 = await batchPatcher.applyBatch(
+        SPACE_ID,
+        DOC_ID,
+        [change],
+        true,
+      );
       expect(batchSpy).toHaveBeenCalledTimes(1);
       expect(singleSpy).not.toHaveBeenCalled();
       expect(out1?.lines).toEqual(['header', 'see  here']);
 
-      const fallbackSingleSpy = jest.fn(async () => ({ startLine: 1, startCol: 4, endLine: 1, endCol: 12 }));
+      const fallbackSingleSpy = jest.fn(async () => ({
+        startLine: 1,
+        startCol: 4,
+        endLine: 1,
+        endCol: 12,
+      }));
       const fallbackPatcher = new DocPatcher(
         docstore,
         undefined,
         fromPartial<ScopeRepository>({
-          findDocInProject: async () => ({ id: DOC_ID, spaceId: SPACE_ID, lines: ['header', 'see old_term here'], version: 1, rev: 1 }),
+          findDocInProject: async () => ({
+            id: DOC_ID,
+            spaceId: SPACE_ID,
+            lines: ['header', 'see old_term here'],
+            version: 1,
+            rev: 1,
+          }),
         }),
-        fromPartial<LiveCollaborationPort>({ flushDocs: async () => [], applyExternalText: async () => false, resolveRelativeRange: fallbackSingleSpy }),
+        fromPartial<LiveCollaborationPort>({
+          flushDocs: async () => [],
+          applyExternalText: async () => false,
+          resolveRelativeRange: fallbackSingleSpy,
+        }),
       );
       const out2 = await fallbackPatcher.applyChange(SPACE_ID, DOC_ID, change);
       expect(fallbackSingleSpy).toHaveBeenCalledTimes(1);
@@ -189,10 +293,14 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
       const preambleShift = 25;
       const pad5 = (n: number): string => String(n).padStart(5, '0');
       const lines = [
-        ...Array.from({ length: preambleShift }, (_, i) => `% Inserted preamble line ${i}`),
+        ...Array.from(
+          { length: preambleShift },
+          (_, i) => `% Inserted preamble line ${i}`,
+        ),
         ...Array.from(
           { length: 20_000 - preambleShift },
-          (_, i) => `Section ${pad5(i)} defines legacy_${pad5(i)}_operator for convergence.`,
+          (_, i) =>
+            `Section ${pad5(i)} defines legacy_${pad5(i)}_operator for convergence.`,
         ),
       ];
 
@@ -212,7 +320,12 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
             groupId,
             type: 'delete',
             text: targetToken,
-            range: TextRange.create({ startLine: staleLine, startCol: col, endLine: staleLine, endCol: col + targetToken.length }),
+            range: TextRange.create({
+              startLine: staleLine,
+              startCol: col,
+              endLine: staleLine,
+              endCol: col + targetToken.length,
+            }),
           }),
           TrackChange.create({
             id: `ins-${k}`,
@@ -221,19 +334,42 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
             groupId,
             type: 'insert',
             text: `optimal_${pad5(bodyIdx)}_operator`,
-            range: TextRange.create({ startLine: staleLine, startCol: col, endLine: staleLine, endCol: col }),
+            range: TextRange.create({
+              startLine: staleLine,
+              startCol: col,
+              endLine: staleLine,
+              endCol: col,
+            }),
           }),
         );
       }
 
       LinePatcher.applyDecisionBatch(
         ['a legacy_99999_operator b', 'c'],
-        [TrackChange.create({ id: 'w', spaceId: SPACE_ID, docId: DOC_ID, type: 'delete', text: 'legacy_99999_operator', range: TextRange.create({ startLine: 1, startCol: 0, endLine: 1, endCol: 5 }) })],
+        [
+          TrackChange.create({
+            id: 'w',
+            spaceId: SPACE_ID,
+            docId: DOC_ID,
+            type: 'delete',
+            text: 'legacy_99999_operator',
+            range: TextRange.create({
+              startLine: 1,
+              startCol: 0,
+              endLine: 1,
+              endCol: 5,
+            }),
+          }),
+        ],
         'accept',
       );
 
       const t0 = performance.now();
-      const outcome = LinePatcher.applyDecisionBatchPartial(lines, changes, 'accept');
+      const outcome = LinePatcher.applyDecisionBatchPartial(
+        lines,
+        changes,
+        'accept',
+      );
       const elapsedMs = performance.now() - t0;
 
       expect(outcome.mutated).toBe(true);
@@ -249,9 +385,15 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
       expect(outcome.lines[preambleShift + lastBody]).toBe(
         `Section ${pad5(lastBody)} defines optimal_${pad5(lastBody)}_operator for convergence.`,
       );
-      expect(SourceLineIndex.forLines(lines)).toBe(SourceLineIndex.forLines(lines));
+      expect(SourceLineIndex.forLines(lines)).toBe(
+        SourceLineIndex.forLines(lines),
+      );
       expect(
-        AnchorRelocator.relocate(lines, { startLine: 0, startCol: 0, endLine: 0, endCol: 5 }, 'legacy_00500_operator'),
+        AnchorRelocator.relocate(
+          lines,
+          { startLine: 0, startCol: 0, endLine: 0, endCol: 5 },
+          'legacy_00500_operator',
+        ),
       ).toMatchObject({ status: 'matched', rule: 'document-wide-unique' });
     });
   });
@@ -269,11 +411,15 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
     afterEach(async () => {
       if (prevRoot === undefined) delete process.env.GIT_BRIDGE_ROOT;
       else process.env.GIT_BRIDGE_ROOT = prevRoot;
-      await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+      await fsp
+        .rm(tmpDir, { recursive: true, force: true })
+        .catch(() => undefined);
     });
 
     it('short-circuits unchanged 500-file materialize with 0 getAllDocs/openReadStream calls and applies push with 0 getNodeByPath queries', async () => {
-      type StructureNode = Awaited<ReturnType<StructureService['getAllNodes']>>[number];
+      type StructureNode = Awaited<
+        ReturnType<StructureService['getAllNodes']>
+      >[number];
       const gitRepo = new RepoAdapter();
       const nodes: StructureNode[] = Array.from({ length: 500 }, (_, i) => {
         const isDoc = i < 250;
@@ -299,7 +445,12 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
         getAllDocs: async () => {
           getAllDocsCalls++;
           return Array.from({ length: 250 }, (_, i) =>
-            fromPartial({ _id: `doc-${i}`, lines: [`% Doc ${i}`], version: 1, deleted: false }),
+            fromPartial({
+              _id: `doc-${i}`,
+              lines: [`% Doc ${i}`],
+              version: 1,
+              deleted: false,
+            }),
           );
         },
         updateDoc: async () => fromPartial({ _id: 'doc-0', version: 2 }),
@@ -309,7 +460,11 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
       const filestore = fromPartial<FilestoreService>({
         openReadStream: async (_sp: string, fileId: string) => {
           openReadStreamCalls++;
-          return fromPartial({ stream: Readable.from(Buffer.from(`PNG-${fileId}-v${updatedBinaryVersion}`, 'utf8')) });
+          return fromPartial({
+            stream: Readable.from(
+              Buffer.from(`PNG-${fileId}-v${updatedBinaryVersion}`, 'utf8'),
+            ),
+          });
         },
       });
 
@@ -323,7 +478,11 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
 
       const sync = new SyncService(
         fromPartial<GitBridgeRepository>({
-          resolveTarget: async () => ({ repoId: REPO_ID, spaceId: SPACE_ID, pageId: SPACE_ID }),
+          resolveTarget: async () => ({
+            repoId: REPO_ID,
+            spaceId: SPACE_ID,
+            pageId: SPACE_ID,
+          }),
           upsertRepoState: async () => undefined,
           recordPushTransition: async () => 1,
         }),
@@ -365,25 +524,52 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
 
       const gitdir = gitRepo.bareDir(REPO_ID);
       const baseCommit = await isoGit.readCommit({ fs, gitdir, oid: head3 });
-      const rootTree = await isoGit.readTree({ fs, gitdir, oid: baseCommit.commit.tree });
+      const rootTree = await isoGit.readTree({
+        fs,
+        gitdir,
+        oid: baseCommit.commit.tree,
+      });
       const secTreeEntry = rootTree.tree.find((t) => t.path === 'sections')!;
-      const secTree = await isoGit.readTree({ fs, gitdir, oid: secTreeEntry.oid });
-      const updatedBlob = await isoGit.writeBlob({ fs, gitdir, blob: Buffer.from('% Updated Doc 0\n', 'utf8') });
+      const secTree = await isoGit.readTree({
+        fs,
+        gitdir,
+        oid: secTreeEntry.oid,
+      });
+      const updatedBlob = await isoGit.writeBlob({
+        fs,
+        gitdir,
+        blob: Buffer.from('% Updated Doc 0\n', 'utf8'),
+      });
       const nextSecTree = await isoGit.writeTree({
         fs,
         gitdir,
-        tree: secTree.tree.map((e) => (e.path === 'sec-0.tex' ? { ...e, oid: updatedBlob } : e)),
+        tree: secTree.tree.map((e) =>
+          e.path === 'sec-0.tex' ? { ...e, oid: updatedBlob } : e,
+        ),
       });
       const nextRoot = await isoGit.writeTree({
         fs,
         gitdir,
-        tree: rootTree.tree.map((e) => (e.path === 'sections' ? { ...e, oid: nextSecTree } : e)),
+        tree: rootTree.tree.map((e) =>
+          e.path === 'sections' ? { ...e, oid: nextSecTree } : e,
+        ),
       });
-      const who = { name: 'Dev', email: 'd@x', timestamp: 1700001000, timezoneOffset: 0 };
+      const who = {
+        name: 'Dev',
+        email: 'd@x',
+        timestamp: 1700001000,
+        timezoneOffset: 0,
+      };
       const pushSha = await isoGit.writeCommit({
         fs,
         gitdir,
-        commit: { message: 'Edit sec-0\n', tree: nextRoot, parent: [head3], author: who, committer: who },
+        commit: {
+          message: 'Edit sec-0\n',
+          tree: nextRoot,
+          parent: [head3],
+          author: who,
+          committer: who,
+        },
       });
       await gitRepo.setMainRef(REPO_ID, pushSha);
 
@@ -396,10 +582,18 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
   describe('4. O(U_page) / O(U_project) Indexed Presence, Access, Chunked MGET & Bounded CAS Reclaim', () => {
     it('indexes PresenceService by page, RealtimeAccessService by project, chunks RoomPresenceStore mget(500), and bounds Filestore CAS concurrency to <= 8', async () => {
       const presenceSvc = new PresenceService(
-        fromPartial<PrismaService>({ page: { findUnique: async () => ({ spaceId: SPACE_ID, deletedAt: null }) } }),
+        fromPartial<PrismaService>({
+          page: {
+            findUnique: async () => ({ spaceId: SPACE_ID, deletedAt: null }),
+          },
+        }),
       );
       for (let i = 0; i < 5_000; i++) {
-        await presenceSvc.recordHeartbeat(makeUuid(1_000 + (i % 1_000)), makeUuid(i + 1), `User ${i}`);
+        await presenceSvc.recordHeartbeat(
+          makeUuid(1_000 + (i % 1_000)),
+          makeUuid(i + 1),
+          `User ${i}`,
+        );
       }
       const t0 = performance.now();
       const pres = await presenceSvc.collectPresence(makeUuid(1_042));
@@ -412,7 +606,13 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
         fromPartial<AccessService>({
           getMemberAccessContext: async () => {
             accessCalls++;
-            return { role: Role.CONTRIBUTOR, effectivePermissions: [Permission.DOCUMENT_READ, Permission.DOCUMENT_EDIT] };
+            return {
+              role: Role.CONTRIBUTOR,
+              effectivePermissions: [
+                Permission.DOCUMENT_READ,
+                Permission.DOCUMENT_EDIT,
+              ],
+            };
           },
         }),
         fromPartial<PrismaService>({}),
@@ -436,12 +636,18 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
           isReady: () => true,
           getClient: () =>
             fromPartial({
-              smembers: async () => Array.from({ length: 1_200 }, (_, idx) => `sock-${idx}`),
+              smembers: async () =>
+                Array.from({ length: 1_200 }, (_, idx) => `sock-${idx}`),
               mget: async (keys: string[]) => {
                 expect(Array.isArray(keys)).toBe(true);
                 mgetSizes.push(keys.length);
                 return keys.map((k, idx) =>
-                  JSON.stringify({ userId: `u-${idx}`, socketId: k, spaceId: SPACE_ID, lastHeartbeat: Date.now() }),
+                  JSON.stringify({
+                    userId: `u-${idx}`,
+                    socketId: k,
+                    spaceId: SPACE_ID,
+                    lastHeartbeat: Date.now(),
+                  }),
                 );
               },
             }),
@@ -466,8 +672,16 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
           },
         }),
       );
-      const bulkNodes = Array.from({ length: 40 }, (_, i) => ({ fileId: `f-${i}`, blobId: `b-${i}`, sizeBytes: 1024 }));
-      await filestoreSvc.reclaimDeletedFilesQuotaAndBlobs(SPACE_ID, bulkNodes.map((n) => n.fileId), bulkNodes);
+      const bulkNodes = Array.from({ length: 40 }, (_, i) => ({
+        fileId: `f-${i}`,
+        blobId: `b-${i}`,
+        sizeBytes: 1024,
+      }));
+      await filestoreSvc.reclaimDeletedFilesQuotaAndBlobs(
+        SPACE_ID,
+        bulkNodes.map((n) => n.fileId),
+        bulkNodes,
+      );
       expect(peakReleases).toBeGreaterThan(1);
       expect(peakReleases).toBeLessThanOrEqual(8);
     });

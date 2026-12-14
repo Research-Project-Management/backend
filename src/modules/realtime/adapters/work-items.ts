@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import { PrismaService, isUuid } from '@/core';
 import { AccessService } from '@/modules/project/project/access';
 import { WORK_ITEMS_EVENTS } from '../channels/work-items/config';
 import { RealtimeEventBus } from '../core/bus';
@@ -26,7 +27,10 @@ export class WorkItemsAccessAdapter implements WorkItemsAccessPort {
 
 @Injectable()
 export class WorkItemsEventsBridge {
-  constructor(private readonly realtimeBus: RealtimeEventBus) {}
+  constructor(
+    private readonly realtimeBus: RealtimeEventBus,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {}
 
   @OnEvent('work-item.created')
   public async handleWorkItemCreated(
@@ -98,6 +102,61 @@ export class WorkItemsEventsBridge {
     await this.publishWorkItemEvent(payload, WORK_ITEMS_EVENTS.STATE_UPDATED);
   }
 
+  @OnEvent('work-item.bulk-updated')
+  public async handleWorkItemBulkUpdated(
+    payload?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.publishWorkItemEvent(payload, WORK_ITEMS_EVENTS.BULK_UPDATED);
+  }
+
+  @OnEvent('work-item.bulk-deleted')
+  public async handleWorkItemBulkDeleted(
+    payload?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.publishWorkItemEvent(payload, WORK_ITEMS_EVENTS.BULK_DELETED);
+  }
+
+  @OnEvent('comment.created')
+  public async handleCommentCreated(
+    payload?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.publishWorkItemEvent(payload, WORK_ITEMS_EVENTS.COMMENT_CREATED);
+  }
+
+  @OnEvent('comment.updated')
+  public async handleCommentUpdated(
+    payload?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.publishWorkItemEvent(payload, WORK_ITEMS_EVENTS.COMMENT_UPDATED);
+  }
+
+  @OnEvent('comment.deleted')
+  public async handleCommentDeleted(
+    payload?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.publishWorkItemEvent(payload, WORK_ITEMS_EVENTS.COMMENT_DELETED);
+  }
+
+  @OnEvent('attachment.created')
+  public async handleAttachmentCreated(
+    payload?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.publishWorkItemEvent(
+      payload,
+      WORK_ITEMS_EVENTS.ATTACHMENT_CREATED,
+    );
+  }
+
+  @OnEvent('attachment.deleted')
+  public async handleAttachmentDeleted(
+    payload?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.publishWorkItemEvent(
+      payload,
+      WORK_ITEMS_EVENTS.ATTACHMENT_DELETED,
+    );
+  }
+
   @OnEvent('project.member_removed')
   public async handleMemberRemoved(event: {
     projectId?: string;
@@ -119,23 +178,51 @@ export class WorkItemsEventsBridge {
     });
   }
 
+  private async resolveProjectId(
+    payload: Record<string, unknown>,
+  ): Promise<string | null> {
+    if (typeof payload.projectId === 'string' && payload.projectId.length > 0) {
+      return payload.projectId;
+    }
+
+    const workItemId =
+      typeof payload.workItemId === 'string'
+        ? payload.workItemId
+        : payload.entityType === 'work_item' &&
+            typeof payload.entityId === 'string'
+          ? payload.entityId
+          : null;
+
+    if (workItemId && isUuid(workItemId) && this.prisma?.workItem?.findUnique) {
+      const item = await this.prisma.workItem
+        .findUnique({
+          where: { id: workItemId },
+          select: { projectId: true },
+        })
+        .catch((_err) => null);
+      if (item?.projectId) {
+        return item.projectId;
+      }
+    }
+
+    return null;
+  }
+
   private async publishWorkItemEvent(
     payload: Record<string, unknown> | undefined,
     event: string,
   ): Promise<void> {
-    if (
-      !payload ||
-      typeof payload.projectId !== 'string' ||
-      payload.projectId.length === 0
-    ) {
+    if (!payload) return;
+    const projectId = await this.resolveProjectId(payload);
+    if (!projectId) {
       return;
     }
 
     await this.realtimeBus.publish({
       type: 'work-item:event',
-      projectId: payload.projectId,
+      projectId,
       event,
-      payload,
+      payload: { ...payload, projectId },
     });
   }
 }

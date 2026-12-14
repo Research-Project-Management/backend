@@ -165,16 +165,18 @@ export class ExperimentsEventsBridge implements OnModuleDestroy {
 
   constructor(private readonly realtimeBus: RealtimeEventBus) {}
 
-  public onModuleDestroy(): void {
-    for (const key of Array.from(this.metricBuffers.keys())) {
-      void this.flushMetricsBuffer(key);
-    }
-    for (const key of Array.from(this.logBuffers.keys())) {
-      void this.flushLogsBuffer(key);
-    }
-    for (const key of Array.from(this.heartbeatBuffers.keys())) {
-      void this.flushHeartbeatBuffer(key);
-    }
+  public async onModuleDestroy(): Promise<void> {
+    await Promise.all([
+      ...Array.from(this.metricBuffers.keys()).map((key) =>
+        this.flushMetricsBuffer(key),
+      ),
+      ...Array.from(this.logBuffers.keys()).map((key) =>
+        this.flushLogsBuffer(key),
+      ),
+      ...Array.from(this.heartbeatBuffers.keys()).map((key) =>
+        this.flushHeartbeatBuffer(key),
+      ),
+    ]);
   }
 
   @OnEvent(EXPERIMENTS_DOMAIN_EVENTS.GROUP_CHANGED)
@@ -464,18 +466,30 @@ export class ExperimentsEventsBridge implements OnModuleDestroy {
     clearTimeout(buf.timer);
     this.logBuffers.delete(key);
 
-    await this.realtimeBus.publish({
-      type: 'experiments:run-stream',
-      spaceId: buf.spaceId,
-      runId: buf.runId,
-      event: EXPERIMENTS_EVENTS.RUN_LOGS,
-      payload: {
+    await Promise.all([
+      this.realtimeBus.publish({
+        type: 'experiments:run-stream',
         spaceId: buf.spaceId,
         runId: buf.runId,
-        entries: buf.entries,
-        overflow: buf.overflow,
-      },
-    });
+        event: EXPERIMENTS_EVENTS.RUN_LOGS,
+        payload: {
+          spaceId: buf.spaceId,
+          runId: buf.runId,
+          entries: buf.entries,
+          overflow: buf.overflow,
+        },
+      }),
+      this.realtimeBus.publish({
+        type: 'experiments:space-event',
+        spaceId: buf.spaceId,
+        event: EXPERIMENTS_EVENTS.RUN_HEARTBEAT,
+        payload: {
+          spaceId: buf.spaceId,
+          runId: buf.runId,
+          lastHeartbeatAt: new Date().toISOString(),
+        },
+      }),
+    ]);
   }
 
   private async publishSpaceEvent(

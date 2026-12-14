@@ -29,6 +29,7 @@ import {
 import { RealtimeEventBus } from '../../core/bus';
 import { REALTIME_NAMESPACES, createWsCorsOptions } from '../../core/config';
 import {
+  RealtimeAccessDeniedException,
   RealtimeAuthRequiredException,
   RealtimeValidationFailedException,
   WsAllExceptionsFilter,
@@ -363,22 +364,20 @@ export class ExperimentsGateway
   }
 
   private async resolveCanonicalSpace(
-    client: Socket,
+    _client: Socket,
     userId: string,
     rawSpaceId: string,
   ): Promise<{ spaceId: string; projectId: string | null }> {
-    const socketData = client.data as ExperimentsSocketData | undefined;
-    if (socketData?.resolvedExperimentSpace) {
-      const resolved = socketData.resolvedExperimentSpace;
-      delete socketData.resolvedExperimentSpace;
-      return resolved;
-    }
-
-    const fallback = await this.accessPort.resolveReadAccess(
+    const resolved = await this.accessPort.resolveReadAccess(
       userId,
       rawSpaceId.trim(),
     );
-    return fallback ?? { spaceId: rawSpaceId.trim(), projectId: null };
+    if (!resolved) {
+      throw new RealtimeAccessDeniedException(
+        'Access denied to experiment space',
+      );
+    }
+    return resolved;
   }
 
   private trackProjectSpaceOnSocket(
