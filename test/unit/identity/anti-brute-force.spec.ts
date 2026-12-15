@@ -41,7 +41,9 @@ describe('AuthService - Anti-Brute-Force & Timing Attack Protections', () => {
     });
 
     mockRedis = fromPartial<jest.Mocked<RedisCacheService>>({
-      get: jest.fn(async (k: string) => (memoryStore.get(k)?.value as never) ?? null),
+      get: jest.fn(
+        async (k: string) => (memoryStore.get(k)?.value as never) ?? null,
+      ),
       set: jest.fn(async (k: string, v: unknown, ttl?: number) => {
         memoryStore.set(k, { value: v, ttl });
       }),
@@ -52,6 +54,11 @@ describe('AuthService - Anti-Brute-Force & Timing Attack Protections', () => {
       incr: jest.fn(async (k: string) => {
         const curr = (Number(memoryStore.get(k)?.value) || 0) + 1;
         memoryStore.set(k, { value: curr });
+        return curr;
+      }),
+      incrWithExpire: jest.fn(async (k: string, ttl: number) => {
+        const curr = (Number(memoryStore.get(k)?.value) || 0) + 1;
+        memoryStore.set(k, { value: curr, ttl });
         return curr;
       }),
       expire: jest.fn().mockResolvedValue(true),
@@ -72,7 +79,9 @@ describe('AuthService - Anti-Brute-Force & Timing Attack Protections', () => {
         signAsync: jest.fn().mockResolvedValue('mock-token'),
       }),
       fromPartial<ConfigService>({
-        get: jest.fn().mockReturnValue('mock-secret'),
+        get: jest.fn((k: string) =>
+          k === 'JWT_REFRESH_SECRET' ? 'mock-refresh-secret' : 'mock-secret',
+        ),
       }),
       mockRedis,
       fromPartial<PrismaService>({}),
@@ -98,7 +107,11 @@ describe('AuthService - Anti-Brute-Force & Timing Attack Protections', () => {
 
       mockedBcrypt.compare.mockClear();
       mockRepo.findUserByEmail.mockResolvedValueOnce(
-        fromPartial({ id: 'user-oauth', email: 'oauth@flux.ai', password: null }),
+        fromPartial({
+          id: 'user-oauth',
+          email: 'oauth@flux.ai',
+          password: null,
+        }),
       );
       await expect(
         authService.login({ email: 'oauth@flux.ai', password: 'AnyPassword' }),

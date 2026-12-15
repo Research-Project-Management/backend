@@ -248,7 +248,10 @@ export class GovernanceRepository {
       },
     });
     if (found) {
-      this.tokenCache.set(tokenHash, found);
+      // L1 is only consulted when Redis is absent; skip it otherwise.
+      if (!this.redisCache) {
+        this.tokenCache.set(tokenHash, found);
+      }
       if (this.redisCache) {
         try {
           await this.redisCache.set(
@@ -287,10 +290,19 @@ export class GovernanceRepository {
     }
 
     this.lastTouchedAt.set(id, Date.now());
-    return this.prisma.experimentToken.updateMany({
-      where: { id, revokedAt: null },
-      data: { lastUsedAt: new Date() },
-    });
+    try {
+      return await this.prisma.experimentToken.updateMany({
+        where: { id, revokedAt: null },
+        data: { lastUsedAt: new Date() },
+      });
+    } catch (err: unknown) {
+      // Roll back throttle markers so a failed write is retried on next use.
+      this.lastTouchedAt.delete(id);
+      if (this.redisCache) {
+        await this.redisCache.del(touchedKey).catch(() => undefined);
+      }
+      throw err;
+    }
   }
 
   async revokeToken(spaceId: string, id: string) {

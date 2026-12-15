@@ -23,6 +23,14 @@ interface MultipartStreamRequest extends Omit<
   }>;
 }
 
+const SAFE_INLINE_MIME =
+  /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|text\/plain|audio\/(mpeg|ogg|wav|webm)|video\/(mp4|webm|ogg))$/;
+
+export function isSafeInlineMime(mimeType: string): boolean {
+  const base = mimeType.split(';')[0].trim().toLowerCase();
+  return SAFE_INLINE_MIME.test(base);
+}
+
 export function applyBinaryHeaders(
   res: FastifyReply,
   options: {
@@ -37,7 +45,9 @@ export function applyBinaryHeaders(
   },
 ): void {
   const cleanName = sanitizeFilename(options.filename);
-  const isDangerous = isDangerousInlineMime(options.mimeType);
+  const isDangerous =
+    isDangerousInlineMime(options.mimeType) ||
+    !isSafeInlineMime(options.mimeType);
   const disposition =
     isDangerous || options.isDownload ? 'attachment' : 'inline';
 

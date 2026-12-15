@@ -3,15 +3,18 @@ import {
   Controller,
   Get,
   Headers,
+  Optional,
   Param,
   Patch,
   Post,
   Req,
   Res,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { BypassEnvelope } from '@/core';
+import { resolvePublicUrl } from '@/core/utils/public-urls';
 import {
   extractMultipartSingleFile,
   MAX_DIRECT_UPLOAD_BYTES,
@@ -31,24 +34,23 @@ import { IngestionService } from './ingestion.service';
 @ApiTags('Experiment Ingestion (SDK)')
 @Controller('api/v1/experiments/ingest')
 export class IngestionController {
-  constructor(private readonly ingestion: IngestionService) {}
+  constructor(
+    private readonly ingestion: IngestionService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   @Get('sdk/:filename')
   @BypassEnvelope()
   downloadSdkBundle(
     @Param('filename') filename: string,
-    @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    const rawProto = (req.headers['x-forwarded-proto'] as string)
-      ?.split(',')[0]
-      ?.trim();
-    const proto = rawProto === 'https' ? 'https' : 'http';
-    const rawHost = req.headers.host?.trim() ?? '';
-    const host = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)
-      ? rawHost
-      : 'localhost:3001';
-    const bundle = this.ingestion.getSdkBundle(filename, `${proto}://${host}`);
+    // Never derive the SDK base URL from client-controlled Host headers.
+    const baseUrl = resolvePublicUrl(
+      'API_URL',
+      this.config?.get<string>('API_URL') ?? process.env.API_URL,
+    );
+    const bundle = this.ingestion.getSdkBundle(filename, baseUrl);
     reply
       .header('Content-Type', bundle.contentType)
       .header(

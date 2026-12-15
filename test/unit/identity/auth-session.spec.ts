@@ -15,7 +15,10 @@ import {
   VerifiedEmailGuard,
 } from '@/modules/identity/auth';
 import { AuthRepository } from '@/modules/identity/auth/auth.repository';
-import { IDENTITY_REDIS_KEYS } from '@/modules/identity/core/constants/identity.constant';
+import {
+  IDENTITY_REDIS_KEYS,
+  REVOKED_SESSION_TTL_SECONDS,
+} from '@/modules/identity/core/constants/identity.constant';
 import { UserService } from '@/modules/identity/user/user.service';
 
 describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance', () => {
@@ -48,6 +51,7 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
 
     it('authenticates valid Bearer tokens and enforces global iat revocation & per-session SID revocation', async () => {
       verifyAsync.mockResolvedValueOnce({
+        typ: 'access',
         sub: 'valid-user',
         sid: 'active-sid-1',
         email: 'user@example.com',
@@ -66,6 +70,7 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
 
       // Global user revocation (revokedAtMs > iat * 1000)
       verifyAsync.mockResolvedValueOnce({
+        typ: 'access',
         sub: 'revoked-user',
         iat: 1000,
       });
@@ -85,6 +90,7 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
 
       // Per-session SID revocation
       verifyAsync.mockResolvedValueOnce({
+        typ: 'access',
         sub: 'user-1',
         sid: 'revoked-sid-2',
       });
@@ -105,6 +111,21 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
       );
     });
 
+    it('rejects refresh-typed and untyped tokens presented as access tokens', async () => {
+      verifyAsync.mockResolvedValueOnce({ sub: 'u', typ: 'refresh' });
+      await expect(
+        authGuard.canActivate(
+          makeCtx({ headers: { authorization: 'Bearer r' }, query: {} }),
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+      verifyAsync.mockResolvedValueOnce({ sub: 'u' });
+      await expect(
+        authGuard.canActivate(
+          makeCtx({ headers: { authorization: 'Bearer r' }, query: {} }),
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
     it('forbids query-string tokens on non-streaming routes and permits them on /api/ai/chat/stream', async () => {
       await expect(
         authGuard.canActivate(
@@ -117,6 +138,7 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
       ).rejects.toThrow(UnauthorizedException);
 
       verifyAsync.mockResolvedValueOnce({
+        typ: 'access',
         sub: 'stream-user-id',
         email: 'user@example.com',
       });
@@ -167,7 +189,11 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
         }),
         fromPartial<ConfigService>({
           get: jest.fn((k: string) =>
-            k === 'JWT_REFRESH_EXPIRATION' ? '7d' : 'default-secret',
+            k === 'JWT_REFRESH_EXPIRATION'
+              ? '7d'
+              : k === 'JWT_REFRESH_SECRET'
+                ? 'refresh-secret'
+                : 'default-secret',
           ),
         }),
         mockRedis,
@@ -178,8 +204,13 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
       );
     });
 
-    it('serves Redis grace hits, issues sibling tokens within 30s DB grace window, revokes family on >30s replay breach, and recovers from rotateToken race', async () => {
-      // 1. Redis fast-path grace hit
+    it('serves validated grace hits only (no new sessions), revokes family on >30s replay breach, and recovers from rotateToken race via cache', async () => {
+      const userObj = {
+        id: 'u1',
+        email: 'test@flux.study',
+        status: 'active' as const,
+        profile: { name: 'Tester', avatar: null },
+      };
       const cachedResponse = {
         accessToken: 'cached-access',
         refreshToken: 'cached-refresh',
@@ -191,44 +222,50 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
           status: 'active',
         },
       };
-      mockRedis.get.mockResolvedValueOnce(cachedResponse as never);
-      await expect(authService.refresh('raw-token-123')).resolves.toEqual(
-        cachedResponse,
-      );
-      expect(mockAuthRepo.findRefreshToken).not.toHaveBeenCalled();
-
-      // 2. Within 30s DB grace window (revoked 5s ago)
-      const userObj = {
-        id: 'u1',
-        email: 'test@flux.study',
-        status: 'active' as const,
-        profile: { name: 'Tester', avatar: null },
-      };
-      mockAuthRepo.findRefreshToken.mockResolvedValueOnce(
-        fromPartial({
-          id: 'token-old-id',
-          userId: 'u1',
-          familyId: 'family-1',
-          isRevoked: true,
-          revokedAt: new Date(Date.now() - 5_000),
-          expiresAt: new Date(Date.now() + 86_400_000),
-          user: userObj,
-        }),
-      );
-      mockRefreshTokenFindFirst.mockResolvedValueOnce({
-        id: 'child-token-id',
+      const revokedParent = fromPartial({
+        id: 'token-old-id',
         userId: 'u1',
         familyId: 'family-1',
+        isRevoked: true,
+        revokedAt: new Date(Date.now() - 5_000),
+        expiresAt: new Date(Date.now() + 86_400_000),
+        user: userObj,
+      });
+      const liveChild = fromPartial({
+        id: 'child',
+        userId: 'u1',
+        isRevoked: false,
+        revokedAt: null,
+        expiresAt: new Date(Date.now() + 86_400_000),
         user: userObj,
       });
 
-      const graced = await authService.refresh('raw-token-123');
-      expect(graced.accessToken).toBe('fresh-jwt-token');
-      expect(mockRedis.set).toHaveBeenCalledWith(
-        expect.stringContaining('identity:grace:'),
-        expect.any(Object),
-        30,
+      // 1. Within grace + cache + live child => served, no new session
+      mockRedis.get.mockResolvedValueOnce(cachedResponse as never);
+      mockAuthRepo.findRefreshToken
+        .mockResolvedValueOnce(revokedParent)
+        .mockResolvedValueOnce(liveChild);
+      await expect(authService.refresh('raw-token-123')).resolves.toEqual(
+        cachedResponse,
       );
+      expect(mockAuthRepo.createSession).not.toHaveBeenCalled();
+
+      // 2. Within grace but child revoked => rejected
+      mockRedis.get.mockResolvedValueOnce(cachedResponse as never);
+      mockAuthRepo.findRefreshToken
+        .mockResolvedValueOnce(revokedParent)
+        .mockResolvedValueOnce(fromPartial({ ...liveChild, isRevoked: true }));
+      await expect(authService.refresh('raw-token-123')).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      // 2b. Within grace, no cache => rejected, never mints tokens
+      mockRedis.get.mockResolvedValueOnce(null as never);
+      mockAuthRepo.findRefreshToken.mockResolvedValueOnce(revokedParent);
+      await expect(authService.refresh('raw-token-123')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(mockAuthRepo.createSession).not.toHaveBeenCalled();
 
       // 3. Outside grace window (>30s) -> family breach revocation
       mockAuthRepo.findRefreshToken.mockResolvedValueOnce(
@@ -253,7 +290,7 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
         }),
       );
 
-      // 4. Concurrency race recovery on rotateToken
+      // 4. Concurrency race: loser gets winner's cached response
       const activeToken = {
         id: 'token-racing-id',
         userId: 'u1',
@@ -264,25 +301,14 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
       };
       mockAuthRepo.findRefreshToken
         .mockResolvedValueOnce(fromPartial(activeToken))
-        .mockResolvedValueOnce(
-          fromPartial({
-            ...activeToken,
-            isRevoked: true,
-            revokedAt: new Date(),
-          }),
-        );
+        .mockResolvedValueOnce(liveChild);
       mockAuthRepo.rotateToken.mockRejectedValueOnce(
         new Error('Refresh token already used'),
       );
-      mockRefreshTokenFindFirst.mockResolvedValueOnce({
-        id: 'winner-child-id',
-        userId: 'u1',
-        familyId: 'family-1',
-        user: userObj,
-      });
-
-      const recovered = await authService.refresh('racing-token');
-      expect(recovered.accessToken).toBe('fresh-jwt-token');
+      mockRedis.get.mockResolvedValueOnce(cachedResponse as never);
+      await expect(authService.refresh('racing-token')).resolves.toEqual(
+        cachedResponse,
+      );
     });
 
     it('marks isCurrent on getActiveSessions and blacklists revoked device sessionIds in Redis without touching current session', async () => {
@@ -326,17 +352,17 @@ describe('Identity AuthGuard, Token Rotation Grace Window & Session Governance',
       expect(mockRedis.set).toHaveBeenCalledWith(
         IDENTITY_REDIS_KEYS.revokedSession(phoneSid),
         expect.any(Number),
-        3600,
+        REVOKED_SESSION_TTL_SECONDS,
       );
       expect(mockRedis.set).toHaveBeenCalledWith(
         IDENTITY_REDIS_KEYS.revokedSession(tabletSid),
         expect.any(Number),
-        3600,
+        REVOKED_SESSION_TTL_SECONDS,
       );
       expect(mockRedis.set).not.toHaveBeenCalledWith(
         IDENTITY_REDIS_KEYS.revokedSession(currentSid),
         expect.any(Number),
-        3600,
+        REVOKED_SESSION_TTL_SECONDS,
       );
     });
   });

@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   Optional,
@@ -119,6 +120,22 @@ export class IngestionService {
     return { spaceId: token.spaceId, userId: token.createdById };
   }
 
+  /** Rejects ingestion into frozen runs (and, optionally, non-running runs). */
+  private async assertRunIngestible(
+    spaceId: string,
+    runId: string,
+    opts: { requireRunning?: boolean } = {},
+  ) {
+    const run = await this.runService.getById(spaceId, runId);
+    if (run.isFrozen) {
+      throw new ConflictException('Run is frozen and cannot be modified');
+    }
+    if (opts.requireRunning && run.status !== 'running') {
+      throw new ConflictException(`Run is not running (status: ${run.status})`);
+    }
+    return run;
+  }
+
   async startRun(
     rawToken: string | undefined,
     payload: Omit<CreateRunInput, 'spaceId' | 'userId'>,
@@ -129,6 +146,9 @@ export class IngestionService {
 
   async heartbeatRun(rawToken: string | undefined, runId: string) {
     const ctx = await this.authenticateToken(rawToken);
+    await this.assertRunIngestible(ctx.spaceId, runId, {
+      requireRunning: true,
+    });
     return this.runService.heartbeat(ctx.spaceId, runId);
   }
 
@@ -190,7 +210,7 @@ export class IngestionService {
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
-    const existing = await this.runService.getById(ctx.spaceId, runId);
+    const existing = await this.assertRunIngestible(ctx.spaceId, runId);
 
     const hasParams = payload.hyperparameters !== undefined;
     const hasSummary = payload.summaryMetrics !== undefined;
@@ -298,6 +318,11 @@ export class IngestionService {
     },
   ) {
     const ctx = await this.authenticateToken(rawToken);
+    const existing = await this.assertRunIngestible(ctx.spaceId, runId);
+    if (existing.status !== 'running') {
+      // Idempotent: a finished run keeps its first terminal state.
+      return existing;
+    }
     return this.runService.update(ctx.spaceId, runId, payload);
   }
 
