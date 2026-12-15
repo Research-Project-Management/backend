@@ -220,11 +220,9 @@ export class UserRateLimitGuard implements CanActivate {
     req: RateLimitRequestLike | undefined,
     keyType: RateLimitKeyType = 'user-or-ip',
   ): string {
-    const forwarded = req?.headers?.['x-forwarded-for'];
-    const clientIp =
-      typeof forwarded === 'string'
-        ? forwarded.split(',')[0].trim()
-        : req?.ip || req?.socket?.remoteAddress || '127.0.0.1';
+    // Never trust raw X-Forwarded-For (client-spoofable). req.ip honours the
+    // framework's trustProxy setting.
+    const clientIp = req?.ip || req?.socket?.remoteAddress || '127.0.0.1';
 
     switch (keyType) {
       case 'ip':

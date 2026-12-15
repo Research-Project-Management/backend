@@ -4,13 +4,14 @@ import {
   ExecutionContext,
   CallHandler,
   ConflictException,
+  Logger,
   Optional,
 } from '@nestjs/common';
 import { Observable, of, from } from 'rxjs';
-import { mergeMap, tap } from 'rxjs/operators';
+import { catchError, mergeMap } from 'rxjs/operators';
 import { IdempotencyService } from '../../infrastructure/idempotency/idempotency.service';
 import { createHash } from 'crypto';
-import { isUuid, NIL_UUID } from '../../utils/uuid.util';
+import { isUuid } from '../../utils/uuid.util';
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 
@@ -28,6 +29,8 @@ interface AuthenticatedRequest extends FastifyRequest {
 
 @Injectable()
 export class IdempotencyInterceptor implements NestInterceptor {
+  private readonly logger = new Logger(IdempotencyInterceptor.name);
+
   constructor(
     @Optional() private readonly idempotencyService?: IdempotencyService,
   ) {}
@@ -59,7 +62,11 @@ export class IdempotencyInterceptor implements NestInterceptor {
     }
 
     const rawUserId = req.user?.id || req.user?.sub;
-    const userId = rawUserId && isUuid(rawUserId) ? rawUserId : NIL_UUID;
+    // Idempotency is per-user: without an authenticated user there is no safe scope
+    if (!rawUserId || !isUuid(rawUserId)) {
+      return next.handle();
+    }
+    const userId = rawUserId;
 
     const bodyObj =
       req.body && typeof req.body === 'object'
@@ -113,26 +120,42 @@ export class IdempotencyInterceptor implements NestInterceptor {
         ).pipe(
           mergeMap(() =>
             next.handle().pipe(
-              tap({
-                next: (body) => {
-                  const statusCode = reply.statusCode || 200;
-                  void this.idempotencyService?.saveResult({
+              mergeMap((body) => {
+                const statusCode = reply.statusCode || 200;
+                // Await persistence; a failure leaves the short-TTL in-progress
+                // lock (never unlock after success, that would allow re-execution).
+                return from(
+                  this.idempotencyService!.saveResult({
                     idempotencyKey: cleanKey,
                     userId,
                     projectId,
                     requestHash,
                     statusCode,
                     responseBody: body,
-                  });
-                },
-                error: () => {
-                  void this.idempotencyService?.unlockKey(
+                  }).catch((err: unknown) => {
+                    this.logger.error(
+                      `Failed to save idempotency result: ${err instanceof Error ? err.message : String(err)}`,
+                    );
+                  }),
+                ).pipe(mergeMap(() => of(body)));
+              }),
+              catchError((err: unknown) =>
+                from(
+                  this.idempotencyService!.unlockKey(
                     cleanKey,
                     userId,
                     projectId,
-                  );
-                },
-              }),
+                  ).catch((unlockErr: unknown) => {
+                    this.logger.error(
+                      `Failed to unlock idempotency key: ${unlockErr instanceof Error ? unlockErr.message : String(unlockErr)}`,
+                    );
+                  }),
+                ).pipe(
+                  mergeMap(() => {
+                    throw err;
+                  }),
+                ),
+              ),
             ),
           ),
         );
@@ -140,4 +163,3 @@ export class IdempotencyInterceptor implements NestInterceptor {
     );
   }
 }
-

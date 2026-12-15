@@ -13,9 +13,7 @@ export interface UserRateLimitRule {
 }
 
 export type UserRateLimitOptions =
-  | RateLimitBucket
-  | UserRateLimitRule
-  | UserRateLimitRule[];
+  RateLimitBucket | UserRateLimitRule | UserRateLimitRule[];
 
 export function UserRateLimit(
   options: UserRateLimitOptions,

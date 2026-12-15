@@ -15,9 +15,11 @@ function getEncryptionKey(): Buffer {
     process.env.ENCRYPTION_SECRET;
 
   if (!rawSecret) {
-    if (process.env.NODE_ENV === 'production') {
+    // Only dev/test may use the built-in key; any other environment must configure a secret
+    const env = process.env.NODE_ENV;
+    if (env !== 'development' && env !== 'test') {
       throw new Error(
-        'CRITICAL: Production environment requires INTEGRATIONS_ENCRYPTION_KEY or ENCRYPTION_SECRET to be configured.',
+        'CRITICAL: INTEGRATIONS_ENCRYPTION_KEY or ENCRYPTION_SECRET must be configured outside development/test environments.',
       );
     }
     return createHash('sha256')

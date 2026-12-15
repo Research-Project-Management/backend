@@ -62,9 +62,19 @@ export class DistributedLockService {
       }
     }
 
+    // Fail closed when Redis is configured but unavailable: a per-process
+    // fallback lock would allow split-brain across replicas.
+    if (this.redisCache) {
+      return null;
+    }
+
     const now = Date.now();
     if (this.inMemoryLocks.size >= 1000) {
       this.pruneExpiredInMemoryLocks(now);
+    }
+    if (this.inMemoryLocks.size >= 5000) {
+      // Never evict live locks; refuse new acquisitions instead.
+      return null;
     }
     const current = this.inMemoryLocks.get(lockKey);
     if (!current || current.expiresAt <= now) {
@@ -79,12 +89,6 @@ export class DistributedLockService {
       if (entry.expiresAt <= now) {
         this.inMemoryLocks.delete(k);
       }
-    }
-    // Hard cap safety net to prevent unbounded heap growth under fallback storms
-    while (this.inMemoryLocks.size >= 5000) {
-      const oldest = this.inMemoryLocks.keys().next().value;
-      if (oldest === undefined) break;
-      this.inMemoryLocks.delete(oldest);
     }
   }
 
@@ -174,8 +178,27 @@ export class DistributedLockService {
 
     const heartbeat = () => this.extendLock(resource, token, ttlMs);
 
+    let lost = false;
+    const trackedHeartbeat = async (): Promise<boolean> => {
+      try {
+        const ok = await heartbeat();
+        if (!ok) lost = true;
+        return ok;
+      } catch (err: unknown) {
+        lost = true;
+        this.logger.warn(
+          `Lock heartbeat failed for "${resource}": ${getErrorMessage(err)}`,
+        );
+        return false;
+      }
+    };
+
     try {
-      return await fn({ heartbeat });
+      const result = await fn({ heartbeat: trackedHeartbeat });
+      if (lost) {
+        this.logger.warn(`Lock "${resource}" was lost during execution`);
+      }
+      return result;
     } finally {
       await this.releaseLock(resource, token);
     }

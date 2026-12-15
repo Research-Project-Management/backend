@@ -23,8 +23,15 @@ export class IdempotencyService {
     @Optional() private readonly redisCache?: RedisCacheService,
   ) {}
 
+  private readonly IN_PROGRESS_TTL_SEC = 300; // 5 minutes: stuck locks self-heal
+
   private getSpaceId(userId: string, projectId?: string): string {
     return projectId && projectId.trim().length > 0 ? projectId.trim() : userId;
+  }
+
+  /** Idempotency keys are namespaced per user so users never collide within a shared project space. */
+  private getScopedKey(userId: string, idempotencyKey: string): string {
+    return `${userId}:${idempotencyKey}`;
   }
 
   private getScopeKey(userId: string, projectId?: string): string {
@@ -37,7 +44,7 @@ export class IdempotencyService {
     projectId?: string,
   ): string {
     const scopePrefix = this.getScopeKey(userId, projectId);
-    return `flux:idemp:${scopePrefix}:${idempotencyKey}`;
+    return `flux:idemp:${scopePrefix}:user:${userId}:${idempotencyKey}`;
   }
 
   /**
@@ -93,18 +100,20 @@ export class IdempotencyService {
 
     // 2. Check Database Record scoped by canonical spaceId + idempotencyKey
     const spaceId = this.getSpaceId(userId, projectId);
+    const scopedKey = this.getScopedKey(userId, idempotencyKey);
     const record = await this.prisma.idempotencyRecord.findUnique({
       where: {
         spaceId_idempotencyKey: {
           spaceId,
-          idempotencyKey,
+          idempotencyKey: scopedKey,
         },
       },
     });
 
     if (record) {
       if (record.expiresAt < new Date()) {
-        await this.prisma.idempotencyRecord.delete({
+        // deleteMany: tolerate a concurrent delete (no P2025)
+        await this.prisma.idempotencyRecord.deleteMany({
           where: { id: record.id },
         });
         return { isDuplicate: false, inProgress: false };
@@ -144,31 +153,58 @@ export class IdempotencyService {
     requestHash: string,
     projectId?: string,
   ): Promise<void> {
-    const expiresAt = new Date(Date.now() + this.DEFAULT_TTL_SEC * 1000);
+    // Short TTL while in progress so a crashed request cannot block retries for 24h
+    const expiresAt = new Date(Date.now() + this.IN_PROGRESS_TTL_SEC * 1000);
     const spaceId = this.getSpaceId(userId, projectId);
+    const scopedKey = this.getScopedKey(userId, idempotencyKey);
 
     // Atomic INSERT on unique (spaceId, idempotencyKey) — prevents TOCTOU double-execution
-    try {
-      await this.prisma.idempotencyRecord.create({
+    const insert = () =>
+      this.prisma.idempotencyRecord.create({
         data: {
           spaceId,
-          idempotencyKey,
+          idempotencyKey: scopedKey,
           actorId: userId,
           requestHash,
           status: 'in_progress',
           expiresAt,
         },
       });
+    try {
+      await insert();
     } catch (err: unknown) {
-      if (
+      if (!(
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
-      ) {
+      )) {
+        throw err;
+      }
+      // Reclaim an expired record (stale lock) atomically, then retry once.
+      const { count } = await this.prisma.idempotencyRecord.deleteMany({
+        where: {
+          spaceId,
+          idempotencyKey: scopedKey,
+          expiresAt: { lt: new Date() },
+        },
+      });
+      if (count === 0) {
         throw new ConflictException(
           'Request with this idempotency key is already in progress',
         );
       }
-      throw err;
+      try {
+        await insert();
+      } catch (retryErr: unknown) {
+        if (
+          retryErr instanceof Prisma.PrismaClientKnownRequestError &&
+          retryErr.code === 'P2002'
+        ) {
+          throw new ConflictException(
+            'Request with this idempotency key is already in progress',
+          );
+        }
+        throw retryErr;
+      }
     }
 
     // Save to Redis
@@ -178,8 +214,8 @@ export class IdempotencyService {
         await this.redisCache.set(
           redisKey,
           { status: 'in_progress', requestHash },
-          300,
-        ); // 5 min in-progress lock
+          this.IN_PROGRESS_TTL_SEC,
+        );
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.debug(`Redis idempotency lock error: ${msg}`);
@@ -194,12 +230,13 @@ export class IdempotencyService {
     const ttl = input.ttlSeconds || this.DEFAULT_TTL_SEC;
     const expiresAt = new Date(Date.now() + ttl * 1000);
     const spaceId = this.getSpaceId(input.userId, input.projectId);
+    const scopedKey = this.getScopedKey(input.userId, input.idempotencyKey);
 
     await this.prisma.idempotencyRecord.upsert({
       where: {
         spaceId_idempotencyKey: {
           spaceId,
-          idempotencyKey: input.idempotencyKey,
+          idempotencyKey: scopedKey,
         },
       },
       update: {
@@ -211,7 +248,7 @@ export class IdempotencyService {
       },
       create: {
         spaceId,
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey: scopedKey,
         actorId: input.userId,
         requestHash: input.requestHash,
         statusCode: input.statusCode,
@@ -255,23 +292,28 @@ export class IdempotencyService {
     projectId?: string,
   ): Promise<void> {
     const spaceId = this.getSpaceId(userId, projectId);
+    const scopedKey = this.getScopedKey(userId, idempotencyKey);
     try {
       await this.prisma.idempotencyRecord.deleteMany({
         where: {
           spaceId,
-          idempotencyKey,
+          idempotencyKey: scopedKey,
         },
       });
-    } catch {
-      // Ignore if record already deleted
+    } catch (err: unknown) {
+      // Best effort: the in-progress record also self-expires via its short TTL
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Idempotency unlock DB error: ${msg}`);
     }
 
     const redisKey = this.getRedisKey(idempotencyKey, userId, projectId);
     if (this.redisCache) {
       try {
         await this.redisCache.del(redisKey);
-      } catch {
-        // Ignore
+      } catch (err: unknown) {
+        // Redis entry self-expires via TTL
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.debug(`Redis idempotency unlock error: ${msg}`);
       }
     }
   }

@@ -318,6 +318,33 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Atomically INCR a counter and set its TTL when it is first created.
+   * Prevents counters that never expire if the process dies between INCR and EXPIRE.
+   */
+  async incrWithExpire(key: string, ttlSeconds: number): Promise<number> {
+    if (!this.isReady() || !this.redisClient) {
+      return this.incr(key);
+    }
+    try {
+      const next = Number(
+        await this.redisClient.eval(
+          "local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n",
+          1,
+          key,
+          String(ttlSeconds),
+        ),
+      );
+      this.memoryStore.set(key, next.toString());
+      return next;
+    } catch (err: unknown) {
+      this.logger.warn(
+        `INCR+EXPIRE failed for key "${key}": ${getErrorMessage(err)}`,
+      );
+      return 0;
+    }
+  }
+
   async del(key: string): Promise<void> {
     this.memoryStore.delete(key);
     this.broadcastL1Invalidation({ key });
