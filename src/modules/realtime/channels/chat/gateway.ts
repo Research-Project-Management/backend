@@ -100,6 +100,8 @@ export class ChatGateway
         );
       } else if (envelope.type === 'chat:reaction') {
         this.deliverReactionLocally(envelope.conversationId, envelope.payload);
+      } else if (envelope.type === 'member:removed') {
+        await this.handleMemberRemoved(envelope.userId);
       }
     });
   }
@@ -203,7 +205,7 @@ export class ChatGateway
     await this.ensureConversationAccess(client, payload.conversationId, userId);
 
     const room = CHAT_ROOMS.conversation(payload.conversationId);
-    const userName = payload.userName?.trim() || name || 'Someone';
+    const userName = name || 'Someone';
     client.to(room).emit(CHAT_EVENTS.TYPING_STATUS, {
       conversationId: payload.conversationId,
       userId,
@@ -223,7 +225,7 @@ export class ChatGateway
     await this.ensureConversationAccess(client, payload.conversationId, userId);
 
     const room = CHAT_ROOMS.conversation(payload.conversationId);
-    const userName = payload.userName?.trim() || name || 'Someone';
+    const userName = name || 'Someone';
     client.to(room).emit(CHAT_EVENTS.TYPING_STATUS, {
       conversationId: payload.conversationId,
       userId,
@@ -420,10 +422,52 @@ export class ChatGateway
     conversationId: string,
     userId: string,
   ): Promise<void> {
-    if (isSocketInRoom(client, CHAT_ROOMS.conversation(conversationId))) {
+    // Always re-check membership: room presence may be stale after removal.
+    try {
+      await this.verifyMemberOrThrow(conversationId, userId);
+    } catch (err: unknown) {
+      if (isSocketInRoom(client, CHAT_ROOMS.conversation(conversationId))) {
+        await client.leave(CHAT_ROOMS.conversation(conversationId));
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Re-validates conversation room membership for a user's local sockets and
+   * evicts sockets from rooms they can no longer access.
+   */
+  public async handleMemberRemoved(userId: string): Promise<void> {
+    if (!userId || !this.server) {
       return;
     }
-    await this.verifyMemberOrThrow(conversationId, userId);
+    const target = this.server.local ?? this.server;
+    if (typeof target.in !== 'function') {
+      return;
+    }
+    const sockets = await target.in(CHAT_ROOMS.user(userId)).fetchSockets();
+    const prefix = CHAT_ROOMS.conversation('');
+    for (const remote of sockets) {
+      for (const room of remote.rooms) {
+        if (!room.startsWith(prefix)) {
+          continue;
+        }
+        const conversationId = room.slice(prefix.length);
+        try {
+          await this.verifyMemberOrThrow(conversationId, userId);
+        } catch (err: unknown) {
+          if (err instanceof RealtimeAccessDeniedException) {
+            remote.leave(room);
+          } else {
+            this.logger.warn(
+              `Chat access re-check failed for ${conversationId}: ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+          }
+        }
+      }
+    }
   }
 
   private async runWithAccessMapping<T>(fn: () => Promise<T>): Promise<T> {

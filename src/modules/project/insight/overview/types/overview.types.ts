@@ -1,35 +1,18 @@
-export const PROJECT_UPDATE_STATUSES = [
-  'on_track',
-  'at_risk',
-  'off_track',
-  'paused',
-  'completed',
-] as const;
-
-export type ProjectUpdateStatus = (typeof PROJECT_UPDATE_STATUSES)[number];
-
 export interface OverviewProjectInfo {
   readonly id: string;
   readonly name: string;
   readonly identifier: string;
   readonly description: string;
   readonly institution: string | null;
+  readonly state: {
+    readonly name: string;
+    readonly group: string;
+    readonly color: string;
+  } | null;
   readonly startDate: string | null;
   readonly targetDate: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
-}
-
-export interface OverviewStatusUpdate {
-  readonly id: string;
-  readonly status: ProjectUpdateStatus;
-  readonly message: string;
-  readonly createdAt: string;
-  readonly author: {
-    readonly id: string;
-    readonly name: string;
-    readonly avatarUrl: string | null;
-  };
 }
 
 export interface OverviewMember {
@@ -56,7 +39,6 @@ export interface OverviewLibraryItem {
 
 export interface ProjectOverview {
   readonly project: OverviewProjectInfo;
-  readonly latestUpdate: OverviewStatusUpdate | null;
   readonly members: readonly OverviewMember[];
   readonly recentPages: readonly OverviewPageItem[];
   readonly recentLibraryItems: readonly OverviewLibraryItem[];
@@ -70,20 +52,15 @@ export interface RawOverviewProject {
   readonly identifier: string;
   readonly description: string | null;
   readonly institution: string | null;
+  readonly state: {
+    readonly name: string;
+    readonly group: string;
+    readonly color: string;
+  } | null;
   readonly startDate: Date | null;
   readonly targetDate: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
-}
-
-export interface RawOverviewStatusUpdate {
-  readonly id: string;
-  readonly status: string;
-  readonly message: string;
-  readonly createdAt: Date;
-  readonly authorId: string;
-  readonly authorName: string | null;
-  readonly authorAvatar: string | null;
 }
 
 export interface RawOverviewMember {

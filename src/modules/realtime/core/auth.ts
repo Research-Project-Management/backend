@@ -1,7 +1,9 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Socket } from 'socket.io';
+import { RedisCacheService } from '@/core';
 import { IdentityFacade } from '@/modules/identity/identity.facade';
+import { IDENTITY_REDIS_KEYS } from '@/modules/identity/core/constants/identity.constant';
 import { RealtimeConfigService } from './config';
 import { RealtimeAuthRequiredException } from './errors';
 
@@ -11,6 +13,8 @@ export interface WsUserSession {
   color?: string;
   avatar?: string;
   authenticated: boolean;
+  /** Access token expiry (epoch seconds); sockets are disconnected when reached. */
+  tokenExp?: number;
 }
 
 export type SocketIOMiddleware = (
@@ -26,6 +30,7 @@ export class WsAuthService implements OnModuleInit {
     private readonly jwtService: JwtService,
     private readonly configService: RealtimeConfigService,
     @Optional() private readonly identityFacade?: IdentityFacade,
+    @Optional() private readonly redis?: RedisCacheService,
   ) {}
 
   public onModuleInit(): void {
@@ -72,12 +77,20 @@ export class WsAuthService implements OnModuleInit {
       throw new RealtimeAuthRequiredException('Authentication required');
     }
 
+    if (payload.typ !== 'access') {
+      throw new RealtimeAuthRequiredException(
+        'Authentication required: invalid token type',
+      );
+    }
+
     const userId = payload.sub || payload.id;
     if (!userId || typeof userId !== 'string') {
       throw new RealtimeAuthRequiredException(
         'Authentication required: invalid token subject',
       );
     }
+
+    await this.assertNotRevoked(userId, payload);
 
     const rawName = payload.name || payload.email;
     let userName =
@@ -105,7 +118,42 @@ export class WsAuthService implements OnModuleInit {
       name: userName,
       ...(userAvatar ? { avatar: userAvatar } : {}),
       authenticated: true,
+      ...(typeof payload.exp === 'number' ? { tokenExp: payload.exp } : {}),
     };
+  }
+
+  /** Mirrors the HTTP AuthGuard revocation check (session + user-wide markers). */
+  private async assertNotRevoked(
+    userId: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.redis) return;
+    const sessionId = typeof payload.sid === 'string' ? payload.sid : undefined;
+    const iat = typeof payload.iat === 'number' ? payload.iat : 0;
+    let revoked = false;
+    try {
+      const [sessionRevoked, revokedAt] = await Promise.all([
+        sessionId
+          ? this.redis.get<string | number>(
+              IDENTITY_REDIS_KEYS.revokedSession(sessionId),
+            )
+          : Promise.resolve(null),
+        this.redis.get<number>(IDENTITY_REDIS_KEYS.revoked(userId)),
+      ]);
+      revoked =
+        Boolean(sessionRevoked) ||
+        Boolean(revokedAt && iat * 1000 <= revokedAt);
+    } catch (err: unknown) {
+      // Redis outage: match HTTP guard behaviour (non-blocking).
+      this.logger.warn(
+        `Revocation check skipped: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (revoked) {
+      throw new RealtimeAuthRequiredException(
+        'Authentication required: session revoked',
+      );
+    }
   }
 }
 
@@ -130,6 +178,7 @@ export function createWsConnectionMiddleware(
         ...session,
       };
 
+      scheduleExpiryDisconnect(socket, session.tokenExp);
       next();
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -138,4 +187,22 @@ export function createWsConnectionMiddleware(
       return next(new RealtimeAuthRequiredException());
     }
   };
+}
+
+/** Disconnects the socket when its access token expires. */
+export function scheduleExpiryDisconnect(
+  socket: Socket,
+  tokenExp: number | undefined,
+): void {
+  if (typeof tokenExp !== 'number') return;
+  const MAX_TIMEOUT_MS = 2_147_483_647;
+  const delay = Math.min(
+    Math.max(tokenExp * 1000 - Date.now(), 0),
+    MAX_TIMEOUT_MS,
+  );
+  const timer = setTimeout(() => {
+    socket.disconnect(true);
+  }, delay);
+  timer.unref?.();
+  socket.once?.('disconnect', () => clearTimeout(timer));
 }

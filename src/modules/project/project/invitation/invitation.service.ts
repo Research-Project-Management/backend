@@ -152,24 +152,26 @@ export class InvitationService {
       );
     }
 
-    // Check if already a member
+    // Only a verified account may accept (prevents claiming invites with an unverified email)
+    if (!(await this.repository.isUserVerified(user.id))) {
+      throw new ForbiddenException(
+        'Verify your email address before accepting invitations',
+      );
+    }
+
     const existingMember = await this.repository.findMember(
       invitation.projectId,
       user.id,
     );
 
-    if (!existingMember) {
-      await this.repository.addProjectMember(
-        invitation.projectId,
-        user.id,
-        invitation.role,
-      );
-    }
-
-    await this.repository.updateStatus(
-      invitation.id,
-      InvitationStatus.accepted,
+    // Status flip + membership creation are atomic and race-safe
+    const accepted = await this.repository.acceptPendingInvitation(
+      invitation,
+      user.id,
     );
+    if (!accepted) {
+      throw new BadRequestException('Invitation is no longer pending');
+    }
 
     // SSOT: Invalidate Redis caches so caller immediately sees their new permissions and project list
     await this.invalidateInvitationCaches(invitation.projectId, user.id);
@@ -462,8 +464,11 @@ export class InvitationService {
    * Revoke an invitation.
    */
   async revokeInvitation(projectId: string, invitationId: string) {
+    // projectId may be a UUID or a project identifier
+    const project =
+      await this.repository.findProjectByIdOrIdentifier(projectId);
     const invitation = await this.repository.findById(invitationId);
-    if (!invitation || invitation.projectId !== projectId) {
+    if (!project || !invitation || invitation.projectId !== project.id) {
       throw new NotFoundException('Invitation not found in this project');
     }
 

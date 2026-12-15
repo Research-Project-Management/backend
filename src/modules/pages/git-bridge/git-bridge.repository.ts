@@ -98,6 +98,31 @@ export class GitBridgeRepository {
     return this.prisma.gitAccessToken.create({ data });
   }
 
+  /**
+   * Atomically enforce the per-user active-token cap: a per-user advisory
+   * transaction lock serialises concurrent creates. Returns null at the limit.
+   */
+  public createTokenWithLimit(
+    data: {
+      userId: string;
+      label: string;
+      tokenHint: string;
+      tokenHash: string;
+      expiresAt: Date;
+    },
+    max: number,
+    now: Date = new Date(),
+  ): Promise<TokenRecord | null> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`git-token:${data.userId}`}))`;
+      const active = await tx.gitAccessToken.count({
+        where: { userId: data.userId, expiresAt: { gt: now } },
+      });
+      if (active >= max) return null;
+      return tx.gitAccessToken.create({ data });
+    });
+  }
+
   public async deleteToken(
     userId: string,
     tokenId: string,

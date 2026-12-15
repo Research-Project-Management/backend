@@ -274,6 +274,47 @@ export class InvitationRepository {
   }
 
   /**
+   * Whether the user's account is verified (status 'active').
+   */
+  async isUserVerified(userId: string): Promise<boolean> {
+    if (!isUuid(userId)) return false;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { status: true },
+    });
+    return user?.status === 'active';
+  }
+
+  /**
+   * Atomically accept a pending invitation and add the member in ONE transaction.
+   * Returns false if the invitation was no longer pending (lost a race).
+   */
+  async acceptPendingInvitation(
+    invitation: { id: string; projectId: string; role: Role },
+    userId: string,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.projectInvitation.updateMany({
+        where: { id: invitation.id, status: InvitationStatus.pending },
+        data: { status: InvitationStatus.accepted },
+      });
+      if (count === 0) return false;
+      await tx.projectMember.upsert({
+        where: {
+          projectId_userId: { projectId: invitation.projectId, userId },
+        },
+        update: {},
+        create: {
+          projectId: invitation.projectId,
+          userId,
+          role: invitation.role,
+        },
+      });
+      return true;
+    });
+  }
+
+  /**
    * Update project settings (e.g. for link sharing).
    */
   async updateProjectSettings(

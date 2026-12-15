@@ -28,7 +28,8 @@ export class TokenService {
   /** GoF Caching Proxy: Coalesces Smart-HTTP auth checks across `info/refs` -> `upload/receive-pack`. */
   private readonly authCache = new LRUCache<string, AuthSession>({
     max: 512,
-    ttl: 30_000,
+    // Short TTL bounds revoke staleness across instances (local delete only clears this node).
+    ttl: 5_000,
   });
 
   constructor(private readonly repo: GitBridgeRepository) {}
@@ -56,19 +57,19 @@ export class TokenService {
     const now = new Date();
     await this.repo.pruneUserExpired(userId, now);
 
-    const active = await this.repo.countActiveTokens(userId, now);
-    if (active >= MAX_TOKENS) {
-      throw new TokenLimitError(MAX_TOKENS);
-    }
-
     const vo = AccessTokenVo.generate(label, now.getTime());
-    const saved = await this.repo.createToken({
-      userId,
-      label: vo.label,
-      tokenHint: vo.hint,
-      tokenHash: vo.hash,
-      expiresAt: vo.expiresAt,
-    });
+    const saved = await this.repo.createTokenWithLimit(
+      {
+        userId,
+        label: vo.label,
+        tokenHint: vo.hint,
+        tokenHash: vo.hash,
+        expiresAt: vo.expiresAt,
+      },
+      MAX_TOKENS,
+      now,
+    );
+    if (!saved) throw new TokenLimitError(MAX_TOKENS);
 
     return { ...this.toView(saved), token: vo.plaintext };
   }
@@ -89,6 +90,10 @@ export class TokenService {
 
     const hit = this.authCache.get(hash);
     if (hit && hit.expiresMs > nowMs) {
+      if (!(await this.repo.isActiveUser(hit.userId))) {
+        this.authCache.delete(hash);
+        return null;
+      }
       if (nowMs - hit.touchedMs > TOUCH_TTL_MS) {
         hit.touchedMs = nowMs;
         void this.repo.touchToken(hit.tokenId, new Date(nowMs));

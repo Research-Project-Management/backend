@@ -5,7 +5,6 @@ import type {
   RawOverviewMember,
   RawOverviewPage,
   RawOverviewProject,
-  RawOverviewStatusUpdate,
 } from '../types/overview.types';
 
 const RECENT_ASSETS_LIMIT = 5;
@@ -23,6 +22,9 @@ export class OverviewRepository {
         identifier: true,
         description: true,
         institution: true,
+        state: {
+          select: { name: true, group: true, color: true },
+        },
         startDate: true,
         targetDate: true,
         createdAt: true,
@@ -39,38 +41,6 @@ export class OverviewRepository {
     return Array.from(
       new Set([projectId, space?.id].filter((id): id is string => Boolean(id))),
     );
-  }
-
-  async findLatestStatusUpdate(
-    projectId: string,
-  ): Promise<RawOverviewStatusUpdate | null> {
-    const row = await this.prisma.projectUpdate.findFirst({
-      where: { projectId },
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        status: true,
-        message: true,
-        createdAt: true,
-        createdBy: {
-          select: {
-            id: true,
-            profile: { select: { name: true, avatar: true } },
-          },
-        },
-      },
-    });
-
-    if (!row) return null;
-    return {
-      id: row.id,
-      status: row.status,
-      message: row.message,
-      createdAt: row.createdAt,
-      authorId: row.createdBy.id,
-      authorName: row.createdBy.profile?.name ?? null,
-      authorAvatar: row.createdBy.profile?.avatar ?? null,
-    };
   }
 
   async findProjectMembers(projectId: string): Promise<RawOverviewMember[]> {

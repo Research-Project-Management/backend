@@ -198,7 +198,7 @@ export class ProtocolController {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`receive-pack failed for ${session.repoId}: ${msg}`);
-      this.sendError(reply, 500, `Push could not be applied: ${msg}`);
+      this.sendError(reply, 500, 'Push could not be applied');
     }
   }
 

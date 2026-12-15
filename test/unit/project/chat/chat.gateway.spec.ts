@@ -284,9 +284,14 @@ describe('ChatGateway Unit Tests', () => {
     });
     await gateway.handleTypingStart(joinedCtx.socket, {
       conversationId: 'conv-1',
-      userName: 'Alice',
+      userName: 'Mallory-spoofed',
     });
-    expect(mockChatPort.verifyConversationMember).not.toHaveBeenCalled();
+    // Membership is always re-verified, even if the socket is in the room.
+    expect(mockChatPort.verifyConversationMember).toHaveBeenCalledWith(
+      'conv-1',
+      'user-1',
+    );
+    mockChatPort.verifyConversationMember.mockClear();
     expect(
       joinedCtx.clientRoomEmitMap.get(CHAT_ROOMS.conversation('conv-1')),
     ).toHaveBeenCalledWith(CHAT_EVENTS.TYPING_STATUS, {

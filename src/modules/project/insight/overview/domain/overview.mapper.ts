@@ -1,19 +1,13 @@
 import {
-  PROJECT_UPDATE_STATUSES,
   type OverviewLibraryItem,
   type OverviewMember,
   type OverviewPageItem,
-  type OverviewStatusUpdate,
   type ProjectOverview,
-  type ProjectUpdateStatus,
   type RawOverviewLibraryItem,
   type RawOverviewMember,
   type RawOverviewPage,
   type RawOverviewProject,
-  type RawOverviewStatusUpdate,
 } from '../types/overview.types';
-
-const STATUS_SET: ReadonlySet<string> = new Set(PROJECT_UPDATE_STATUSES);
 
 const ROLE_ORDER: Readonly<Record<string, number>> = {
   owner: 0,
@@ -21,11 +15,6 @@ const ROLE_ORDER: Readonly<Record<string, number>> = {
   contributor: 2,
   reviewer: 3,
 };
-
-function normalizeUpdateStatus(status: string): ProjectUpdateStatus {
-  const key = status.trim().toLowerCase();
-  return STATUS_SET.has(key) ? (key as ProjectUpdateStatus) : 'on_track';
-}
 
 function toDateOnly(date: Date | null): string | null {
   return date ? date.toISOString().slice(0, 10) : null;
@@ -36,25 +25,10 @@ function toDateOnly(date: Date | null): string | null {
  */
 export function assembleProjectOverview(input: {
   readonly project: RawOverviewProject;
-  readonly latestUpdate: RawOverviewStatusUpdate | null;
   readonly members: readonly RawOverviewMember[];
   readonly recentPages: readonly RawOverviewPage[];
   readonly recentLibraryItems: readonly RawOverviewLibraryItem[];
 }): ProjectOverview {
-  const latestUpdate: OverviewStatusUpdate | null = input.latestUpdate
-    ? {
-        id: input.latestUpdate.id,
-        status: normalizeUpdateStatus(input.latestUpdate.status),
-        message: input.latestUpdate.message,
-        createdAt: input.latestUpdate.createdAt.toISOString(),
-        author: {
-          id: input.latestUpdate.authorId,
-          name: input.latestUpdate.authorName || 'Team member',
-          avatarUrl: input.latestUpdate.authorAvatar,
-        },
-      }
-    : null;
-
   const members: OverviewMember[] = [...input.members]
     .map((m) => ({
       userId: m.userId,
@@ -91,12 +65,12 @@ export function assembleProjectOverview(input: {
       identifier: input.project.identifier,
       description: input.project.description ?? '',
       institution: input.project.institution,
+      state: input.project.state,
       startDate: toDateOnly(input.project.startDate),
       targetDate: toDateOnly(input.project.targetDate),
       createdAt: input.project.createdAt.toISOString(),
       updatedAt: input.project.updatedAt.toISOString(),
     },
-    latestUpdate,
     members,
     recentPages,
     recentLibraryItems,

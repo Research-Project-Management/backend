@@ -1,3 +1,4 @@
+import { OnEvent } from '@nestjs/event-emitter';
 import {
   ConnectedSocket,
   MessageBody,
@@ -83,7 +84,7 @@ export class WorkItemsGateway
 
   public onModuleInit(): void {
     if (!this.realtimeBus) {
-      return;
+      return; // member:removed handled via handleLocalMemberRemoved
     }
 
     this.unsubscribeBus = this.realtimeBus.subscribe(async (envelope) => {
@@ -168,6 +169,28 @@ export class WorkItemsGateway
     await client.leave(WORK_ITEMS_ROOMS.project(projectId));
 
     return { success: true, projectId };
+  }
+
+  /**
+   * Local fallback: the bus path handles cross-node delivery; when no bus is
+   * provisioned, eviction must still happen from the in-process event.
+   */
+  @OnEvent('project.member_removed')
+  public async handleLocalMemberRemoved(event?: {
+    projectId?: string;
+    entityId?: string;
+    userId?: string;
+    targetUserId?: string;
+    oldValue?: string;
+  }): Promise<void> {
+    if (this.realtimeBus) {
+      return;
+    }
+    const projectId = event?.projectId || event?.entityId;
+    const userId = event?.userId || event?.targetUserId || event?.oldValue;
+    if (projectId && userId) {
+      await this.handleMemberRemoved(projectId, userId);
+    }
   }
 
   public async handleMemberRemoved(

@@ -116,7 +116,11 @@ describe('Pages Git Smart-HTTP Bridge Seam', () => {
               (r) => r.userId === uid && r.expiresAt > now,
             ).length,
         ),
-        createToken: jest.fn(async (data) => {
+        createTokenWithLimit: jest.fn(async (data, max: number, now: Date) => {
+          const active = Array.from(store.values()).filter(
+            (r) => r.userId === data.userId && r.expiresAt > now,
+          ).length;
+          if (active >= max) return null;
           seq += 1;
           const id = `0195f000-0000-7000-8000-${String(seq).padStart(12, '0')}`;
           const rec: TokenRecord = {
@@ -162,6 +166,38 @@ describe('Pages Git Smart-HTTP Bridge Seam', () => {
       await expect(svc.create(USER_ID, 'Extra')).rejects.toThrow(
         TokenLimitError,
       );
+    });
+
+    it('rejects cached tokens once the user is deactivated', async () => {
+      const rec: TokenRecord = {
+        id: '0195f000-0000-7000-8000-000000000001',
+        userId: USER_ID,
+        label: 'l',
+        tokenHint: 'abcd',
+        tokenHash: '',
+        expiresAt: new Date(Date.now() + 60_000),
+        lastUsedAt: new Date(),
+        createdAt: new Date(),
+      };
+      let active = true;
+      const repo = fromPartial<GitBridgeRepository>({
+        createTokenWithLimit: jest.fn(async (data) => {
+          rec.tokenHash = data.tokenHash;
+          return rec;
+        }),
+        pruneUserExpired: jest.fn(async () => 0),
+        findByHash: jest.fn(async () => rec),
+        isActiveUser: jest.fn(async () => active),
+        touchToken: jest.fn(async () => undefined),
+      });
+      const svc = new TokenService(repo);
+      const created = await svc.create(USER_ID, 'l');
+      const header =
+        'Basic ' +
+        Buffer.from(`git:${created.token}`, 'utf8').toString('base64');
+      expect(await svc.authenticate(header)).toBe(USER_ID);
+      active = false;
+      expect(await svc.authenticate(header)).toBeNull();
     });
   });
 

@@ -36,6 +36,8 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         findProjectByIdOrIdentifier: jest.fn(),
         findProjectByLinkToken: jest.fn().mockResolvedValue(null),
         findMember: jest.fn().mockResolvedValue(null),
+        isUserVerified: jest.fn().mockResolvedValue(true),
+        acceptPendingInvitation: jest.fn().mockResolvedValue(true),
         findPendingByProjectAndEmail: jest.fn().mockResolvedValue(null),
         addProjectMember: jest.fn().mockResolvedValue({}),
         updateStatus: jest.fn().mockResolvedValue({}),
@@ -87,10 +89,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
       await expect(
         invitationService.joinByCode('PCR', mockUser),
       ).resolves.toMatchObject({ message: 'Successfully joined project' });
-      expect(mockRepo.updateStatus).toHaveBeenCalledWith(
-        'invite-pending-uuid',
-        InvitationStatus.accepted,
-      );
+      expect(mockRepo.acceptPendingInvitation).toHaveBeenCalled();
 
       // Already enrolled member
       mockRepo.findMember.mockResolvedValueOnce(

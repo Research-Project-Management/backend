@@ -41,17 +41,14 @@ export class OverviewService {
         throw new NotFoundException(`Project with ID "${projectId}" not found`);
       }
 
-      const [latestUpdate, members, recentPages, recentLibraryItems] =
-        await Promise.all([
-          this.overviewRepo.findLatestStatusUpdate(projectId),
-          this.overviewRepo.findProjectMembers(projectId),
-          this.overviewRepo.findRecentPages(spaceIds),
-          this.overviewRepo.findRecentLibraryItems(spaceIds),
-        ]);
+      const [members, recentPages, recentLibraryItems] = await Promise.all([
+        this.overviewRepo.findProjectMembers(projectId),
+        this.overviewRepo.findRecentPages(spaceIds),
+        this.overviewRepo.findRecentLibraryItems(spaceIds),
+      ]);
 
       const assembled = assembleProjectOverview({
         project,
-        latestUpdate,
         members,
         recentPages,
         recentLibraryItems,
