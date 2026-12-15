@@ -30,4 +30,3 @@ export interface AuthSuccessPayload {
   readonly user: User;
   readonly tokens: AuthSessionTokens;
 }
-

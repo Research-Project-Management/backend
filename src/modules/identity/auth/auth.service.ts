@@ -24,7 +24,10 @@ import {
   TokenRefreshResponseDto,
   UserSummaryResponseDto,
 } from './dto/response.dto';
-import { IDENTITY_REDIS_KEYS } from '../core/constants/identity.constant';
+import {
+  DEFAULT_JWT_EXPIRES_IN,
+  IDENTITY_REDIS_KEYS,
+} from '../core/constants/identity.constant';
 import type {
   AuthHelperDeps,
   AuthTokenUserShape,
@@ -116,11 +119,7 @@ export class AuthService {
 
   async recordFailedLogin(email: string): Promise<number> {
     const key = IDENTITY_REDIS_KEYS.loginFails(email);
-    const fails = await this.redis.incr(key);
-    if (fails === 1) {
-      await this.redis.expire(key, AuthService.FAIL_WINDOW_SECONDS);
-    }
-    return fails;
+    return this.redis.incrWithExpire(key, AuthService.FAIL_WINDOW_SECONDS);
   }
 
   async clearFailedLogins(email: string): Promise<void> {
@@ -229,25 +228,38 @@ export class AuthService {
 
     const accessTokenSecret = this.configService.get<string>('JWT_SECRET');
     const refreshTokenSecret =
-      this.configService.get<string>('JWT_REFRESH_SECRET') || accessTokenSecret;
+      this.configService.get<string>('JWT_REFRESH_SECRET');
 
-    if (!accessTokenSecret) {
+    if (!accessTokenSecret || !refreshTokenSecret) {
       throw new UnauthorizedException(
         'JWT secrets are not configured in environment',
       );
     }
+    if (refreshTokenSecret === accessTokenSecret) {
+      throw new UnauthorizedException(
+        'JWT_REFRESH_SECRET must differ from JWT_SECRET',
+      );
+    }
 
     const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(payload, {
-        secret: accessTokenSecret,
-        expiresIn: (this.configService.get<string>('JWT_EXPIRES_IN') ||
-          '1h') as `${number}${'s' | 'm' | 'h' | 'd'}` | number,
-      }),
-      this.jwtService.signAsync(payload, {
-        secret: refreshTokenSecret,
-        expiresIn: (this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') ||
-          '30d') as `${number}${'s' | 'm' | 'h' | 'd'}` | number,
-      }),
+      this.jwtService.signAsync(
+        { ...payload, typ: 'access' },
+        {
+          secret: accessTokenSecret,
+          expiresIn: (this.configService.get<string>('JWT_EXPIRES_IN') ||
+            DEFAULT_JWT_EXPIRES_IN) as
+            `${number}${'s' | 'm' | 'h' | 'd'}` | number,
+        },
+      ),
+      this.jwtService.signAsync(
+        { ...payload, typ: 'refresh' },
+        {
+          secret: refreshTokenSecret,
+          expiresIn: (this.configService.get<string>(
+            'JWT_REFRESH_EXPIRES_IN',
+          ) || '30d') as `${number}${'s' | 'm' | 'h' | 'd'}` | number,
+        },
+      ),
     ]);
 
     return { accessToken, refreshToken };
@@ -386,8 +398,6 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    await this.clearFailedLogins(normalizedEmail);
-
     if (user.status === 'suspended') {
       await this.auditService.record({
         actorId: user.id,
@@ -402,9 +412,8 @@ export class AuthService {
           reason: 'account_suspended',
         },
       });
-      throw new ForbiddenException(
-        'Your account has been suspended. Please contact support.',
-      );
+      // Generic error: never confirm to the caller that the password was correct
+      throw new UnauthorizedException('Invalid email or password');
     }
 
     if (user.status === 'deactivated') {
@@ -421,8 +430,10 @@ export class AuthService {
           reason: 'account_deactivated',
         },
       });
-      throw new ForbiddenException('This account has been deactivated.');
+      throw new UnauthorizedException('Invalid email or password');
     }
+
+    await this.clearFailedLogins(normalizedEmail);
 
     const tokens = await this.generateTokens(user);
     await this.auditService.record({

@@ -348,7 +348,9 @@ export class AuthController {
   ) {
     const currentSessionId = req.user?.sid;
     if (!currentSessionId) {
-      throw new BadRequestException('Current session identifier missing from token');
+      throw new BadRequestException(
+        'Current session identifier missing from token',
+      );
     }
     return this.authnService.revokeAllOtherSessions(userId, currentSessionId);
   }
@@ -373,4 +375,3 @@ export class AuthController {
     return this.authnService.revokeAllSessions(userId);
   }
 }
-

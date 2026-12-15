@@ -3,7 +3,10 @@ import { AuditOutcome, AuditSeverity, RefreshToken } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { AUDIT_ACTIONS } from '../../audit/types/audit.type';
-import { IDENTITY_REDIS_KEYS } from '../../core/constants/identity.constant';
+import {
+  IDENTITY_REDIS_KEYS,
+  REVOKED_SESSION_TTL_SECONDS,
+} from '../../core/constants/identity.constant';
 import { RegisterDto } from '../dto/register.dto';
 import { AuthnResponseDto } from '../dto/response.dto';
 import type { AuthHelperDeps, SessionSummary } from './auth.helper-types';
@@ -280,7 +283,7 @@ export async function revokeOtherSessionsFlow(
         deps.redis.set(
           IDENTITY_REDIS_KEYS.revokedSession(sid),
           Date.now(),
-          3600,
+          REVOKED_SESSION_TTL_SECONDS,
         ),
       ]),
     );
@@ -320,7 +323,7 @@ export async function revokeSingleSessionFlow(
   await deps.redis.set(
     IDENTITY_REDIS_KEYS.revokedSession(sessionId),
     Date.now(),
-    3600,
+    REVOKED_SESSION_TTL_SECONDS,
   );
 
   await deps.auditService.record({

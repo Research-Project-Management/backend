@@ -14,6 +14,7 @@ import { VerifiedEmailGuard } from './guards/verified-email.guard';
 import { RedisModule } from '@/core';
 import { UserModule } from '../user/user.module';
 import { AuditModule } from '../audit/audit.module';
+import { DEFAULT_JWT_EXPIRES_IN } from '../core/constants/identity.constant';
 
 @Module({
   imports: [
@@ -32,7 +33,8 @@ import { AuditModule } from '../audit/audit.module';
         return {
           secret,
           signOptions: {
-            expiresIn: (configService.get<string>('JWT_EXPIRES_IN') || '7d') as
+            expiresIn: (configService.get<string>('JWT_EXPIRES_IN') ||
+              DEFAULT_JWT_EXPIRES_IN) as
               `${number}${'s' | 'm' | 'h' | 'd'}` | number,
           },
         };

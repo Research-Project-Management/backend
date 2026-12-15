@@ -2,29 +2,48 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { AuditOutcome, AuditSeverity } from '@prisma/client';
 import * as crypto from 'crypto';
 import { AUDIT_ACTIONS } from '../../audit/types/audit.type';
-import { IDENTITY_REDIS_KEYS } from '../../core/constants/identity.constant';
+import {
+  IDENTITY_REDIS_KEYS,
+  REVOKED_SESSION_TTL_SECONDS,
+} from '../../core/constants/identity.constant';
 import { TokenRefreshResponseDto } from '../dto/response.dto';
 import type { AuthHelperDeps } from './auth.helper-types';
 
 const GRACE_PERIOD_MS = 30_000;
 
-async function findValidChildSession(deps: AuthHelperDeps, parentId: string) {
-  return deps.prisma.refreshToken.findFirst({
-    where: {
-      parentId,
-      isRevoked: false,
-      expiresAt: { gt: new Date() },
-    },
-    include: {
-      user: {
-        include: {
-          profile: {
-            select: { name: true, avatar: true },
-          },
-        },
-      },
-    },
-  });
+async function readGraceCache(
+  deps: AuthHelperDeps,
+  tokenHash: string,
+): Promise<TokenRefreshResponseDto | null> {
+  try {
+    return (
+      (await deps.redis.get<TokenRefreshResponseDto>(
+        IDENTITY_REDIS_KEYS.graceToken(tokenHash),
+      )) ?? null
+    );
+  } catch (_err) {
+    // Redis offline: no grace replay available, caller falls back to 401
+    return null;
+  }
+}
+
+/** A cached grace response is only valid while its child session is live and the user is active. */
+async function isGraceResponseValid(
+  deps: AuthHelperDeps,
+  cached: TokenRefreshResponseDto,
+  parent: { userId: string },
+): Promise<boolean> {
+  const child = await deps.authnRepo.findRefreshToken(
+    deps.hashToken(cached.refreshToken),
+  );
+  return Boolean(
+    child &&
+    child.userId === parent.userId &&
+    !child.isRevoked &&
+    !child.revokedAt &&
+    child.expiresAt > new Date() &&
+    child.user.status === 'active',
+  );
 }
 
 export async function executeRefreshFlow(
@@ -36,21 +55,6 @@ export async function executeRefreshFlow(
   }
 
   const tokenHash = deps.hashToken(refreshToken);
-
-  let cached: TokenRefreshResponseDto | null | undefined;
-  try {
-    cached = await deps.redis.get<TokenRefreshResponseDto>(
-      IDENTITY_REDIS_KEYS.graceToken(tokenHash),
-    );
-  } catch (_err) {
-    // Redis offline or failed - fallback silently to database
-  }
-  if (cached) {
-    deps.logger.debug(
-      `Serving cached token refresh from Redis grace window (hash: ${tokenHash.slice(0, 8)}...)`,
-    );
-    return cached;
-  }
 
   const tokenRecord = await deps.authnRepo.findRefreshToken(tokenHash);
 
@@ -70,37 +74,13 @@ export async function executeRefreshFlow(
         throw new ForbiddenException(`Account is ${tokenRecord.user.status}.`);
       }
 
-      const childToken = await findValidChildSession(deps, tokenRecord.id);
-      if (childToken) {
-        const freshTokens = await deps.signTokenPair(childToken.user);
-        const freshHash = deps.hashToken(freshTokens.refreshToken);
-
-        await deps.authnRepo.createSession({
-          userId: childToken.userId,
-          tokenHash: freshHash,
-          familyId: childToken.familyId,
-          parentId: tokenRecord.id,
-          expiresAt: deps.getRefreshTokenExpiresAt(),
-        });
-
-        const response: TokenRefreshResponseDto = {
-          accessToken: freshTokens.accessToken,
-          refreshToken: freshTokens.refreshToken,
-          user: deps.formatUser(childToken.user),
-        };
-
-        try {
-          await deps.redis.set(
-            IDENTITY_REDIS_KEYS.graceToken(tokenHash),
-            response,
-            30,
-          );
-        } catch (_err) {
-          // Redis error safely ignored
-        }
-
-        return response;
+      // Serve ONLY the response cached by the winning rotation; never mint new
+      // tokens/sessions from a replayed (already rotated) refresh token.
+      const cached = await readGraceCache(deps, tokenHash);
+      if (cached && (await isGraceResponseValid(deps, cached, tokenRecord))) {
+        return cached;
       }
+      throw new UnauthorizedException('Refresh token is invalid or expired');
     }
 
     if (tokenRecord.familyId) {
@@ -177,42 +157,19 @@ export async function executeRefreshFlow(
       deps.redis.set(
         IDENTITY_REDIS_KEYS.revokedSession(tokenRecord.id),
         Date.now(),
-        3600,
+        REVOKED_SESSION_TTL_SECONDS,
       ),
     ]);
   } catch {
+    // Lost a concurrent rotation race: serve the winner's cached response only.
     await new Promise((resolve) => setTimeout(resolve, 25));
-    let graceCached: TokenRefreshResponseDto | null | undefined;
-    try {
-      graceCached = await deps.redis.get<TokenRefreshResponseDto>(
-        IDENTITY_REDIS_KEYS.graceToken(tokenHash),
-      );
-    } catch (_err) {
-      // Fallback to database check
-    }
-    if (graceCached) {
+    const graceCached = await readGraceCache(deps, tokenHash);
+    if (
+      graceCached &&
+      (await isGraceResponseValid(deps, graceCached, tokenRecord))
+    ) {
       return graceCached;
     }
-
-    const freshRecord = await deps.authnRepo.findRefreshToken(tokenHash);
-    if (freshRecord && freshRecord.revokedAt) {
-      const revokedTime = new Date(freshRecord.revokedAt).getTime();
-      if (Date.now() - revokedTime < GRACE_PERIOD_MS) {
-        const childToken = await findValidChildSession(deps, freshRecord.id);
-        if (childToken) {
-          const freshTokens = await deps.signTokenPair(
-            childToken.user,
-            childToken.id,
-          );
-          return {
-            accessToken: freshTokens.accessToken,
-            refreshToken: freshTokens.refreshToken,
-            user: deps.formatUser(childToken.user),
-          };
-        }
-      }
-    }
-
     throw new UnauthorizedException('Refresh token is invalid or expired');
   }
 
@@ -258,7 +215,7 @@ export async function executeLogoutFlow(
       await deps.redis.set(
         IDENTITY_REDIS_KEYS.revokedSession(tokenRecord.id),
         Date.now(),
-        3600,
+        REVOKED_SESSION_TTL_SECONDS,
       );
 
       await deps.auditService.record({

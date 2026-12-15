@@ -2,6 +2,15 @@
  * Redis cache key definitions for Identity & Authentication domain.
  * Provides consistent key formatting with TTLs for sessions and rate-limiting.
  */
+/** Default access-token lifetime when JWT_EXPIRES_IN is unset. */
+export const DEFAULT_JWT_EXPIRES_IN = '1h';
+
+/**
+ * TTL for revokedSession markers. Must be >= access token TTL so a revoked
+ * session's access token cannot outlive its revocation marker.
+ */
+export const REVOKED_SESSION_TTL_SECONDS = 7 * 86400;
+
 export const IDENTITY_REDIS_KEYS = {
   /** Active session cache: identity:session:{sessionId} */
   session: (sessionId: string): string => `identity:session:${sessionId}`,

@@ -89,6 +89,10 @@ export class AuthGuard implements CanActivate {
           throw new UnauthorizedException('JWT secret is not configured');
         }
         const payload = await this.jwtService.verifyAsync(token, { secret });
+        if (payload.typ === 'refresh') {
+          throw new UnauthorizedException('Invalid token type');
+        }
+        await this.assertNotRevoked(payload);
 
         // Reject header spoofing: x-user-id MUST match payload subject
         const spoofedUserId = request.headers?.['x-user-id'];
@@ -125,14 +129,7 @@ export class AuthGuard implements CanActivate {
 
     // Security: Query parameter token is restricted to streaming/SSE endpoints and artifact downloads to prevent token leakage in access logs
     if (!token && request.query?.token) {
-      const url = request.raw?.url || request.url || '';
-      const isAllowedDownloadOrStreamPath =
-        url.includes('/stream') ||
-        url.includes('/events') ||
-        url.includes('/sse') ||
-        url.includes('/artifacts') ||
-        url.includes('/files/');
-      if (isAllowedDownloadOrStreamPath) {
+      if (this.isQueryTokenPath(request)) {
         token = String(request.query.token);
       }
     }
@@ -152,43 +149,10 @@ export class AuthGuard implements CanActivate {
         );
       }
       const payload = await this.jwtService.verifyAsync(token, { secret });
-
-      // Real-time Token Revocation check via Redis
-      const userId = payload.sub || payload.id;
-      const sessionId = payload.sid;
-
-      if (this.redis) {
-        try {
-          const [isSessionRevoked, revokedAt] = await Promise.all([
-            sessionId
-              ? this.redis.get<string | number>(
-                  IDENTITY_REDIS_KEYS.revokedSession(sessionId),
-                )
-              : Promise.resolve(null),
-            userId
-              ? this.redis.get<number>(IDENTITY_REDIS_KEYS.revoked(userId))
-              : Promise.resolve(null),
-          ]);
-
-          if (isSessionRevoked) {
-            throw new UnauthorizedException(
-              'Session has been revoked or expired. Please log in again.',
-            );
-          }
-
-          if (revokedAt) {
-            const tokenIatMs = (payload.iat || 0) * 1000;
-            if (tokenIatMs <= revokedAt) {
-              throw new UnauthorizedException(
-                'Session has been revoked or expired. Please log in again.',
-              );
-            }
-          }
-        } catch (err: unknown) {
-          if (err instanceof UnauthorizedException) throw err;
-          // Non-blocking if Redis is down/bypassed
-        }
+      if (payload.typ !== 'access') {
+        throw new UnauthorizedException('Invalid token type');
       }
+      await this.assertNotRevoked(payload);
 
       request.user = {
         ...payload,
@@ -201,6 +165,57 @@ export class AuthGuard implements CanActivate {
         throw err;
       }
       throw new UnauthorizedException('Token is invalid or expired');
+    }
+  }
+
+  /** Query-string tokens are only honoured on stream/download paths (matched on pathname, not query). */
+  private isQueryTokenPath(request: {
+    raw?: { url?: string };
+    url?: string;
+  }): boolean {
+    const rawUrl = request.raw?.url || request.url || '';
+    const pathname = rawUrl.split('?')[0].split('#')[0];
+    return (
+      pathname.includes('/stream') ||
+      pathname.includes('/events') ||
+      pathname.includes('/sse') ||
+      pathname.includes('/artifacts') ||
+      pathname.includes('/files/')
+    );
+  }
+
+  /** Real-time revocation check (session + user-wide) via Redis. Throws Unauthorized if revoked. */
+  private async assertNotRevoked(payload: {
+    sub?: string;
+    id?: string;
+    sid?: string;
+    iat?: number;
+  }): Promise<void> {
+    if (!this.redis) return;
+    const userId = payload.sub || payload.id;
+    const sessionId = payload.sid;
+    try {
+      const [isSessionRevoked, revokedAt] = await Promise.all([
+        sessionId
+          ? this.redis.get<string | number>(
+              IDENTITY_REDIS_KEYS.revokedSession(sessionId),
+            )
+          : Promise.resolve(null),
+        userId
+          ? this.redis.get<number>(IDENTITY_REDIS_KEYS.revoked(userId))
+          : Promise.resolve(null),
+      ]);
+      const revoked =
+        Boolean(isSessionRevoked) ||
+        Boolean(revokedAt && (payload.iat || 0) * 1000 <= revokedAt);
+      if (revoked) {
+        throw new UnauthorizedException(
+          'Session has been revoked or expired. Please log in again.',
+        );
+      }
+    } catch (err: unknown) {
+      if (err instanceof UnauthorizedException) throw err;
+      // Non-blocking if Redis is down/bypassed
     }
   }
 
@@ -218,7 +233,7 @@ export class AuthGuard implements CanActivate {
         ? authHeader.split(' ')[1]
         : null;
 
-    if (!token && request.query?.token) {
+    if (!token && request.query?.token && this.isQueryTokenPath(request)) {
       token = String(request.query.token);
     }
 
@@ -229,15 +244,8 @@ export class AuthGuard implements CanActivate {
         this.configService.get<string>('JWT_SECRET') || process.env.JWT_SECRET;
       if (!secret) return;
       const payload = await this.jwtService.verifyAsync(token, { secret });
-      const userId = payload.sub || payload.id;
-      if (userId && this.redis) {
-        const revokedAt = await this.redis
-          .get<number>(IDENTITY_REDIS_KEYS.revoked(userId))
-          .catch(() => null);
-        if (revokedAt && (payload.iat || 0) * 1000 <= revokedAt) {
-          return;
-        }
-      }
+      if (payload.typ !== 'access') return;
+      await this.assertNotRevoked(payload);
       request.user = {
         ...payload,
         id: payload.id || payload.sub,
