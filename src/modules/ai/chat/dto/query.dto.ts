@@ -348,6 +348,11 @@ export class ResumeDto {
   @IsString()
   @IsOptional()
   modelId?: string;
+
+  @FromSnake('autonomy_level')
+  @IsIn(['supervised', 'balanced', 'autonomous'])
+  @IsOptional()
+  autonomyLevel?: 'supervised' | 'balanced' | 'autonomous';
 }
 
 export class RevertTurnDto {

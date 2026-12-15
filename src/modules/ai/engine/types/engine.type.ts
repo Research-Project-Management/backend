@@ -424,6 +424,7 @@ type FluxClientSseEventPayload =
   | {
       type: 'meta';
       chatId?: string;
+      traceId?: string;
       title?: string;
       agent?: string;
       intent?: string;

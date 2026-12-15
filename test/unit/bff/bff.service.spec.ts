@@ -1,8 +1,9 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { RedisCacheService } from '@/core';
 import { BffCacheService } from '@/modules/bff/bff.cache';
 import { BffSectionCircuitBreaker } from '@/modules/bff/bff.resilience';
 import { BffService } from '@/modules/bff/bff.service';
+import type { ExperimentsFacade } from '@/modules/experiments/experiments.facade';
 import type { EditorBootstrapService } from '@/modules/pages';
 import type { ChatService } from '@/modules/project/chat/services/chat.service';
 import type { ProjectChannelService } from '@/modules/project/chat/services/project-channel.service';
@@ -18,6 +19,7 @@ describe('BffService Seam', () => {
   let redisCacheMock: {
     get: jest.Mock;
     set: jest.Mock;
+    incr: jest.Mock;
     del: jest.Mock;
     delPattern: jest.Mock;
   };
@@ -27,6 +29,12 @@ describe('BffService Seam', () => {
   let chatService: { getUserConversations: jest.Mock };
   let projectChannelService: { getProjectChannels: jest.Mock };
   let editorBootstrapService: { bootstrapEditor: jest.Mock };
+  let experimentsFacade: {
+    resolveSpaceAccess: jest.Mock;
+    listExperiments: jest.Mock;
+    listRuns: jest.Mock;
+    getRunFacets: jest.Mock;
+  };
 
   beforeEach(() => {
     redisStore = new Map<string, unknown>();
@@ -36,6 +44,11 @@ describe('BffService Seam', () => {
       ),
       set: jest.fn(async (key: string, value: unknown) => {
         redisStore.set(key, value);
+      }),
+      incr: jest.fn(async (key: string) => {
+        const next = (Number(redisStore.get(key)) || 0) + 1;
+        redisStore.set(key, next);
+        return next;
       }),
       del: jest.fn(async (key: string) => {
         redisStore.delete(key);
@@ -53,6 +66,12 @@ describe('BffService Seam', () => {
     chatService = { getUserConversations: jest.fn() };
     projectChannelService = { getProjectChannels: jest.fn() };
     editorBootstrapService = { bootstrapEditor: jest.fn() };
+    experimentsFacade = {
+      resolveSpaceAccess: jest.fn(),
+      listExperiments: jest.fn(),
+      listRuns: jest.fn(),
+      getRunFacets: jest.fn(),
+    };
 
     service = new BffService(
       projectCoreService as unknown as CoreService,
@@ -62,6 +81,7 @@ describe('BffService Seam', () => {
       projectChannelService as unknown as ProjectChannelService,
       bffCache,
       editorBootstrapService as unknown as EditorBootstrapService,
+      experimentsFacade as unknown as ExperimentsFacade,
       circuitBreaker,
     );
   });
@@ -195,6 +215,7 @@ describe('BffService Seam', () => {
         projectChannelService as unknown as ProjectChannelService,
         bffCache,
         editorBootstrapService as unknown as EditorBootstrapService,
+        experimentsFacade as unknown as ExperimentsFacade,
         new BffSectionCircuitBreaker(),
         25,
       );
@@ -317,16 +338,17 @@ describe('BffService Seam', () => {
       breaker.recordSuccess('chat');
       expect(breaker.getState('chat')).toBe('CLOSED');
 
-      // Event-driven cache invalidation
+      // O(1) Epoch-based event invalidation (zero delPattern Redis SCANs)
       await bffCache.handleProjectChanged({
         entityId: 'proj-42',
         actorId: 'owner-1',
         verb: 'member_added',
         newValue: 'member-2',
       });
-      expect(redisCacheMock.delPattern).toHaveBeenCalledWith(
-        'flux:bff:web:project-bootstrap:proj-42:*',
+      expect(redisCacheMock.incr).toHaveBeenCalledWith(
+        'flux:bff:web:epoch:proj-42',
       );
+      expect(redisCacheMock.delPattern).not.toHaveBeenCalled();
       expect(redisCacheMock.del).toHaveBeenCalledWith(
         'flux:bff:web:space-shell:owner-1',
       );
@@ -334,13 +356,161 @@ describe('BffService Seam', () => {
         'flux:bff:web:space-shell:member-2',
       );
 
-      redisCacheMock.delPattern.mockRejectedValueOnce(new Error('redis down'));
+      redisCacheMock.incr.mockRejectedValueOnce(new Error('redis incr down'));
+      redisCacheMock.set.mockRejectedValueOnce(new Error('redis down'));
       await expect(
         bffCache.handleWorkItemChanged({
           projectId: 'proj-99',
           actorId: 'actor-7',
         }),
       ).resolves.toBeUndefined();
+
+      await bffCache.handleExperimentsChanged({ spaceId: 'space-77' });
+      expect(redisCacheMock.incr).toHaveBeenCalledWith(
+        'flux:bff:web:epoch:space-77',
+      );
+      expect(redisCacheMock.delPattern).not.toHaveBeenCalled();
+    });
+
+    it('enforces sliding-window failure decay and O(1) bounded LRU capacity on BffSectionCircuitBreaker', () => {
+      let clock = 10_000;
+      const breaker = new BffSectionCircuitBreaker(
+        3,
+        15_000,
+        () => clock,
+        5_000,
+        2,
+      );
+
+      // Sparse failures outside 5_000ms window decay back to 1 instead of tripping OPEN
+      breaker.recordFailure('runs');
+      clock += 3_000;
+      breaker.recordFailure('runs');
+      expect(breaker.getState('runs')).toBe('CLOSED');
+
+      clock += 6_000; // > failureWindowMs -> stale failure count decays
+      breaker.recordFailure('runs');
+      expect(breaker.getState('runs')).toBe('CLOSED');
+      expect(breaker.getStats()).toEqual([
+        {
+          section: 'runs',
+          state: 'CLOSED',
+          consecutiveFailures: 1,
+          halfOpenInFlight: false,
+        },
+      ]);
+
+      // LRU eviction at maxCircuits = 2: touch 'runs' then insert 'facets' and 'chat'
+      breaker.recordFailure('facets');
+      breaker.recordFailure('runs'); // promotes 'runs' to MRU so 'facets' is LRU
+      breaker.recordFailure('chat'); // evicts 'facets'
+      expect(breaker.getStats().map((s) => s.section)).toEqual([
+        'runs',
+        'chat',
+      ]);
+    });
+  });
+
+  describe('getExperimentsBootstrap (RBAC pre-check, O(1) epoch key, partial degradation)', () => {
+    it('authorizes before cache lookup, resolves personal space, caches under v0 epoch, and serves fresh after O(1) epoch bump', async () => {
+      experimentsFacade.resolveSpaceAccess.mockResolvedValue('user-1');
+      experimentsFacade.listExperiments.mockResolvedValue([
+        { id: 'exp-1', code: 'EXP-1', name: 'Baseline' },
+      ]);
+      experimentsFacade.listRuns.mockResolvedValue({
+        items: [{ id: 'run-1', name: 'Run 1', status: 'completed' }],
+        total: 1,
+      });
+      experimentsFacade.getRunFacets.mockResolvedValue({
+        counts: { all: 1, starred: 0, benchmarks: 0, trash: 0, stalled: 0 },
+        devices: ['A100'],
+        tags: ['vision'],
+        metricKeys: ['val_acc'],
+        paramKeys: ['lr'],
+      });
+
+      const first = await service.getExperimentsBootstrap('personal', 'user-1');
+      expect(experimentsFacade.resolveSpaceAccess).toHaveBeenCalledWith(
+        'user-1',
+        'personal',
+        'read',
+      );
+      expect(experimentsFacade.listRuns).toHaveBeenCalledWith('user-1', {
+        sortBy: 'createdAt',
+        sortDir: 'desc',
+        limit: 100,
+        offset: 0,
+      });
+      expect(first.data).toMatchObject({
+        spaceId: 'user-1',
+        runsLimit: 100,
+        runs: { total: 1 },
+      });
+      expect(first.meta.cacheHit).toBe(false);
+      expect(first.meta.partial).toBe(false);
+      expect(
+        redisStore.has('flux:bff:web:experiments-bootstrap:user-1:v0:100'),
+      ).toBe(true);
+
+      const cached = await service.getExperimentsBootstrap(
+        'personal',
+        'user-1',
+      );
+      expect(cached.meta.cacheHit).toBe(true);
+      expect(experimentsFacade.listExperiments).toHaveBeenCalledTimes(1);
+
+      // O(1) invalidation via epoch bump immediately routes reads to v1 without delPattern
+      await bffCache.handleExperimentsChanged({ spaceId: 'user-1' });
+      const afterEpochBump = await service.getExperimentsBootstrap(
+        'personal',
+        'user-1',
+      );
+      expect(afterEpochBump.meta.cacheHit).toBe(false);
+      expect(experimentsFacade.listExperiments).toHaveBeenCalledTimes(2);
+      expect(
+        redisStore.has('flux:bff:web:experiments-bootstrap:user-1:v1:100'),
+      ).toBe(true);
+      expect(redisCacheMock.delPattern).not.toHaveBeenCalled();
+    });
+
+    it('rejects unauthorized requests before reading Redis and degrades runs/facets failures without caching', async () => {
+      redisStore.set('flux:bff:web:experiments-bootstrap:proj-secret:v0:100', {
+        data: { spaceId: 'proj-secret' },
+      });
+      experimentsFacade.resolveSpaceAccess.mockRejectedValueOnce(
+        new ForbiddenException('Forbidden'),
+      );
+
+      await expect(
+        service.getExperimentsBootstrap('proj-secret', 'intruder-1'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(redisCacheMock.get).not.toHaveBeenCalled();
+
+      experimentsFacade.resolveSpaceAccess.mockResolvedValue('proj-1');
+      experimentsFacade.listExperiments.mockResolvedValue([]);
+      experimentsFacade.listRuns.mockRejectedValueOnce(
+        new Error('runs timeout'),
+      );
+      experimentsFacade.getRunFacets.mockResolvedValue({
+        counts: { all: 0, starred: 0, benchmarks: 0, trash: 0, stalled: 0 },
+        devices: [],
+        tags: [],
+        metricKeys: [],
+        paramKeys: [],
+      });
+
+      const degraded = await service.getExperimentsBootstrap(
+        'proj-1',
+        'user-1',
+        {
+          limit: 500,
+        },
+      );
+      expect(degraded.data.runsLimit).toBe(200);
+      expect(degraded.data.runs).toEqual({ items: [], total: 0 });
+      expect(degraded.meta.partial).toBe(true);
+      expect(degraded.meta.degradedSections).toEqual(['runs']);
+      expect(redisCacheMock.set).not.toHaveBeenCalled();
     });
   });
 });

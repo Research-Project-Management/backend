@@ -20,14 +20,19 @@ import {
 import { ChatController } from '@/modules/ai/chat/controllers/chat.controller';
 import { SessionController } from '@/modules/ai/chat/controllers/session.controller';
 import { WorkspaceController } from '@/modules/ai/chat/controllers/workspace.controller';
+import { SpaceAccessService } from '@/modules/ai/access/services/space.service';
 import { isGenericChatTitle } from '@/modules/ai/chat/domain/title.domain';
 import { AppendMessagesDto } from '@/modules/ai/chat/dto/session.dto';
 import type { ChatService } from '@/modules/ai/chat/services/chat.service';
 import { PaperChatService } from '@/modules/ai/chat/services/paper.service';
 import type { SessionService } from '@/modules/ai/chat/services/session.service';
 import type { ThreadService } from '@/modules/ai/chat/services/thread.service';
+import { translateEngineSseFrame } from '@/modules/ai/engine/domain/stream.mapper';
 import type { IAiEnginePort } from '@/modules/ai/engine/engine.port';
 import type { StreamCompletionResult } from '@/modules/ai/engine/types/engine.type';
+import { KnowledgeEventListener } from '@/modules/ai/knowledge/processors/knowledge.listener';
+import type { KnowledgeQueueProducer } from '@/modules/ai/knowledge/processors/knowledge.producer';
+import type { KnowledgeIngestService } from '@/modules/ai/knowledge/services/ingest.service';
 import {
   mergeAndEncryptEditorConfig,
   resolveDecryptedLlmOverride,
@@ -399,6 +404,99 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       );
       expect(streamOpts?.initialFrames?.[0]).toContain('"type":"meta"');
       expect(typeof streamOpts?.onComplete).toBe('function');
+    });
+
+    it('routes experiment hints to experiment_agent, emits traceId on run.started/finished, refreshes MCP, and handles purge/timeline events', async () => {
+      expect(normalizeIntentHint('experiment_agent', false, false)).toBe(
+        'experiment_agent',
+      );
+      expect(normalizeIntentHint('experiment', false, false)).toBe(
+        'experiment_agent',
+      );
+      expect(normalizeIntentHint('experiments', false, false)).toBe(
+        'experiment_agent',
+      );
+      expect(normalizeIntentHint('experiment', true, false)).toBeNull();
+
+      const started = translateEngineSseFrame(
+        'run.started',
+        JSON.stringify({ trace_id: 'tr-abc-123' }),
+      );
+      expect(started.clientFrames).toHaveLength(1);
+      expect(started.clientFrames[0]).toContain('"traceId":"tr-abc-123"');
+
+      const finished = translateEngineSseFrame(
+        'run.finished',
+        JSON.stringify({ route: 'experiment_agent', trace_id: 'tr-abc-123' }),
+      );
+      expect(finished.clientFrames[0]).toContain('"traceId":"tr-abc-123"');
+
+      const spaceAccess = fromPartial<SpaceAccessService>({
+        resolveSpace: jest.fn().mockResolvedValue({
+          spaceId: mockProjectId,
+          projectId: mockProjectId,
+          projectRole: 'owner',
+        }),
+      });
+      const workspaceController = new WorkspaceController(
+        spaceAccess,
+        chatService,
+        mockEngine,
+      );
+      const refreshed = await workspaceController.refreshMcpServer(
+        mockUserId,
+        'zotero',
+        mockProjectId,
+      );
+      expect(mockEngine.refreshMcpServer).toHaveBeenCalledWith(
+        mockProjectId,
+        'zotero',
+      );
+      expect(refreshed.tool_count).toBe(3);
+
+      const mockIngest = fromPartial<KnowledgeIngestService>({
+        purgeDeletedSpace: jest.fn().mockResolvedValue(undefined),
+        syncTimelineDigest: jest.fn().mockResolvedValue(undefined),
+        removeTimelineDigest: jest.fn().mockResolvedValue(undefined),
+      });
+      const mockProducer = fromPartial<KnowledgeQueueProducer>({
+        enqueueTimelineDigest: jest.fn().mockResolvedValue(true),
+      });
+      const listener = new KnowledgeEventListener(mockIngest, mockProducer);
+
+      await listener.handleProjectPermanentlyDeleted({
+        projectId: mockProjectId,
+      });
+      expect(mockIngest.purgeDeletedSpace).toHaveBeenCalledWith(mockProjectId);
+
+      await listener.handleProjectTimelineUpdated({
+        projectId: mockProjectId,
+        events: [
+          {
+            source_id: 'upd-1',
+            source_type: 'project_doc',
+            title: 'Project status: on_track',
+            effective_at: '2026-12-14T00:00:00.000Z',
+            summary: 'All milestones moving smoothly',
+            lifecycle_status: 'active',
+          },
+        ],
+      });
+      expect(mockProducer.enqueueTimelineDigest).toHaveBeenCalledWith({
+        space_id: mockProjectId,
+        digest_source_id: 'project-status-updates',
+        period_label: 'Project Status Timeline',
+        events: [
+          {
+            source_id: 'upd-1',
+            source_type: 'project_doc',
+            title: 'Project status: on_track',
+            effective_at: '2026-12-14T00:00:00.000Z',
+            summary: 'All milestones moving smoothly',
+            lifecycle_status: 'active',
+          },
+        ],
+      });
     });
   });
 });

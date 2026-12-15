@@ -3,11 +3,7 @@ import type { FastifyReply } from 'fastify';
 import { getErrorMessage, tryCatch } from '@/core';
 import { AI_ENGINE_TIMEOUTS_MS } from '../../ai.constant';
 import type { AiHealthStatus } from '../../ai.type';
-import {
-  mapArtifactsToWidgets,
-  mapCitationToSourceItem,
-  normalizeRawCitations,
-} from '../domain/stream.mapper';
+import { normalizeEngineChatResponse } from '../domain/stream.mapper';
 import type { IAiEnginePort } from '../engine.port';
 import type {
   EngineAgentInfo,
@@ -96,9 +92,7 @@ export class EngineService implements IAiEnginePort {
     return Array.isArray(res.models) ? res.models : [];
   }
 
-  private extractUserId(
-    context?: Record<string, unknown>,
-  ): string | undefined {
+  private extractUserId(context?: Record<string, unknown>): string | undefined {
     const raw = context?.user_id;
     return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
   }
@@ -116,7 +110,7 @@ export class EngineService implements IAiEnginePort {
         userId: this.extractUserId(payload.context),
       },
     );
-    return this.normalizeChatResponse(raw);
+    return normalizeEngineChatResponse(raw);
   }
 
   async chatStream(
@@ -321,6 +315,19 @@ export class EngineService implements IAiEnginePort {
     );
   }
 
+  async refreshMcpServer(
+    spaceId: string,
+    slug: string,
+  ): Promise<EngineMcpServerStatus> {
+    return this.http.requestJson<EngineMcpServerStatus>(
+      `/spaces/${encodeURIComponent(spaceId)}/mcp/${encodeURIComponent(slug)}/refresh`,
+      {
+        method: 'POST',
+        timeoutMs: AI_ENGINE_TIMEOUTS_MS.STANDARD,
+      },
+    );
+  }
+
   async deleteMcpServer(
     spaceId: string,
     slug: string,
@@ -344,7 +351,7 @@ export class EngineService implements IAiEnginePort {
         userId: this.extractUserId(payload.context),
       },
     );
-    return this.normalizeChatResponse(raw);
+    return normalizeEngineChatResponse(raw);
   }
 
   async resumeStream(
@@ -538,6 +545,13 @@ export class EngineService implements IAiEnginePort {
     );
   }
 
+  async deleteSpaceKnowledge(spaceId: string): Promise<EngineDeleteResponse> {
+    return this.http.requestJson<EngineDeleteResponse>(
+      `/spaces/${encodeURIComponent(spaceId)}/knowledge`,
+      { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.STANDARD },
+    );
+  }
+
   async upsertTimelineDigest(
     input: EngineTimelineDigestInput,
   ): Promise<EngineTimelineDigestResponse> {
@@ -549,35 +563,5 @@ export class EngineService implements IAiEnginePort {
         timeoutMs: AI_ENGINE_TIMEOUTS_MS.INGEST_DEADLINE,
       },
     );
-  }
-
-  private normalizeChatResponse(
-    raw: Record<string, unknown>,
-  ): EngineChatResponse {
-    const citations = normalizeRawCitations(raw.citations);
-    const sources = citations.map(mapCitationToSourceItem);
-    const artifacts =
-      raw.artifacts &&
-      typeof raw.artifacts === 'object' &&
-      !Array.isArray(raw.artifacts)
-        ? (raw.artifacts as Record<string, unknown>)
-        : undefined;
-    const widgets = mapArtifactsToWidgets(artifacts);
-    return {
-      content: typeof raw.content === 'string' ? raw.content : '',
-      route: typeof raw.route === 'string' ? raw.route : 'direct',
-      status: raw.status === 'interrupted' ? 'interrupted' : 'completed',
-      citations,
-      sources,
-      ...(artifacts ? { artifacts } : {}),
-      ...(widgets.length > 0 ? { widgets } : {}),
-      interrupts: Array.isArray(raw.interrupts) ? raw.interrupts : [],
-      usage:
-        raw.usage && typeof raw.usage === 'object'
-          ? (raw.usage as Record<string, unknown>)
-          : {},
-      stateless: typeof raw.stateless === 'boolean' ? raw.stateless : undefined,
-      trace_id: typeof raw.trace_id === 'string' ? raw.trace_id : '',
-    };
   }
 }

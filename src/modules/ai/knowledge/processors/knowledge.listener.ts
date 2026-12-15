@@ -16,6 +16,19 @@ interface FileTrashedEvent {
   authorId: string;
   projectId?: string | null;
 }
+
+interface ProjectPermanentlyDeletedEvent {
+  projectId?: string;
+}
+
+interface ProjectTimelineUpdatedEvent {
+  projectId: string;
+  events: EngineTimelineEventInput[];
+}
+import type {
+  EngineTimelineDigestInput,
+  EngineTimelineEventInput,
+} from '../../engine/types/engine.type';
 import {
   isAiKnowledgeEnabled,
   isIngestibleDocument,
@@ -97,6 +110,57 @@ export class KnowledgeEventListener {
     } catch (err: unknown) {
       this.logger.warn(
         `Failed dispatching AI knowledge delete for ${event.fileId}: ${getErrorMessage(err)}`,
+      );
+    }
+  }
+
+  @OnEvent('project.permanently_deleted', { async: true })
+  async handleProjectPermanentlyDeleted(
+    event: ProjectPermanentlyDeletedEvent,
+  ): Promise<void> {
+    const projectId = event?.projectId?.trim();
+    if (!projectId || !this.isEnabled()) {
+      return;
+    }
+
+    try {
+      await this.ingestService.purgeDeletedSpace(projectId);
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Failed purging AI space stores for deleted project ${projectId}: ${getErrorMessage(err)}`,
+      );
+    }
+  }
+
+  @OnEvent('project.timeline.updated', { async: true })
+  async handleProjectTimelineUpdated(
+    event: ProjectTimelineUpdatedEvent,
+  ): Promise<void> {
+    const projectId = event?.projectId?.trim();
+    if (!projectId || !this.isEnabled()) {
+      return;
+    }
+
+    try {
+      const events = Array.isArray(event.events) ? event.events : [];
+      if (events.length === 0) {
+        await this.ingestService.removeTimelineDigest(projectId);
+        return;
+      }
+
+      const digest: EngineTimelineDigestInput = {
+        space_id: projectId,
+        digest_source_id: 'project-status-updates',
+        period_label: 'Project Status Timeline',
+        events,
+      };
+      const enqueued = await this.producer?.enqueueTimelineDigest(digest);
+      if (!enqueued) {
+        await this.ingestService.syncTimelineDigest(digest);
+      }
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Failed syncing AI timeline digest for project ${projectId}: ${getErrorMessage(err)}`,
       );
     }
   }

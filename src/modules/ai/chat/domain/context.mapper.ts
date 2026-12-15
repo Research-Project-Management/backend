@@ -228,10 +228,14 @@ export function normalizeIntentHint(
   if (hint === 'project_agent') {
     return 'project_agent';
   }
+  if (hint === 'experiment_agent') {
+    return 'experiment_agent';
+  }
+  if (hint === 'experiment' || hint === 'experiments') {
+    return !hasDocuments && !hasAllowedDomains ? 'experiment_agent' : null;
+  }
   if (
     hint === 'project' ||
-    hint === 'experiments' ||
-    hint === 'experiment' ||
     hint === 'work_item' ||
     hint === 'work_item_agent' ||
     hint === 'workspace_agent'
@@ -427,6 +431,9 @@ export function buildEngineResumeRequest(params: {
 }): EngineResumeRequest {
   const context: Record<string, unknown> = {
     user_id: params.userId,
+    ...(params.dto.autonomyLevel
+      ? { autonomy_level: params.dto.autonomyLevel }
+      : {}),
   };
   if (params.projectId) {
     context.project_id = params.projectId;

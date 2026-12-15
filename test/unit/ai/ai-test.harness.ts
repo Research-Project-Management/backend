@@ -142,6 +142,24 @@ export function createAiServiceHarness() {
     ingestDocument: jest.fn(),
     searchKnowledge: jest.fn(),
     deleteKnowledgeSource: jest.fn(),
+    deleteSpaceKnowledge: jest
+      .fn()
+      .mockResolvedValue({ space_id: mockUserId, deleted: true }),
+    upsertTimelineDigest: jest.fn().mockResolvedValue({
+      space_id: mockUserId,
+      digest_source_id: 'project-status-updates',
+      period_label: 'Project Status Timeline',
+      events_included: 0,
+      chunks_indexed: 0,
+    }),
+    clearSpaceMemory: jest.fn().mockResolvedValue({ deleted_count: 0 }),
+    refreshMcpServer: jest.fn().mockResolvedValue({
+      slug: 'zotero',
+      url: 'https://mcp.example.com',
+      tool_loading: 'on_demand',
+      enabled: true,
+      tool_count: 3,
+    }),
   });
 
   const existingChat = makeChatRecord();

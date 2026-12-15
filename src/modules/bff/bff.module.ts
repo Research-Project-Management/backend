@@ -4,6 +4,7 @@
  */
 
 import { Module } from '@nestjs/common';
+import { ExperimentsModule } from '@/modules/experiments/experiments.module';
 import { ProjectModule } from '@/modules/project/project.module';
 import { ChatModule } from '@/modules/project/chat/chat.module';
 import { PagesModule } from '@/modules/pages';
@@ -12,7 +13,7 @@ import { BffController } from './bff.controller';
 import { BffService } from './bff.service';
 
 @Module({
-  imports: [ProjectModule, ChatModule, PagesModule],
+  imports: [ProjectModule, ChatModule, PagesModule, ExperimentsModule],
   controllers: [BffController],
   providers: [BffCacheService, BffService],
 })

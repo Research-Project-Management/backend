@@ -1,4 +1,5 @@
 import {
+  EngineChatResponse,
   FluxClientSseEvent,
   TranslatedSseFrame,
 } from '../types/engine.type';
@@ -97,12 +98,20 @@ export function translateEngineSseFrame(
   }
 
   const payload = parseJsonObject(rawData);
-  const seqField =
-    typeof payload?.seq === 'number' ? { seq: payload.seq } : {};
+  const seqField = typeof payload?.seq === 'number' ? { seq: payload.seq } : {};
 
   switch (eventName) {
-    case 'run.started':
-      return { clientFrames: [] };
+    case 'run.started': {
+      const traceId =
+        typeof payload?.trace_id === 'string' && payload.trace_id.trim()
+          ? payload.trace_id.trim()
+          : undefined;
+      return {
+        clientFrames: traceId
+          ? [encodeSseEvent({ type: 'meta', traceId })]
+          : [],
+      };
+    }
 
     case 'agent.routed': {
       const targets = asStringArray(payload?.targets);
@@ -301,7 +310,8 @@ export function translateEngineSseFrame(
     case 'reasoning.delta': {
       const delta = typeof payload?.delta === 'string' ? payload.delta : '';
       if (!delta) return { clientFrames: [] };
-      const index = typeof payload?.index === 'number' ? payload.index : undefined;
+      const index =
+        typeof payload?.index === 'number' ? payload.index : undefined;
       return {
         clientFrames: [
           encodeSseEvent({
@@ -317,7 +327,8 @@ export function translateEngineSseFrame(
     case 'text.delta': {
       const delta = typeof payload?.delta === 'string' ? payload.delta : '';
       if (!delta) return { clientFrames: [] };
-      const index = typeof payload?.index === 'number' ? payload.index : undefined;
+      const index =
+        typeof payload?.index === 'number' ? payload.index : undefined;
       return {
         clientFrames: [
           encodeSseEvent({
@@ -354,6 +365,10 @@ export function translateEngineSseFrame(
     case 'run.finished': {
       const route =
         typeof payload?.route === 'string' ? payload.route : 'direct';
+      const traceId =
+        typeof payload?.trace_id === 'string' && payload.trace_id.trim()
+          ? payload.trace_id.trim()
+          : undefined;
       const citations = normalizeRawCitations(payload?.citations);
       const sources = citations.map(mapCitationToSourceItem);
       const rawArtifacts = asRecord(payload?.artifacts) ?? undefined;
@@ -363,6 +378,7 @@ export function translateEngineSseFrame(
           encodeSseEvent({
             type: 'meta',
             agent: route,
+            ...(traceId ? { traceId } : {}),
             sources,
             ...(widgets.length > 0 ? { widgets } : {}),
           }),
@@ -425,4 +441,34 @@ export function translateEngineSseFrame(
     default:
       return { clientFrames: [] };
   }
+}
+
+export function normalizeEngineChatResponse(
+  raw: Record<string, unknown>,
+): EngineChatResponse {
+  const citations = normalizeRawCitations(raw.citations);
+  const sources = citations.map(mapCitationToSourceItem);
+  const artifacts =
+    raw.artifacts &&
+    typeof raw.artifacts === 'object' &&
+    !Array.isArray(raw.artifacts)
+      ? (raw.artifacts as Record<string, unknown>)
+      : undefined;
+  const widgets = mapArtifactsToWidgets(artifacts);
+  return {
+    content: typeof raw.content === 'string' ? raw.content : '',
+    route: typeof raw.route === 'string' ? raw.route : 'direct',
+    status: raw.status === 'interrupted' ? 'interrupted' : 'completed',
+    citations,
+    sources,
+    ...(artifacts ? { artifacts } : {}),
+    ...(widgets.length > 0 ? { widgets } : {}),
+    interrupts: Array.isArray(raw.interrupts) ? raw.interrupts : [],
+    usage:
+      raw.usage && typeof raw.usage === 'object'
+        ? (raw.usage as Record<string, unknown>)
+        : {},
+    stateless: typeof raw.stateless === 'boolean' ? raw.stateless : undefined,
+    trace_id: typeof raw.trace_id === 'string' ? raw.trace_id : '',
+  };
 }

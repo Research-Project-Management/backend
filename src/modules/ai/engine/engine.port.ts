@@ -89,6 +89,7 @@ export interface IAiEnginePort {
     sourceType: string,
     sourceId: string,
   ): Promise<EngineDeleteResponse>;
+  deleteSpaceKnowledge(spaceId: string): Promise<EngineDeleteResponse>;
   upsertTimelineDigest(
     input: EngineTimelineDigestInput,
   ): Promise<EngineTimelineDigestResponse>;
@@ -125,6 +126,10 @@ export interface IAiEnginePort {
     spaceId: string,
     slug: string,
     input: EngineMcpUpsertInput,
+  ): Promise<EngineMcpServerStatus>;
+  refreshMcpServer(
+    spaceId: string,
+    slug: string,
   ): Promise<EngineMcpServerStatus>;
   deleteMcpServer(
     spaceId: string,

@@ -9,6 +9,8 @@ import { Logger } from '@nestjs/common';
 export const DEFAULT_BFF_SECTION_TIMEOUT_MS = 2_500;
 export const DEFAULT_CIRCUIT_FAILURE_THRESHOLD = 3;
 export const DEFAULT_CIRCUIT_COOLDOWN_MS = 30_000;
+export const DEFAULT_CIRCUIT_FAILURE_WINDOW_MS = 60_000;
+export const DEFAULT_MAX_TRACKED_CIRCUITS = 128;
 
 export type CircuitState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
@@ -23,6 +25,7 @@ export interface BffSectionOutcome<T> {
 interface CircuitRecord {
   state: CircuitState;
   consecutiveFailures: number;
+  lastFailureAt: number;
   openedAt: number;
   halfOpenInFlight: boolean;
 }
@@ -44,23 +47,54 @@ export class BffSectionCircuitBreaker {
     private readonly failureThreshold = DEFAULT_CIRCUIT_FAILURE_THRESHOLD,
     private readonly cooldownMs = DEFAULT_CIRCUIT_COOLDOWN_MS,
     private readonly now: () => number = () => Date.now(),
+    private readonly failureWindowMs = DEFAULT_CIRCUIT_FAILURE_WINDOW_MS,
+    private readonly maxCircuits = DEFAULT_MAX_TRACKED_CIRCUITS,
   ) {}
 
   /** Pure read-only effective state (never mutates internal records). */
-  private computeEffectiveState(record: CircuitRecord): CircuitState {
-    if (
-      record.state === 'OPEN' &&
-      this.now() - record.openedAt >= this.cooldownMs
-    ) {
+  private computeEffectiveState(
+    record: CircuitRecord,
+    nowTs: number,
+  ): CircuitState {
+    if (record.state === 'OPEN' && nowTs - record.openedAt >= this.cooldownMs) {
       return 'HALF_OPEN';
     }
     return record.state;
   }
 
+  private computeEffectiveFailures(
+    record: CircuitRecord,
+    effectiveState: CircuitState,
+    nowTs: number,
+  ): number {
+    if (
+      effectiveState === 'CLOSED' &&
+      this.failureWindowMs > 0 &&
+      record.lastFailureAt > 0 &&
+      nowTs - record.lastFailureAt > this.failureWindowMs
+    ) {
+      return 0;
+    }
+    return record.consecutiveFailures;
+  }
+
+  /** O(1) V8 Map-order LRU promotion + bounded capacity enforcement. */
+  private setCircuitRecordLru(section: string, record: CircuitRecord): void {
+    if (this.circuits.has(section)) {
+      this.circuits.delete(section);
+    } else if (this.maxCircuits > 0 && this.circuits.size >= this.maxCircuits) {
+      const oldestKey = this.circuits.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.circuits.delete(oldestKey);
+      }
+    }
+    this.circuits.set(section, record);
+  }
+
   getState(section: string): CircuitState {
     const record = this.circuits.get(section);
     if (!record) return 'CLOSED';
-    return this.computeEffectiveState(record);
+    return this.computeEffectiveState(record, this.now());
   }
 
   /**
@@ -72,7 +106,7 @@ export class BffSectionCircuitBreaker {
     const record = this.circuits.get(section);
     if (!record) return true;
 
-    const effective = this.computeEffectiveState(record);
+    const effective = this.computeEffectiveState(record, this.now());
     if (effective === 'CLOSED') return true;
     if (effective === 'OPEN') return false;
 
@@ -83,6 +117,7 @@ export class BffSectionCircuitBreaker {
 
     record.state = 'HALF_OPEN';
     record.halfOpenInFlight = true;
+    this.setCircuitRecordLru(section, record);
     return true;
   }
 
@@ -91,31 +126,40 @@ export class BffSectionCircuitBreaker {
   }
 
   recordFailure(section: string): CircuitState {
+    const nowTs = this.now();
     const current = this.circuits.get(section) ?? {
       state: 'CLOSED' as CircuitState,
       consecutiveFailures: 0,
+      lastFailureAt: 0,
       openedAt: 0,
       halfOpenInFlight: false,
     };
 
-    const effective = this.computeEffectiveState(current);
+    const effective = this.computeEffectiveState(current, nowTs);
     if (effective === 'HALF_OPEN') {
       current.state = 'OPEN';
-      current.openedAt = this.now();
+      current.openedAt = nowTs;
+      current.lastFailureAt = nowTs;
       current.consecutiveFailures = this.failureThreshold;
       current.halfOpenInFlight = false;
-      this.circuits.set(section, current);
+      this.setCircuitRecordLru(section, current);
       return current.state;
     }
 
-    current.consecutiveFailures += 1;
+    const activeCount = this.computeEffectiveFailures(
+      current,
+      effective,
+      nowTs,
+    );
+    current.consecutiveFailures = activeCount + 1;
+    current.lastFailureAt = nowTs;
     current.halfOpenInFlight = false;
     if (current.consecutiveFailures >= this.failureThreshold) {
       current.state = 'OPEN';
-      current.openedAt = this.now();
+      current.openedAt = nowTs;
     }
 
-    this.circuits.set(section, current);
+    this.setCircuitRecordLru(section, current);
     return current.state;
   }
 
@@ -126,6 +170,7 @@ export class BffSectionCircuitBreaker {
     consecutiveFailures: number;
     halfOpenInFlight: boolean;
   }> {
+    const nowTs = this.now();
     const stats: Array<{
       section: string;
       state: CircuitState;
@@ -133,10 +178,15 @@ export class BffSectionCircuitBreaker {
       halfOpenInFlight: boolean;
     }> = [];
     for (const [section, record] of this.circuits.entries()) {
+      const effectiveState = this.computeEffectiveState(record, nowTs);
       stats.push({
         section,
-        state: this.computeEffectiveState(record),
-        consecutiveFailures: record.consecutiveFailures,
+        state: effectiveState,
+        consecutiveFailures: this.computeEffectiveFailures(
+          record,
+          effectiveState,
+          nowTs,
+        ),
         halfOpenInFlight: record.halfOpenInFlight,
       });
     }

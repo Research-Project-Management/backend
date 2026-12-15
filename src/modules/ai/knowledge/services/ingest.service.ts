@@ -24,6 +24,7 @@ const STORAGE_FILE_READER_PORT = Symbol('STORAGE_FILE_READER_PORT');
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import { AccessService } from '../../access/services/access.service';
 import type { IAiEnginePort } from '../../engine/engine.port';
+import type { EngineTimelineDigestInput } from '../../engine/types/engine.type';
 import {
   MAX_CHAT_SESSION_FILES,
   MAX_SINGLE_UPLOAD_BYTES,
@@ -488,6 +489,33 @@ export class KnowledgeIngestService {
       .catch((err: unknown) => {
         this.logger.warn(
           `Failed deleting AI knowledge for file ${params.fileId}: ${getErrorMessage(err)}`,
+        );
+      });
+  }
+
+  async purgeDeletedSpace(spaceId: string): Promise<void> {
+    const cleanSpaceId = spaceId.trim();
+    if (!cleanSpaceId) return;
+    await Promise.allSettled([
+      this.engine.deleteSpaceKnowledge(cleanSpaceId),
+      this.engine.deleteSpaceThreads(cleanSpaceId),
+      this.engine.clearSpaceMemory(cleanSpaceId),
+    ]);
+  }
+
+  async syncTimelineDigest(input: EngineTimelineDigestInput): Promise<void> {
+    await this.engine.upsertTimelineDigest(input);
+  }
+
+  async removeTimelineDigest(
+    spaceId: string,
+    digestSourceId = 'project-status-updates',
+  ): Promise<void> {
+    await this.engine
+      .deleteKnowledgeSource(spaceId, 'timeline_digest', digestSourceId)
+      .catch((err: unknown) => {
+        this.logger.warn(
+          `Failed deleting AI timeline digest for ${spaceId}/${digestSourceId}: ${getErrorMessage(err)}`,
         );
       });
   }

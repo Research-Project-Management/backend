@@ -109,6 +109,21 @@ export class WorkspaceController {
     return this.engine.deleteMcpServer(scope.spaceId, slug);
   }
 
+  @Post('mcp/:slug/refresh')
+  @UseGuards(VerifiedEmailGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Refresh tool descriptors for a workspace MCP server',
+  })
+  async refreshMcpServer(
+    @CurrentUser('id') userId: string,
+    @Param('slug') slug: string,
+    @Query('spaceId') spaceId?: string,
+  ) {
+    const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
+    return this.engine.refreshMcpServer(scope.spaceId, slug);
+  }
+
   @Get('memory')
   @ApiOperation({ summary: 'List workspace memory preferences for a space' })
   async listMemory(
@@ -146,7 +161,9 @@ export class WorkspaceController {
 
   @Delete('memory/keys')
   @UseGuards(VerifiedEmailGuard)
-  @ApiOperation({ summary: 'Clear all workspace memory preferences in a space' })
+  @ApiOperation({
+    summary: 'Clear all workspace memory preferences in a space',
+  })
   async clearMemoryKeys(
     @CurrentUser('id') userId: string,
     @Query('spaceId') spaceId?: string,

@@ -18,6 +18,7 @@ import { YourWorkService } from '@/modules/project/personal/your-work/your-work.
 import type { YourWorkSummaryDto } from '@/modules/project/personal/your-work/dto/your-work.dto';
 import { ChatService } from '@/modules/project/chat/services/chat.service';
 import { ProjectChannelService } from '@/modules/project/chat/services/project-channel.service';
+import { ExperimentsFacade } from '@/modules/experiments/experiments.facade';
 import {
   EditorBootstrapService,
   type BootstrapEditorParams,
@@ -82,6 +83,20 @@ export interface WebProjectBootstrapData {
   channels: WebProjectChannelSummary[];
 }
 
+export const DEFAULT_EXPERIMENTS_BOOTSTRAP_LIMIT = 100;
+
+export type WebExperimentFacetsSummary = Awaited<
+  ReturnType<ExperimentsFacade['getRunFacets']>
+>;
+
+export interface WebExperimentsBootstrapData {
+  spaceId: string;
+  runsLimit: number;
+  groups: Awaited<ReturnType<ExperimentsFacade['listExperiments']>>;
+  runs: Awaited<ReturnType<ExperimentsFacade['listRuns']>>;
+  facets: WebExperimentFacetsSummary;
+}
+
 interface ComputedScreen<TData> {
   data: TData;
   degradedSections: string[];
@@ -95,6 +110,39 @@ const EMPTY_CHAT_SUMMARY = {
   totalConversations: 0,
   totalUnreadCount: 0,
 };
+
+const EMPTY_EXPERIMENT_FACETS: WebExperimentFacetsSummary = {
+  counts: { all: 0, starred: 0, benchmarks: 0, trash: 0, stalled: 0 },
+  devices: [],
+  tags: [],
+  metricKeys: [],
+  paramKeys: [],
+};
+
+interface ChatBucketEntry {
+  unreadCount?: number | null;
+}
+
+function summarizeChatBuckets(buckets: {
+  directs: readonly ChatBucketEntry[];
+  groups: readonly ChatBucketEntry[];
+  projectChannels: readonly ChatBucketEntry[];
+}): { totalConversations: number; totalUnreadCount: number } {
+  const lists = [buckets.directs, buckets.groups, buckets.projectChannels];
+  let totalConversations = 0;
+  let totalUnreadCount = 0;
+
+  for (const list of lists) {
+    totalConversations += list.length;
+    for (const conv of list) {
+      if (typeof conv.unreadCount === 'number' && conv.unreadCount > 0) {
+        totalUnreadCount += conv.unreadCount;
+      }
+    }
+  }
+
+  return { totalConversations, totalUnreadCount };
+}
 
 @Injectable()
 export class BffService {
@@ -110,6 +158,7 @@ export class BffService {
     private readonly projectChannelService: ProjectChannelService,
     private readonly bffCache: BffCacheService,
     private readonly editorBootstrapService: EditorBootstrapService,
+    private readonly experimentsFacade: ExperimentsFacade,
     @Optional() circuitBreaker?: BffSectionCircuitBreaker,
     @Optional() sectionTimeoutMs?: number,
   ) {
@@ -120,27 +169,11 @@ export class BffService {
         : DEFAULT_BFF_SECTION_TIMEOUT_MS;
   }
 
-  private async executeScreen<TData>(
-    cacheKey: string,
-    ttlSeconds: number,
-    bypassRead: boolean,
-    loader: () => Promise<Omit<ComputedScreen<TData>, 'generatedAt'>>,
-  ): Promise<BffEnvelope<TData>> {
-    const startedAt = Date.now();
-
-    const { value: computed, cacheHit } = await this.bffCache.getOrCompute<
-      ComputedScreen<TData>
-    >(cacheKey, { ttlSeconds, bypassRead }, async () => {
-      const result = await loader();
-      return {
-        value: {
-          ...result,
-          generatedAt: new Date().toISOString(),
-        },
-        cacheable: !result.partial,
-      };
-    });
-
+  private buildEnvelope<TData>(
+    computed: ComputedScreen<TData>,
+    cacheHit: boolean,
+    startedAt: number,
+  ): BffEnvelope<TData> {
     return {
       data: computed.data,
       meta: {
@@ -154,6 +187,42 @@ export class BffService {
         durationMs: Date.now() - startedAt,
       },
     };
+  }
+
+  private async executeScreen<TData>(
+    cacheKeyOrSpace:
+      string | { spaceId: string; buildKey: (epoch: number) => string },
+    ttlSeconds: number,
+    bypassRead: boolean,
+    loader: () => Promise<Omit<ComputedScreen<TData>, 'generatedAt'>>,
+  ): Promise<BffEnvelope<TData>> {
+    const startedAt = Date.now();
+    const compute = async () => {
+      const result = await loader();
+      return {
+        value: {
+          ...result,
+          generatedAt: new Date().toISOString(),
+        },
+        cacheable: !result.partial,
+      };
+    };
+
+    const { value: computed, cacheHit } =
+      typeof cacheKeyOrSpace === 'string'
+        ? await this.bffCache.getOrCompute<ComputedScreen<TData>>(
+            cacheKeyOrSpace,
+            { ttlSeconds, bypassRead },
+            compute,
+          )
+        : await this.bffCache.getSpaceVersionedOrCompute<ComputedScreen<TData>>(
+            cacheKeyOrSpace.spaceId,
+            cacheKeyOrSpace.buildKey,
+            { ttlSeconds, bypassRead },
+            compute,
+          );
+
+    return this.buildEnvelope(computed, cacheHit, startedAt);
   }
 
   getSpaceShell(
@@ -180,25 +249,10 @@ export class BffService {
             ),
             settleOptionalSection(
               'chat',
-              async () => {
-                const buckets =
-                  await this.chatService.getUserConversations(userId);
-                const all = [
-                  ...buckets.directs,
-                  ...buckets.groups,
-                  ...buckets.projectChannels,
-                ];
-                let totalUnreadCount = 0;
-                for (const conv of all) {
-                  if (
-                    typeof conv.unreadCount === 'number' &&
-                    conv.unreadCount > 0
-                  ) {
-                    totalUnreadCount += conv.unreadCount;
-                  }
-                }
-                return { totalConversations: all.length, totalUnreadCount };
-              },
+              async () =>
+                summarizeChatBuckets(
+                  await this.chatService.getUserConversations(userId),
+                ),
               EMPTY_CHAT_SUMMARY,
               {
                 timeoutMs: this.sectionTimeoutMs,
@@ -236,7 +290,11 @@ export class BffService {
     options?: { bypassCache?: boolean },
   ): Promise<BffEnvelope<WebProjectBootstrapData>> {
     return this.executeScreen<WebProjectBootstrapData>(
-      BFF_CACHE_KEYS.projectBootstrap(projectId, userId),
+      {
+        spaceId: projectId,
+        buildKey: (epoch) =>
+          BFF_CACHE_KEYS.projectBootstrap(projectId, epoch, userId),
+      },
       BFF_CACHE_TTL_SECONDS.projectBootstrap,
       Boolean(options?.bypassCache),
       async () => {
@@ -277,6 +335,83 @@ export class BffService {
           data: {
             overview,
             channels: channelsSection.value,
+          },
+          ...summary,
+        };
+      },
+    );
+  }
+
+  async getExperimentsBootstrap(
+    rawSpaceId: string,
+    userId: string,
+    options?: { limit?: number; bypassCache?: boolean },
+  ): Promise<BffEnvelope<WebExperimentsBootstrapData>> {
+    const resolvedSpaceId = await this.experimentsFacade.resolveSpaceAccess(
+      userId,
+      rawSpaceId,
+      'read',
+    );
+    const rawLimit =
+      typeof options?.limit === 'number' && Number.isFinite(options.limit)
+        ? Math.trunc(options.limit)
+        : DEFAULT_EXPERIMENTS_BOOTSTRAP_LIMIT;
+    const runsLimit = Math.min(200, Math.max(20, rawLimit));
+
+    return this.executeScreen<WebExperimentsBootstrapData>(
+      {
+        spaceId: resolvedSpaceId,
+        buildKey: (epoch) =>
+          BFF_CACHE_KEYS.experimentsBootstrap(
+            resolvedSpaceId,
+            epoch,
+            runsLimit,
+          ),
+      },
+      BFF_CACHE_TTL_SECONDS.experimentsBootstrap,
+      Boolean(options?.bypassCache),
+      async () => {
+        const [groups, runsSection, facetsSection] = await Promise.all([
+          this.experimentsFacade.listExperiments(resolvedSpaceId, false),
+          settleOptionalSection<
+            Awaited<ReturnType<ExperimentsFacade['listRuns']>>
+          >(
+            'runs',
+            () =>
+              this.experimentsFacade.listRuns(resolvedSpaceId, {
+                sortBy: 'createdAt',
+                sortDir: 'desc',
+                limit: runsLimit,
+                offset: 0,
+              }),
+            { items: [], total: 0 },
+            {
+              timeoutMs: this.sectionTimeoutMs,
+              logger: this.logger,
+              circuitBreaker: this.circuitBreaker,
+            },
+          ),
+          settleOptionalSection<WebExperimentFacetsSummary>(
+            'facets',
+            () => this.experimentsFacade.getRunFacets(resolvedSpaceId),
+            EMPTY_EXPERIMENT_FACETS,
+            {
+              timeoutMs: this.sectionTimeoutMs,
+              logger: this.logger,
+              circuitBreaker: this.circuitBreaker,
+            },
+          ),
+        ]);
+
+        const summary = summarizeSectionOutcomes([runsSection, facetsSection]);
+
+        return {
+          data: {
+            spaceId: resolvedSpaceId,
+            runsLimit,
+            groups,
+            runs: runsSection.value,
+            facets: facetsSection.value,
           },
           ...summary,
         };

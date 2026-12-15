@@ -5,7 +5,15 @@
  * without redundant TransformInterceptor double-wrapping.
  */
 
-import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -28,9 +36,21 @@ import type { EditorBootstrapResponseDto } from '@/modules/pages';
 import {
   BffService,
   type BffEnvelope,
+  type WebExperimentsBootstrapData,
   type WebProjectBootstrapData,
   type WebSpaceShellData,
 } from './bff.service';
+
+function parseOptionalExperimentsLimit(raw?: string): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const parsed = Number(raw.trim());
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new BadRequestException(
+      'Query param "limit" must be a non-negative integer',
+    );
+  }
+  return parsed;
+}
 
 @ApiTags('BFF - Web')
 @ApiBearerAuth('JWT-auth')
@@ -70,6 +90,29 @@ export class BffController {
     @Query('refresh') refresh?: string,
   ): Promise<BffEnvelope<WebProjectBootstrapData>> {
     return this.bffService.getProjectBootstrap(spaceId, userId, {
+      bypassCache: refresh === 'true',
+    });
+  }
+
+  @Get('spaces/:spaceId/experiments-bootstrap')
+  @ApiOperation({
+    summary:
+      'Hydrate Web Experiments screen (groups, default catalog runs page, and facets)',
+  })
+  @ApiParam({
+    name: 'spaceId',
+    description: 'Project/Space UUID or "personal" alias',
+  })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'refresh', required: false })
+  getExperimentsBootstrap(
+    @Param('spaceId') spaceId: string,
+    @CurrentUser('id') userId: string,
+    @Query('limit') limit?: string,
+    @Query('refresh') refresh?: string,
+  ): Promise<BffEnvelope<WebExperimentsBootstrapData>> {
+    return this.bffService.getExperimentsBootstrap(spaceId, userId, {
+      limit: parseOptionalExperimentsLimit(limit),
       bypassCache: refresh === 'true',
     });
   }
