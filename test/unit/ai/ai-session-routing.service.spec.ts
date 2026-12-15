@@ -83,6 +83,9 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
     });
 
     it('derives projectId strictly from space.projectId without guessing personal space UUIDs', async () => {
+      jest
+        .spyOn(SpaceAccessService.prototype, 'hasSpaceOrProjectAccess')
+        .mockResolvedValue(true);
       mockPrisma.aiChat.findFirst.mockResolvedValueOnce(
         makeChatRecord({
           spaceId: mockPersonalSpaceId,

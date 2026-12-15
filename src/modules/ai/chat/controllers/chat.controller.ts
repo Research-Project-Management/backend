@@ -24,7 +24,7 @@ import {
 } from '@/modules/identity/auth';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
-import { isSafeExternalUrl } from '../domain/url.validator';
+import { isSafeResolvedExternalUrl } from '../domain/url.validator';
 import {
   QueryDto,
   ResumeDto,
@@ -105,7 +105,7 @@ export class ChatController {
         message: 'API key, base URL, and model are required to test.',
       };
     }
-    if (!isSafeExternalUrl(baseUrl)) {
+    if (!(await isSafeResolvedExternalUrl(baseUrl, { httpsOnly: true }))) {
       return {
         ok: false,
         code: 'byok_bad_request',
@@ -131,7 +131,17 @@ export class ChatController {
           max_tokens: 1,
         }),
         signal: controller.signal,
+        redirect: 'manual',
       });
+
+      if (res.status >= 300 && res.status < 400) {
+        // Never follow redirects: they could point at internal hosts.
+        return {
+          ok: false,
+          code: 'byok_connection_error',
+          message: 'Could not reach the endpoint. Check the Base URL.',
+        };
+      }
 
       const latencyMs = Date.now() - started;
       if (res.ok) {
@@ -190,14 +200,13 @@ export class ChatController {
         code: 'byok_bad_request',
         message: `Provider rejected request (HTTP ${res.status}). Check model ID and endpoint.`,
       };
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
+    } catch (_err) {
+      // Timeouts and network errors share one response so the endpoint cannot
+      // be used to probe network topology.
       return {
         ok: false,
-        code: isAbort ? 'upstream_timeout' : 'byok_connection_error',
-        message: isAbort
-          ? 'Connection timed out after 10 seconds.'
-          : 'Could not reach the endpoint. Check the Base URL.',
+        code: 'byok_connection_error',
+        message: 'Could not reach the endpoint. Check the Base URL.',
       };
     } finally {
       clearTimeout(timer);

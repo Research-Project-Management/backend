@@ -149,17 +149,35 @@ export class SessionService {
     return result;
   }
 
+  /** Membership can be revoked after a chat was created/cached: re-check on every read. */
+  private async assertCurrentSpaceAccess(
+    userId: string,
+    spaceId: string,
+  ): Promise<void> {
+    const allowed = await this.spaceAccess.hasSpaceOrProjectAccess(
+      userId,
+      spaceId,
+    );
+    if (!allowed) {
+      throw new NotFoundException('Chat not found');
+    }
+  }
+
   async getChat(chatId: string, userId: string): Promise<FormattedChatSession> {
     const cacheKey = `${AI_REDIS_KEYS.chatSession(chatId)}:${userId}`;
     if (this.cache) {
       const cached = await this.cache.get<FormattedChatSession>(cacheKey);
-      if (cached) return cached;
+      if (cached) {
+        await this.assertCurrentSpaceAccess(userId, cached.spaceId);
+        return cached;
+      }
     }
 
     const row = await this.chatRepo.findChatByIdAndUser(chatId, userId);
     if (!row) {
       throw new NotFoundException('Chat not found');
     }
+    await this.assertCurrentSpaceAccess(userId, row.spaceId);
 
     const formatted = formatChatSession(row);
     if (this.cache) {
@@ -173,10 +191,14 @@ export class SessionService {
     userId: string,
     options?: { limit?: number; skip?: number },
   ): Promise<{ messages: FormattedChatMessage[]; total: number }> {
-    const exists = await this.chatRepo.existsChatForUser(chatId, userId);
-    if (!exists) {
+    const chatSpaceId = await this.chatRepo.findChatSpaceForUser(
+      chatId,
+      userId,
+    );
+    if (!chatSpaceId) {
       throw new NotFoundException('Chat not found');
     }
+    await this.assertCurrentSpaceAccess(userId, chatSpaceId);
 
     const rawSkip = Number(options?.skip);
     const skip = Number.isFinite(rawSkip)
@@ -221,12 +243,20 @@ export class SessionService {
       scope = await this.spaceAccess.resolveSpace(userId, dto.spaceId);
     }
 
+    const documentIds = dto.documentIds?.length
+      ? await this.chatRepo.filterDocumentIdsToScope(dto.documentIds, {
+          spaceId: scope.spaceId,
+          userId,
+          isPersonalScope: scope.projectId === null,
+        })
+      : undefined;
+
     const created = await this.chatRepo.createChat({
       createdById: userId,
       spaceId: scope.spaceId,
       pageId: canonicalPageId,
       title: sanitizeChatTitle(dto.title),
-      documentIds: dto.documentIds,
+      documentIds,
     });
 
     if (dto.messages && dto.messages.length > 0) {
@@ -234,7 +264,7 @@ export class SessionService {
       const updated = await this.chatRepo.createMessages(
         created.id,
         normalized,
-        dto.documentIds,
+        documentIds,
       );
       if (!updated) {
         throw new NotFoundException('Chat not found');
@@ -311,10 +341,18 @@ export class SessionService {
       throw new UnprocessableEntityException('Message content cannot be empty');
     }
 
+    const scopedDocumentIds = dto.documentIds?.length
+      ? await this.chatRepo.filterDocumentIdsToScope(dto.documentIds, {
+          spaceId: chat.spaceId,
+          userId,
+          isPersonalScope: chat.space?.projectId == null,
+        })
+      : undefined;
+
     const updated = await this.chatRepo.createMessages(
       chatId,
       formatted,
-      dto.documentIds,
+      scopedDocumentIds,
     );
     if (!updated) {
       throw new NotFoundException('Chat not found');

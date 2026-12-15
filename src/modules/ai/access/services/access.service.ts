@@ -10,6 +10,7 @@ import type {
 } from '../types/access.type';
 import { DocumentAccessService } from './document.service';
 import { SpaceAccessService } from './space.service';
+import { isSafeResolvedExternalUrl } from '../../chat/domain/url.validator';
 
 @Injectable()
 export class AccessService {
@@ -53,7 +54,9 @@ export class AccessService {
     userId: string,
     chatId: string,
     rawSpaceId?: string | null,
-  ): Promise<ResolvedSpaceScope & { existingChat: ChatOwnershipRecord | null }> {
+  ): Promise<
+    ResolvedSpaceScope & { existingChat: ChatOwnershipRecord | null }
+  > {
     const scope = await this.spaceAccess.resolveSpace(userId, rawSpaceId);
     const existingChat = await this.spaceAccess.verifyChatOwnership(
       userId,
@@ -78,7 +81,7 @@ export class AccessService {
       (params.documentIds && params.documentIds.length > 0) ||
       Array.isArray(params.attachedSources);
 
-    const [scope, llmOverride, userProfile] = await Promise.all([
+    const [scope, rawLlmOverride, userProfile] = await Promise.all([
       params.pageId
         ? this.spaceAccess.resolvePageScope(
             params.userId,
@@ -94,12 +97,17 @@ export class AccessService {
         : Promise.resolve(null),
     ]);
 
+    // DNS-aware BYOK base URL check (the sync mapper check only sees hostnames)
+    const baseUrl = rawLlmOverride?.base_url?.trim();
+    const llmOverride =
+      rawLlmOverride &&
+      baseUrl &&
+      !(await isSafeResolvedExternalUrl(baseUrl, { httpsOnly: true }))
+        ? null
+        : rawLlmOverride;
+
     const [existingChat, resolvedDocs] = await Promise.all([
-      this.spaceAccess.verifyChatOwnership(
-        params.userId,
-        params.chatId,
-        scope,
-      ),
+      this.spaceAccess.verifyChatOwnership(params.userId, params.chatId, scope),
       hasScopedDocs
         ? this.documentAccess.resolveChatDocuments(
             params.documentIds ?? [],

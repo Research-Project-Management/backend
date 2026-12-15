@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -23,7 +24,8 @@ import {
 import { SpaceAccessService } from '../../access/services/space.service';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
-import { isSafeExternalUrl } from '../domain/url.validator';
+import type { ResolvedSpaceScope } from '../../access/types/access.type';
+import { isSafeResolvedExternalUrl } from '../domain/url.validator';
 import {
   QueryDto,
   ResumeDto,
@@ -31,6 +33,16 @@ import {
   UpsertMemoryDto,
 } from '../dto/query.dto';
 import { ChatService } from '../services/chat.service';
+
+/** Personal spaces (no project) are owner-only; project spaces need owner/coordinator. */
+function assertCanManageMcp(scope: ResolvedSpaceScope): void {
+  if (scope.projectId === null) return;
+  if (scope.projectRole !== 'owner' && scope.projectRole !== 'coordinator') {
+    throw new ForbiddenException(
+      'Only project owners or coordinators can manage MCP servers',
+    );
+  }
+}
 
 @ApiTags('AI - Workspace')
 @ApiBearerAuth('JWT-auth')
@@ -83,12 +95,13 @@ export class WorkspaceController {
     @Body() dto: UpsertMcpServerDto,
     @Query('spaceId') spaceId?: string,
   ) {
-    if (!isSafeExternalUrl(dto.url)) {
+    if (!(await isSafeResolvedExternalUrl(dto.url))) {
       throw new BadRequestException(
         'MCP server URL must be a valid public HTTP(S) endpoint',
       );
     }
     const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
+    assertCanManageMcp(scope);
     return this.engine.upsertMcpServer(scope.spaceId, slug, {
       url: dto.url.trim(),
       ...(dto.toolLoading ? { tool_loading: dto.toolLoading } : {}),
@@ -106,6 +119,7 @@ export class WorkspaceController {
     @Query('spaceId') spaceId?: string,
   ) {
     const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
+    assertCanManageMcp(scope);
     return this.engine.deleteMcpServer(scope.spaceId, slug);
   }
 

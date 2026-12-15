@@ -25,6 +25,21 @@ const CHAT_SUMMARY_INCLUDE = {
   },
 };
 
+export interface DocumentScope {
+  spaceId: string;
+  userId: string;
+  /** Personal scope also admits the user's own files. */
+  isPersonalScope?: boolean;
+}
+
+function buildDocumentScopeFilter(
+  scope: DocumentScope,
+): Prisma.FileNodeWhereInput {
+  return scope.isPersonalScope
+    ? { OR: [{ spaceId: scope.spaceId }, { createdById: scope.userId }] }
+    : { spaceId: scope.spaceId };
+}
+
 @Injectable()
 export class ChatRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -66,6 +81,17 @@ export class ChatRepository {
       select: { id: true },
     });
     return chat !== null;
+  }
+
+  async findChatSpaceForUser(
+    chatId: string,
+    userId: string,
+  ): Promise<string | null> {
+    const chat = await this.prisma.aiChat.findFirst({
+      where: { id: chatId, createdById: userId },
+      select: { spaceId: true },
+    });
+    return chat?.spaceId ?? null;
   }
 
   async findChatMessagesPage(
@@ -317,16 +343,39 @@ export class ChatRepository {
 
   async findFirstDocumentFilename(
     documentIds: string[],
+    scope: DocumentScope,
   ): Promise<string | null> {
     if (!documentIds.length || !this.prisma.fileNode?.findFirst) {
       return null;
     }
     const file = await this.prisma.fileNode
       .findFirst({
-        where: { id: { in: documentIds } },
+        where: {
+          id: { in: documentIds },
+          deletedAt: null,
+          ...buildDocumentScopeFilter(scope),
+        },
         select: { filename: true },
       })
       .catch(() => null);
     return file?.filename ?? null;
+  }
+
+  /** Keep only document ids that belong to the given space (fail closed). */
+  async filterDocumentIdsToScope(
+    documentIds: string[] | undefined,
+    scope: DocumentScope,
+  ): Promise<string[]> {
+    const ids = Array.from(new Set(documentIds ?? []));
+    if (!ids.length || !this.prisma.fileNode?.findMany) return [];
+    const rows = await this.prisma.fileNode.findMany({
+      where: {
+        id: { in: ids },
+        deletedAt: null,
+        ...buildDocumentScopeFilter(scope),
+      },
+      select: { id: true },
+    });
+    return Array.isArray(rows) ? rows.map((r) => r.id) : [];
   }
 }

@@ -38,6 +38,7 @@ export class TitleService {
       if (params.documentIds && params.documentIds.length > 0) {
         const docName = await this.chatRepo.findFirstDocumentFilename(
           params.documentIds,
+          { spaceId: params.spaceId, userId: params.userId },
         );
         if (docName) {
           const cleanDocTitle = sanitizeChatTitle(docName).slice(0, 45);

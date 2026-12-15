@@ -1,3 +1,6 @@
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+
 const RESERVED_NON_PUBLIC_TLDS = new Set([
   'local',
   'localhost',
@@ -197,4 +200,67 @@ export function isSafeExternalUrl(rawUrl: string): boolean {
   }
 
   return true;
+}
+
+export function isPublicIpAddress(ip: string): boolean {
+  const family = isIP(ip);
+  if (family === 4) {
+    return !isPrivateOrReservedIpv4(ip.split('.').map(Number));
+  }
+  if (family === 6) {
+    return !isUnsafeIpv6(ip);
+  }
+  return false;
+}
+
+export interface ResolvedAddress {
+  address: string;
+  family: number;
+}
+export type HostLookup = (hostname: string) => Promise<ResolvedAddress[]>;
+
+const defaultHostLookup: HostLookup = (hostname) =>
+  dnsLookup(hostname, { all: true, verbatim: true });
+
+const DNS_TIMEOUT_MS = 5_000;
+
+/**
+ * DNS-aware variant of `isSafeExternalUrl`: additionally resolves the host and
+ * requires every returned address to be public. Fails closed on any error.
+ * Note: the later fetch re-resolves the name, so this narrows (does not fully
+ * eliminate) DNS-rebinding exposure.
+ */
+export async function isSafeResolvedExternalUrl(
+  rawUrl: string,
+  options: { httpsOnly?: boolean; lookup?: HostLookup } = {},
+): Promise<boolean> {
+  if (!isSafeExternalUrl(rawUrl)) return false;
+  const parsed = new URL(rawUrl.trim());
+  if (options.httpsOnly && parsed.protocol !== 'https:') return false;
+
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (isIP(host)) return isPublicIpAddress(host);
+
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('dns timeout')),
+        DNS_TIMEOUT_MS,
+      );
+    });
+    const addresses = await Promise.race([
+      (options.lookup ?? defaultHostLookup)(host),
+      timeout,
+    ]);
+    return (
+      addresses.length > 0 &&
+      addresses.every((a) => isPublicIpAddress(a.address))
+    );
+  } catch (_err) {
+    // Unresolvable host or lookup failure: fail closed
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
