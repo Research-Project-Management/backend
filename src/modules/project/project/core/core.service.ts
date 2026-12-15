@@ -135,6 +135,8 @@ export class CoreService {
       invalidateCache: (projectId, userIds) =>
         this.invalidateProjectCache(projectId, userIds),
       emit: (event) => this.eventEmitter?.emit('project.deleted', event),
+      emitPermanentDelete: (event) =>
+        this.eventEmitter?.emit('project.permanently_deleted', event),
     };
   }
 

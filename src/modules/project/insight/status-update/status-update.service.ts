@@ -4,6 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { StatusUpdateRepository } from './status-update.repository';
 import { CreateProjectStatusUpdateDto } from './dto/create-status-update.dto';
 import { UpdateProjectStatusUpdateDto } from './dto/update-status-update.dto';
@@ -15,6 +16,7 @@ export class StatusUpdateService {
   constructor(
     private readonly repo: StatusUpdateRepository,
     @Optional() private readonly cache?: RedisCacheService,
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   private async invalidateOverviewCache(projectId: string): Promise<void> {
@@ -27,6 +29,34 @@ export class StatusUpdateService {
     } catch (_err) {
       // Best-effort cache invalidation
     }
+  }
+
+  private async emitTimelineUpdated(projectId: string): Promise<void> {
+    if (!this.eventEmitter) return;
+    let list: Awaited<
+      ReturnType<StatusUpdateRepository['findManyByProjectId']>
+    > = [];
+    try {
+      list = await this.repo.findManyByProjectId(projectId);
+    } catch (_err) {
+      // Best-effort status update read before timeline digest emission
+      return;
+    }
+    const events = list.slice(0, 25).map((item) => {
+      const title = `Project status: ${item.status}`;
+      const authorName = item.createdBy?.profile?.name?.trim();
+      const rawMsg = item.message?.trim() || title;
+      const summary = authorName ? `${rawMsg} (by ${authorName})` : rawMsg;
+      return {
+        source_id: item.id,
+        source_type: 'project_doc',
+        title,
+        effective_at: item.createdAt.toISOString(),
+        summary,
+        lifecycle_status: 'active',
+      };
+    });
+    this.eventEmitter.emit('project.timeline.updated', { projectId, events });
   }
 
   private mapStatusUpdate(item: {
@@ -79,6 +109,7 @@ export class StatusUpdateService {
   ) {
     const item = await this.repo.create(projectId, userId, dto);
     await this.invalidateOverviewCache(projectId);
+    void this.emitTimelineUpdated(projectId);
     return this.mapStatusUpdate(item);
   }
 
@@ -109,6 +140,7 @@ export class StatusUpdateService {
 
     const item = await this.repo.update(updateId, dto);
     await this.invalidateOverviewCache(projectId);
+    void this.emitTimelineUpdated(projectId);
     return this.mapStatusUpdate(item);
   }
 
@@ -138,6 +170,7 @@ export class StatusUpdateService {
 
     await this.repo.delete(updateId);
     await this.invalidateOverviewCache(projectId);
+    void this.emitTimelineUpdated(projectId);
     return { success: true };
   }
 }

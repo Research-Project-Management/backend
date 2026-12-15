@@ -17,6 +17,7 @@ export type ProjectLifecycleDependencies = {
   repository: CoreRepository;
   invalidateCache: (projectId: string, userIds: string[]) => Promise<void>;
   emit?: (event: DomainActivityEvent) => void;
+  emitPermanentDelete?: (event: { projectId: string; actorId: string }) => void;
 };
 
 function memberIds(project: ProjectWithMembers, userId: string): string[] {
@@ -70,6 +71,7 @@ export async function permanentlyDeleteProject(
   await deps.repository.permanentDeleteProject(projectId);
   await deps.invalidateCache(projectId, memberIds(project, userId));
   emitDeleted(deps.emit, projectId, userId);
+  deps.emitPermanentDelete?.({ projectId, actorId: userId });
   return { message: 'Project permanently deleted' };
 }
 

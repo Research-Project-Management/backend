@@ -72,14 +72,16 @@ export class CitationIndexService implements OnModuleInit {
     query?: string,
     limit = 500,
     pageId?: string,
+    offset = 0,
   ): Promise<ListCitationsResponseDto> {
     const scopedPageId = pageId?.trim() || undefined;
     const entries = await this.loadIndexedEntries(spaceId, scopedPageId);
     const term = (query || '').trim();
+    const safeOffset = Math.max(0, Math.floor(offset));
 
     if (!term) {
       return {
-        items: entries.slice(0, limit),
+        items: entries.slice(safeOffset, safeOffset + limit),
         total: entries.length,
       };
     }
@@ -89,7 +91,7 @@ export class CitationIndexService implements OnModuleInit {
     );
 
     return {
-      items: matches.slice(0, limit),
+      items: matches.slice(safeOffset, safeOffset + limit),
       total: matches.length,
     };
   }

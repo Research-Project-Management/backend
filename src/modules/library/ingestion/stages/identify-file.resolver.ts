@@ -56,21 +56,18 @@ function toExtractedPdfMetadata(raw: unknown): ExtractedPdfMetadata {
   }
   if (typeof raw.isSelfSufficient !== 'boolean') delete out.isSelfSufficient;
   if (!isRecord(raw.extraFields)) delete out.extraFields;
-  const isCreatorEntry = (
-    v: unknown,
-  ): v is NonNullable<ExtractedPdfMetadata['authors']>[number] =>
+  const isCreatorEntry = (v: unknown): v is PdfCreatorEntry =>
     typeof v === 'string' || isRecord(v);
+  const isString = (t: unknown): t is string => typeof t === 'string';
   out.authors = Array.isArray(raw.authors)
     ? raw.authors.filter(isCreatorEntry)
     : undefined;
   out.creators = Array.isArray(raw.creators)
     ? raw.creators.filter(isCreatorEntry)
     : undefined;
-  out.tags = Array.isArray(raw.tags)
-    ? raw.tags.filter((t): t is string => typeof t === 'string')
-    : undefined;
+  out.tags = Array.isArray(raw.tags) ? raw.tags.filter(isString) : undefined;
   out.keywords = Array.isArray(raw.keywords)
-    ? raw.keywords.filter((t): t is string => typeof t === 'string')
+    ? raw.keywords.filter(isString)
     : undefined;
   out.notes = Array.isArray(raw.notes)
     ? raw.notes.filter(
@@ -81,26 +78,19 @@ function toExtractedPdfMetadata(raw: unknown): ExtractedPdfMetadata {
   return out;
 }
 
+type PdfCreatorEntry =
+  | string
+  | {
+      fullName?: string | null;
+      name?: string | null;
+      firstName?: string | null;
+      lastName?: string | null;
+    };
+
 export interface ExtractedPdfMetadata {
   title?: string;
-  authors?: Array<
-    | string
-    | {
-        fullName?: string | null;
-        name?: string | null;
-        firstName?: string | null;
-        lastName?: string | null;
-      }
-  >;
-  creators?: Array<
-    | string
-    | {
-        fullName?: string | null;
-        name?: string | null;
-        firstName?: string | null;
-        lastName?: string | null;
-      }
-  >;
+  authors?: PdfCreatorEntry[];
+  creators?: PdfCreatorEntry[];
   doi?: string;
   arxivId?: string;
   isbn?: string;

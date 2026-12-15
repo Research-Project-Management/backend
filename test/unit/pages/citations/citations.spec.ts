@@ -344,6 +344,56 @@ describe('Pages Citations Seam', () => {
       expect(mockRepo.collectBibFiles).toHaveBeenCalledTimes(3);
     });
 
+    it('supports offset + limit pagination on CitationIndexService and CitationsService.listCitations', async () => {
+      const mockRepo = {
+        collectBibFiles: jest.fn(async () => [
+          new BibliographyFile({
+            path: '/references.bib',
+            entries: [
+              new BibEntry({
+                key: 'alpha2023',
+                entryType: 'article',
+                fields: { title: 'Deep Study Alpha' },
+              }),
+              new BibEntry({
+                key: 'beta2024',
+                entryType: 'article',
+                fields: { title: 'Deep Study Beta' },
+              }),
+              new BibEntry({
+                key: 'gamma2025',
+                entryType: 'article',
+                fields: { title: 'Deep Study Gamma' },
+              }),
+            ],
+          }),
+        ]),
+      } as unknown as CitationsRepository;
+
+      const indexSvc = new CitationIndexService(mockRepo);
+      const indexedPage2 = await indexSvc.queryCitations(
+        'space-pag',
+        'deep study',
+        1,
+        'page-1',
+        1,
+      );
+      expect(indexedPage2.total).toBe(3);
+      expect(indexedPage2.items.map((i) => i.key)).toEqual(['beta2024']);
+
+      const fallbackSvc = new CitationsService(mockRepo, parser);
+      const fallbackPage2 = await fallbackSvc.listCitations(
+        'space-pag',
+        { query: 'deep study', limit: 2, offset: 1 },
+        'page-1',
+      );
+      expect(fallbackPage2.total).toBe(3);
+      expect(fallbackPage2.items.map((i) => i.key)).toEqual([
+        'beta2024',
+        'gamma2025',
+      ]);
+    });
+
     it('retries on 409 revision conflict inside per-doc distributed lock and succeeds', async () => {
       let updateAttempts = 0;
       const mockStructure = {

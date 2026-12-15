@@ -41,6 +41,15 @@ export class CitationQueryDto {
   @IsOptional()
   limit?: number;
 
+  @ApiPropertyOptional({
+    description: 'Number of matching entries to skip for pagination',
+    default: 0,
+  })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  offset?: number;
+
   @ApiPropertyOptional({ description: 'Optional page scope ID' })
   @IsString()
   @IsOptional()

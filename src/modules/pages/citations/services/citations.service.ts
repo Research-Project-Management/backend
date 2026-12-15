@@ -76,6 +76,7 @@ export class CitationsService {
   ): Promise<ListCitationsResponseDto> {
     const resolvedPageId = this.resolveTargetPageId(pageId, queryDto?.pageId);
     const limit = queryDto?.limit ?? 500;
+    const offset = Math.max(0, Math.floor(queryDto?.offset ?? 0));
 
     if (this.citationIndex) {
       return this.citationIndex.queryCitations(
@@ -83,6 +84,7 @@ export class CitationsService {
         queryDto?.query,
         limit,
         resolvedPageId,
+        offset,
       );
     }
 
@@ -102,7 +104,7 @@ export class CitationsService {
     }
 
     return {
-      items: allMatches.slice(0, limit),
+      items: allMatches.slice(offset, offset + limit),
       total: allMatches.length,
     };
   }
