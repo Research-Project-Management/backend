@@ -132,28 +132,64 @@ describe('Experiments Redis Cache & Boundary', () => {
     });
   });
 
-  describe('ExperimentsCacheInvalidationListener', () => {
-    it('invalidates groups on GROUP_CHANGED and facets on run mutations', async () => {
-      const delPattern = jest.fn().mockResolvedValue(1);
+  describe('ExperimentsCacheInvalidationListener (O(1) Epoch Versioning)', () => {
+    it('invalidates groups & facets in O(1) via INCR epoch bumps without scanning global keyspace (delPattern = 0)', async () => {
+      const store = new Map<string, unknown>();
+      const get = jest.fn(async <T>(k: string) => (store.get(k) as T) ?? null);
+      const set = jest.fn(async (k: string, v: unknown) => {
+        store.set(k, v);
+      });
+      const incr = jest.fn(async (k: string) => {
+        const next = (Number(store.get(k)) || 0) + 1;
+        store.set(k, next);
+        return next;
+      });
+      const delPattern = jest.fn();
+
       const expCache = new ExperimentsCacheService(
-        fromPartial<RedisCacheService>({ delPattern }),
+        fromPartial<RedisCacheService>({ get, set, incr, delPattern }),
       );
       const listener = new ExperimentsCacheInvalidationListener(expCache);
+      const computeGroups = jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'exp-v0' }])
+        .mockResolvedValueOnce([{ id: 'exp-v1' }]);
+
+      const first = await expCache.getVersionedOrCompute(
+        EXPERIMENTS_REDIS_KEYS.groupsEpoch('space-42'),
+        (epoch) =>
+          EXPERIMENTS_REDIS_KEYS.groups('space-42', false, undefined, epoch),
+        60,
+        computeGroups,
+      );
+      expect(first).toEqual([{ id: 'exp-v0' }]);
 
       await listener.handleGroupChanged({ spaceId: 'space-42' });
-      expect(delPattern).toHaveBeenCalledWith(
-        EXPERIMENTS_REDIS_KEYS.groupsPattern('space-42'),
+      expect(incr).toHaveBeenCalledWith(
+        EXPERIMENTS_REDIS_KEYS.groupsEpoch('space-42'),
       );
+      expect(delPattern).not.toHaveBeenCalled();
 
-      delPattern.mockClear();
+      const afterInvalidation = await expCache.getVersionedOrCompute(
+        EXPERIMENTS_REDIS_KEYS.groupsEpoch('space-42'),
+        (epoch) =>
+          EXPERIMENTS_REDIS_KEYS.groups('space-42', false, undefined, epoch),
+        60,
+        computeGroups,
+      );
+      expect(afterInvalidation).toEqual([{ id: 'exp-v1' }]);
+      expect(computeGroups).toHaveBeenCalledTimes(2);
+
+      incr.mockClear();
       await listener.handleRunCreated({ spaceId: 'space-42' });
       await listener.handleRunUpdated({ spaceId: 'space-42' });
       await listener.handleRunDeleted({ spaceId: 'space-42' });
 
-      expect(delPattern).toHaveBeenCalledTimes(3);
-      expect(delPattern).toHaveBeenCalledWith(
-        EXPERIMENTS_REDIS_KEYS.facetsPattern('space-42'),
+      expect(incr).toHaveBeenCalledTimes(3);
+      expect(incr).toHaveBeenCalledWith(
+        EXPERIMENTS_REDIS_KEYS.facetsEpoch('space-42'),
       );
+      expect(delPattern).not.toHaveBeenCalled();
     });
   });
 });

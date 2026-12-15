@@ -38,8 +38,15 @@ export class ExperimentService {
     if (!this.expCache) {
       return this.repo.listBySpace(spaceId, includeDeleted, paperRefId);
     }
-    return this.expCache.getOrCompute(
-      EXPERIMENTS_REDIS_KEYS.groups(spaceId, includeDeleted, paperRefId),
+    return this.expCache.getVersionedOrCompute(
+      EXPERIMENTS_REDIS_KEYS.groupsEpoch(spaceId),
+      (epoch) =>
+        EXPERIMENTS_REDIS_KEYS.groups(
+          spaceId,
+          includeDeleted,
+          paperRefId,
+          epoch,
+        ),
       EXPERIMENTS_REDIS_KEYS.groupsTtlSeconds,
       () => this.repo.listBySpace(spaceId, includeDeleted, paperRefId),
     );

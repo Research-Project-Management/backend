@@ -1,10 +1,12 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { MessageType } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
 import { ExperimentsAccessService } from '@/modules/experiments/core/access.service';
-import type { ExperimentRepository } from '@/modules/experiments/core/experiment.repository';
+import { ExperimentRepository } from '@/modules/experiments/core/experiment.repository';
 import { ExperimentService } from '@/modules/experiments/core/experiment.service';
+import { GovernanceController } from '@/modules/experiments/governance/governance.controller';
+import type { GovernanceService } from '@/modules/experiments/governance/governance.service';
 import type { DomainActivityEvent } from '@/modules/project/insight/activity/events/activity.events';
 import { ActivityListener } from '@/modules/project/insight/activity/listeners/activity.listener';
 import type { ActivityService } from '@/modules/project/insight/activity/services/activity.service';
@@ -183,5 +185,57 @@ describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
     ]);
 
     expect(snippet).toBe('[Experiment: Llama-3-LoRA-Rank16]');
+  });
+
+  it('matches both title and identifier in ExperimentRepository.listProjectWorkItems', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'wi-1',
+        title: 'Tune learning rate',
+        identifier: 'FLX-42',
+        priority: 'high',
+        completed: false,
+      },
+    ]);
+    const repo = new ExperimentRepository(
+      fromPartial<PrismaService>({ workItem: { findMany } }),
+    );
+
+    const items = await repo.listProjectWorkItems('proj-1', ' FLX-42 ');
+    expect(items).toHaveLength(1);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: 'proj-1',
+          OR: [
+            { title: { contains: 'FLX-42', mode: 'insensitive' } },
+            { identifier: { contains: 'FLX-42', mode: 'insensitive' } },
+          ],
+        }),
+      }),
+    );
+  });
+
+  it('validates and forwards sweep method filter in GovernanceController.listSweeps', async () => {
+    const listSweeps = jest.fn().mockResolvedValue([]);
+    const access = fromPartial<ExperimentsAccessService>({
+      resolveSpaceAccess: jest.fn().mockResolvedValue('s-1'),
+    });
+    const controller = new GovernanceController(
+      access,
+      fromPartial<GovernanceService>({ listSweeps }),
+    );
+
+    await controller.listSweeps('u-1', 's-1', undefined, 'bayesian');
+    expect(listSweeps).toHaveBeenCalledWith('s-1', undefined, 'bayesian');
+
+    await expect(
+      controller.listSweeps(
+        'u-1',
+        's-1',
+        undefined,
+        'unsupported' as Parameters<GovernanceController['listSweeps']>[3],
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

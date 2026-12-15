@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { ArtifactService } from './artifacts/artifact.service';
+import { ExperimentsAccessService } from './core/access.service';
 import { ExperimentService } from './core/experiment.service';
-import type { ArtifactKind, RunStatus } from './core/types/experiments.type';
+import type {
+  ArtifactKind,
+  RunSortField,
+  RunStatus,
+  SortDirection,
+} from './core/types/experiments.type';
 import { GovernanceService } from './governance/governance.service';
 import { AnalyticsService } from './runs/analytics.service';
 import { RunService } from './runs/run.service';
@@ -11,12 +17,21 @@ export const EXPERIMENTS_FACADE = Symbol('EXPERIMENTS_FACADE');
 @Injectable()
 export class ExperimentsFacade {
   constructor(
+    private readonly accessService: ExperimentsAccessService,
     private readonly experimentService: ExperimentService,
     private readonly runService: RunService,
     private readonly analyticsService: AnalyticsService,
     private readonly artifactService: ArtifactService,
     private readonly governanceService: GovernanceService,
   ) {}
+
+  resolveSpaceAccess(
+    userId: string,
+    rawSpaceId: string,
+    action: 'read' | 'write' = 'read',
+  ): Promise<string> {
+    return this.accessService.resolveSpaceAccess(userId, rawSpaceId, action);
+  }
 
   listExperiments(spaceId: string, includeDeleted = false) {
     return this.experimentService.list(spaceId, includeDeleted);
@@ -33,6 +48,8 @@ export class ExperimentsFacade {
       sweepId?: string;
       status?: RunStatus;
       search?: string;
+      sortBy?: RunSortField;
+      sortDir?: SortDirection;
       limit?: number;
       offset?: number;
     },
@@ -43,9 +60,15 @@ export class ExperimentsFacade {
       sweepId: options?.sweepId,
       status: options?.status,
       search: options?.search,
+      sortBy: options?.sortBy,
+      sortDir: options?.sortDir,
       limit: options?.limit,
       offset: options?.offset,
     });
+  }
+
+  getRunFacets(spaceId: string, experimentId?: string) {
+    return this.runService.getFacets(spaceId, experimentId);
   }
 
   getRunById(spaceId: string, runId: string) {

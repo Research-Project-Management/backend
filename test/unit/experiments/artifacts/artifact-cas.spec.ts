@@ -1,6 +1,9 @@
+import { BadRequestException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { ArtifactRepository } from '@/modules/experiments/artifacts/artifact.repository';
 import { ArtifactService } from '@/modules/experiments/artifacts/artifact.service';
+import { ArtifactsController } from '@/modules/experiments/artifacts/artifacts.controller';
+import type { ExperimentsAccessService } from '@/modules/experiments/core/access.service';
 import {
   isBlockedArtifactExtension,
   sanitizeArtifactFilename,
@@ -194,5 +197,44 @@ describe('Experiment Artifacts Security & CAS Storage', () => {
       mode: 'instant_cas',
       artifact: { sha256: clientSha, isDeduplicated: true },
     });
+  });
+
+  it('validates and forwards stage filter through ArtifactsController and ArtifactService.list', async () => {
+    const listBySpace = jest.fn().mockResolvedValue([
+      {
+        id: 'art-prod',
+        spaceId: 's-1',
+        kind: 'checkpoint',
+        stage: 'production',
+        name: 'best-ckpt',
+        version: 'v2',
+        sizeBytes: BigInt(512),
+      },
+    ]);
+    const service = new ArtifactService(
+      fromPartial<ArtifactRepository>({ listBySpace }),
+    );
+    const access = fromPartial<ExperimentsAccessService>({
+      resolveSpaceAccess: jest.fn().mockResolvedValue('s-1'),
+    });
+    const controller = new ArtifactsController(access, service);
+
+    const rows = await controller.list(
+      'u-1',
+      's-1',
+      'checkpoint',
+      'production',
+    );
+    expect(rows).toHaveLength(1);
+    expect(listBySpace).toHaveBeenCalledWith('s-1', 'checkpoint', 'production');
+
+    await expect(
+      controller.list(
+        'u-1',
+        's-1',
+        undefined,
+        'invalid-stage' as Parameters<ArtifactsController['list']>[3],
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

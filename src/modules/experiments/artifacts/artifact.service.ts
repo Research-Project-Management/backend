@@ -46,8 +46,8 @@ export class ArtifactService {
     private readonly events?: EventEmitter2,
   ) {}
 
-  async list(spaceId: string, kind?: ArtifactKind) {
-    const rows = await this.repo.listBySpace(spaceId, kind);
+  async list(spaceId: string, kind?: ArtifactKind, stage?: ArtifactStage) {
+    const rows = await this.repo.listBySpace(spaceId, kind, stage);
     return rows.map(serializeArtifact);
   }
 

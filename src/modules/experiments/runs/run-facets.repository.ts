@@ -5,131 +5,146 @@ import { DEFAULT_HEARTBEAT_STALE_MS } from '../core/types/experiments.type';
 
 const STALLED_HEARTBEAT_MS = DEFAULT_HEARTBEAT_STALE_MS;
 
+interface RawFacetsRow {
+  all_count: number | bigint | null;
+  starred_count: number | bigint | null;
+  benchmarks_count: number | bigint | null;
+  trash_count: number | bigint | null;
+  stalled_count: number | bigint | null;
+  devices: string[] | null;
+  tags: string[] | null;
+  metric_keys: string[] | null;
+  param_keys: string[] | null;
+}
+
+function normalizeFacetList(
+  values: readonly string[] | null | undefined,
+  sortWithLocale = false,
+): string[] {
+  if (!values || values.length === 0) return [];
+  const deduped = new Set<string>();
+  for (const raw of values) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (trimmed) deduped.add(trimmed);
+  }
+  const out = Array.from(deduped);
+  return sortWithLocale ? out.sort((a, b) => a.localeCompare(b)) : out;
+}
+
 @Injectable()
 export class RunFacetsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Single-Pass Query Consolidation (9 SQL round-trips -> 1 parameterized CTE query).
+   * Materializes space runs once via `scoped_runs` + `active_runs` CTEs and
+   * aggregates conditional counts + distinct facet arrays in 1 DB pool checkout.
+   */
   async getFacets(spaceId: string, experimentId?: string) {
     const stalledCutoff = new Date(Date.now() - STALLED_HEARTBEAT_MS);
-    const activeScope: Prisma.ExperimentRunWhereInput = {
-      spaceId,
-      deletedAt: null,
-      experiment: { deletedAt: null },
-      ...(experimentId ? { experimentId } : {}),
-    };
-
     const expClause = experimentId
-      ? Prisma.sql`AND experiment_id = ${experimentId}::uuid`
+      ? Prisma.sql`AND r.experiment_id = ${experimentId}::uuid`
       : Prisma.empty;
 
-    const [
-      allCount,
-      starredCount,
-      benchmarksCount,
-      trashCount,
-      stalledCount,
-      deviceRows,
-      tagRows,
-      metricKeyRows,
-      paramKeyRows,
-    ] = await Promise.all([
-      this.prisma.experimentRun.count({ where: activeScope }),
-      this.prisma.experimentRun.count({
-        where: { ...activeScope, isStarred: true },
-      }),
-      this.prisma.experimentRun.count({
-        where: {
-          ...activeScope,
-          OR: [{ isBaseline: true }, { isSota: true }],
-        },
-      }),
-      this.prisma.experimentRun.count({
-        where: {
-          spaceId,
-          deletedAt: { not: null },
-          ...(experimentId ? { experimentId } : {}),
-        },
-      }),
-      this.prisma.experimentRun.count({
-        where: {
-          ...activeScope,
-          status: 'running',
-          OR: [
-            { lastHeartbeatAt: { lt: stalledCutoff } },
-            { lastHeartbeatAt: null, startedAt: { lt: stalledCutoff } },
-          ],
-        },
-      }),
-      this.prisma.experimentRun.findMany({
-        where: { ...activeScope, device: { not: null } },
-        distinct: ['device'],
-        select: { device: true },
-      }),
-      this.prisma.$queryRaw<Array<{ tag: string }>>(Prisma.sql`
-        SELECT DISTINCT unnest(r.tags) AS tag
+    const rows = await this.prisma.$queryRaw<RawFacetsRow[]>(Prisma.sql`
+      WITH scoped_runs AS (
+        SELECT
+          r.deleted_at,
+          (e.id IS NOT NULL AND e.deleted_at IS NULL) AS exp_active,
+          r.is_starred,
+          r.is_baseline,
+          r.is_sota,
+          r.status::text AS status,
+          r.last_heartbeat_at,
+          r.started_at,
+          r.device,
+          r.tags,
+          r.summary_metrics,
+          r.hyperparameters
         FROM experiment_runs r
-        INNER JOIN experiments e ON e.id = r.experiment_id
+        LEFT JOIN experiments e ON e.id = r.experiment_id
         WHERE r.space_id = ${spaceId}::uuid
-          AND r.deleted_at IS NULL
-          AND e.deleted_at IS NULL
           ${expClause}
-        ORDER BY tag ASC
-      `),
-      this.prisma.$queryRaw<Array<{ key: string }>>(Prisma.sql`
-        SELECT DISTINCT jsonb_object_keys(r.summary_metrics) AS key
-        FROM experiment_runs r
-        INNER JOIN experiments e ON e.id = r.experiment_id
-        WHERE r.space_id = ${spaceId}::uuid
-          AND r.deleted_at IS NULL
-          AND e.deleted_at IS NULL
-          ${expClause}
-          AND jsonb_typeof(r.summary_metrics) = 'object'
-        ORDER BY key ASC
-        LIMIT 200
-      `),
-      this.prisma.$queryRaw<Array<{ key: string }>>(Prisma.sql`
-        SELECT DISTINCT jsonb_object_keys(r.hyperparameters) AS key
-        FROM experiment_runs r
-        INNER JOIN experiments e ON e.id = r.experiment_id
-        WHERE r.space_id = ${spaceId}::uuid
-          AND r.deleted_at IS NULL
-          AND e.deleted_at IS NULL
-          ${expClause}
-          AND jsonb_typeof(r.hyperparameters) = 'object'
-        ORDER BY key ASC
-        LIMIT 200
-      `),
-    ]);
+      ),
+      active_runs AS (
+        SELECT
+          device,
+          tags,
+          summary_metrics,
+          hyperparameters
+        FROM scoped_runs
+        WHERE deleted_at IS NULL
+          AND exp_active = TRUE
+      ),
+      counts_agg AS (
+        SELECT
+          COUNT(*) FILTER (WHERE deleted_at IS NULL AND exp_active = TRUE)::int AS all_count,
+          COUNT(*) FILTER (WHERE deleted_at IS NULL AND exp_active = TRUE AND is_starred = TRUE)::int AS starred_count,
+          COUNT(*) FILTER (WHERE deleted_at IS NULL AND exp_active = TRUE AND (is_baseline = TRUE OR is_sota = TRUE))::int AS benchmarks_count,
+          COUNT(*) FILTER (WHERE deleted_at IS NOT NULL)::int AS trash_count,
+          COUNT(*) FILTER (
+            WHERE deleted_at IS NULL
+              AND exp_active = TRUE
+              AND status = 'running'
+              AND (
+                last_heartbeat_at < ${stalledCutoff}
+                OR (last_heartbeat_at IS NULL AND started_at < ${stalledCutoff})
+              )
+          )::int AS stalled_count
+        FROM scoped_runs
+      )
+      SELECT
+        c.all_count,
+        c.starred_count,
+        c.benchmarks_count,
+        c.trash_count,
+        c.stalled_count,
+        ARRAY(
+          SELECT DISTINCT BTRIM(a.device) AS device
+          FROM active_runs a
+          WHERE a.device IS NOT NULL AND BTRIM(a.device) <> ''
+          ORDER BY device ASC
+        ) AS devices,
+        ARRAY(
+          SELECT DISTINCT BTRIM(t.tag) AS tag
+          FROM active_runs a
+          CROSS JOIN LATERAL unnest(a.tags) AS t(tag)
+          WHERE BTRIM(t.tag) <> ''
+          ORDER BY tag ASC
+        ) AS tags,
+        ARRAY(
+          SELECT DISTINCT k.key AS key
+          FROM active_runs a
+          CROSS JOIN LATERAL jsonb_object_keys(a.summary_metrics) AS k(key)
+          WHERE jsonb_typeof(a.summary_metrics) = 'object'
+          ORDER BY key ASC
+          LIMIT 200
+        ) AS metric_keys,
+        ARRAY(
+          SELECT DISTINCT k.key AS key
+          FROM active_runs a
+          CROSS JOIN LATERAL jsonb_object_keys(a.hyperparameters) AS k(key)
+          WHERE jsonb_typeof(a.hyperparameters) = 'object'
+          ORDER BY key ASC
+          LIMIT 200
+        ) AS param_keys
+      FROM counts_agg c
+    `);
 
-    const devices = deviceRows
-      .map((r) => r.device?.trim())
-      .filter((d): d is string => Boolean(d))
-      .sort((a, b) => a.localeCompare(b));
-
-    const tags = tagRows
-      .map((r) => r.tag?.trim())
-      .filter((t): t is string => Boolean(t));
-
-    const metricKeys = metricKeyRows
-      .map((r) => r.key?.trim())
-      .filter((k): k is string => Boolean(k));
-
-    const paramKeys = paramKeyRows
-      .map((r) => r.key?.trim())
-      .filter((k): k is string => Boolean(k));
+    const row = rows[0];
 
     return {
       counts: {
-        all: allCount,
-        starred: starredCount,
-        benchmarks: benchmarksCount,
-        trash: trashCount,
-        stalled: stalledCount,
+        all: Number(row?.all_count ?? 0),
+        starred: Number(row?.starred_count ?? 0),
+        benchmarks: Number(row?.benchmarks_count ?? 0),
+        trash: Number(row?.trash_count ?? 0),
+        stalled: Number(row?.stalled_count ?? 0),
       },
-      devices,
-      tags,
-      metricKeys,
-      paramKeys,
+      devices: normalizeFacetList(row?.devices, true),
+      tags: normalizeFacetList(row?.tags),
+      metricKeys: normalizeFacetList(row?.metric_keys),
+      paramKeys: normalizeFacetList(row?.param_keys),
     };
   }
 

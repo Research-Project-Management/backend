@@ -41,6 +41,7 @@ export class ArtifactsController {
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Query('kind') kind?: ArtifactKind,
+    @Query('stage') stage?: ArtifactStage,
   ) {
     if (
       kind !== undefined &&
@@ -48,12 +49,18 @@ export class ArtifactsController {
     ) {
       throw new BadRequestException(`Invalid artifact kind "${kind}"`);
     }
+    if (
+      stage !== undefined &&
+      !(ARTIFACT_STAGES as readonly string[]).includes(stage)
+    ) {
+      throw new BadRequestException(`Invalid artifact stage "${stage}"`);
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
       'read',
     );
-    return this.service.list(resolved, kind);
+    return this.service.list(resolved, kind, stage);
   }
 
   @Get(':id')

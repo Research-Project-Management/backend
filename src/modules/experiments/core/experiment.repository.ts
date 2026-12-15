@@ -143,12 +143,20 @@ export class ExperimentRepository {
   }
 
   listProjectWorkItems(projectId: string, search?: string) {
+    const cleanSearch = search?.trim();
     return this.prisma.workItem.findMany({
       where: {
         projectId,
         deletedAt: null,
         archivedAt: null,
-        ...(search ? { title: { contains: search, mode: 'insensitive' } } : {}),
+        ...(cleanSearch
+          ? {
+              OR: [
+                { title: { contains: cleanSearch, mode: 'insensitive' } },
+                { identifier: { contains: cleanSearch, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
       },
       select: {
         id: true,

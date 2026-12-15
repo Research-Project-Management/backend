@@ -125,8 +125,8 @@ export class GovernanceService {
     return { deleted: true };
   }
 
-  listSweeps(spaceId: string, experimentId?: string) {
-    return this.repo.listSweeps(spaceId, experimentId);
+  listSweeps(spaceId: string, experimentId?: string, method?: SweepMethod) {
+    return this.repo.listSweeps(spaceId, experimentId, method);
   }
 
   async createSweep(input: {

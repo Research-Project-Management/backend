@@ -85,8 +85,9 @@ export class RunService {
     if (!this.expCache) {
       return facetsRepo.getFacets(spaceId, experimentId);
     }
-    return this.expCache.getOrCompute(
-      EXPERIMENTS_REDIS_KEYS.facets(spaceId, experimentId),
+    return this.expCache.getVersionedOrCompute(
+      EXPERIMENTS_REDIS_KEYS.facetsEpoch(spaceId),
+      (epoch) => EXPERIMENTS_REDIS_KEYS.facets(spaceId, experimentId, epoch),
       EXPERIMENTS_REDIS_KEYS.facetsTtlSeconds,
       () => facetsRepo.getFacets(spaceId, experimentId),
     );

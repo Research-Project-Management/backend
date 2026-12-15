@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import type { ExperimentToken, Prisma } from '@prisma/client';
 import { LRUCache } from 'lru-cache';
 import { PrismaService, RedisCacheService } from '@/core';
+import type { SweepMethod } from '../core/types/experiments.type';
 import { EXPERIMENTS_REDIS_KEYS } from '../core/types/redis-keys.type';
 
 const TOKEN_AUTH_CACHE_TTL_MS = 60_000;
@@ -59,9 +60,13 @@ export class GovernanceRepository {
     });
   }
 
-  listSweeps(spaceId: string, experimentId?: string) {
+  listSweeps(spaceId: string, experimentId?: string, method?: SweepMethod) {
     return this.prisma.experimentSweep.findMany({
-      where: { spaceId, ...(experimentId ? { experimentId } : {}) },
+      where: {
+        spaceId,
+        ...(experimentId ? { experimentId } : {}),
+        ...(method ? { method } : {}),
+      },
       include: { _count: { select: { runs: true } } },
       orderBy: { updatedAt: 'desc' },
     });

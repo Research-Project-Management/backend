@@ -18,6 +18,10 @@ import { BypassEnvelope } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import { ExperimentsAccessService } from '../core/access.service';
 import {
+  SWEEP_METHODS,
+  type SweepMethod,
+} from '../core/types/experiments.type';
+import {
   AskSweepSuggestionDto,
   AttestCapsuleDto,
   CreateCapsuleDto,
@@ -104,6 +108,7 @@ export class GovernanceController {
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Query('experimentId') experimentId?: string,
+    @Query('method') method?: SweepMethod,
   ) {
     const cleanExpId = experimentId?.trim();
     if (cleanExpId && !isUUID(cleanExpId)) {
@@ -111,12 +116,18 @@ export class GovernanceController {
         'Query param "experimentId" must be a valid UUID',
       );
     }
+    if (
+      method !== undefined &&
+      !(SWEEP_METHODS as readonly string[]).includes(method)
+    ) {
+      throw new BadRequestException(`Invalid sweep method "${method}"`);
+    }
     const resolved = await this.access.resolveSpaceAccess(
       userId,
       spaceId,
       'read',
     );
-    return this.governance.listSweeps(resolved, cleanExpId);
+    return this.governance.listSweeps(resolved, cleanExpId, method);
   }
 
   @Post('sweeps')

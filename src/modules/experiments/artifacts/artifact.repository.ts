@@ -30,9 +30,14 @@ export interface PersistCasArtifactInput {
 export class ArtifactRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listBySpace(spaceId: string, kind?: ArtifactKind) {
+  listBySpace(spaceId: string, kind?: ArtifactKind, stage?: ArtifactStage) {
     return this.prisma.experimentArtifact.findMany({
-      where: { spaceId, deletedAt: null, ...(kind ? { kind } : {}) },
+      where: {
+        spaceId,
+        deletedAt: null,
+        ...(kind ? { kind } : {}),
+        ...(stage ? { stage } : {}),
+      },
       include: {
         _count: { select: { runLinks: true } },
         runLinks: {
