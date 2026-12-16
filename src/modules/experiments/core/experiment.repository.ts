@@ -129,9 +129,9 @@ export class ExperimentRepository {
     return cnt > 0;
   }
 
-  findWorkItemInProject(projectId: string, workItemId: string) {
+  findWorkItemInProject(spaceId: string, workItemId: string) {
     return this.prisma.workItem.findFirst({
-      where: { id: workItemId, projectId, deletedAt: null },
+      where: { id: workItemId, spaceId, deletedAt: null },
       select: {
         id: true,
         title: true,
@@ -142,11 +142,11 @@ export class ExperimentRepository {
     });
   }
 
-  listProjectWorkItems(projectId: string, search?: string) {
+  listProjectWorkItems(spaceId: string, search?: string) {
     const cleanSearch = search?.trim();
     return this.prisma.workItem.findMany({
       where: {
-        projectId,
+        spaceId,
         deletedAt: null,
         archivedAt: null,
         ...(cleanSearch
@@ -178,7 +178,7 @@ export class ExperimentRepository {
     const links = await this.prisma.workItemEntityLink.findMany({
       where: {
         entityType: 'experiment',
-        workItem: { projectId: params.projectId, deletedAt: null },
+        workItem: { spaceId: params.projectId, deletedAt: null },
         ...(params.workItemId ? { workItemId: params.workItemId } : {}),
         ...(params.entityId ? { entityId: params.entityId } : {}),
       },

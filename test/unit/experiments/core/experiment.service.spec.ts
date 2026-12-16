@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { MessageType } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService, RedisCacheService } from '@/core';
+import { type AuthzService, Role } from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '@/modules/experiments/core/access.service';
 import { ExperimentRepository } from '@/modules/experiments/core/experiment.repository';
 import { ExperimentService } from '@/modules/experiments/core/experiment.service';
@@ -20,7 +21,8 @@ describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
         .fn()
         .mockResolvedValue({ id: 'u-1', ownerUserId: 'u-1' });
       const prismaMock = fromPartial<PrismaService>({ space: { upsert } });
-      const service = new ExperimentsAccessService(prismaMock);
+      const accessMock = fromPartial<AuthzService>({});
+      const service = new ExperimentsAccessService(prismaMock, accessMock);
 
       const resolved = await service.resolveSpaceAccess(
         'u-1',
@@ -33,7 +35,7 @@ describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
       );
     });
 
-    it('blocks project viewer from write operations', async () => {
+    it('blocks project reviewer from write operations', async () => {
       const prismaMock = fromPartial<PrismaService>({
         space: {
           findFirst: jest.fn().mockResolvedValue({
@@ -43,14 +45,14 @@ describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
             projectId: 'p-1',
           }),
         },
-        projectMember: {
-          findFirst: jest.fn().mockResolvedValue({ role: 'viewer' }),
-        },
       });
-      const service = new ExperimentsAccessService(prismaMock);
+      const accessMock = fromPartial<AuthzService>({
+        getRole: jest.fn().mockResolvedValue(Role.REVIEWER),
+      });
+      const service = new ExperimentsAccessService(prismaMock, accessMock);
 
       await expect(
-        service.resolveSpaceAccess('u-viewer', 'p-1', 'write'),
+        service.resolveSpaceAccess('u-reviewer', 'p-1', 'write'),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
@@ -206,7 +208,7 @@ describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          projectId: 'proj-1',
+          spaceId: 'proj-1',
           OR: [
             { title: { contains: 'FLX-42', mode: 'insensitive' } },
             { identifier: { contains: 'FLX-42', mode: 'insensitive' } },

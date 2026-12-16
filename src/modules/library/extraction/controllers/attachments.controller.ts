@@ -19,9 +19,10 @@ import { type FastifyReply } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   CreateAttachmentDto,
   RenameAttachmentDto,
@@ -35,12 +36,12 @@ import { WebSnapshotService } from '@/modules/library/extraction/services/web-sn
 
 /**
  * Unified Space-Scoped Library Attachments Controller (`/api/v1/spaces/:spaceId/library`).
- * Enforces JwtAuthGuard and ProjectAccessGuard.
+ * Enforces JwtAuthGuard and AuthzGuard.
  */
 @ApiTags('Library Attachments')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class AttachmentController {
   constructor(
     private readonly attachmentsService: AttachmentsService,
@@ -49,7 +50,7 @@ export class AttachmentController {
   ) {}
 
   @Get('attachments/:attachmentId/thumbnail')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get thumbnail image for an attachment' })
   async getAttachmentThumbnail(
     @CurrentUser('id') userId: string,
@@ -73,7 +74,7 @@ export class AttachmentController {
   }
 
   @Get('items/:itemId/attachments')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get all attachments for a library item' })
   async getItemAttachments(
     @CurrentUser('id') userId: string,
@@ -90,7 +91,7 @@ export class AttachmentController {
   }
 
   @Get('attachments/:attachmentId')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get attachment details by ID' })
   async getItemAttachment(
     @CurrentUser('id') userId: string,
@@ -109,7 +110,7 @@ export class AttachmentController {
   }
 
   @Post('items/:itemId/attachments')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create and associate a new attachment' })
   async createAttachment(
@@ -148,7 +149,7 @@ export class AttachmentController {
   }
 
   @Post('attachments/:attachmentId/re-extract')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Trigger re-extraction on an attachment' })
   async reExtractAttachment(
@@ -166,7 +167,7 @@ export class AttachmentController {
   }
 
   @Delete('attachments/:attachmentId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete an attachment' })
   async deleteAttachment(
     @CurrentUser('id') userId: string,
@@ -183,7 +184,7 @@ export class AttachmentController {
   }
 
   @Post('items/:itemId/attachments/:attachmentId/set-primary')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set attachment as primary PDF for item' })
   async setPrimaryAttachment(
@@ -215,7 +216,7 @@ export class AttachmentController {
   }
 
   @Patch('attachments/:attachmentId/rename')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Rename attachment file' })
   async renameAttachment(
     @CurrentUser('id') userId: string,
@@ -234,7 +235,7 @@ export class AttachmentController {
   }
 
   @Post('attachments/batch-rename')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Batch rename attachments' })
   async batchRenameAttachments(
     @CurrentUser('id') userId: string,
@@ -251,7 +252,7 @@ export class AttachmentController {
   }
 
   @Post('items/:itemId/attachments/snapshot')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({
     summary: 'Capture and archive a web snapshot for an item URL',
   })

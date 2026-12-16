@@ -2,17 +2,23 @@ import { registerAs } from '@nestjs/config';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-export type AccessEnforcementMode = 'off' | 'report' | 'enforce';
+export type AuthzEnforcementMode = 'off' | 'report' | 'enforce';
 
-export interface AccessConfig {
-  enforcementMode: AccessEnforcementMode;
+export interface AuthzConfig {
+  enforcementMode: AuthzEnforcementMode;
   operatorUserIds: string[];
 }
 
-export const accessConfig = registerAs('access', (): AccessConfig => {
-  const modeRaw = (process.env.ACCESS_CONTROL_MODE || 'enforce').toLowerCase();
-  const enforcementMode: AccessEnforcementMode =
-    modeRaw === 'off' ? 'off' : modeRaw === 'report' ? 'report' : 'enforce';
+export const authzConfig = registerAs('authz', (): AuthzConfig => {
+  const rawEnforcementMode = (
+    process.env.ACCESS_CONTROL_MODE || 'enforce'
+  ).toLowerCase();
+  const enforcementMode: AuthzEnforcementMode =
+    rawEnforcementMode === 'off'
+      ? 'off'
+      : rawEnforcementMode === 'report'
+        ? 'report'
+        : 'enforce';
 
   const rawOperatorIds = process.env.OPERATOR_USER_IDS || '';
   const operatorUserIds = rawOperatorIds
@@ -27,14 +33,14 @@ export const accessConfig = registerAs('access', (): AccessConfig => {
 });
 
 @Injectable()
-export class AccessConfigService {
+export class AuthzConfigService {
   constructor(private readonly configService: ConfigService) {}
 
-  get config(): AccessConfig {
-    return this.configService.get<AccessConfig>('access') || accessConfig();
+  get config(): AuthzConfig {
+    return this.configService.get<AuthzConfig>('authz') || authzConfig();
   }
 
-  get enforcementMode(): AccessEnforcementMode {
+  get enforcementMode(): AuthzEnforcementMode {
     return this.config.enforcementMode;
   }
 

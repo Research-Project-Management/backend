@@ -14,9 +14,10 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 export {
   SearchFacade,
@@ -29,12 +30,12 @@ export type { ISearchFacade, SearchOptions, FacetResult };
 @ApiTags('Library Search')
 @ApiBearerAuth()
 @Controller('api/v1/spaces/:spaceId/library/search')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class SearchController {
   constructor(private readonly searchService: SearchService) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async searchItems(
     @CurrentUser('id') userId: string,
     @Query() dto: SearchItemsQueryDto,
@@ -47,7 +48,7 @@ export class SearchController {
   }
 
   @Get('attachments/:attachmentId/anchors')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async searchAnchors(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,

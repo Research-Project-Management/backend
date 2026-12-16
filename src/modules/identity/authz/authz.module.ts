@@ -1,28 +1,21 @@
 import { Module } from '@nestjs/common';
-import { AccessCoreModule } from './access-core.module';
-import { ProjectAccessGuard } from './guards/project-access.guard';
+import { AuthzGuard } from './guards/authz.guard';
 import { OperatorGuard } from './guards/operator.guard';
-import { AccessController } from './access.controller';
-import { ProjectResourceResolver } from './resolvers/project-resource.resolver';
-import { AccessConfigService } from './config/access.config';
-import { ResourceAccessPolicy } from './policies/resource-access.policy';
+import { AuthzController } from './authz.controller';
+import { AuthzConfigService } from './config/authz.config';
+import { AuthzRepository } from './authz.repository';
+import { AuthzService } from './authz.service';
 
 @Module({
-  imports: [AccessCoreModule],
-  controllers: [AccessController],
-  providers: [
-    ProjectAccessGuard,
-    OperatorGuard,
-    ProjectResourceResolver,
-    AccessConfigService,
-    ResourceAccessPolicy,
-  ],
-  exports: [
-    AccessCoreModule,
-    ProjectAccessGuard,
-    OperatorGuard,
-    ProjectResourceResolver,
-    AccessConfigService,
-  ],
+  providers: [AuthzRepository, AuthzService],
+  exports: [AuthzRepository, AuthzService],
 })
-export class AccessModule {}
+export class AuthzServiceModule {}
+
+@Module({
+  imports: [AuthzServiceModule],
+  controllers: [AuthzController],
+  providers: [AuthzGuard, OperatorGuard, AuthzConfigService],
+  exports: [AuthzServiceModule, AuthzGuard, OperatorGuard, AuthzConfigService],
+})
+export class AuthzModule {}

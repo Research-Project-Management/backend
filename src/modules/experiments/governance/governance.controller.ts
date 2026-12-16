@@ -16,6 +16,11 @@ import { isUUID } from 'class-validator';
 import type { FastifyReply } from 'fastify';
 import { BypassEnvelope } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
+import {
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '../core/access.service';
 import {
   SWEEP_METHODS,
@@ -36,7 +41,7 @@ import { GovernanceService } from './governance.service';
 @ApiTags('Experiment Governance')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/experiment-governance')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class GovernanceController {
   constructor(
     private readonly access: ExperimentsAccessService,
@@ -44,6 +49,7 @@ export class GovernanceController {
   ) {}
 
   @Get('protocols')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listProtocols(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -57,6 +63,7 @@ export class GovernanceController {
   }
 
   @Post('protocols')
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async createProtocol(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -75,6 +82,7 @@ export class GovernanceController {
   }
 
   @Patch('protocols/:id/steps')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async updateProtocolSteps(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -90,6 +98,7 @@ export class GovernanceController {
   }
 
   @Delete('protocols/:id')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async deleteProtocol(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -104,6 +113,7 @@ export class GovernanceController {
   }
 
   @Get('sweeps')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listSweeps(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -131,6 +141,7 @@ export class GovernanceController {
   }
 
   @Post('sweeps')
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async createSweep(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -145,6 +156,7 @@ export class GovernanceController {
   }
 
   @Post('sweeps/:id/ask')
+  @RequirePermission(Permission.EXPERIMENT_RUN)
   async askSweepTrial(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -165,6 +177,7 @@ export class GovernanceController {
   }
 
   @Get('sweeps/:id/analysis')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async analyzeSweep(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -179,6 +192,7 @@ export class GovernanceController {
   }
 
   @Patch('sweeps/:id')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async updateSweep(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -194,6 +208,7 @@ export class GovernanceController {
   }
 
   @Delete('sweeps/:id')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async deleteSweep(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -208,6 +223,7 @@ export class GovernanceController {
   }
 
   @Get('capsules')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listCapsules(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -222,6 +238,7 @@ export class GovernanceController {
   }
 
   @Get('capsules/:id/bundle')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async getCapsuleBundle(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -236,6 +253,7 @@ export class GovernanceController {
   }
 
   @Get('capsules/:id/archive')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   @BypassEnvelope()
   async downloadCapsuleArchive(
     @CurrentUser('id') userId: string,
@@ -260,6 +278,7 @@ export class GovernanceController {
   }
 
   @Post('capsules')
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async createCapsule(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -274,6 +293,7 @@ export class GovernanceController {
   }
 
   @Post('capsules/:id/attest')
+  @RequirePermission(Permission.EXPERIMENT_RUN)
   async attestCapsule(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -297,6 +317,7 @@ export class GovernanceController {
   }
 
   @Get('audit-logs')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listAuditLogs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -328,6 +349,7 @@ export class GovernanceController {
   }
 
   @Delete('capsules/:id')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async deleteCapsule(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -342,6 +364,7 @@ export class GovernanceController {
   }
 
   @Get('tokens')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listTokens(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -355,6 +378,7 @@ export class GovernanceController {
   }
 
   @Post('tokens')
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async issueToken(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -370,6 +394,7 @@ export class GovernanceController {
   }
 
   @Delete('tokens/:id')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async revokeToken(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,

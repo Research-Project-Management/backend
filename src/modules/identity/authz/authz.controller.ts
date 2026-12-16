@@ -15,20 +15,19 @@ import {
   ApiOperation,
   ApiResponse,
 } from '@nestjs/swagger';
-import { AccessService } from './access.service';
+import { AuthzService } from './authz.service';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
-import { Role, RoleHierarchy, ROLE_DESCRIPTIONS } from './enums/role.enum';
-import { ROLE_PERMISSIONS } from './constants/permission.constant';
-import { CheckAccessDto } from './dto/check-access.dto';
-import { MemberAccessResponseDto } from './dto/access-response.dto';
+import { RoleHierarchy, ROLE_DESCRIPTIONS } from './domain/role.enum';
+import { ROLE_PERMISSIONS } from './domain/permission.matrix';
+import { CheckAccessDto, MemberAccessResponseDto } from './dto/authz.dto';
 
 @ApiTags('Project Access Control')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/projects')
 @UseGuards(JwtAuthGuard)
-export class AccessController {
-  constructor(private readonly accessService: AccessService) {}
+export class AuthzController {
+  constructor(private readonly authzService: AuthzService) {}
 
   @Get(':projectId/access/my-permissions')
   @ApiOperation({
@@ -57,12 +56,12 @@ export class AccessController {
     @CurrentUser('id') userId: string,
     @Body() dto: CheckAccessDto,
   ) {
-    const context = await this.accessService.getMemberAccessContext(
+    const accessContext = await this.authzService.getMemberAccessContext(
       dto.projectId,
       userId,
     );
 
-    if (!context) {
+    if (!accessContext) {
       return {
         allowed: false,
         role: null,
@@ -70,35 +69,39 @@ export class AccessController {
       };
     }
 
-    if (dto.minRole && !this.accessService.hasRole(context.role, dto.minRole)) {
+    if (
+      dto.minRole &&
+      !this.authzService.hasRole(accessContext.role, dto.minRole)
+    ) {
       return {
         allowed: false,
-        role: context.role,
-        reason: `Current role '${context.role}' does not meet required level '${dto.minRole}'`,
+        role: accessContext.role,
+        reason: `Current role '${accessContext.role}' does not meet required level '${dto.minRole}'`,
       };
     }
 
     if (
       dto.permission &&
-      !this.accessService.hasPermission(
-        context.role,
+      !this.authzService.hasPermission(
+        accessContext.role,
         dto.permission,
-        context.permissionOverrides,
+        accessContext.permissionOverrides,
+        accessContext.permissionBitmask,
       )
     ) {
       return {
         allowed: false,
-        role: context.role,
+        role: accessContext.role,
         missingPermission: dto.permission,
-        reason: `Member lacks permission '${dto.permission}' (Role: '${context.role}', Overrides: ${JSON.stringify(context.permissionOverrides)})`,
+        reason: `Member lacks permission '${dto.permission}' (Role: '${accessContext.role}', Overrides: ${JSON.stringify(accessContext.permissionOverrides)})`,
       };
     }
 
     return {
       allowed: true,
-      role: context.role,
-      overrides: context.permissionOverrides,
-      effectivePermissions: context.effectivePermissions,
+      role: accessContext.role,
+      overrides: accessContext.permissionOverrides,
+      effectivePermissions: accessContext.effectivePermissions,
     };
   }
 
@@ -119,27 +122,26 @@ export class AccessController {
     projectId: string,
     userId: string,
   ): Promise<MemberAccessResponseDto> {
-    const context = await this.accessService.getMemberAccessContext(
+    const accessContext = await this.authzService.getMemberAccessContext(
       projectId,
       userId,
     );
 
-    if (!context) {
+    if (!accessContext) {
       throw new ForbiddenException(
         'Access denied: You are not a member of this project',
       );
     }
 
-    const meta = ROLE_DESCRIPTIONS[context.role];
+    const roleDescription = ROLE_DESCRIPTIONS[accessContext.role];
 
     return {
-      role: context.role,
-      level: RoleHierarchy[context.role] || 0,
-      label: meta.label,
-      description: meta.description,
-      overrides: context.permissionOverrides,
-      effectivePermissions: context.effectivePermissions,
-      permissions: context.effectivePermissions,
+      role: accessContext.role,
+      level: RoleHierarchy[accessContext.role] || 0,
+      label: roleDescription.label,
+      description: roleDescription.description,
+      overrides: accessContext.permissionOverrides,
+      effectivePermissions: accessContext.effectivePermissions,
     };
   }
 }

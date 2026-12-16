@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CoreModule as AppCoreModule } from '@/core';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 
 // Configuration
 import { libraryConfig, LibraryConfigService } from './config/library.config';
@@ -23,11 +23,7 @@ import { ResilienceRegistryService } from './resilience/resilience-registry.serv
  * - 12-Factor Typed Configuration
  */
 @Module({
-  imports: [
-    ConfigModule.forFeature(libraryConfig),
-    AppCoreModule,
-    AccessModule,
-  ],
+  imports: [ConfigModule.forFeature(libraryConfig), AppCoreModule, AuthzModule],
   providers: [
     LibraryConfigService,
     SsrfGuardService,
@@ -35,7 +31,7 @@ import { ResilienceRegistryService } from './resilience/resilience-registry.serv
     ResilienceRegistryService,
   ],
   exports: [
-    AccessModule,
+    AuthzModule,
     LibraryConfigService,
     SsrfGuardService,
     HttpClient,

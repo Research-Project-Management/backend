@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { LibraryModule } from '@/modules/library';
+import { AuthzModule } from '@/modules/identity/authz';
 import { ExperimentsAccessService } from './access.service';
 import { ExperimentsCacheService } from './experiments-cache.service';
 import { ExperimentRepository } from './experiment.repository';
@@ -8,7 +9,7 @@ import { ExperimentsController } from './experiments.controller';
 import { ExperimentsCacheInvalidationListener } from './experiments-cache-invalidation.service';
 
 @Module({
-  imports: [LibraryModule],
+  imports: [LibraryModule, AuthzModule],
   controllers: [ExperimentsController],
   providers: [
     ExperimentsAccessService,
@@ -18,6 +19,7 @@ import { ExperimentsCacheInvalidationListener } from './experiments-cache-invali
     ExperimentsCacheInvalidationListener,
   ],
   exports: [
+    AuthzModule,
     ExperimentsAccessService,
     ExperimentsCacheService,
     ExperimentService,

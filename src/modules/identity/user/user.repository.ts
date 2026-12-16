@@ -498,7 +498,9 @@ export class UserRepository {
       const items = await this.prisma.workItem.findMany({
         where: {
           deletedAt: null,
-          project: { members: { some: { userId } }, deletedAt: null },
+          space: {
+            project: { members: { some: { userId } }, deletedAt: null },
+          },
           OR: [
             { title: { contains: query, mode: 'insensitive' } },
             { identifier: { contains: query, mode: 'insensitive' } },
@@ -508,15 +510,19 @@ export class UserRepository {
           id: true,
           title: true,
           identifier: true,
-          projectId: true,
-          project: { select: { name: true } },
+          spaceId: true,
+          space: { select: { project: { select: { name: true } } } },
           updatedAt: true,
         },
         take: 10,
       });
       return items.map((i) => ({
-        ...i,
+        id: i.id,
+        title: i.title,
         identifier: i.identifier || '',
+        projectId: i.spaceId,
+        project: i.space?.project ?? undefined,
+        updatedAt: i.updatedAt,
       }));
     } catch {
       return [];

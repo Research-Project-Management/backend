@@ -1,7 +1,20 @@
-import { Role } from '../enums/role.enum';
-import { Permission } from '../enums/permission.enum';
+import { Role } from '../domain/role.enum';
+import { Permission } from '../domain/permission.enum';
 
 export type PermissionOverrideMap = Record<string, boolean>;
+
+/**
+ * Canonical immutable authorization contract attached by AuthzGuard (`request.authz`)
+ * and consumed across controllers, services, realtime, and AI modules.
+ */
+export interface AuthzContext {
+  readonly userId: string;
+  readonly spaceId: string;
+  readonly isPersonalSpace: boolean;
+  readonly role: Role;
+  readonly permissionBitmask: string;
+  readonly effectivePermissions: readonly Permission[];
+}
 
 export interface MemberAccessContext {
   userId: string;
@@ -12,16 +25,4 @@ export interface MemberAccessContext {
   /** Compact Hex BigInt representation of effective permissions for O(1) bitwise checks */
   permissionBitmask?: string;
   joinedAt?: Date;
-  user?: {
-    id: string;
-    email: string;
-    name: string;
-    avatar: string | null;
-    status: string;
-  } | null;
-}
-
-export interface AuthzProjectContext {
-  id: string;
-  createdById: string;
 }

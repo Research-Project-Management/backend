@@ -1,4 +1,4 @@
-﻿import {
+import {
   Controller,
   Get,
   Post,
@@ -11,10 +11,12 @@
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-  RequireOperator,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  NoProjectContext,
+  OperatorGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   FlagRetractionDto,
   BatchCheckRetractionDto,
@@ -25,7 +27,7 @@ import { RetractionService } from '@/modules/library/ingestion/services/retracti
 @ApiTags('Library Retraction')
 @ApiBearerAuth()
 @Controller('api/v1/spaces/:spaceId/library/retraction')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class RetractionController {
   private lastForceSeedAt = 0;
   private static readonly FORCE_SEED_COOLDOWN_MS = 15 * 60 * 1000;
@@ -33,14 +35,14 @@ export class RetractionController {
   constructor(private readonly service: RetractionService) {}
 
   @Get('database/stats')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async getDatabaseStats() {
     return this.service.getDatabaseStats();
   }
 
   @Post('database/seed')
-  @RequireOperator()
-  @ProjectRoles('owner')
+  @UseGuards(OperatorGuard)
+  @NoProjectContext()
   async seedDatabase(
     @CurrentUser('id') _userId: string,
     @Body('force') force?: boolean,
@@ -56,7 +58,7 @@ export class RetractionController {
   }
 
   @Get('items')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async getRetractedItems(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -67,7 +69,7 @@ export class RetractionController {
   }
 
   @Get('stats')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async getStats(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -78,7 +80,7 @@ export class RetractionController {
   }
 
   @Post('check-all')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async checkLibrary(
     @CurrentUser('id') userId: string,
     @Body() dto: BatchCheckRetractionDto,
@@ -90,7 +92,7 @@ export class RetractionController {
   }
 
   @Post('sync')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async syncLibrary(
     @CurrentUser('id') userId: string,
     @Body() dto?: SyncRetractionDto,
@@ -105,7 +107,7 @@ export class RetractionController {
   }
 
   @Post('items/:itemId/check')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async checkItem(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -117,7 +119,7 @@ export class RetractionController {
   }
 
   @Post('items/:itemId/flag')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async setManualFlag(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -130,7 +132,7 @@ export class RetractionController {
   }
 
   @Delete('items/:itemId/flag')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async removeManualFlag(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,

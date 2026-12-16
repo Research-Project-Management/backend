@@ -28,20 +28,21 @@ import {
 import { CollectionDeleteStrategy } from '@/modules/library/catalog/types/catalog.types';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 
 @ApiTags('Library Collections')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/collections')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class CollectionsController {
   constructor(protected readonly collectionsService: CollectionsService) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'List all collections in personal or project scope',
   })
@@ -55,7 +56,7 @@ export class CollectionsController {
   }
 
   @Get('tree')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get collection tree in personal or project scope' })
   async getCollectionTree(
     @CurrentUser('id') userId: string,
@@ -67,7 +68,7 @@ export class CollectionsController {
   }
 
   @Patch('reorder')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reorder collections' })
   async reorderCollections(
@@ -96,7 +97,7 @@ export class CollectionsController {
   }
 
   @Post()
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create collection' })
   async createCollection(
@@ -112,7 +113,7 @@ export class CollectionsController {
   }
 
   @Get(':collectionId')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get collection by ID' })
   async getCollectionById(
     @CurrentUser('id') userId: string,
@@ -129,7 +130,7 @@ export class CollectionsController {
   }
 
   @Put(':collectionId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update collection' })
   async updateCollection(
     @CurrentUser('id') userId: string,
@@ -148,7 +149,7 @@ export class CollectionsController {
   }
 
   @Delete(':collectionId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete collection' })
   async deleteCollection(
     @CurrentUser('id') userId: string,
@@ -171,7 +172,7 @@ export class CollectionsController {
   }
 
   @Post(':collectionId/move-items')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Move items to collection' })
   async moveItems(
@@ -192,7 +193,7 @@ export class CollectionsController {
   }
 
   @Post(':collectionId/items')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Assign items to collection' })
   async assignItemsToCollection(
@@ -212,7 +213,7 @@ export class CollectionsController {
   }
 
   @Delete(':collectionId/items/:itemId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Detach item from collection' })
   async detachItemFromCollection(
     @CurrentUser('id') userId: string,
@@ -231,7 +232,7 @@ export class CollectionsController {
   }
 
   @Post(':collectionId/items/bulk-detach')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Detach multiple items from collection in batch' })
   async bulkDetachItems(
     @CurrentUser('id') userId: string,
@@ -250,7 +251,7 @@ export class CollectionsController {
   }
 
   @Post(':collectionId/copy')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Atomically duplicate collection subtree and item memberships',

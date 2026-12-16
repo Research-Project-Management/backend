@@ -41,6 +41,22 @@ describe('Experiments Core Domain & Taxonomy', () => {
       'security',
       'software-eng',
     ]);
+    expect(Object.values(ACM_DOMAIN_SPECS).map((spec) => spec.label)).toEqual([
+      'Computing methodologies',
+      'Computer systems organization',
+      'Networks',
+      'Information systems',
+      'Security and privacy',
+      'Software and its engineering',
+    ]);
+    expect(ACM_DOMAIN_SPECS['ai-ml'].subfields).toContainEqual({
+      code: '10010147.10010257',
+      label: 'Machine learning',
+    });
+    expect(ACM_DOMAIN_SPECS.databases.subfields).toContainEqual({
+      code: '10002951.10003317',
+      label: 'Information retrieval',
+    });
     expect(resolveMetricDirection('p95_latency_ms')).toBe('minimize');
     expect(resolveMetricDirection('avg_rtt_ms')).toBe('minimize');
     expect(resolveMetricDirection('packet_loss_pct')).toBe('minimize');

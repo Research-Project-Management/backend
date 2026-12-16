@@ -3,14 +3,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService } from '@/core';
-
-const PERSONAL_ALIASES = new Set(['personal', 'user', 'me']);
-const READ_ONLY_ROLES: ReadonlySet<string> = new Set(['reviewer', 'viewer']);
+import { PrismaService, isPersonalSpaceAlias } from '@/core';
+import { AuthzService, RolePolicy, Role } from '@/modules/identity/authz';
 
 @Injectable()
 export class ExperimentsAccessService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly accessService: AuthzService,
+  ) {}
 
   async resolveSpaceAccess(
     userId: string,
@@ -18,10 +19,7 @@ export class ExperimentsAccessService {
     action: 'read' | 'write',
   ): Promise<string> {
     const normalized = rawSpaceId.trim();
-    if (
-      PERSONAL_ALIASES.has(normalized.toLowerCase()) ||
-      normalized === userId
-    ) {
+    if (isPersonalSpaceAlias(normalized) || normalized === userId) {
       const space = await this.prisma.space.upsert({
         where: { id: userId },
         create: { id: userId, type: 'personal', ownerUserId: userId },
@@ -54,18 +52,14 @@ export class ExperimentsAccessService {
 
     if (!space.projectId) throw new ForbiddenException('Invalid project space');
 
-    const member = await this.prisma.projectMember.findFirst({
-      where: {
-        projectId: space.projectId,
-        userId,
-        project: { deletedAt: null },
-      },
-      select: { role: true },
-    });
+    const role = await this.accessService.getRole(space.projectId, userId);
 
-    if (!member)
+    if (!role)
       throw new ForbiddenException('You are not a member of this project');
-    if (action === 'write' && READ_ONLY_ROLES.has(member.role)) {
+    if (
+      action === 'write' &&
+      !RolePolicy.satisfiesMinRole(role, Role.CONTRIBUTOR)
+    ) {
       throw new ForbiddenException('Viewers cannot modify experiments');
     }
 

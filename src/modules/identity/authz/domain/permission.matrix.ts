@@ -1,59 +1,55 @@
-import { Permission } from '../enums/permission.enum';
-import { Role } from '../enums/role.enum';
-import { PermissionOverrideMap } from '../types/access.type';
-import {
-  PermissionBitmaskUtil,
-  ROLE_BASE_BITMASKS,
-  decodeBitmaskToPermissions,
-} from '../utils/permission-bitmask.util';
-
-export * from '../utils/permission-bitmask.util';
+import { Permission } from './permission.enum';
+import { Role } from './role.enum';
 
 /**
- * Canonical Role-to-Permission Baseline Matrix
- * Mapped across 4 canonical project-level roles:
- * - OWNER: Project Leader / Principal Investigator (full administrative, personnel & asset authority)
- * - COORDINATOR: Project Coordinator (work management, cycles, triage; no personnel authority)
- * - CONTRIBUTOR: Research Member (active research, work items, pages, literature uploads)
- * - REVIEWER: Advisor / Peer Reviewer (read-only with annotations, comments, and suggestions)
+ * Canonical Role-to-Permission Baseline Matrix (Single Source of Truth)
+ * Mapped across 4 canonical project-level roles and 11 functional domains:
+ * - OWNER: Project Leader / Principal Investigator (exclusive delete & project creation authority)
+ * - COORDINATOR: Project Admin (member/settings/milestone/moderation/template/experiment management)
+ * - CONTRIBUTOR: Research Member (active research, work items, pages, git push, library uploads, experiments)
+ * - REVIEWER: Advisor / Peer Reviewer (read-only with annotations, review comments, AI/RAG, chat)
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   // ─── 1. OWNER (Project Leader / PI) ────────────────────────────────────────
   [Role.OWNER]: [
-    // Project Management (Full Control & Exclusive Personnel Authority)
-    Permission.PROJECT_VIEW,
+    // Project Management (Full Control & Exclusive Delete/Creation Authority)
     Permission.PROJECT_READ,
     Permission.PROJECT_CREATE,
     Permission.PROJECT_UPDATE,
-    Permission.PROJECT_EDIT,
     Permission.PROJECT_DELETE,
     Permission.PROJECT_MANAGE_SETTINGS,
     Permission.PROJECT_MANAGE_MEMBERS,
 
-    // Work Items & Cycles
-    Permission.WORK_ITEM_VIEW,
+    // Work Items
     Permission.WORK_ITEM_READ,
     Permission.WORK_ITEM_CREATE,
     Permission.WORK_ITEM_UPDATE,
-    Permission.WORK_ITEM_EDIT,
     Permission.WORK_ITEM_DELETE,
     Permission.WORK_ITEM_ASSIGN,
     Permission.WORK_ITEM_CHANGE_STATE,
     Permission.WORK_ITEM_MANAGE_LABELS,
-    Permission.WORK_ITEM_MANAGE_CYCLES,
+
+    // Milestones
+    Permission.MILESTONE_READ,
+    Permission.MILESTONE_CREATE,
+    Permission.MILESTONE_UPDATE,
+    Permission.MILESTONE_DELETE,
 
     // Pages & LaTeX Documents
-    Permission.DOCUMENT_VIEW,
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_CREATE,
     Permission.DOCUMENT_UPDATE,
-    Permission.DOCUMENT_EDIT,
     Permission.DOCUMENT_DELETE,
     Permission.DOCUMENT_COMPILE,
     Permission.DOCUMENT_COMMENT,
 
+    // Git Bridge & Templates
+    Permission.GIT_BRIDGE_PULL,
+    Permission.GIT_BRIDGE_PUSH,
+    Permission.TEMPLATE_READ,
+    Permission.TEMPLATE_MANAGE,
+
     // Academic Library & Literature
-    Permission.LIBRARY_VIEW,
     Permission.LIBRARY_READ,
     Permission.LIBRARY_UPLOAD,
     Permission.LIBRARY_UPDATE,
@@ -63,125 +59,151 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.LIBRARY_SYNC,
 
     // Comments & Review
-    Permission.COMMENT_VIEW,
     Permission.COMMENT_READ,
     Permission.COMMENT_CREATE,
     Permission.COMMENT_UPDATE_OWN,
     Permission.COMMENT_DELETE_OWN,
     Permission.COMMENT_DELETE_ANY,
-    Permission.COMMENT_DELETE,
 
     // Storage & Research Datasets
-    Permission.FILE_VIEW,
     Permission.FILE_READ,
     Permission.FILE_UPLOAD,
     Permission.FILE_DOWNLOAD,
     Permission.FILE_DELETE,
 
     // Brainstorming Stickies
-    Permission.STICKY_VIEW,
     Permission.STICKY_READ,
     Permission.STICKY_CREATE,
     Permission.STICKY_UPDATE,
     Permission.STICKY_DELETE,
 
-    // AI Research Assistant
+    // Experiments
+    Permission.EXPERIMENT_READ,
+    Permission.EXPERIMENT_CREATE,
+    Permission.EXPERIMENT_UPDATE,
+    Permission.EXPERIMENT_RUN,
+    Permission.EXPERIMENT_DELETE,
+
+    // Chat & AI Research Assistant
+    Permission.CHAT_READ,
+    Permission.CHAT_SEND,
+    Permission.CHAT_MANAGE,
     Permission.AI_EXECUTE,
     Permission.AI_RAG_SEARCH,
     Permission.AI_MANAGE_PROMPTS,
   ],
 
-  // ─── 2. COORDINATOR (Project Coordinator) ──────────────────────────────────
+  // ─── 2. COORDINATOR (Project Admin) ────────────────────────────────────────
   [Role.COORDINATOR]: [
-    // Project Management (Read-only on project, NO personnel management)
-    Permission.PROJECT_VIEW,
+    // Project Management (Operational & member admin, no delete/create project)
     Permission.PROJECT_READ,
+    Permission.PROJECT_UPDATE,
+    Permission.PROJECT_MANAGE_SETTINGS,
+    Permission.PROJECT_MANAGE_MEMBERS,
 
-    // Work Items & Cycles (Full Work Management & Cycle Coordination)
-    Permission.WORK_ITEM_VIEW,
+    // Work Items (Full Work Management & Assignment)
     Permission.WORK_ITEM_READ,
     Permission.WORK_ITEM_CREATE,
     Permission.WORK_ITEM_UPDATE,
-    Permission.WORK_ITEM_EDIT,
     Permission.WORK_ITEM_DELETE,
     Permission.WORK_ITEM_ASSIGN,
     Permission.WORK_ITEM_CHANGE_STATE,
     Permission.WORK_ITEM_MANAGE_LABELS,
-    Permission.WORK_ITEM_MANAGE_CYCLES,
 
-    // Pages & LaTeX Documents (Full authoring & review)
-    Permission.DOCUMENT_VIEW,
+    // Milestones
+    Permission.MILESTONE_READ,
+    Permission.MILESTONE_CREATE,
+    Permission.MILESTONE_UPDATE,
+    Permission.MILESTONE_DELETE,
+
+    // Pages & LaTeX Documents (Full authoring, deletion & review)
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_CREATE,
     Permission.DOCUMENT_UPDATE,
-    Permission.DOCUMENT_EDIT,
+    Permission.DOCUMENT_DELETE,
     Permission.DOCUMENT_COMPILE,
     Permission.DOCUMENT_COMMENT,
 
-    // Academic Library & Literature (Upload papers, curate, annotate, export)
-    Permission.LIBRARY_VIEW,
+    // Git Bridge & Templates
+    Permission.GIT_BRIDGE_PULL,
+    Permission.GIT_BRIDGE_PUSH,
+    Permission.TEMPLATE_READ,
+    Permission.TEMPLATE_MANAGE,
+
+    // Academic Library & Literature (Full curation & deletion)
     Permission.LIBRARY_READ,
     Permission.LIBRARY_UPLOAD,
     Permission.LIBRARY_UPDATE,
+    Permission.LIBRARY_DELETE,
     Permission.LIBRARY_ANNOTATE,
     Permission.LIBRARY_EXPORT,
     Permission.LIBRARY_SYNC,
 
-    // Comments & Review
-    Permission.COMMENT_VIEW,
+    // Comments & Review (Including moderation)
     Permission.COMMENT_READ,
     Permission.COMMENT_CREATE,
     Permission.COMMENT_UPDATE_OWN,
     Permission.COMMENT_DELETE_OWN,
-    Permission.COMMENT_DELETE,
+    Permission.COMMENT_DELETE_ANY,
 
-    // Storage & Research Datasets (Upload & download)
-    Permission.FILE_VIEW,
+    // Storage & Research Datasets (Upload, download & delete)
     Permission.FILE_READ,
     Permission.FILE_UPLOAD,
     Permission.FILE_DOWNLOAD,
+    Permission.FILE_DELETE,
 
     // Brainstorming Stickies
-    Permission.STICKY_VIEW,
     Permission.STICKY_READ,
     Permission.STICKY_CREATE,
     Permission.STICKY_UPDATE,
     Permission.STICKY_DELETE,
 
-    // AI Research Assistant
+    // Experiments (Full lifecycle & deletion)
+    Permission.EXPERIMENT_READ,
+    Permission.EXPERIMENT_CREATE,
+    Permission.EXPERIMENT_UPDATE,
+    Permission.EXPERIMENT_RUN,
+    Permission.EXPERIMENT_DELETE,
+
+    // Chat & AI Research Assistant
+    Permission.CHAT_READ,
+    Permission.CHAT_SEND,
+    Permission.CHAT_MANAGE,
     Permission.AI_EXECUTE,
     Permission.AI_RAG_SEARCH,
     Permission.AI_MANAGE_PROMPTS,
   ],
 
-  // ─── 3. CONTRIBUTOR (Research Member / Contributor) ────────────────────────
+  // ─── 3. CONTRIBUTOR (Research Member) ──────────────────────────────────────
   [Role.CONTRIBUTOR]: [
     // Project Management (Read-only)
-    Permission.PROJECT_VIEW,
     Permission.PROJECT_READ,
 
-    // Work Items (Create, edit, assign, progress; NO Cycle management)
-    Permission.WORK_ITEM_VIEW,
+    // Work Items (Create, edit, assign, progress)
     Permission.WORK_ITEM_READ,
     Permission.WORK_ITEM_CREATE,
     Permission.WORK_ITEM_UPDATE,
-    Permission.WORK_ITEM_EDIT,
     Permission.WORK_ITEM_DELETE,
     Permission.WORK_ITEM_ASSIGN,
     Permission.WORK_ITEM_CHANGE_STATE,
     Permission.WORK_ITEM_MANAGE_LABELS,
 
-    // Pages & LaTeX Documents (Full authoring)
-    Permission.DOCUMENT_VIEW,
+    // Milestones (Read-only)
+    Permission.MILESTONE_READ,
+
+    // Pages & LaTeX Documents (Authoring, no document deletion)
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_CREATE,
     Permission.DOCUMENT_UPDATE,
-    Permission.DOCUMENT_EDIT,
     Permission.DOCUMENT_COMPILE,
     Permission.DOCUMENT_COMMENT,
 
-    // Academic Library & Literature (Upload papers, annotate, sync)
-    Permission.LIBRARY_VIEW,
+    // Git Bridge & Templates
+    Permission.GIT_BRIDGE_PULL,
+    Permission.GIT_BRIDGE_PUSH,
+    Permission.TEMPLATE_READ,
+
+    // Academic Library & Literature (Upload papers, annotate, sync; no library deletion)
     Permission.LIBRARY_READ,
     Permission.LIBRARY_UPLOAD,
     Permission.LIBRARY_UPDATE,
@@ -190,72 +212,82 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.LIBRARY_SYNC,
 
     // Comments & Review
-    Permission.COMMENT_VIEW,
     Permission.COMMENT_READ,
     Permission.COMMENT_CREATE,
     Permission.COMMENT_UPDATE_OWN,
     Permission.COMMENT_DELETE_OWN,
-    Permission.COMMENT_DELETE,
 
-    // Storage & Research Datasets (Upload & download)
-    Permission.FILE_VIEW,
+    // Storage & Research Datasets (Upload & download, no file deletion)
     Permission.FILE_READ,
     Permission.FILE_UPLOAD,
     Permission.FILE_DOWNLOAD,
 
     // Brainstorming Stickies
-    Permission.STICKY_VIEW,
     Permission.STICKY_READ,
     Permission.STICKY_CREATE,
     Permission.STICKY_UPDATE,
     Permission.STICKY_DELETE,
 
-    // AI Research Assistant
+    // Experiments (Create, update, run; no experiment deletion)
+    Permission.EXPERIMENT_READ,
+    Permission.EXPERIMENT_CREATE,
+    Permission.EXPERIMENT_UPDATE,
+    Permission.EXPERIMENT_RUN,
+
+    // Chat & AI Research Assistant
+    Permission.CHAT_READ,
+    Permission.CHAT_SEND,
     Permission.AI_EXECUTE,
     Permission.AI_RAG_SEARCH,
   ],
 
-  // ─── 4. REVIEWER (Advisor / Peer Reviewer / Reviewer) ──────────────────────
+  // ─── 4. REVIEWER (Advisor / Peer Reviewer) ─────────────────────────────────
   [Role.REVIEWER]: [
-    // Project (Read-only)
-    Permission.PROJECT_VIEW,
+    // Project & Work Items (Read-only)
     Permission.PROJECT_READ,
-
-    // Work Items (Read-only)
-    Permission.WORK_ITEM_VIEW,
     Permission.WORK_ITEM_READ,
+    Permission.MILESTONE_READ,
 
     // Pages & Documents (Read & Comment)
-    Permission.DOCUMENT_VIEW,
     Permission.DOCUMENT_READ,
     Permission.DOCUMENT_COMMENT,
 
+    // Git Bridge & Templates (Read/Pull only)
+    Permission.GIT_BRIDGE_PULL,
+    Permission.TEMPLATE_READ,
+
     // Academic Library & Literature (Read, Annotate, Export citations)
-    Permission.LIBRARY_VIEW,
     Permission.LIBRARY_READ,
     Permission.LIBRARY_ANNOTATE,
     Permission.LIBRARY_EXPORT,
 
     // Comments & Review (Create & manage own comments)
-    Permission.COMMENT_VIEW,
     Permission.COMMENT_READ,
     Permission.COMMENT_CREATE,
     Permission.COMMENT_UPDATE_OWN,
     Permission.COMMENT_DELETE_OWN,
 
     // Storage & Research Assets (Read & download)
-    Permission.FILE_VIEW,
     Permission.FILE_READ,
     Permission.FILE_DOWNLOAD,
 
-    // Brainstorming Stickies (Read-only)
-    Permission.STICKY_VIEW,
+    // Brainstorming Stickies & Experiments (Read-only)
     Permission.STICKY_READ,
+    Permission.EXPERIMENT_READ,
 
-    // AI Research Assistant (Execute queries, RAG search)
+    // Chat & AI Research Assistant (Chat, Execute queries, RAG search)
+    Permission.CHAT_READ,
+    Permission.CHAT_SEND,
     Permission.AI_EXECUTE,
     Permission.AI_RAG_SEARCH,
   ],
+};
+
+const ROLE_PERMISSION_SETS: Record<Role, ReadonlySet<Permission>> = {
+  [Role.OWNER]: new Set(ROLE_PERMISSIONS[Role.OWNER]),
+  [Role.COORDINATOR]: new Set(ROLE_PERMISSIONS[Role.COORDINATOR]),
+  [Role.CONTRIBUTOR]: new Set(ROLE_PERMISSIONS[Role.CONTRIBUTOR]),
+  [Role.REVIEWER]: new Set(ROLE_PERMISSIONS[Role.REVIEWER]),
 };
 
 // ─── Core Helper Functions ───────────────────────────────────────────────────
@@ -265,32 +297,5 @@ export function getPermissionsForRole(role: Role): readonly Permission[] {
 }
 
 export function roleHasPermission(role: Role, permission: Permission): boolean {
-  return PermissionBitmaskUtil.has(ROLE_BASE_BITMASKS[role] ?? 0n, permission);
+  return ROLE_PERMISSION_SETS[role]?.has(permission) ?? false;
 }
-
-/**
- * Evaluates whether a member has a specific permission taking into account:
- * 1. Owner Superuser Bypass: OWNER has all permissions unconditionally.
- * 2. Explicit Permission Overrides: true grants, false revokes.
- * 3. Role Baseline: Fallback to role-permission matrix.
- */
-export function evaluateMemberPermission(
-  role: Role,
-  permission: Permission,
-  overrides?: PermissionOverrideMap | null,
-): boolean {
-  return PermissionBitmaskUtil.evaluate(role, permission, overrides);
-}
-
-/**
- * Computes all effective permissions for a member with given role and overrides.
- */
-export function computeEffectivePermissions(
-  role: Role,
-  overrides?: PermissionOverrideMap | null,
-): Permission[] {
-  const mask = PermissionBitmaskUtil.computeEffectiveBitmask(role, overrides);
-  return decodeBitmaskToPermissions(mask);
-}
-
-export type RolePermissionsMap = typeof ROLE_PERMISSIONS;

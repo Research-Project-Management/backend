@@ -14,9 +14,10 @@ import { Transform } from 'class-transformer';
 import { BypassEnvelope } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectRoleGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId, isUuid } from '@/modules/library/core';
 import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
@@ -141,7 +142,7 @@ export function buildGetItemsOptions(
 @ApiTags('Library Workspace')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library')
-@UseGuards(JwtAuthGuard, ProjectRoleGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class LibraryWorkspaceController {
   constructor(
     private readonly queryService: ItemQueryService,
@@ -156,7 +157,7 @@ export class LibraryWorkspaceController {
 
   @Get('bootstrap')
   @BypassEnvelope()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary:
       'Consolidated single-request workspace bootstrap for personal or project library',
@@ -190,7 +191,7 @@ export class LibraryWorkspaceController {
   }
 
   @Get('items/:id/reader-bootstrap')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary:
       'Consolidated single-request document reader bootstrap for personal or project library item',
@@ -220,7 +221,7 @@ export class LibraryWorkspaceController {
   }
 
   @Get('permissions')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary:
       'Get authoritative library permissions for personal or project scope',

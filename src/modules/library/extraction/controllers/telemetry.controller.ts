@@ -17,10 +17,10 @@ import { FastifyRequest } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiBody } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-  ProjectRole,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { BenchmarkPayloadDto } from '@/modules/library/extraction/dto/attachments.dto';
 import { AttachmentsService } from '@/modules/library/extraction/services/attachments.service';
 import {
@@ -39,7 +39,7 @@ const MAX_BENCHMARK_PDF_BYTES = 50 * 1024 * 1024; // 50 MB
 
 @ApiTags('Library Extraction Telemetry')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @Controller('api/v1/spaces/:spaceId/library/extraction')
 export class ExtractionTelemetryController {
   constructor(
@@ -52,12 +52,7 @@ export class ExtractionTelemetryController {
    * Returns operational telemetry and engine metrics for dashboards.
    */
   @Get('telemetry')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary:
       'Get operational telemetry and in-process extraction engine metrics',
@@ -106,11 +101,7 @@ export class ExtractionTelemetryController {
    * Measures precise execution latency in milliseconds and evaluates the Quality Gate.
    */
   @Post('benchmark')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-  )
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:

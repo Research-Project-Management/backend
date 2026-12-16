@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
+import { Role } from '@/modules/identity/authz';
 import {
   normalizeProjectSpaceId,
   resolveSpaceId,
@@ -620,7 +621,7 @@ export class QueryRepository {
         }),
       ]);
       if (member?.role) return member.role.toLowerCase();
-      if (project?.createdById === userId) return 'owner';
+      if (project?.createdById === userId) return Role.OWNER;
     } catch {
       return null;
     }

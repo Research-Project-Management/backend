@@ -2,7 +2,7 @@
  * Role Definitions & Hierarchy
  * Evaluated at the Project level across 4 canonical roles:
  * - OWNER: Project Leader / PI (full administrative and member management authority)
- * - COORDINATOR: Project Coordinator (work management, cycles, triage, task assignment)
+ * - COORDINATOR: Project Coordinator (work management, triage, task assignment)
  * - CONTRIBUTOR: Research Member (work items, documents, literature, file uploads)
  * - REVIEWER: Advisor / Peer Reviewer (read-only with comments and suggestions)
  */
@@ -33,7 +33,7 @@ export const ROLE_DESCRIPTIONS: Record<
   [Role.COORDINATOR]: {
     label: 'Project Coordinator',
     description:
-      'Manage timeline, cycle planning, task assignments, and work items oversight. No member management rights.',
+      'Manage timeline, task assignments, triage, and work items oversight. No member management rights.',
   },
   [Role.CONTRIBUTOR]: {
     label: 'Contributor',

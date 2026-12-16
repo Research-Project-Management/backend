@@ -13,6 +13,11 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
+import {
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ExperimentsAccessService } from './access.service';
 import {
   CreateExperimentDto,
@@ -24,7 +29,7 @@ import { ExperimentService } from './experiment.service';
 @ApiTags('Experiments')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/experiments')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class ExperimentsController {
   constructor(
     private readonly access: ExperimentsAccessService,
@@ -32,6 +37,7 @@ export class ExperimentsController {
   ) {}
 
   @Get()
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async list(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -50,7 +56,18 @@ export class ExperimentsController {
     );
   }
 
+  @Get('domains')
+  @RequirePermission(Permission.EXPERIMENT_READ)
+  async listDomains(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+  ) {
+    await this.access.resolveSpaceAccess(userId, spaceId, 'read');
+    return this.service.listDomainSpecs();
+  }
+
   @Get('library-papers')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async searchLibraryPapers(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -65,6 +82,7 @@ export class ExperimentsController {
   }
 
   @Get('work-items')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listWorkItems(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -79,6 +97,7 @@ export class ExperimentsController {
   }
 
   @Get('work-item-links')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listWorkItemLinks(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -94,6 +113,7 @@ export class ExperimentsController {
   }
 
   @Post('work-item-links')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async linkWorkItem(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -108,6 +128,7 @@ export class ExperimentsController {
   }
 
   @Delete('work-item-links')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async unlinkWorkItem(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -128,6 +149,7 @@ export class ExperimentsController {
   }
 
   @Get(':id/impact')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async getImpact(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -142,6 +164,7 @@ export class ExperimentsController {
   }
 
   @Get(':id')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async getById(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -156,6 +179,7 @@ export class ExperimentsController {
   }
 
   @Post()
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async create(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -170,6 +194,7 @@ export class ExperimentsController {
   }
 
   @Patch(':id')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async update(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -185,6 +210,7 @@ export class ExperimentsController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async remove(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -199,6 +225,7 @@ export class ExperimentsController {
   }
 
   @Post(':id/restore')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async restore(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -213,6 +240,7 @@ export class ExperimentsController {
   }
 
   @Delete(':id/permanent')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async hardRemove(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,

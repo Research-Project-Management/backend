@@ -10,6 +10,11 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
+import {
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '../core/access.service';
 import {
   AppendEvaluationsDto,
@@ -28,7 +33,7 @@ import { RunService } from './run.service';
 @ApiTags('Experiment Evaluations & Diagnostics')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/experiment-runs')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class EvaluationsController {
   constructor(
     private readonly access: ExperimentsAccessService,
@@ -38,6 +43,7 @@ export class EvaluationsController {
   ) {}
 
   @Post('export-macros')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async exportMacros(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -55,6 +61,7 @@ export class EvaluationsController {
   }
 
   @Post('sync-macros-to-page')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async syncMacrosToPage(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -77,6 +84,7 @@ export class EvaluationsController {
   }
 
   @Post('sync-all-page-artifacts')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async syncAllPageArtifacts(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -95,6 +103,7 @@ export class EvaluationsController {
   }
 
   @Post('compare-samples')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async compareSamples(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -115,6 +124,7 @@ export class EvaluationsController {
   }
 
   @Post('power-tost')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async analyzePowerAndTost(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -135,6 +145,7 @@ export class EvaluationsController {
   }
 
   @Post('rliable')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async computeRliable(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -155,6 +166,7 @@ export class EvaluationsController {
   }
 
   @Get(':id/evaluations')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listEvaluations(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -188,6 +200,7 @@ export class EvaluationsController {
   }
 
   @Post(':id/evaluations')
+  @RequirePermission(Permission.EXPERIMENT_RUN)
   async appendEvaluations(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -203,6 +216,7 @@ export class EvaluationsController {
   }
 
   @Post(':id/freeze')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async freezeRun(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,

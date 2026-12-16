@@ -13,9 +13,10 @@ import {
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { SavedSearchesService } from '@/modules/library/catalog/services/saved-searches.service';
 import {
@@ -28,12 +29,12 @@ import {
 @ApiTags('Library Saved Searches (Smart Collections)')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/saved-searches')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class SavedSearchesController {
   constructor(protected readonly savedSearchesService: SavedSearchesService) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List all saved searches' })
   async findAll(
     @CurrentUser('id') userId: string,
@@ -45,7 +46,7 @@ export class SavedSearchesController {
   }
 
   @Post('preview')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Preview saved search condition results' })
   async preview(
     @CurrentUser('id') userId: string,
@@ -60,7 +61,7 @@ export class SavedSearchesController {
   }
 
   @Post()
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Create a saved search' })
   async create(
     @CurrentUser('id') userId: string,
@@ -75,7 +76,7 @@ export class SavedSearchesController {
   }
 
   @Get(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get saved search by ID' })
   async findById(
     @CurrentUser('id') userId: string,
@@ -88,7 +89,7 @@ export class SavedSearchesController {
   }
 
   @Put(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a saved search' })
   async update(
     @CurrentUser('id') userId: string,
@@ -102,7 +103,7 @@ export class SavedSearchesController {
   }
 
   @Patch(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Patch a saved search' })
   async updatePatch(
     @CurrentUser('id') userId: string,
@@ -115,7 +116,7 @@ export class SavedSearchesController {
   }
 
   @Delete(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a saved search' })
   async delete(
     @CurrentUser('id') userId: string,
@@ -128,7 +129,7 @@ export class SavedSearchesController {
   }
 
   @Get(':id/execute')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Execute saved search and return matching items' })
   async execute(
     @CurrentUser('id') userId: string,

@@ -36,7 +36,7 @@ import {
   isRecord,
 } from '@/modules/library/core/domain/type-guards.domain';
 import { RedisCacheService } from '@/core';
-import { AccessService, Permission } from '@/modules/project/project/access';
+import { AuthzService, Permission } from '@/modules/identity/authz';
 import { ItemCacheCoordinator } from './item-cache.service';
 import { ReaderWriteBehindService } from './reader-write-behind.service';
 
@@ -59,7 +59,7 @@ export class StateService {
     @Inject(ReaderWriteBehindService)
     private readonly writeBehind?: ReaderWriteBehindService,
     @Optional()
-    private readonly accessService?: AccessService & {
+    private readonly accessService?: AuthzService & {
       verifyProjectAccess?: (
         userId: string,
         projectId: string,

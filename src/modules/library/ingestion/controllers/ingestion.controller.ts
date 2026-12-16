@@ -1,4 +1,4 @@
-﻿import {
+import {
   Controller,
   Get,
   Post,
@@ -21,9 +21,10 @@ import {
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   IngestionSubmissionDto,
   UnifiedIngestionDto,
@@ -41,7 +42,7 @@ import { FeedRetrievalService } from '@/modules/library/ingestion/services/feed-
 @ApiTags('Library Ingestion')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/ingestion')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class IngestionController {
   constructor(
     protected readonly ingestionService: IngestionService,
@@ -58,7 +59,7 @@ export class IngestionController {
   }
 
   @Post('submit')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Submit item ingestion into library' })
   @ApiParam({
@@ -89,7 +90,7 @@ export class IngestionController {
   }
 
   @Get('runs/:runId')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get ingestion run status' })
   async getStatus(
     @CurrentUser('id') userId: string,
@@ -108,7 +109,7 @@ export class IngestionController {
   }
 
   @Get('runs/:runId/progress')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get ingestion run real-time progress' })
   async getProgress(
     @CurrentUser('id') userId: string,
@@ -127,7 +128,7 @@ export class IngestionController {
   }
 
   @Post('runs/:runId/retry')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Retry failed ingestion run' })
   async retry(
@@ -147,7 +148,7 @@ export class IngestionController {
   }
 
   @Post()
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Unified multi-source ingest into library' })
   async ingestUnified(
@@ -172,7 +173,7 @@ export class IngestionController {
   }
 
   @Post('capture-url')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({
     summary: 'Capture and extract metadata from URL for library',
   })
@@ -191,7 +192,7 @@ export class IngestionController {
   }
 
   @Post('confirm-url')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({ summary: 'Confirm captured URL into library' })
   async confirmUrl(
     @CurrentUser('id') userId: string,
@@ -213,7 +214,7 @@ export class IngestionController {
   }
 
   @Get('runs/:id/explain')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get ingestion run explain trace' })
   async getExplain(
     @CurrentUser('id') userId: string,
@@ -232,7 +233,7 @@ export class IngestionController {
   }
 
   @Post('fetch-feed')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({
     summary:
       'Fetch and parse an external RSS/Atom journal or arXiv feed with DB caching & ETag support',

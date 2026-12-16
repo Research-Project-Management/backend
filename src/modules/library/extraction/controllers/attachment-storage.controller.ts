@@ -23,9 +23,10 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { FilesBatchPartUrlsDto } from '@/modules/files/files.dto';
 import { IFilesPort } from '@/modules/files/types/files.type';
 import { FILES_PORT } from '@/modules/files/files.constant';
@@ -48,12 +49,12 @@ import {
 
 /**
  * Unified Space-Scoped Library Storage Controller (`/api/v1/spaces/:spaceId/library`).
- * Enforces JwtAuthGuard and ProjectAccessGuard.
+ * Enforces JwtAuthGuard and AuthzGuard.
  */
 @ApiTags('Library Attachments - Storage Gateway')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class AttachmentStorageController {
   constructor(
     @Inject(FILES_PORT)
@@ -99,7 +100,7 @@ export class AttachmentStorageController {
   }
 
   @Post('upload')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Upload a binary file directly via multipart stream to library',
@@ -206,7 +207,7 @@ export class AttachmentStorageController {
   }
 
   @Post('attachments/presign')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Obtain presigned upload URL for direct S3 upload' })
   async presignUpload(
@@ -252,7 +253,7 @@ export class AttachmentStorageController {
   }
 
   @Post('attachments/presign/complete')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Complete and verify presigned S3 upload' })
   async completePresignedUpload(
@@ -293,7 +294,7 @@ export class AttachmentStorageController {
   }
 
   @Post('attachments/multipart/initiate')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Initiate S3 multipart upload session' })
   async initiateMultipart(
@@ -337,7 +338,7 @@ export class AttachmentStorageController {
   }
 
   @Get('attachments/multipart/:sessionId/part-url')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({
     summary: 'Get presigned URL for specific S3 multipart chunk',
   })
@@ -369,7 +370,7 @@ export class AttachmentStorageController {
   }
 
   @Post('attachments/multipart/:sessionId/part-urls')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Batch generate presigned URLs for multiple S3 multipart chunks',
@@ -396,7 +397,7 @@ export class AttachmentStorageController {
   }
 
   @Post('attachments/multipart/complete')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Complete S3 multipart upload session' })
   async completeMultipart(
@@ -430,7 +431,7 @@ export class AttachmentStorageController {
   }
 
   @Delete('attachments/multipart/:sessionId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Abort S3 multipart upload session' })
   async abortMultipart(
     @CurrentUser('id') userId: string,
@@ -475,7 +476,7 @@ export class AttachmentStorageController {
   }
 
   @Get('files/:fileId/content')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Stream binary content directly by fileId' })
   async streamLibraryFile(
     @CurrentUser('id') userId: string,
@@ -663,7 +664,7 @@ export class AttachmentStorageController {
   }
 
   @Get('attachments/:attachmentId/presigned-url')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'Get direct S3 presigned URL for downloading attachment',
   })
@@ -727,7 +728,7 @@ export class AttachmentStorageController {
   }
 
   @Get('attachments/:attachmentId/content')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'Stream attachment binary content with byte-range support',
   })

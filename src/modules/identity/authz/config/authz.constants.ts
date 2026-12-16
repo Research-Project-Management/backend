@@ -1,4 +1,4 @@
-export const PROJECT_ACCESS_REDIS_KEYS = {
+export const AUTHZ_REDIS_KEYS = {
   /** Cache key for full member access context (role + overrides + effective permissions) */
   context: (projectId: string, userId: string) =>
     `flux:proj:access:${projectId}:${userId}`,

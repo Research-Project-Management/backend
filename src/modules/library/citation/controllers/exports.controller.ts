@@ -16,20 +16,21 @@ import { ExportFormatType } from '@/modules/library/citation/types/citation.type
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ExportsService } from '@/modules/library/citation/services/exports.service';
 
 @ApiTags('Library Exports')
 @ApiBearerAuth()
 @Controller('api/v1/spaces/:spaceId/library/exports')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class ExportsController {
   constructor(private readonly exportsService: ExportsService) {}
 
   @Get('items/:itemId/annotated-pdf')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   async exportAnnotatedPdf(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -50,7 +51,7 @@ export class ExportsController {
   }
 
   @Post()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   async exportLibrary(
     @CurrentUser('id') userId: string,
     @Body() dto: ExportLibraryDto,
@@ -63,7 +64,7 @@ export class ExportsController {
   }
 
   @Post('by-keys')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   async exportCitationsBibtex(
     @CurrentUser('id') userId: string,
     @Body() body: ExportByKeysDto,
@@ -88,7 +89,7 @@ export class ExportsController {
   }
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   async exportLibraryGet(
     @CurrentUser('id') userId: string,
     @Param('spaceId') routeProjectId?: string,
@@ -125,7 +126,7 @@ export class ExportsController {
   }
 
   @Get(':collectionId/export-bundle')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   async getCollectionBundle(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,

@@ -11,10 +11,12 @@ import {
 } from '@nestjs/common';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-  RequireOperator,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  NoProjectContext,
+  OperatorGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   TransactionService,
   compactLibraryChanges,
@@ -81,7 +83,7 @@ function parseSafeBigInt(val?: string): bigint | undefined {
 @ApiTags('Library Sync')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/sync')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class SyncController {
   constructor(
     private readonly transactionService: TransactionService,
@@ -101,7 +103,7 @@ export class SyncController {
   }
 
   @Get('version')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'Get current sync sequence version of the library',
     description:
@@ -124,7 +126,7 @@ export class SyncController {
   }
 
   @Get('changes')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'Get incremental library changes since a given sequence (CDC)',
     description:
@@ -220,7 +222,7 @@ export class SyncController {
   }
 
   @Get('tombstones')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'Get deleted entity tombstones since a given sequence',
     description:
@@ -300,7 +302,8 @@ export class SyncController {
   }
 
   @Get('diagnostics')
-  @RequireOperator()
+  @UseGuards(OperatorGuard)
+  @NoProjectContext()
   @ApiOperation({
     summary: 'Library Subsystem Diagnostics & Observability',
     description:

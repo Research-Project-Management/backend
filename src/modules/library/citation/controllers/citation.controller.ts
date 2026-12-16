@@ -19,25 +19,20 @@ import {
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-  ProjectRole,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Library Citation')
 @ApiBearerAuth()
 @Controller('api/v1/spaces/:spaceId/library/citation')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class CitationController {
   constructor(private readonly citationService: CitationService) {}
 
   @Get('styles')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_READ)
   @Header('Cache-Control', 'private, max-age=3600')
   getStyles() {
     return this.citationService.getAvailableStyles();
@@ -47,12 +42,7 @@ export class CitationController {
    * Search across the 10,000+ official CSL Style repository.
    */
   @Get('styles/search')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_READ)
   async searchStyles(
     @CurrentUser('id') userId: string,
     @Query('q') query?: string,
@@ -81,11 +71,7 @@ export class CitationController {
    * Upload and register a custom CSL XML stylesheet.
    */
   @Post('styles/custom')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-  )
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async uploadCustomStyle(
     @CurrentUser('id') userId: string,
     @Body('xml') xml: string,
@@ -107,12 +93,7 @@ export class CitationController {
    * Use GET /citation/items/:itemId/citation for persisted items.
    */
   @Post('format')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   format(
     @CurrentUser('id') userId: string,
     @Body() dto: FormatCitationDto,
@@ -144,12 +125,7 @@ export class CitationController {
   }
 
   @Post('batch')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   formatBatch(
     @CurrentUser('id') userId: string,
     @Body() dto: FormatBatchCitationDto,
@@ -168,12 +144,7 @@ export class CitationController {
    * Gracefully returns { found: false, ... } without throwing 404 HTTP errors on misses.
    */
   @Post('resolve')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_READ)
   async resolve(
     @CurrentUser('id') userId: string,
     @Body('doi') doi?: string,
@@ -197,12 +168,7 @@ export class CitationController {
    * GET /citation/doi/:doi — for encoded DOIs (use encodeURIComponent on client).
    */
   @Get('doi/:doi')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_READ)
   @Header('Cache-Control', 'private, max-age=3600')
   async getDoiReference(
     @CurrentUser('id') userId: string,
@@ -230,12 +196,7 @@ export class CitationController {
   }
 
   @Get('crossref/search')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_READ)
   async searchCrossRef(
     @Query('query') query: string,
     @Query('rows') rows?: string,
@@ -253,12 +214,7 @@ export class CitationController {
    * Route: GET /citation/items/:itemId/citation
    */
   @Get('items/:itemId/citation')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   @Header('Cache-Control', 'private, max-age=3600')
   async getItemCitation(
     @CurrentUser('id') userId: string,
@@ -312,12 +268,7 @@ export class CitationController {
    * Route: POST /citation/batch-items
    */
   @Post('batch-items')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   async getBatchCitations(
     @CurrentUser('id') userId: string,
     @Body('itemIds') itemIds?: string[],

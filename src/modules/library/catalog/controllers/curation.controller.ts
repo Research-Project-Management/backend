@@ -16,9 +16,10 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   normalizeProjectSpaceId,
   INGESTION_FACADE,
@@ -43,7 +44,7 @@ import { ItemTypeConversionService } from '@/modules/library/catalog/services/ty
 @ApiTags('Library Items - Curation & Enrichment')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/items')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class ItemCurationController {
   constructor(
     protected readonly itemService: ItemService,
@@ -57,7 +58,7 @@ export class ItemCurationController {
   ) {}
 
   @Post(':id/re-resolve')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({
     summary:
       'Re-resolve metadata on demand for an item from Open Academic Mirrors',
@@ -86,7 +87,7 @@ export class ItemCurationController {
   }
 
   @Post('citations/parse')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary:
       'Parse raw unformatted citation strings via in-process citation parser',
@@ -103,7 +104,7 @@ export class ItemCurationController {
   }
 
   @Get(':id/fulltext')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get fulltext of an item' })
   async getFulltext(
     @Param('id') id: string,
@@ -131,7 +132,7 @@ export class ItemCurationController {
   }
 
   @Post(':id/reindex')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Reindex a library item' })
   async reindexItem(
     @Param('id') id: string,
@@ -144,7 +145,7 @@ export class ItemCurationController {
   }
 
   @Post(':id/convert-type/preview')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Preview type conversion of an item' })
   async previewTypeConversion(
     @Param('id') id: string,
@@ -171,7 +172,7 @@ export class ItemCurationController {
   }
 
   @Post(':id/convert-type')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Convert item type' })
   async convertItemType(
     @Param('id') id: string,
@@ -220,7 +221,7 @@ export class ItemCurationController {
   }
 
   @Get(':id/relations')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get related items' })
   async getRelatedItems(
     @Param('id') id: string,
@@ -233,7 +234,7 @@ export class ItemCurationController {
   }
 
   @Post(':id/relations')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Link items together' })
   async linkItems(
     @Param('id') id: string,
@@ -247,7 +248,7 @@ export class ItemCurationController {
   }
 
   @Delete(':id/relations/:targetId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Unlink items' })
   async unlinkItems(
     @Param('id') id: string,
@@ -266,7 +267,7 @@ export class ItemCurationController {
   }
 
   @Post(':id/my-publication')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Mark an item as my publication' })
   async markMyPublication(
     @Param('id') id: string,
@@ -305,7 +306,7 @@ export class ItemCurationController {
   }
 
   @Delete(':id/my-publication')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Unmark an item as my publication' })
   async unmarkMyPublication(
     @Param('id') id: string,

@@ -1,36 +1,21 @@
-// ─── Enums & Definitions ───────────────────────────────────────────────────
-export * from './enums/role.enum';
-export * from './enums/permission.enum';
+// ─── Pure Domain ─────────────────────────────────────────────────────────────
+export * from './domain/role.enum';
+export * from './domain/permission.enum';
+export * from './domain/permission.matrix';
+export * from './domain/permission.bitmask';
 
-// ─── Constants & Evaluation Engine ──────────────────────────────────────────
-export * from './constants/permission.constant';
-export * from './constants/redis.constant';
-
-// ─── Types & Contracts ──────────────────────────────────────────────────────
-export * from './types/access.type';
-
-// ─── Decorators ─────────────────────────────────────────────────────────────
-export * from './decorators/require-role.decorator';
-export * from './decorators/require-permission.decorator';
-export * from './decorators/current-member.decorator';
-export * from './decorators/resolved-project.decorator';
-export * from './decorators/no-project-context.decorator';
-export * from './decorators/require-operator.decorator';
-export * from './config/access.config';
-export * from './policies/resource-access.policy';
-
-// ─── Guards ─────────────────────────────────────────────────────────────────
-export * from './guards/project-access.guard';
+// ─── Support ─────────────────────────────────────────────────────────────────
+export * from './types/authz.types';
+export * from './policies/role.policy';
+export * from './config/authz.constants';
+export * from './config/authz.config';
+export * from './dto/authz.dto';
+export * from './decorators/authz.decorators';
+export * from './guards/authz.guard';
 export * from './guards/operator.guard';
 
-// ─── Services & Repositories ────────────────────────────────────────────────
-export * from './access.repository';
-export * from './access.service';
-
-// ─── DTOs ───────────────────────────────────────────────────────────────────
-export * from './dto/check-access.dto';
-export * from './dto/access-response.dto';
-
-// ─── Controller & Module ────────────────────────────────────────────────────
-export * from './access.controller';
-export * from './access.module';
+// ─── Main Flow ───────────────────────────────────────────────────────────────
+export * from './authz.repository';
+export * from './authz.service';
+export * from './authz.controller';
+export * from './authz.module';

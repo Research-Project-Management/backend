@@ -1,46 +1,51 @@
-import { Permission } from '../enums/permission.enum';
-import { Role } from '../enums/role.enum';
-import { PermissionOverrideMap } from '../types/access.type';
+import { Permission } from './permission.enum';
+import { Role } from './role.enum';
+import { ROLE_PERMISSIONS } from './permission.matrix';
+import { PermissionOverrideMap } from '../types/authz.types';
 
 /**
- * Ordered list of all 54 canonical granular permissions.
- * Index in this array corresponds to the bit shift position (0 to 53).
+ * Ordered list of all 58 canonical granular permissions across 11 domains.
+ * Index in this array corresponds to the bit shift position (0 to 57).
  */
 export const ORDERED_PERMISSIONS: readonly Permission[] = [
-  // 1. Project Management (bits 0-7)
-  Permission.PROJECT_VIEW,
+  // 1. Project Management (bits 0-5)
   Permission.PROJECT_READ,
   Permission.PROJECT_CREATE,
   Permission.PROJECT_UPDATE,
-  Permission.PROJECT_EDIT,
   Permission.PROJECT_DELETE,
   Permission.PROJECT_MANAGE_SETTINGS,
   Permission.PROJECT_MANAGE_MEMBERS,
 
-  // 2. Work Items & Cycles (bits 8-17)
-  Permission.WORK_ITEM_VIEW,
+  // 2. Work Items (bits 6-12)
   Permission.WORK_ITEM_READ,
   Permission.WORK_ITEM_CREATE,
   Permission.WORK_ITEM_UPDATE,
-  Permission.WORK_ITEM_EDIT,
   Permission.WORK_ITEM_DELETE,
   Permission.WORK_ITEM_ASSIGN,
   Permission.WORK_ITEM_CHANGE_STATE,
   Permission.WORK_ITEM_MANAGE_LABELS,
-  Permission.WORK_ITEM_MANAGE_CYCLES,
 
-  // 3. Pages & LaTeX Documents (bits 18-25)
-  Permission.DOCUMENT_VIEW,
+  // 3. Milestones (bits 13-16)
+  Permission.MILESTONE_READ,
+  Permission.MILESTONE_CREATE,
+  Permission.MILESTONE_UPDATE,
+  Permission.MILESTONE_DELETE,
+
+  // 4. Pages & LaTeX Documents (bits 17-22)
   Permission.DOCUMENT_READ,
   Permission.DOCUMENT_CREATE,
   Permission.DOCUMENT_UPDATE,
-  Permission.DOCUMENT_EDIT,
   Permission.DOCUMENT_DELETE,
   Permission.DOCUMENT_COMPILE,
   Permission.DOCUMENT_COMMENT,
 
-  // 4. Academic Library & Literature (bits 26-33)
-  Permission.LIBRARY_VIEW,
+  // 5. Git Bridge & Templates (bits 23-26)
+  Permission.GIT_BRIDGE_PULL,
+  Permission.GIT_BRIDGE_PUSH,
+  Permission.TEMPLATE_READ,
+  Permission.TEMPLATE_MANAGE,
+
+  // 6. Academic Library & Literature (bits 27-33)
   Permission.LIBRARY_READ,
   Permission.LIBRARY_UPLOAD,
   Permission.LIBRARY_UPDATE,
@@ -49,30 +54,36 @@ export const ORDERED_PERMISSIONS: readonly Permission[] = [
   Permission.LIBRARY_EXPORT,
   Permission.LIBRARY_SYNC,
 
-  // 5. Comments & Peer Review (bits 34-40)
-  Permission.COMMENT_VIEW,
+  // 7. Comments & Peer Review (bits 34-38)
   Permission.COMMENT_READ,
   Permission.COMMENT_CREATE,
   Permission.COMMENT_UPDATE_OWN,
   Permission.COMMENT_DELETE_OWN,
   Permission.COMMENT_DELETE_ANY,
-  Permission.COMMENT_DELETE,
 
-  // 6. Storage & Research Assets (bits 41-45)
-  Permission.FILE_VIEW,
+  // 8. Storage & Research Assets (bits 39-42)
   Permission.FILE_READ,
   Permission.FILE_UPLOAD,
   Permission.FILE_DOWNLOAD,
   Permission.FILE_DELETE,
 
-  // 7. Brainstorming Stickies (bits 46-50)
-  Permission.STICKY_VIEW,
+  // 9. Brainstorming Stickies (bits 43-46)
   Permission.STICKY_READ,
   Permission.STICKY_CREATE,
   Permission.STICKY_UPDATE,
   Permission.STICKY_DELETE,
 
-  // 8. AI Research Assistant (bits 51-53)
+  // 10. Experiments (bits 47-51)
+  Permission.EXPERIMENT_READ,
+  Permission.EXPERIMENT_CREATE,
+  Permission.EXPERIMENT_UPDATE,
+  Permission.EXPERIMENT_RUN,
+  Permission.EXPERIMENT_DELETE,
+
+  // 11. Chat & AI Research Assistant (bits 52-57)
+  Permission.CHAT_READ,
+  Permission.CHAT_SEND,
+  Permission.CHAT_MANAGE,
   Permission.AI_EXECUTE,
   Permission.AI_RAG_SEARCH,
   Permission.AI_MANAGE_PROMPTS,
@@ -98,7 +109,7 @@ ORDERED_PERMISSIONS.forEach((perm, idx) => {
 });
 
 /**
- * Full mask covering all 54 permissions (2^54 - 1 = 0x3fffffffffffff).
+ * Full mask covering all 58 permissions (2^58 - 1 = 0x3ffffffffffffff).
  * Fits safely within signed 64-bit integer (max 2^63 - 1).
  */
 export const ALL_PERMISSIONS_MASK: bigint =
@@ -138,133 +149,18 @@ export function decodeBitmaskToPermissions(mask: bigint): Permission[] {
 }
 
 /**
- * Pre-computed Baseline Bitmasks for each of the 4 project roles.
+ * Pre-computed Baseline Bitmasks derived directly from ROLE_PERMISSIONS (Single Source of Truth).
  * Computed once at process startup for O(1) CPU access without array iterations.
  */
 export const ROLE_BASE_BITMASKS: Record<Role, bigint> = {
-  // OWNER has full unconditional authority across all 54 permissions
   [Role.OWNER]: ALL_PERMISSIONS_MASK,
-
-  // COORDINATOR: Full work items, cycles, LaTeX authoring, library, stickies, comments, storage (no member management or project settings)
-  [Role.COORDINATOR]: encodePermissionsToBitmask([
-    Permission.PROJECT_VIEW,
-    Permission.PROJECT_READ,
-    Permission.WORK_ITEM_VIEW,
-    Permission.WORK_ITEM_READ,
-    Permission.WORK_ITEM_CREATE,
-    Permission.WORK_ITEM_UPDATE,
-    Permission.WORK_ITEM_EDIT,
-    Permission.WORK_ITEM_DELETE,
-    Permission.WORK_ITEM_ASSIGN,
-    Permission.WORK_ITEM_CHANGE_STATE,
-    Permission.WORK_ITEM_MANAGE_LABELS,
-    Permission.WORK_ITEM_MANAGE_CYCLES,
-    Permission.DOCUMENT_VIEW,
-    Permission.DOCUMENT_READ,
-    Permission.DOCUMENT_CREATE,
-    Permission.DOCUMENT_UPDATE,
-    Permission.DOCUMENT_EDIT,
-    Permission.DOCUMENT_COMPILE,
-    Permission.DOCUMENT_COMMENT,
-    Permission.LIBRARY_VIEW,
-    Permission.LIBRARY_READ,
-    Permission.LIBRARY_UPLOAD,
-    Permission.LIBRARY_UPDATE,
-    Permission.LIBRARY_ANNOTATE,
-    Permission.LIBRARY_EXPORT,
-    Permission.LIBRARY_SYNC,
-    Permission.COMMENT_VIEW,
-    Permission.COMMENT_READ,
-    Permission.COMMENT_CREATE,
-    Permission.COMMENT_UPDATE_OWN,
-    Permission.COMMENT_DELETE_OWN,
-    Permission.COMMENT_DELETE,
-    Permission.FILE_VIEW,
-    Permission.FILE_READ,
-    Permission.FILE_UPLOAD,
-    Permission.FILE_DOWNLOAD,
-    Permission.STICKY_VIEW,
-    Permission.STICKY_READ,
-    Permission.STICKY_CREATE,
-    Permission.STICKY_UPDATE,
-    Permission.STICKY_DELETE,
-    Permission.AI_EXECUTE,
-    Permission.AI_RAG_SEARCH,
-    Permission.AI_MANAGE_PROMPTS,
-  ]),
-
-  // CONTRIBUTOR: Research member (active work, pages, library uploads; no cycles or project deletion)
-  [Role.CONTRIBUTOR]: encodePermissionsToBitmask([
-    Permission.PROJECT_VIEW,
-    Permission.PROJECT_READ,
-    Permission.WORK_ITEM_VIEW,
-    Permission.WORK_ITEM_READ,
-    Permission.WORK_ITEM_CREATE,
-    Permission.WORK_ITEM_UPDATE,
-    Permission.WORK_ITEM_EDIT,
-    Permission.WORK_ITEM_DELETE,
-    Permission.WORK_ITEM_ASSIGN,
-    Permission.WORK_ITEM_CHANGE_STATE,
-    Permission.WORK_ITEM_MANAGE_LABELS,
-    Permission.DOCUMENT_VIEW,
-    Permission.DOCUMENT_READ,
-    Permission.DOCUMENT_CREATE,
-    Permission.DOCUMENT_UPDATE,
-    Permission.DOCUMENT_EDIT,
-    Permission.DOCUMENT_COMPILE,
-    Permission.DOCUMENT_COMMENT,
-    Permission.LIBRARY_VIEW,
-    Permission.LIBRARY_READ,
-    Permission.LIBRARY_UPLOAD,
-    Permission.LIBRARY_UPDATE,
-    Permission.LIBRARY_ANNOTATE,
-    Permission.LIBRARY_EXPORT,
-    Permission.LIBRARY_SYNC,
-    Permission.COMMENT_VIEW,
-    Permission.COMMENT_READ,
-    Permission.COMMENT_CREATE,
-    Permission.COMMENT_UPDATE_OWN,
-    Permission.COMMENT_DELETE_OWN,
-    Permission.COMMENT_DELETE,
-    Permission.FILE_VIEW,
-    Permission.FILE_READ,
-    Permission.FILE_UPLOAD,
-    Permission.FILE_DOWNLOAD,
-    Permission.STICKY_VIEW,
-    Permission.STICKY_READ,
-    Permission.STICKY_CREATE,
-    Permission.STICKY_UPDATE,
-    Permission.STICKY_DELETE,
-    Permission.AI_EXECUTE,
-    Permission.AI_RAG_SEARCH,
-  ]),
-
-  // REVIEWER: Advisor / Peer Reviewer (read-only with comments, citations, annotations)
-  [Role.REVIEWER]: encodePermissionsToBitmask([
-    Permission.PROJECT_VIEW,
-    Permission.PROJECT_READ,
-    Permission.WORK_ITEM_VIEW,
-    Permission.WORK_ITEM_READ,
-    Permission.DOCUMENT_VIEW,
-    Permission.DOCUMENT_READ,
-    Permission.DOCUMENT_COMMENT,
-    Permission.LIBRARY_VIEW,
-    Permission.LIBRARY_READ,
-    Permission.LIBRARY_ANNOTATE,
-    Permission.LIBRARY_EXPORT,
-    Permission.COMMENT_VIEW,
-    Permission.COMMENT_READ,
-    Permission.COMMENT_CREATE,
-    Permission.COMMENT_UPDATE_OWN,
-    Permission.COMMENT_DELETE_OWN,
-    Permission.FILE_VIEW,
-    Permission.FILE_READ,
-    Permission.FILE_DOWNLOAD,
-    Permission.STICKY_VIEW,
-    Permission.STICKY_READ,
-    Permission.AI_EXECUTE,
-    Permission.AI_RAG_SEARCH,
-  ]),
+  [Role.COORDINATOR]: encodePermissionsToBitmask(
+    ROLE_PERMISSIONS[Role.COORDINATOR],
+  ),
+  [Role.CONTRIBUTOR]: encodePermissionsToBitmask(
+    ROLE_PERMISSIONS[Role.CONTRIBUTOR],
+  ),
+  [Role.REVIEWER]: encodePermissionsToBitmask(ROLE_PERMISSIONS[Role.REVIEWER]),
 };
 
 /**
@@ -380,4 +276,29 @@ export class PermissionBitmaskUtil {
       return 0n;
     }
   }
+}
+
+/**
+ * Evaluates whether a member has a specific permission taking into account:
+ * 1. Owner Superuser Bypass: OWNER has all permissions unconditionally.
+ * 2. Explicit Permission Overrides: true grants, false revokes.
+ * 3. Role Baseline: Fallback to role-permission matrix.
+ */
+export function evaluateMemberPermission(
+  role: Role,
+  permission: Permission,
+  overrides?: PermissionOverrideMap | null,
+): boolean {
+  return PermissionBitmaskUtil.evaluate(role, permission, overrides);
+}
+
+/**
+ * Computes all effective permissions for a member with given role and overrides.
+ */
+export function computeEffectivePermissions(
+  role: Role,
+  overrides?: PermissionOverrideMap | null,
+): Permission[] {
+  const mask = PermissionBitmaskUtil.computeEffectiveBitmask(role, overrides);
+  return decodeBitmaskToPermissions(mask);
 }

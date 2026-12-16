@@ -15,9 +15,10 @@ import {
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { TagsService } from '@/modules/library/catalog/services/tags.service';
 import {
@@ -29,12 +30,12 @@ import {
 @ApiTags('Library Tags')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/tags')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class TagController {
   constructor(private readonly tagsService: TagsService) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List tags in personal or project scope' })
   async getTags(
     @CurrentUser('id') userId: string,
@@ -51,7 +52,7 @@ export class TagController {
   }
 
   @Post()
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create or get a tag' })
   async createTag(
@@ -75,7 +76,7 @@ export class TagController {
   }
 
   @Put(':tagId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a tag' })
   async updateTag(
     @CurrentUser('id') userId: string,
@@ -101,7 +102,7 @@ export class TagController {
   }
 
   @Patch(':tagId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Patch a tag' })
   async patchTag(
     @CurrentUser('id') userId: string,
@@ -114,7 +115,7 @@ export class TagController {
   }
 
   @Post(':tagId/split')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
@@ -140,7 +141,7 @@ export class TagController {
   }
 
   @Delete('automatic')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete all automatic tags' })
   async deleteAutomaticTags(
     @CurrentUser('id') userId: string,
@@ -153,7 +154,7 @@ export class TagController {
   }
 
   @Delete(':tagId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a tag' })
   async deleteTag(
     @CurrentUser('id') userId: string,
@@ -167,7 +168,7 @@ export class TagController {
   }
 
   @Post(':tagId/items/:itemId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Assign tag to item' })
   async assignTag(
@@ -183,7 +184,7 @@ export class TagController {
   }
 
   @Delete(':tagId/items/:itemId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Remove tag from item' })
   async removeTag(
     @CurrentUser('id') userId: string,

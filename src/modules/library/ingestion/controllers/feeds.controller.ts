@@ -14,9 +14,10 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import {
   SubscribeFeedDto,
@@ -31,7 +32,7 @@ import { FeedsService } from '@/modules/library/ingestion/services/feeds.service
 @ApiTags('Library Feeds')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/feeds')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class FeedsController {
   constructor(private readonly feedsService: FeedsService) {}
 
@@ -45,7 +46,7 @@ export class FeedsController {
   }
 
   @Get('subscriptions')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'Get subscribed academic RSS/Atom feeds in space',
   })
@@ -65,7 +66,7 @@ export class FeedsController {
   }
 
   @Post('subscriptions')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Subscribe to an academic RSS/Atom feed in space' })
   async subscribe(
     @CurrentUser('id') userId: string,
@@ -91,7 +92,7 @@ export class FeedsController {
   }
 
   @Patch('subscriptions/:feedId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update feed subscription settings in space' })
   async updateSubscription(
     @CurrentUser('id') userId: string,
@@ -114,7 +115,7 @@ export class FeedsController {
   }
 
   @Delete('subscriptions/:feedId')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Unsubscribe from a feed in space' })
   async unsubscribe(
@@ -132,7 +133,7 @@ export class FeedsController {
   }
 
   @Get('opml/export')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_EXPORT)
   @ApiOperation({ summary: 'Export subscribed feeds in space as OPML 2.0 XML' })
   async exportOpml(
     @CurrentUser('id') userId: string,
@@ -154,7 +155,7 @@ export class FeedsController {
   }
 
   @Post('opml/import')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Import RSS/Atom feeds from OPML 2.0 XML' })
   async importOpml(
@@ -177,7 +178,7 @@ export class FeedsController {
   }
 
   @Get(':feedId/items')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get items/articles for a subscribed feed' })
   async getFeedItems(
     @CurrentUser('id') userId: string,
@@ -218,7 +219,7 @@ export class FeedsController {
   }
 
   @Post(':feedId/mark-all-read')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark all items in a subscribed feed as read' })
   async markFeedAllRead(
@@ -241,7 +242,7 @@ export class FeedsController {
   }
 
   @Post('items/:itemId/read')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toggle or set read status for a feed item' })
   async markItemRead(
@@ -266,7 +267,7 @@ export class FeedsController {
   }
 
   @Post('items/mark-all-read')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark multiple feed items as read in bulk' })
   async markAllRead(

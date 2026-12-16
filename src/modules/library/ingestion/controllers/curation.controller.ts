@@ -1,4 +1,4 @@
-﻿import {
+import {
   Controller,
   Get,
   Post,
@@ -12,9 +12,10 @@
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   MergeDuplicatesDto,
   BatchMergeDuplicatesDto,
@@ -29,7 +30,7 @@ import { QualityService } from '@/modules/library/ingestion/services/ingestion-v
 @ApiTags('Library Curation')
 @ApiBearerAuth()
 @Controller('api/v1/spaces/:spaceId/library/curation')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class CurationController {
   constructor(
     private readonly duplicateDetector: DuplicateDetectorService,
@@ -39,7 +40,7 @@ export class CurationController {
   ) {}
 
   @Get('duplicates')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async getDuplicates(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -50,7 +51,7 @@ export class CurationController {
   }
 
   @Post('merge')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async mergeDuplicates(
     @CurrentUser('id') userId: string,
     @Body() dto: MergeDuplicatesDto,
@@ -66,7 +67,7 @@ export class CurationController {
   }
 
   @Post('merge-batch')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async mergeDuplicatesBatch(
     @CurrentUser('id') userId: string,
     @Body() dto: BatchMergeDuplicatesDto,
@@ -82,7 +83,7 @@ export class CurationController {
   }
 
   @Post('duplicates/dismiss')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async dismissDuplicates(
     @CurrentUser('id') userId: string,
     @Body() dto: DismissDuplicatesDto,
@@ -98,7 +99,7 @@ export class CurationController {
   }
 
   @Get('quality')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async getQualityAudit(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -109,7 +110,7 @@ export class CurationController {
   }
 
   @Get('review-cases')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   async getReviewCases(
     @CurrentUser('id') userId: string,
     @Query('status') status?: string,
@@ -132,7 +133,7 @@ export class CurationController {
   }
 
   @Patch('review-cases/:id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   async updateReviewCaseStatus(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,

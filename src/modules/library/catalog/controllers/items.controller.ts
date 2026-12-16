@@ -17,11 +17,10 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
+  AuthzGuard,
   Permission,
-  ProjectRoleGuard,
-  ProjectRoles,
   RequirePermission,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import {
   asRecord,
@@ -49,7 +48,7 @@ import {
 @ApiTags('Library Items')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/items')
-@UseGuards(JwtAuthGuard, ProjectRoleGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class ItemsController {
   constructor(
     protected readonly itemService: ItemService,
@@ -62,7 +61,7 @@ export class ItemsController {
   }
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List library items' })
   async listItems(
     @CurrentUser('id') userId: string,
@@ -81,7 +80,7 @@ export class ItemsController {
   }
 
   @Get('counts')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get summary item counts' })
   async getCounts(
     @CurrentUser('id') userId: string,
@@ -98,7 +97,7 @@ export class ItemsController {
   }
 
   @Post('import')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({ summary: 'Import items from user library into project' })
   async importItems(
     @CurrentUser('id') userId: string,
@@ -129,7 +128,7 @@ export class ItemsController {
   }
 
   @Get(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get a library item by ID' })
   async getItem(
     @Param('id') id: string,
@@ -149,7 +148,7 @@ export class ItemsController {
   }
 
   @Get(':id/collections')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get collections containing this item' })
   async getItemCollections(
     @Param('id') id: string,
@@ -178,7 +177,7 @@ export class ItemsController {
   }
 
   @Get(':id/metadata-sources')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get raw provenance metadata sources for an item' })
   async getMetadataSources(
     @Param('id') id: string,
@@ -194,7 +193,7 @@ export class ItemsController {
   }
 
   @Post()
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({ summary: 'Create a new library item' })
   async createItem(
     @CurrentUser('id') userId: string,
@@ -221,7 +220,7 @@ export class ItemsController {
   }
 
   @Patch(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a library item' })
   async updateItem(
     @Param('id') id: string,
@@ -273,7 +272,7 @@ export class ItemsController {
   }
 
   @Delete(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a library item (soft delete)' })
   async deleteItem(
     @Param('id') id: string,
@@ -307,7 +306,7 @@ export class ItemsController {
   }
 
   @Post(':id/restore')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Restore a deleted item' })
   async restoreItem(
     @Param('id') id: string,
@@ -376,7 +375,7 @@ export class ItemsController {
   }
 
   @Post('bulk-trash')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Move multiple library items to trash in batch' })
   async bulkTrashItems(
     @CurrentUser('id') userId: string,
@@ -389,7 +388,7 @@ export class ItemsController {
   }
 
   @Post('bulk-restore')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({
     summary: 'Restore multiple library items from trash in batch',
   })

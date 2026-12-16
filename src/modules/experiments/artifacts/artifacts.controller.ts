@@ -13,6 +13,11 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { ArtifactKind, ArtifactRole, ArtifactStage } from '@prisma/client';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
+import {
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '../core/access.service';
 import {
   ARTIFACT_KINDS,
@@ -29,7 +34,7 @@ import { ArtifactService } from './artifact.service';
 @ApiTags('Experiment Artifacts')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/experiment-artifacts')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class ArtifactsController {
   constructor(
     private readonly access: ExperimentsAccessService,
@@ -37,6 +42,7 @@ export class ArtifactsController {
   ) {}
 
   @Get()
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async list(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -64,6 +70,7 @@ export class ArtifactsController {
   }
 
   @Get(':id')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async getById(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -78,6 +85,7 @@ export class ArtifactsController {
   }
 
   @Get(':id/download')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async getDownloadInfo(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -92,6 +100,7 @@ export class ArtifactsController {
   }
 
   @Post()
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async create(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -106,6 +115,7 @@ export class ArtifactsController {
   }
 
   @Post('presign')
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async presignUpload(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -120,6 +130,7 @@ export class ArtifactsController {
   }
 
   @Post('complete')
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async completeUpload(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -134,6 +145,7 @@ export class ArtifactsController {
   }
 
   @Patch(':id/stage')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async updateStage(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -154,6 +166,7 @@ export class ArtifactsController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async remove(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -168,6 +181,7 @@ export class ArtifactsController {
   }
 
   @Post(':id/links')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async linkToRun(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -183,6 +197,7 @@ export class ArtifactsController {
   }
 
   @Delete(':id/links')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async unlinkFromRun(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,

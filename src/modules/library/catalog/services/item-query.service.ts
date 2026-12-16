@@ -19,7 +19,7 @@ import {
   DuplicateCandidateItem,
   ItemDetail,
 } from '@/modules/library/core/types/bibliographic.types';
-import { AccessService, Permission } from '@/modules/project/project/access';
+import { AuthzService, Permission, Role } from '@/modules/identity/authz';
 import {
   asRecord,
   getStringField,
@@ -40,7 +40,7 @@ export interface LibraryPermissionsContract {
 
 export interface LibraryScopeAccessContract {
   scope: 'personal' | 'project';
-  role: 'owner' | 'coordinator' | 'contributor' | 'reviewer';
+  role: `${Role}`;
   permissions: LibraryPermissionsContract;
 }
 
@@ -68,19 +68,11 @@ const PERM_ENTRIES: ReadonlyArray<readonly [Permission, number]> = [
 const PERM_BIT: Readonly<Record<string, number>> =
   Object.fromEntries(PERM_ENTRIES);
 
-function normalizeProjectRole(
-  role: string,
-): 'owner' | 'coordinator' | 'contributor' | 'reviewer' {
+const VALID_PROJECT_ROLES = new Set<string>(Object.values(Role));
+
+function normalizeProjectRole(role: string): Role {
   const lower = role.toLowerCase();
-  if (
-    lower === 'owner' ||
-    lower === 'coordinator' ||
-    lower === 'contributor' ||
-    lower === 'reviewer'
-  ) {
-    return lower;
-  }
-  return 'reviewer';
+  return VALID_PROJECT_ROLES.has(lower) ? (lower as Role) : Role.REVIEWER;
 }
 
 const ROLE_PERM_MASK: Readonly<
@@ -127,7 +119,7 @@ export class ItemQueryService {
   constructor(
     private readonly queryRepo: QueryRepository,
     @Optional() private readonly cache?: RedisCacheService,
-    @Optional() private readonly accessService?: AccessService,
+    @Optional() private readonly accessService?: AuthzService,
   ) {}
 
   private mapFlattenedState<T extends Record<string, unknown>>(
@@ -141,7 +133,7 @@ export class ItemQueryService {
 
   /**
    * Computes authoritative Library permissions and role for a given user and scope (Personal or Project).
-   * Respects both role baseline and per-member permissionOverrides when AccessService is present.
+   * Respects both role baseline and per-member permissionOverrides when AuthzService is present.
    */
   async getPermissions(
     userId: string,
@@ -223,7 +215,7 @@ export class ItemQueryService {
     const normalizedRole = normalizeProjectRole(resolvedRole);
 
     let mask: number;
-    if (normalizedRole === 'owner') {
+    if (normalizedRole === Role.OWNER) {
       mask = ROLE_PERM_MASK.owner;
     } else {
       if (Array.isArray(effectivePerms)) {

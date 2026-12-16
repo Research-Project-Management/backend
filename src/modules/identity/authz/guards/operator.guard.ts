@@ -6,13 +6,13 @@ import {
   UnauthorizedException,
   Logger,
 } from '@nestjs/common';
-import { AccessConfigService } from '../config/access.config';
+import { AuthzConfigService } from '../config/authz.config';
 
 @Injectable()
 export class OperatorGuard implements CanActivate {
   private readonly logger = new Logger(OperatorGuard.name);
 
-  constructor(private readonly accessConfigService: AccessConfigService) {}
+  constructor(private readonly authzConfigService: AuthzConfigService) {}
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest();
@@ -27,7 +27,7 @@ export class OperatorGuard implements CanActivate {
       });
     }
 
-    const isOperator = this.accessConfigService.isOperator(userId);
+    const isOperator = this.authzConfigService.isOperator(userId);
     if (!isOperator) {
       this.logger.warn(
         `Operator access denied for user ${userId} on ${request.method} ${request.url}`,

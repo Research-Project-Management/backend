@@ -14,6 +14,11 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { RunStatus } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
+import {
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '../core/access.service';
 
 const INT4_MAX = 2_147_483_647;
@@ -70,7 +75,7 @@ import { RunService } from './run.service';
 @ApiTags('Experiment Runs')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/experiment-runs')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class RunsController {
   constructor(
     private readonly access: ExperimentsAccessService,
@@ -79,6 +84,7 @@ export class RunsController {
   ) {}
 
   @Get()
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async list(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -142,6 +148,7 @@ export class RunsController {
   }
 
   @Get('facets')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async getFacets(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -157,6 +164,7 @@ export class RunsController {
   }
 
   @Post('impact')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async checkImpact(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -171,6 +179,7 @@ export class RunsController {
   }
 
   @Delete('trash')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async emptyTrash(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -184,6 +193,7 @@ export class RunsController {
   }
 
   @Post('compare')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async compare(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -202,6 +212,7 @@ export class RunsController {
   }
 
   @Post('metrics-matrix')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async metricsMatrix(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -221,6 +232,7 @@ export class RunsController {
   }
 
   @Post('export-latex')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async exportLatex(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -245,6 +257,7 @@ export class RunsController {
   }
 
   @Post('sync-to-page')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async syncToPage(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -276,6 +289,7 @@ export class RunsController {
   }
 
   @Post('export-figure')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async exportFigure(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -299,6 +313,7 @@ export class RunsController {
   }
 
   @Post('sync-figure-to-page')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async syncFigureToPage(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -329,6 +344,7 @@ export class RunsController {
   }
 
   @Get('page-syncs')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listPageSyncs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -349,6 +365,7 @@ export class RunsController {
   }
 
   @Get(':id')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async getById(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -363,6 +380,7 @@ export class RunsController {
   }
 
   @Post()
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async create(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -377,6 +395,7 @@ export class RunsController {
   }
 
   @Patch(':id')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async update(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -392,6 +411,7 @@ export class RunsController {
   }
 
   @Delete(':id')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async remove(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -406,6 +426,7 @@ export class RunsController {
   }
 
   @Post(':id/restore')
+  @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async restore(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -420,6 +441,7 @@ export class RunsController {
   }
 
   @Post(':id/clone')
+  @RequirePermission(Permission.EXPERIMENT_CREATE)
   async cloneRun(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -434,6 +456,7 @@ export class RunsController {
   }
 
   @Delete(':id/permanent')
+  @RequirePermission(Permission.EXPERIMENT_DELETE)
   async hardRemove(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -448,6 +471,7 @@ export class RunsController {
   }
 
   @Get(':id/metrics')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listMetrics(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -470,6 +494,7 @@ export class RunsController {
   }
 
   @Post(':id/metrics')
+  @RequirePermission(Permission.EXPERIMENT_RUN)
   async appendMetrics(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -485,6 +510,7 @@ export class RunsController {
   }
 
   @Get(':id/logs')
+  @RequirePermission(Permission.EXPERIMENT_READ)
   async listLogs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -510,6 +536,7 @@ export class RunsController {
   }
 
   @Post(':id/logs')
+  @RequirePermission(Permission.EXPERIMENT_RUN)
   async appendLogs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,

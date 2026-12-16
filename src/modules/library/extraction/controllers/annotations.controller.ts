@@ -34,10 +34,10 @@ import {
   normalizeAnnotationType,
 } from '@/modules/library/extraction/dto/annotations.dto';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-  ProjectRole,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { AnnotationsService } from '@/modules/library/extraction/services/annotations.service';
 
 @ApiTags('Annotations')
@@ -45,7 +45,7 @@ import { AnnotationsService } from '@/modules/library/extraction/services/annota
 @Controller(
   'api/v1/spaces/:spaceId/library/attachments/:attachmentId/annotations',
 )
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class AnnotationsController {
   constructor(
     private readonly annotationsService: AnnotationsService,
@@ -55,12 +55,7 @@ export class AnnotationsController {
   // GET /
 
   @Get()
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
     summary: 'List annotations for an attachment, sorted by position',
   })
@@ -118,12 +113,7 @@ export class AnnotationsController {
   // POST /
 
   @Post()
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_ANNOTATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create an annotation' })
   async createAnnotation(
@@ -175,12 +165,7 @@ export class AnnotationsController {
   // PATCH /:id
 
   @Patch(':id')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_ANNOTATE)
   @ApiOperation({
     summary:
       'Update an annotation (optimistic lock via If-Match or expectedVersion)',
@@ -240,12 +225,7 @@ export class AnnotationsController {
   // DELETE /:id
 
   @Delete(':id')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_ANNOTATE)
   @ApiOperation({ summary: 'Soft-delete an annotation' })
   @ApiParam({ name: 'id', description: 'Annotation UUID' })
   async deleteAnnotation(
@@ -289,12 +269,7 @@ export class AnnotationsController {
   }
 
   @Put('batch')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_ANNOTATE)
   @ApiOperation({
     summary:
       'Batch upsert/delete annotations (max 200 items, single transaction)',
@@ -354,12 +329,7 @@ export class AnnotationsController {
 
   @Post('batch')
   @HttpCode(HttpStatus.OK)
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-    ProjectRole.REVIEWER,
-  )
+  @RequirePermission(Permission.LIBRARY_ANNOTATE)
   @ApiOperation({
     summary: 'Batch upsert/delete annotations via POST (alias for PUT /batch)',
   })
@@ -382,11 +352,7 @@ export class AnnotationsController {
   // POST /import-external
 
   @Post('import-external')
-  @ProjectRoles(
-    ProjectRole.OWNER,
-    ProjectRole.COORDINATOR,
-    ProjectRole.CONTRIBUTOR,
-  )
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Import annotations from underlying PDF (/Annots dictionary)',

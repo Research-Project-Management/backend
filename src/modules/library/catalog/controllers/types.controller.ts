@@ -12,9 +12,10 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { BypassEnvelope } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { TypesService } from '@/modules/library/catalog/services/types.service';
 import { SchemaValidatorService } from '@/modules/library/catalog/services/schema-validator.service';
 import { ValidateItemPayloadDto } from '@/modules/library/catalog/dto/state.dto';
@@ -23,7 +24,7 @@ import { ValidateItemPayloadDto } from '@/modules/library/catalog/dto/state.dto'
 @ApiBearerAuth('JWT-auth')
 @BypassEnvelope()
 @Controller('api/v1/spaces/:spaceId/library/types')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class TypeController {
   constructor(
     private readonly typesService: TypesService,
@@ -31,7 +32,7 @@ export class TypeController {
   ) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @Header(
     'Cache-Control',
     'private, max-age=86400, stale-while-revalidate=604800',
@@ -53,7 +54,7 @@ export class TypeController {
   }
 
   @Get('schema')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @Header(
     'Cache-Control',
     'private, max-age=86400, stale-while-revalidate=604800',
@@ -67,7 +68,7 @@ export class TypeController {
   }
 
   @Get(':itemType')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @Header(
     'Cache-Control',
     'private, max-age=86400, stale-while-revalidate=604800',
@@ -87,7 +88,7 @@ export class TypeController {
   }
 
   @Post('validate')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   validateItemPayload(@Body() body: ValidateItemPayloadDto) {
     const type = body?.itemType || 'journalArticle';
     const data = body?.data || {};

@@ -14,9 +14,10 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectRoles,
-  ProjectAccessGuard,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { StateService } from '@/modules/library/catalog/services/state.service';
 import {
@@ -27,12 +28,12 @@ import {
 @ApiTags('Library Reading State')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/items/:itemId/state')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class StateController {
   constructor(protected readonly stateService: StateService) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get user reading state for an item' })
   async getState(
     @CurrentUser('id') userId: string,
@@ -45,7 +46,7 @@ export class StateController {
   }
 
   @Put()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Update user reading state for an item' })
   async updateState(
     @CurrentUser('id') userId: string,
@@ -59,7 +60,7 @@ export class StateController {
   }
 
   @Patch()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Patch user reading state for an item' })
   async patchState(
     @CurrentUser('id') userId: string,
@@ -78,7 +79,7 @@ export class StateController {
   }
 
   @Post('mark-read')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark item as read' })
   async markAsRead(
@@ -95,12 +96,12 @@ export class StateController {
 @ApiTags('Library Reading State')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/state')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class StateBatchController {
   constructor(protected readonly stateService: StateService) {}
 
   @Post('batch')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get batch reading states for items' })
   async getBatchStates(

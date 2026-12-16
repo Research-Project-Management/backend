@@ -15,9 +15,10 @@ import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { NotesService } from '@/modules/library/catalog/services/notes.service';
 import {
@@ -29,12 +30,12 @@ import {
 @ApiTags('Library Notes')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId/library/notes')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class NoteController {
   constructor(private readonly notesService: NotesService) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List library notes for user or project' })
   async listNotes(
     @CurrentUser('id') currentUserId: string,
@@ -53,7 +54,7 @@ export class NoteController {
   }
 
   @Get(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get a single note by ID' })
   async getNote(
     @CurrentUser('id') currentUserId: string,
@@ -79,7 +80,7 @@ export class NoteController {
   }
 
   @Post()
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Create a research literature note' })
   async createNote(
     @CurrentUser('id') currentUserId: string,
@@ -104,7 +105,7 @@ export class NoteController {
   }
 
   @Patch(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a research note' })
   async updateNote(
     @CurrentUser('id') currentUserId: string,
@@ -128,7 +129,7 @@ export class NoteController {
   }
 
   @Delete(':id')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a research note' })
   async deleteNote(
     @CurrentUser('id') currentUserId: string,
@@ -160,7 +161,7 @@ export class NoteController {
   }
 
   @Post('items/:itemId/from-annotations')
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({
     summary: 'Extract and compile notes from PDF annotations for an item',
   })
