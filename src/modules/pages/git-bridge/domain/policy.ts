@@ -36,13 +36,13 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function canRead(
-  role: ProjectRole | string | null | undefined,
+  role: Role | `${Role}` | string | null | undefined,
 ): boolean {
   return Boolean(role);
 }
 
 export function canWrite(
-  role: ProjectRole | string | null | undefined,
+  role: Role | `${Role}` | string | null | undefined,
 ): boolean {
   return (RoleHierarchy[role as Role] ?? 0) >= RoleHierarchy[Role.CONTRIBUTOR];
 }

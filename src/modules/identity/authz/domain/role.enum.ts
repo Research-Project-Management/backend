@@ -46,6 +46,3 @@ export const ROLE_DESCRIPTIONS: Record<
       'View project data, write feedback, notes, and suggestions without direct mutation of baseline documents.',
   },
 };
-
-export const ProjectRole = Role;
-export type ProjectRole = Role;

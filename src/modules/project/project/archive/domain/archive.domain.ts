@@ -9,8 +9,7 @@ import {
   DomainBadRequestError,
   DomainNotFoundError,
 } from '@/core/errors/domain-error';
-/** Project member role (mirrors the persisted role values without importing Prisma). */
-type ProjectRole = 'owner' | 'coordinator' | 'contributor' | 'reviewer';
+import type { Role } from '@/modules/identity/authz/domain/role.enum';
 import {
   calculateProjectPermissions,
   sanitizeProjectSettingsForRole,

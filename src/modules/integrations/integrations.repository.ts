@@ -5,7 +5,7 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService, isUuid } from '@/core';
+import { PrismaService, isPersonalSpaceAlias, isUuid } from '@/core';
 import {
   UserIntegration,
   PageReferenceLink,
@@ -13,15 +13,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { IntegrationProviderType } from './providers/integration-provider.interface';
-
-const PERSONAL_SPACE_ALIASES = new Set([
-  '',
-  'personal',
-  'me',
-  'user',
-  'default',
-  'global',
-]);
+import { RolePolicy, Role } from '@/modules/identity/authz';
 
 @Injectable()
 export class IntegrationsRepository {
@@ -275,15 +267,17 @@ export class IntegrationsRepository {
 
     if (
       access === 'manage' &&
-      member.role !== 'owner' &&
-      member.role !== 'coordinator'
+      !RolePolicy.satisfiesMinRole(member.role as Role, Role.COORDINATOR)
     ) {
       throw new ForbiddenException(
         'Access denied: Only project owners or coordinators can manage repository links.',
       );
     }
 
-    if (access === 'write' && member.role === 'reviewer') {
+    if (
+      access === 'write' &&
+      !RolePolicy.satisfiesMinRole(member.role as Role, Role.CONTRIBUTOR)
+    ) {
       throw new ForbiddenException(
         'Access denied: You do not have write access to this page.',
       );
@@ -311,7 +305,8 @@ export class IntegrationsRepository {
 
     const trimmed = (rawSpaceId ?? '').trim();
     if (
-      PERSONAL_SPACE_ALIASES.has(trimmed.toLowerCase()) ||
+      !trimmed ||
+      isPersonalSpaceAlias(trimmed) ||
       trimmed.toLowerCase() === userId.toLowerCase()
     ) {
       await this.prisma.space.upsert({
@@ -383,15 +378,17 @@ export class IntegrationsRepository {
 
     if (
       access === 'manage' &&
-      member.role !== 'owner' &&
-      member.role !== 'coordinator'
+      !RolePolicy.satisfiesMinRole(member.role as Role, Role.COORDINATOR)
     ) {
       throw new ForbiddenException(
         'Access denied: Only project owners or coordinators can manage repository links.',
       );
     }
 
-    if (access === 'write' && member.role === 'reviewer') {
+    if (
+      access === 'write' &&
+      !RolePolicy.satisfiesMinRole(member.role as Role, Role.CONTRIBUTOR)
+    ) {
       throw new ForbiddenException(
         'Access denied: Contributor or higher role is required.',
       );

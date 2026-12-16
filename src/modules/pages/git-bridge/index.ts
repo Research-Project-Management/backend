@@ -30,7 +30,6 @@ export {
   canWrite,
   parseRepoId,
   type GitService,
-  type ProjectRole,
 } from './domain/policy';
 export {
   EMPTY_TREE_OID,

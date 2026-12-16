@@ -8,7 +8,6 @@ import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import { IdentityFacade } from '@/modules/identity/identity.facade';
 import { AuthzService, Role } from '@/modules/identity/authz';
-import { ProjectRole } from './domain/policy';
 
 export interface TokenRecord {
   readonly id: string;
@@ -287,7 +286,7 @@ export class GitBridgeRepository {
   public async resolveRole(
     repoId: string,
     userId: string,
-  ): Promise<ProjectRole | null> {
+  ): Promise<Role | `${Role}` | null> {
     if (!repoId || !userId || !isUuid(repoId) || !isUuid(userId)) return null;
 
     const page = await this.prisma.page.findUnique({
@@ -332,7 +331,7 @@ export class GitBridgeRepository {
   private async lookupProjectRole(
     projectId: string,
     userId: string,
-  ): Promise<ProjectRole | null> {
+  ): Promise<Role | `${Role}` | null> {
     if (this.access) {
       const role = await this.access
         .getRole(projectId, userId)

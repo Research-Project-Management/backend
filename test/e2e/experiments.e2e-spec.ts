@@ -167,7 +167,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
 
     const todoState = await prisma.workItemState.create({
       data: {
-        projectId,
+        spaceId: projectSpaceId,
         name: 'Todo',
         group: 'unstarted',
         sequence: 1,
@@ -177,7 +177,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
 
     const workItem = await prisma.workItem.create({
       data: {
-        projectId,
+        spaceId: projectSpaceId,
         stateId: todoState.id,
         title: 'Validate LoRA rank ablation on benchmark',
         identifier: `${project.identifier}-1`,

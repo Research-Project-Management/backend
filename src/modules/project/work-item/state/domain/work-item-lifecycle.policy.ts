@@ -1,5 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
 import type { StateGroup } from '../types/state.types';
+
+export class InvalidWorkItemLifecycleTransitionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidWorkItemLifecycleTransitionError';
+  }
+}
 
 /**
  * State-group lifecycle for project work items.
@@ -57,7 +63,7 @@ export function assertWorkItemLifecycleTransition(
   }
 
   if (!WORK_ITEM_LIFECYCLE_TRANSITIONS[currentGroup].has(nextGroup)) {
-    throw new BadRequestException(
+    throw new InvalidWorkItemLifecycleTransitionError(
       `Invalid work item lifecycle transition: ${currentGroup} -> ${nextGroup}`,
     );
   }

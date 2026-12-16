@@ -77,16 +77,6 @@ export const CurrentMember = createParamDecorator(
 );
 
 /**
- * Injects the full MemberAccessContext (role, overrides, effectivePermissions).
- */
-export const CurrentAccessContext = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): MemberAccessContext | null => {
-    const request = ctx.switchToHttp().getRequest();
-    return request.accessContext ?? null;
-  },
-);
-
-/**
  * Canonical Space decorator injecting the authorized Space UUID (`user.id` for personal space,
  * `project.id` for project space) validated by AuthzGuard.
  */

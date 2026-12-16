@@ -6,6 +6,7 @@ import {
   WorkItemState,
 } from '@/modules/project/work-item/state/types/state.types';
 import {
+  InvalidWorkItemLifecycleTransitionError,
   assertWorkItemLifecycleTransition,
   isWorkItemCompletedGroup,
 } from '../domain/work-item-lifecycle.policy';
@@ -227,10 +228,17 @@ export async function resolveStateAndCompletionTransition(options: {
       );
     }
     const resolvedCol = targetState.id;
-    assertWorkItemLifecycleTransition(
-      options.existingStateGroup,
-      targetState.group,
-    );
+    try {
+      assertWorkItemLifecycleTransition(
+        options.existingStateGroup,
+        targetState.group,
+      );
+    } catch (err) {
+      if (err instanceof InvalidWorkItemLifecycleTransitionError) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
     const isCompleted = isWorkItemCompletedGroup(targetState.group);
     return { columnId: resolvedCol, isCompleted };
   }

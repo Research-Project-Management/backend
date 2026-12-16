@@ -15,6 +15,8 @@ import {
   validateHierarchyCycle,
 } from '../utils/core.util';
 import type { CoreServiceHelperDeps } from './core.helper-types';
+import { assertCanModifyWorkItem } from './work-item-access.policy';
+import { Role } from '@/modules/identity/authz';
 
 export async function executeCreateWorkItem(
   deps: CoreServiceHelperDeps,
@@ -209,6 +211,24 @@ export async function executeUpdateWorkItem(
 ) {
   const existing = await deps.coreRepository.findWorkItemById(workItemId);
   if (!existing) throw new NotFoundException('WorkItem not found');
+
+  if (
+    userId &&
+    typeof deps.coreRepository.findProjectMemberRole === 'function'
+  ) {
+    const memberRole = await deps.coreRepository.findProjectMemberRole(
+      existing.spaceId,
+      userId,
+    );
+    if (!memberRole) {
+      throw new ForbiddenException('Access denied to update this work item');
+    }
+    assertCanModifyWorkItem(
+      { userId, role: memberRole as Role },
+      { id: existing.id, createdById: existing.createdById },
+      'update',
+    );
+  }
 
   if (updateWorkItemDto.expectedUpdatedAt) {
     const expectedTime = new Date(
