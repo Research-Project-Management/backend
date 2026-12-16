@@ -23,15 +23,15 @@ model GitAccessToken {
 }
 
 model PageGitRepo {
-  pageId         String    @id @map("page_id") @db.Uuid
-  page           Page      @relation(fields: [pageId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_git_repos_page")
-  headCommitOid  String?   @map("head_commit_oid") @db.Char(40)
-  rootTreeOid    String?   @map("root_tree_oid") @db.Char(40)
-  isMaterialized Boolean   @default(false) @map("is_materialized")
-  gcPushCount    Int       @default(0) @map("gc_push_count")
-  lastAccessedAt DateTime  @default(now()) @map("last_accessed_at") @db.Timestamptz(6)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  pageId         String   @id @map("page_id") @db.Uuid
+  page           Page     @relation(fields: [pageId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_git_repos_page")
+  headCommitOid  String?  @map("head_commit_oid") @db.Char(40)
+  rootTreeOid    String?  @map("root_tree_oid") @db.Char(40)
+  isMaterialized Boolean  @default(false) @map("is_materialized")
+  gcPushCount    Int      @default(0) @map("gc_push_count")
+  lastAccessedAt DateTime @default(now()) @map("last_accessed_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   pushEvents GitPushEvent[]
 

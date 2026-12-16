@@ -51,6 +51,8 @@ model Project {
 
   createdById String   @map("created_by_id") @db.Uuid
   createdBy   User     @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_projects_created_by_id")
+  leadUserId  String?  @map("lead_user_id") @db.Uuid
+  lead        User?    @relation("ProjectLead", fields: [leadUserId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_projects_lead_user_id")
   modules     String[] @default(["overview", "work_items", "pages"])
   settings    Json?    @default("{}") @db.JsonB
 
@@ -64,20 +66,16 @@ model Project {
   space Space? @relation("ProjectSpace")
 
   // Project-Scoped Relations
-  members          ProjectMember[]
-  invitations      ProjectInvitation[]
-  milestones       ProjectMilestone[]
-  labels           ProjectLabel[]
-  favorites        ProjectFavorite[]
-  states           WorkItemState[]
-  workItems        WorkItem[]
-  activityEvents   ActivityEvent[]
-  updates          ProjectUpdate[]
-  channels         Conversation[]           @relation("ProjectChannels")
+  members     ProjectMember[]
+  invitations ProjectInvitation[]
+  labels      ProjectLabel[]
+  favorites   ProjectFavorite[]
+  channels    Conversation[]      @relation("ProjectChannels")
 
   @@unique([createdById, identifier], map: "uq_projects_creator_identifier")
   @@index([identifier], map: "idx_projects_identifier")
   @@index([stateId], map: "idx_projects_state_id")
+  @@index([leadUserId], map: "idx_projects_lead_user_id")
   @@index([priority], map: "idx_projects_priority")
   @@index([isActive, isArchived, deletedAt], map: "idx_projects_operational_status")
   @@map("projects")
@@ -146,17 +144,17 @@ model ProjectFavorite {
 
 model ProjectUpdate {
   id          String              @id @default(uuid(7)) @db.Uuid
-  projectId   String              @map("project_id") @db.Uuid
+  spaceId     String              @map("space_id") @db.Uuid
   status      ProjectUpdateStatus @default(on_track)
   message     String              @db.Text
   createdById String              @map("created_by_id") @db.Uuid
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_updates_project_id")
-  createdBy User    @relation("UserProjectUpdates", fields: [createdById], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_updates_created_by_id")
+  space     Space @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_updates_space_id")
+  createdBy User  @relation("UserProjectUpdates", fields: [createdById], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_updates_created_by_id")
 
-  @@index([projectId, createdAt(sort: Desc)], map: "idx_project_updates_timeline")
+  @@index([spaceId, createdAt(sort: Desc)], map: "idx_project_updates_timeline")
   @@map("project_updates")
 }
 
@@ -190,9 +188,9 @@ enum MilestoneStatus {
 }
 
 model ProjectMilestone {
-  id        String  @id @default(uuid(7)) @db.Uuid
-  projectId String  @map("project_id") @db.Uuid
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_milestones_project_id")
+  id      String @id @default(uuid(7)) @db.Uuid
+  spaceId String @map("space_id") @db.Uuid
+  space   Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_milestones_space_id")
 
   name        String          @db.VarChar(150)
   description String?         @default("") @db.Text
@@ -208,7 +206,7 @@ model ProjectMilestone {
 
   workItems WorkItem[]
 
-  @@index([projectId, sequence], map: "idx_project_milestones_project_seq")
-  @@index([projectId, targetDate], map: "idx_project_milestones_target_date")
+  @@index([spaceId, sequence], map: "idx_project_milestones_space_seq")
+  @@index([spaceId, targetDate], map: "idx_project_milestones_target_date")
   @@map("project_milestones")
 }

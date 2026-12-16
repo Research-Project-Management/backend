@@ -31,16 +31,16 @@ model Page {
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relations to child entities scoped under this Page
-  docs           PageDoc[]
-  nodes          PageNode[]
-  files          PageFile[]
-  labels         PageLabel[]
-  favorites      PageFavorite[]
-  snapshots      PageSnapshot[]
-  referenceLinks PageReferenceLink[]
-  githubLink     PageGithubLink?
-  gitRepo        PageGitRepo?
-  publishedTemplates PageTemplate[] @relation("SourcePageTemplates")
+  docs               PageDoc[]
+  nodes              PageNode[]
+  files              PageFile[]
+  labels             PageLabel[]
+  favorites          PageFavorite[]
+  snapshots          PageSnapshot[]
+  referenceLinks     PageReferenceLink[]
+  githubLink         PageGithubLink?
+  gitRepo            PageGitRepo?
+  publishedTemplates PageTemplate[]      @relation("SourcePageTemplates")
 
   @@unique([id, spaceId], map: "uq_pages_id_space")
   @@index([spaceId, deletedAt, updatedAt(sort: Desc)], map: "idx_pages_space_updated")

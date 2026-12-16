@@ -20,9 +20,9 @@ model Space {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Pages Domain Relations
-  pages             Page[]
-  spellingWords     SpellingWord[]
-  pageTemplates     PageTemplate[]    @relation("SpacePageTemplates")
+  pages         Page[]
+  spellingWords SpellingWord[]
+  pageTemplates PageTemplate[] @relation("SpacePageTemplates")
 
   // Library Domain Relations
   libraryItems         LibraryItem[]
@@ -47,21 +47,25 @@ model Space {
   fileBlobRefs FileBlobRef[]
 
   // Experiments Domain Relations
-  experiments               Experiment[]
-  experimentRuns            ExperimentRun[]
-  experimentArtifacts       ExperimentArtifact[]
-  experimentProtocols       ExperimentProtocol[]
-  experimentSweeps          ExperimentSweep[]
-  experimentCapsules        ExperimentCapsule[]
-  experimentTokens    ExperimentToken[]
-  experimentPageSyncs ExperimentPageSync[]
+  experiments           Experiment[]
+  experimentRuns        ExperimentRun[]
+  experimentArtifacts   ExperimentArtifact[]
+  experimentProtocols   ExperimentProtocol[]
+  experimentSweeps      ExperimentSweep[]
+  experimentCapsules    ExperimentCapsule[]
+  experimentTokens      ExperimentToken[]
+  experimentPageSyncs   ExperimentPageSync[]
   experimentEvaluations ExperimentEvaluation[]
-  experimentAuditLogs       ExperimentAuditLog[]
+  experimentAuditLogs   ExperimentAuditLog[]
 
   // AI & Intelligence Domain Relations
   aiChats AiChat[]
 
-  // Work-Item Drafts, Attachments & Labels Relations
+  // Work-Item, Milestones & Activity Relations
+  workItemStates    WorkItemState[]
+  workItems         WorkItem[]
+  milestones        ProjectMilestone[]
+  statusUpdates     ProjectUpdate[]
   workItemDrafts    WorkItemDraft[]
   entityAttachments EntityAttachment[]
   spaceLabels       SpaceLabel[]

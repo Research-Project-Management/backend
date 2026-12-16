@@ -118,7 +118,7 @@ model FileBlob {
   pageFiles     PageFile[]
   templateBlobs TemplateBlob[] @relation("TemplateFileBlobs")
   refs          FileBlobRef[]
-  resultUploads FileUpload[] @relation("FileUploadResultBlob")
+  resultUploads FileUpload[]   @relation("FileUploadResultBlob")
 
   @@unique([contentHash], map: "uq_file_blobs_content_hash")
   @@unique([bucket, storageKey], map: "uq_file_blobs_bucket_key")

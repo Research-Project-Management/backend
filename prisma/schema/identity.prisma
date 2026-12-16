@@ -66,6 +66,7 @@ model User {
 
   // Collaborative Project Relations
   createdProjects  Project[]         @relation("ProjectCreator")
+  ledProjects      Project[]         @relation("ProjectLead")
   projectMembers   ProjectMember[]   @relation("UserProjectMemberships")
   projectFavorites ProjectFavorite[] @relation("UserProjectFavorites")
   projectUpdates   ProjectUpdate[]   @relation("UserProjectUpdates")

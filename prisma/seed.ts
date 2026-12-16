@@ -222,7 +222,7 @@ async function main() {
       group: 'backlog',
       sequence: 1000,
       isDefault: true,
-      projectId: project.id,
+      spaceId: project.id,
     },
   });
   const stateTodo = await prisma.workItemState.create({
@@ -232,7 +232,7 @@ async function main() {
       group: 'unstarted',
       sequence: 2000,
       isDefault: false,
-      projectId: project.id,
+      spaceId: project.id,
     },
   });
   const stateInProgress = await prisma.workItemState.create({
@@ -242,7 +242,7 @@ async function main() {
       group: 'started',
       sequence: 3000,
       isDefault: false,
-      projectId: project.id,
+      spaceId: project.id,
     },
   });
   const stateDone = await prisma.workItemState.create({
@@ -252,7 +252,7 @@ async function main() {
       group: 'completed',
       sequence: 4000,
       isDefault: false,
-      projectId: project.id,
+      spaceId: project.id,
     },
   });
   const stateCancelled = await prisma.workItemState.create({
@@ -262,7 +262,7 @@ async function main() {
       group: 'cancelled',
       sequence: 5000,
       isDefault: false,
-      projectId: project.id,
+      spaceId: project.id,
     },
   });
 
@@ -1014,7 +1014,7 @@ async function main() {
         createdById: def.author,
         assigneeId: def.assignee,
         parentWorkItemId: parentId,
-        projectId: project.id,
+        spaceId: project.id,
         completed: def.completed ?? def.col === 'done',
         startDate,
         dueDate,

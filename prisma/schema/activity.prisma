@@ -14,13 +14,10 @@ model ActivityEvent {
   actor         User       @relation("UserActivityEvents", fields: [actorId], references: [id], onDelete: Cascade)
   spaceId       String?    @map("space_id") @db.Uuid
   space         Space?     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  projectId     String?    @map("project_id") @db.Uuid
-  project       Project?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([spaceId, createdAt])
-  @@index([projectId, createdAt])
-  @@index([projectId, actorId, createdAt])
+  @@index([spaceId, actorId, createdAt])
   @@index([entityType, entityId, createdAt])
   @@index([actorId, createdAt])
   @@map("activity_events")
