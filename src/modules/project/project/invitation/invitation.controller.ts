@@ -24,9 +24,10 @@ import { CurrentUser } from '@/modules/identity/auth';
 import { VerifiedEmailGuard } from '@/modules/identity/auth';
 import type { AuthenticatedUser } from '@/modules/identity/identity.facade';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Project Invitations')
 @ApiBearerAuth('JWT-auth')
@@ -89,8 +90,8 @@ export class InvitationController {
   // ─── 2. Project-level Invitations (Manage by Owner) ─────────────────────────
 
   @Get(':projectId/invitations')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'List all invitations for a specific project' })
   @ApiResponse({ status: 200, description: 'Project invitations list' })
   async getProjectInvitations(@Param('projectId') projectId: string) {
@@ -99,8 +100,8 @@ export class InvitationController {
 
   @Post(':projectId/invitations')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard, VerifiedEmailGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard, VerifiedEmailGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Invite a user to a project via email' })
   @ApiResponse({ status: 201, description: 'Invitation sent successfully' })
   async createInvitation(
@@ -112,8 +113,8 @@ export class InvitationController {
   }
 
   @Delete(':projectId/invitations/:invitationId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Revoke a project invitation' })
   @ApiResponse({ status: 200, description: 'Invitation revoked' })
   async revokeInvitation(
@@ -126,8 +127,8 @@ export class InvitationController {
   // ─── 3. Project Link Sharing ────────────────────────────────────────────────
 
   @Get(':projectId/link-sharing')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Get link sharing settings for a project' })
   @ApiResponse({ status: 200, description: 'Project link sharing settings' })
   async getLinkSharing(@Param('projectId') projectId: string) {
@@ -136,8 +137,8 @@ export class InvitationController {
 
   @Post(':projectId/link-sharing')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Toggle or regenerate link sharing for a project' })
   @ApiResponse({ status: 200, description: 'Updated link sharing settings' })
   async toggleLinkSharing(

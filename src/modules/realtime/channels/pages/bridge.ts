@@ -21,6 +21,7 @@ import { PresenceMapper, RoomPresenceStore } from './presence';
 import { PagesGateway } from './gateway';
 import { YjsService } from './yjs/engine';
 import { RealtimeAccessService } from './access';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 
 export interface MemberRemovedPayload {
   projectId?: string;
@@ -434,8 +435,10 @@ export class AccessRevocationListener implements OnModuleInit, OnModuleDestroy {
         freshAccess !== null
           ? freshAccess.canWrite
           : newRole
-            ? newRole.toLowerCase() !== 'reviewer' &&
-              newRole.toLowerCase() !== 'viewer'
+            ? RolePolicy.satisfiesMinRole(
+                newRole.toLowerCase() as Role,
+                Role.CONTRIBUTOR,
+              )
             : undefined;
       const resolvedRole = newRole ?? freshAccess?.role;
 

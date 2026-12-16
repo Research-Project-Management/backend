@@ -7,11 +7,11 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CoreRepository } from './core.repository';
-import { Role, EntityType, Prisma } from '@prisma/client';
+import { Role, EntityType } from '@prisma/client';
 import { DomainActivityEvent } from '@/modules/project/insight/activity/events/activity.events';
 import { RedisCacheService } from '@/core';
 import { CACHE_KEYS, CACHE_TTL_SECONDS } from './constants/cache.constant';
-import { PROJECT_ACCESS_REDIS_KEYS } from '../access/constants/redis.constant';
+import { AUTHZ_REDIS_KEYS } from '@/modules/identity/authz';
 import { CreateProjectDto } from './dto/create.dto';
 import { UpdateProjectDto } from './dto/update.dto';
 import { ProjectQueryDto } from './dto/query.dto';
@@ -50,6 +50,8 @@ import {
   isProjectMember,
 } from './core-access';
 import { findUserProjects, resolveUserRoleInProject } from './core-query';
+import { setProjectLead } from './core-lead';
+import { cleanProjectSettings } from './core-settings';
 
 export const ALLOWED_PROJECT_MODULES = new Set([
   'overview',
@@ -58,21 +60,12 @@ export const ALLOWED_PROJECT_MODULES = new Set([
   'experiments',
   'pages',
   'analytics',
-  'archives',
   'chat',
 ]);
 
 export function sanitizeModules(modules?: string[]): string[] {
   if (!modules || !Array.isArray(modules) || modules.length === 0) {
-    return [
-      'overview',
-      'work-items',
-      'milestones',
-      'pages',
-      'chat',
-      'analytics',
-      'archives',
-    ];
+    return ['overview', 'work-items', 'milestones', 'pages', 'chat'];
   }
   const filtered = Array.from(
     new Set(
@@ -88,15 +81,7 @@ export function sanitizeModules(modules?: string[]): string[] {
   );
   return filtered.length > 0
     ? filtered
-    : [
-        'overview',
-        'work-items',
-        'milestones',
-        'pages',
-        'chat',
-        'analytics',
-        'archives',
-      ];
+    : ['overview', 'work-items', 'milestones', 'pages', 'chat'];
 }
 
 @Injectable()
@@ -118,8 +103,8 @@ export class CoreService {
       CACHE_KEYS.overview(projectId),
       ...affectedUserIds.flatMap((uid) => [
         CACHE_KEYS.userProjects(uid),
-        PROJECT_ACCESS_REDIS_KEYS.context(projectId, uid),
-        PROJECT_ACCESS_REDIS_KEYS.role(projectId, uid),
+        AUTHZ_REDIS_KEYS.context(projectId, uid),
+        AUTHZ_REDIS_KEYS.role(projectId, uid),
       ]),
     ];
     try {
@@ -267,9 +252,6 @@ export class CoreService {
       targetDate: dto.targetDate ? new Date(dto.targetDate) : null,
       labelIds: dto.labelIds,
       modules: sanitizeModules(dto.modules),
-      ...(dto.isPrivate !== undefined
-        ? { settings: { isPrivate: dto.isPrivate } }
-        : {}),
     });
 
     await this.invalidateProjectCache(project.id, [userId]);
@@ -337,13 +319,10 @@ export class CoreService {
         ? (existing.settings as Record<string, unknown>)
         : {};
     const mergedSettings =
-      dto.settings !== undefined || dto.isPrivate !== undefined
+      dto.settings !== undefined
         ? {
-            ...existingSettings,
-            ...(dto.settings ?? {}),
-            ...(dto.isPrivate !== undefined
-              ? { isPrivate: dto.isPrivate }
-              : {}),
+            ...cleanProjectSettings(existingSettings),
+            ...cleanProjectSettings(dto.settings),
           }
         : undefined;
 
@@ -418,9 +397,20 @@ export class CoreService {
     return { project };
   }
 
-  /**
-   * Archive a project (delegates to ArchiveService).
-   */
+  async setLead(projectId: string, leadUserId: string, actorId: string) {
+    return setProjectLead(
+      {
+        projectRepo: this.projectRepo,
+        eventEmitter: this.eventEmitter,
+        invalidateProjectCache: (id, userIds) =>
+          this.invalidateProjectCache(id, userIds),
+      },
+      projectId,
+      leadUserId,
+      actorId,
+    );
+  }
+
   async archive(
     projectId: string,
     userId?: string,

@@ -5,6 +5,10 @@ import {
   STATE_GROUPS,
   WorkItemState,
 } from '@/modules/project/work-item/state/types/state.types';
+import {
+  assertWorkItemLifecycleTransition,
+  isWorkItemCompletedGroup,
+} from '../domain/work-item-lifecycle.policy';
 
 /**
  * Declarative keyword rules for inferring StateGroup from state identifiers or names.
@@ -223,7 +227,11 @@ export async function resolveStateAndCompletionTransition(options: {
       );
     }
     const resolvedCol = targetState.id;
-    const isCompleted = isStateCompleted(targetState);
+    assertWorkItemLifecycleTransition(
+      options.existingStateGroup,
+      targetState.group,
+    );
+    const isCompleted = isWorkItemCompletedGroup(targetState.group);
     return { columnId: resolvedCol, isCompleted };
   }
 

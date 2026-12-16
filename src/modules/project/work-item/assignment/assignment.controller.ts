@@ -26,9 +26,10 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Work Item Assignments')
 @ApiBearerAuth('JWT-auth')
@@ -38,8 +39,8 @@ export class AssignmentController {
   constructor(private readonly assignmentService: AssignmentService) {}
 
   @Get('spaces/:spaceId/work-items/assignees')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'Get eligible assignees for work items in a project',
   })
@@ -54,8 +55,8 @@ export class AssignmentController {
 
   @Post('spaces/:spaceId/work-items/:workItemId/assign')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_ASSIGN)
   @ApiOperation({
     summary: 'Assign or unassign a work item to an eligible project member',
   })
@@ -79,8 +80,8 @@ export class AssignmentController {
 
   @Post('spaces/:spaceId/work-items/:workItemId/unassign')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_ASSIGN)
   @ApiOperation({
     summary: 'Unassign a work item',
   })
@@ -95,8 +96,8 @@ export class AssignmentController {
 
   @Post('spaces/:spaceId/work-items/bulk-assign')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_ASSIGN)
   @ApiOperation({
     summary: 'Bulk assign multiple work items to a member',
   })
@@ -116,8 +117,8 @@ export class AssignmentController {
   // ── MULTI-ASSIGNEE ENDPOINTS ────────────────────────────────────────────────
 
   @Get('spaces/:spaceId/work-items/:workItemId/assignees')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'Get all assignees (primary + co-assignees) of a work item',
   })
@@ -134,8 +135,8 @@ export class AssignmentController {
 
   @Put('spaces/:spaceId/work-items/:workItemId/assignees')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_ASSIGN)
   @ApiOperation({
     summary:
       'Replace the full assignee list of a work item. First entry becomes primary assignee.',
@@ -160,8 +161,8 @@ export class AssignmentController {
 
   @Post('spaces/:spaceId/work-items/:workItemId/assignees')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_ASSIGN)
   @ApiOperation({
     summary: 'Add a single co-assignee to a work item (idempotent)',
   })
@@ -182,8 +183,8 @@ export class AssignmentController {
 
   @Delete('spaces/:spaceId/work-items/:workItemId/assignees/:targetUserId')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_ASSIGN)
   @ApiOperation({ summary: 'Remove a co-assignee from a work item' })
   @ApiResponse({
     status: 200,

@@ -2,10 +2,10 @@ import { Module } from '@nestjs/common';
 import { MemberController } from './member.controller';
 import { MemberService } from './member.service';
 import { MemberRepository } from './member.repository';
-import { AccessModule } from '../access/access.module';
+import { AuthzModule } from '@/modules/identity/authz';
 
 @Module({
-  imports: [AccessModule],
+  imports: [AuthzModule],
   controllers: [MemberController],
   providers: [MemberService, MemberRepository],
   exports: [MemberService, MemberRepository],

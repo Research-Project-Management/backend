@@ -13,6 +13,11 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PartialType } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
+import {
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ProjectChannelService } from '../services/project-channel.service';
 import { CreateProjectChannelDto } from '../dto/create-project-channel.dto';
 
@@ -23,11 +28,12 @@ export class UpdateProjectChannelDto extends PartialType(
 @ApiTags('Chat')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class ProjectChatController {
   constructor(private readonly projectChannelService: ProjectChannelService) {}
 
   @Post('chat/enable')
+  @RequirePermission(Permission.CHAT_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
@@ -41,6 +47,7 @@ export class ProjectChatController {
   }
 
   @Get('channels')
+  @RequirePermission(Permission.CHAT_READ)
   @ApiOperation({
     summary: 'List all chat channels belonging to the specified space',
   })
@@ -52,6 +59,7 @@ export class ProjectChatController {
   }
 
   @Post('channels')
+  @RequirePermission(Permission.CHAT_MANAGE)
   @ApiOperation({
     summary:
       'Create a new custom channel in the space (Owner / Coordinator only)',
@@ -65,6 +73,7 @@ export class ProjectChatController {
   }
 
   @Patch('channels/:channelId')
+  @RequirePermission(Permission.CHAT_MANAGE)
   @ApiOperation({
     summary: 'Update channel name or topic (Owner / Coordinator only)',
   })
@@ -83,6 +92,7 @@ export class ProjectChatController {
   }
 
   @Delete('channels/:channelId')
+  @RequirePermission(Permission.CHAT_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:

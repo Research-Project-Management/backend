@@ -246,7 +246,7 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
       ).rejects.toThrow(NotFoundException);
 
       repo.findById.mockResolvedValue(
-        fromPartial({ id: 'u-1', projectId: 'p-1' }),
+        fromPartial({ id: 'u-1', spaceId: 'p-1' }),
       );
       const updated = await service.updateUpdate('p-1', 'u-1', {
         status: ProjectUpdateStatus.at_risk,
@@ -307,6 +307,11 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
             createdAt: new Date('2026-06-01'),
           },
         ]),
+        findSummary: jest.fn().mockResolvedValue({
+          workItems: { total: 4, completed: 2, overdue: 1 },
+          milestones: { total: 2, active: 1, completed: 1, overdue: 0 },
+          experiments: { total: 1, runs: 3, completedRuns: 2, failedRuns: 0 },
+        }),
       });
       const service = new OverviewService(overviewRepo);
 
@@ -317,10 +322,10 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         identifier: 'RES',
         institution: 'MIT CSAIL',
       });
-      expect(overview.latestUpdate?.author.name).toBe('Dr. John');
       expect(overview.members).toHaveLength(1);
       expect(overview.recentPages).toHaveLength(1);
       expect(overview.recentLibraryItems).toHaveLength(1);
+      expect(overview.workItems.completed).toBe(2);
 
       overviewRepo.findProjectInfo.mockResolvedValueOnce(null);
       await expect(service.getProjectOverview('missing')).rejects.toThrow(

@@ -99,7 +99,12 @@ export type ActivityEventWithActor = Omit<
   Prisma.ActivityEventGetPayload<{
     include: {
       actor: { select: typeof ACTOR_MINIMAL_SELECT };
-      project: { select: { id: true; name: true } };
+      space: {
+        select: {
+          id: true;
+          project: { select: { id: true; name: true } };
+        };
+      };
     };
   }>,
   'actor'
@@ -110,7 +115,7 @@ export type ActivityEventWithActor = Omit<
 export type WorkItemWithProject = {
   id: string;
   title: string;
-  projectId: string;
+  spaceId: string;
   stateId: string;
   columnId: string;
   completed: boolean;

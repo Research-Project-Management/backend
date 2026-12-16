@@ -48,16 +48,14 @@ export function assertProjectArchiveTransition(
 export function enrichArchivedProjectsForUser(
   projects: ProjectWithMembers[],
   userId: string,
-  membershipMap: Map<string, ProjectRole>,
+  membershipMap: ReadonlyMap<string, Role | `${Role}`>,
   favoriteIds: ReadonlySet<string> = new Set(),
 ): EnrichedProject[] {
   return projects.map((p) => {
     const yourRole =
-      p.createdById === userId
-        ? 'owner'
-        : membershipMap.get(p.id) ||
-          p.members?.find((m) => m.userId === userId)?.role ||
-          'reviewer';
+      membershipMap.get(p.id) ||
+      p.members?.find((m) => m.userId === userId)?.role ||
+      'reviewer';
     const permissions = calculateProjectPermissions(
       yourRole,
       p.isActive,
@@ -87,7 +85,7 @@ export function mapArchivedWorkItemSummary(raw: {
   completed: boolean;
   archivedAt: Date | null;
   updatedAt: Date;
-  projectId: string;
+  spaceId: string;
   state?: { group: string } | null;
   assignee?: {
     id: string;
@@ -105,7 +103,7 @@ export function mapArchivedWorkItemSummary(raw: {
     completed: Boolean(raw.completed),
     archivedAt: raw.archivedAt ? raw.archivedAt.toISOString() : null,
     updatedAt: raw.updatedAt.toISOString(),
-    projectId: raw.projectId,
+    spaceId: raw.spaceId,
     assignee: raw.assignee
       ? {
           id: raw.assignee.id,

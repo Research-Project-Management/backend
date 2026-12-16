@@ -37,8 +37,8 @@ export class AssignmentService {
   ): Promise<WorkItemWithProject> {
     const item =
       await this.assignmentRepository.findWorkItemWithProject(workItemId);
-    if (!item || item.projectId !== projectId) {
-      throw new NotFoundException('Work item not found in this project');
+    if (!item || item.spaceId !== projectId) {
+      throw new NotFoundException('Work item not found in this space');
     }
     return item;
   }

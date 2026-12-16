@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 import { CommentController } from './comment.controller';
 import { CommentService } from './comment.service';
 import { CommentRepository } from './comment.repository';
 
 @Module({
-  imports: [EventEmitterModule, AccessModule],
+  imports: [EventEmitterModule, AuthzModule],
   controllers: [CommentController],
   providers: [CommentService, CommentRepository],
   exports: [CommentService],

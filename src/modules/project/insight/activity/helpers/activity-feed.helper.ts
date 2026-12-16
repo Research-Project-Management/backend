@@ -278,7 +278,7 @@ export interface RecentTargetRef {
   entityType: EntityType;
   entityId: string;
   lastInteractedAt: Date;
-  projectId?: string | null;
+  spaceId?: string | null;
 }
 
 export function collectRecentTargets(
@@ -286,16 +286,16 @@ export function collectRecentTargets(
     entityType: EntityType;
     entityId: string;
     createdAt: Date;
-    projectId?: string | null;
+    spaceId?: string | null;
   }>,
-  projectId: string | undefined,
+  spaceId: string | undefined,
   limit: number,
 ): RecentTargetRef[] {
   const seen = new Set<string>();
   const uniqueTargets: RecentTargetRef[] = [];
 
   for (const evt of recentEvents) {
-    if (projectId && evt.projectId !== projectId) continue;
+    if (spaceId && evt.spaceId !== spaceId) continue;
     const key = `${evt.entityType}:${evt.entityId}`;
     if (!seen.has(key)) {
       seen.add(key);
@@ -303,7 +303,7 @@ export function collectRecentTargets(
         entityType: evt.entityType,
         entityId: evt.entityId,
         lastInteractedAt: evt.createdAt,
-        projectId: evt.projectId,
+        spaceId: evt.spaceId,
       });
       if (uniqueTargets.length >= limit) break;
     }
@@ -325,8 +325,8 @@ export function mapRecentTargetsToResponses(
     const title =
       titleMap.get(`${target.entityType}:${target.entityId}`) ||
       `Untitled ${target.entityType}`;
-    const prj = target.projectId
-      ? projectMap.get(target.projectId)
+    const prj = target.spaceId
+      ? projectMap.get(target.spaceId)
       : target.entityType === 'project'
         ? projectMap.get(target.entityId)
         : null;
@@ -337,7 +337,7 @@ export function mapRecentTargetsToResponses(
       entityType: target.entityType,
       entityId: target.entityId,
       title,
-      projectId: target.projectId,
+      spaceId: target.spaceId,
       project: prj
         ? { id: prj.id, name: prj.name, identifier: prj.identifier }
         : null,

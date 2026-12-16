@@ -26,7 +26,7 @@ export class WorkItemsWsGuard implements CanActivate {
   public async canActivate(context: ExecutionContext): Promise<boolean> {
     const ws = context.switchToWs();
     const client = ws.getClient<Socket>();
-    const payload = ws.getData<{ projectId?: unknown }>();
+    const payload = ws.getData<{ spaceId?: unknown }>();
 
     const session = client?.data as Partial<WsUserSession> | undefined;
     if (
@@ -38,14 +38,14 @@ export class WorkItemsWsGuard implements CanActivate {
     }
 
     if (
-      typeof payload?.projectId !== 'string' ||
-      payload.projectId.trim().length === 0
+      typeof payload?.spaceId !== 'string' ||
+      payload.spaceId.trim().length === 0
     ) {
-      throw new RealtimeValidationFailedException('Invalid projectId');
+      throw new RealtimeValidationFailedException('Invalid spaceId');
     }
 
     const role = await this.accessPort.getRole(
-      payload.projectId.trim(),
+      payload.spaceId.trim(),
       session.userId,
     );
     if (!role) {

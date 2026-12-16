@@ -1,7 +1,7 @@
 import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService, isPersonalSpaceAlias } from '@/core';
-import { AccessService } from '@/modules/project/project/access';
+import { AuthzService } from '@/modules/identity/authz';
 import {
   EXPERIMENTS_DOMAIN_EVENTS,
   EXPERIMENTS_EVENTS,
@@ -17,7 +17,7 @@ import type {
 export class ExperimentsAccessAdapter implements ExperimentsAccessPort {
   constructor(
     private readonly prisma: PrismaService,
-    @Optional() private readonly projectAccess?: AccessService,
+    @Optional() private readonly projectAccess?: AuthzService,
   ) {}
 
   public async resolveReadAccess(

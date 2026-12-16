@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -21,6 +22,7 @@ import { CoreService } from './core.service';
 import { CreateProjectDto } from './dto/create.dto';
 import {
   AssignProjectLabelsDto,
+  SetProjectLeadDto,
   ToggleFavoriteDto,
   UpdateProjectDto,
 } from './dto/update.dto';
@@ -32,9 +34,11 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
+  Permission,
   ProjectRoles,
-} from '@/modules/project/project/access';
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 /**
  * Core Controller for Project Aggregate Root.
@@ -117,8 +121,8 @@ export class CoreController {
   }
 
   @Get(':projectId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project detail by ID' })
   @ApiResponse({
     status: 200,
@@ -133,8 +137,8 @@ export class CoreController {
   }
 
   @Put(':projectId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_UPDATE)
   @ApiOperation({ summary: 'Update project settings (Owner only)' })
   @ApiResponse({
     status: 200,
@@ -149,9 +153,21 @@ export class CoreController {
     return this.projectService.update(projectId, dto, actorId);
   }
 
-  @Delete(':projectId')
-  @UseGuards(ProjectAccessGuard)
+  @Patch(':projectId/lead')
+  @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
+  @ApiOperation({ summary: 'Assign the research lead from project members' })
+  async setProjectLead(
+    @Param('projectId') projectId: string,
+    @CurrentUser('id') actorId: string,
+    @Body() dto: SetProjectLeadDto,
+  ) {
+    return this.projectService.setLead(projectId, dto.leadUserId, actorId);
+  }
+
+  @Delete(':projectId')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_DELETE)
   @ApiOperation({ summary: 'Soft-delete a project (moves to trash)' })
   @ApiResponse({
     status: 200,
@@ -179,8 +195,8 @@ export class CoreController {
 
   @Post(':projectId/favorite/toggle')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Toggle favorite status for current user' })
   async toggleFavorite(
     @Param('projectId') projectId: string,
@@ -195,8 +211,8 @@ export class CoreController {
   }
 
   @Get(':projectId/project-labels')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project-level labels assigned to a project' })
   async getProjectLabels(@Param('projectId') projectId: string) {
     return this.projectService.getProjectLabels(projectId);
@@ -204,8 +220,8 @@ export class CoreController {
 
   @Post(':projectId/project-labels')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Assign project-level labels to a project' })
   async assignProjectLabels(
     @Param('projectId') projectId: string,
@@ -220,8 +236,8 @@ export class CoreController {
   }
 
   @Delete(':projectId/project-labels/:labelId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Remove a project-level label from a project' })
   async removeProjectLabel(
     @Param('projectId') projectId: string,

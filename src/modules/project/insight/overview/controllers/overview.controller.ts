@@ -13,16 +13,17 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { OverviewService } from '../overview.service';
 import type { ProjectOverview } from '../types/overview.types';
 
 @ApiTags('Project Overview')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
-@ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+@UseGuards(JwtAuthGuard, AuthzGuard)
+@RequirePermission(Permission.PROJECT_READ)
 @Controller('api/v1/spaces/:spaceId/overview')
 export class OverviewController {
   constructor(private readonly overviewService: OverviewService) {}
@@ -30,7 +31,7 @@ export class OverviewController {
   @Get()
   @ApiOperation({
     summary:
-      'Get project charter, latest status update, contributors, and recent assets',
+      'Get project identity, lifecycle state, progress summaries, contributors, and recent assets',
   })
   @ApiResponse({ status: 200, description: 'Project overview payload' })
   getProjectOverview(

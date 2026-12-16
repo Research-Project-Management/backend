@@ -24,6 +24,7 @@ export const USER_SELECT = {
 } as const;
 
 export const PROJECT_LIST_INCLUDE = {
+  lead: { select: USER_SELECT },
   members: {
     take: 20,
     include: {
@@ -41,6 +42,7 @@ export const PROJECT_LIST_INCLUDE = {
 } as const;
 
 export const PROJECT_MUTATION_INCLUDE = {
+  lead: { select: USER_SELECT },
   members: {
     include: {
       user: { select: USER_SELECT },
@@ -71,6 +73,7 @@ export function mapMinimalUser(user: RawUserWithProfile): MinimalUser {
 export type RawProjectGraph = Project & {
   state?: ProjectState | null;
   createdBy?: RawUserWithProfile | null;
+  lead?: RawUserWithProfile | null;
   members?: Array<ProjectMember & { user: RawUserWithProfile }>;
   labels?: Array<ProjectLabel & { label: SpaceLabel }>;
 };
@@ -78,7 +81,7 @@ export type RawProjectGraph = Project & {
 export function mapProjectWithMembers(
   project: RawProjectGraph,
 ): ProjectWithMembers {
-  const { createdBy, members, ...rest } = project;
+  const { createdBy, lead, members, ...rest } = project;
   const mappedMembers: ProjectMemberWithUser[] | undefined = members
     ? members.map((m) => ({
         ...m,
@@ -89,6 +92,7 @@ export function mapProjectWithMembers(
   return {
     ...rest,
     ...(createdBy ? { createdBy: mapMinimalUser(createdBy) } : {}),
+    ...(lead ? { lead: mapMinimalUser(lead) } : {}),
     ...(mappedMembers ? { members: mappedMembers } : {}),
   };
 }

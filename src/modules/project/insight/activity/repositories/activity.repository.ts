@@ -11,7 +11,12 @@ import {
 type RawActivityEventWithActor = Prisma.ActivityEventGetPayload<{
   include: {
     actor: { select: typeof ACTOR_MINIMAL_SELECT };
-    project: { select: { id: true; name: true } };
+    space: {
+      select: {
+        id: true;
+        project: { select: { id: true; name: true } };
+      };
+    };
   };
 }>;
 
@@ -71,12 +76,6 @@ export class ActivityRepository {
 
   async create(event: DomainActivityEvent): Promise<ActivityEvent> {
     const effectiveSpaceId = event.spaceId ?? event.projectId ?? undefined;
-    const isPersonalActorSpace = Boolean(
-      effectiveSpaceId && event.actorId && effectiveSpaceId === event.actorId,
-    );
-    const effectiveProjectId = isPersonalActorSpace
-      ? undefined
-      : event.projectId;
 
     return this.prisma.activityEvent.create({
       data: {
@@ -90,13 +89,12 @@ export class ActivityRepository {
         newIdentifier: event.newIdentifier,
         actorId: event.actorId,
         ...(effectiveSpaceId ? { spaceId: effectiveSpaceId } : {}),
-        projectId: effectiveProjectId,
       },
     });
   }
 
   async findProjectFeed(
-    projectId: string,
+    spaceId: string,
     options?: {
       entityType?: EntityType;
       actorId?: string;
@@ -106,12 +104,12 @@ export class ActivityRepository {
       offset?: number;
     },
   ): Promise<{ items: ActivityEventWithActor[]; total: number }> {
-    if (!isUUID(projectId)) return { items: [], total: 0 };
+    if (!isUUID(spaceId)) return { items: [], total: 0 };
 
     const limit = Math.min(100, Math.max(1, options?.limit ?? 50));
     const offset = Math.max(0, options?.offset ?? 0);
 
-    const where: Prisma.ActivityEventWhereInput = { projectId };
+    const where: Prisma.ActivityEventWhereInput = { spaceId };
     if (options?.entityType) {
       where.entityType = options.entityType;
     }
@@ -148,7 +146,12 @@ export class ActivityRepository {
         skip: offset,
         include: {
           actor: { select: ACTOR_MINIMAL_SELECT },
-          project: { select: { id: true, name: true } },
+          space: {
+            select: {
+              id: true,
+              project: { select: { id: true, name: true } },
+            },
+          },
         },
       }),
       this.prisma.activityEvent.count({ where }),
@@ -176,11 +179,14 @@ export class ActivityRepository {
 
     const where: Prisma.ActivityEventWhereInput = {
       OR: [
-        { actorId: userId, projectId: null },
+        { actorId: userId, spaceId: null },
+        { actorId: userId, spaceId: userId },
         {
-          project: {
-            deletedAt: null,
-            OR: [{ createdById: userId }, { members: { some: { userId } } }],
+          space: {
+            project: {
+              deletedAt: null,
+              OR: [{ createdById: userId }, { members: { some: { userId } } }],
+            },
           },
         },
       ],
@@ -197,7 +203,12 @@ export class ActivityRepository {
         skip: offset,
         include: {
           actor: { select: ACTOR_MINIMAL_SELECT },
-          project: { select: { id: true, name: true } },
+          space: {
+            select: {
+              id: true,
+              project: { select: { id: true, name: true } },
+            },
+          },
         },
       }),
       this.prisma.activityEvent.count({ where }),
@@ -221,7 +232,12 @@ export class ActivityRepository {
       take: limit,
       include: {
         actor: { select: ACTOR_MINIMAL_SELECT },
-        project: { select: { id: true, name: true } },
+        space: {
+          select: {
+            id: true,
+            project: { select: { id: true, name: true } },
+          },
+        },
       },
     });
     return items.map(mapActivityEvent);
@@ -356,24 +372,48 @@ export class ActivityRepository {
       select: {
         id: true,
         title: true,
-        projectId: true,
+        spaceId: true,
         stateId: true,
         completed: true,
         createdAt: true,
         updatedAt: true,
-        project: {
+        space: {
           select: {
             id: true,
-            name: true,
-            states: true,
+            workItemStates: true,
+            project: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
           },
         },
       },
     });
     if (!item) return null;
     return {
-      ...item,
+      id: item.id,
+      title: item.title,
+      spaceId: item.spaceId,
+      stateId: item.stateId,
       columnId: item.stateId,
+      completed: item.completed,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      project: item.space?.project
+        ? {
+            id: item.space.project.id,
+            name: item.space.project.name,
+            states: item.space.workItemStates,
+          }
+        : item.space
+          ? {
+              id: item.space.id,
+              name: 'Personal',
+              states: item.space.workItemStates,
+            }
+          : null,
     };
   }
 
@@ -411,7 +451,12 @@ export class ActivityRepository {
       orderBy: { createdAt: sort },
       include: {
         actor: { select: ACTOR_MINIMAL_SELECT },
-        project: { select: { id: true, name: true } },
+        space: {
+          select: {
+            id: true,
+            project: { select: { id: true, name: true } },
+          },
+        },
       },
     });
     return items.map(mapActivityEvent);

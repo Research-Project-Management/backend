@@ -84,7 +84,7 @@ export interface RawWorkItemRecord {
   columnId?: string;
   stateId?: string;
   priority?: string;
-  projectId?: string;
+  spaceId?: string;
   authorId?: string;
   createdById?: string;
   assigneeId?: string | null;
@@ -470,7 +470,7 @@ export const formatWorkItem = (
     content: record.content || record.description || '',
     columnId: record.columnId || record.stateId || '',
     priority,
-    projectId: record.projectId || '',
+    spaceId: record.spaceId || '',
     authorId: record.authorId || record.createdById || '',
     rank: typeof record.rank === 'number' ? record.rank : 0,
     state,

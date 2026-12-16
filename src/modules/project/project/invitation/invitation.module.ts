@@ -3,10 +3,10 @@ import { InvitationController } from './invitation.controller';
 import { InvitationService } from './invitation.service';
 import { InvitationRepository } from './invitation.repository';
 import { VerifiedEmailGuard } from '@/modules/identity/auth';
-import { AccessModule } from '../access/access.module';
+import { AuthzModule } from '@/modules/identity/authz';
 
 @Module({
-  imports: [AccessModule],
+  imports: [AuthzModule],
   controllers: [InvitationController],
   providers: [InvitationService, InvitationRepository, VerifiedEmailGuard],
   exports: [InvitationService, InvitationRepository],

@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { EntityType } from '@prisma/client';
 import { isUuid } from '@/core';
 import { getAttachmentMeta } from '@/modules/project/work-item/core/utils/attachment.util';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 import type { AttachmentHelperDeps } from './attachment.helper-types';
 
 export async function linkWorkItemEntityHelper(
@@ -126,13 +127,13 @@ export async function detachFileAttachmentHelper(
     } else {
       await assertAttachmentAccessHelper(deps, target, authorId, true);
       await deps.attachmentRepository.delete(target.id);
-      await deps.invalidateCache(workItem.projectId, workItem.id);
+      await deps.invalidateCache(workItem.spaceId, workItem.id);
       deps.emitAttachmentEvent('attachment.deleted', {
         attachmentId: target.id,
         entityType: EntityType.work_item,
         entityId: workItem.id,
         authorId,
-        projectId: workItem.projectId,
+        spaceId: workItem.spaceId,
       });
     }
   }
@@ -177,7 +178,6 @@ export async function detachLinkAttachmentHelper(
 export async function assertAttachmentAccessHelper(
   deps: AttachmentHelperDeps,
   attachment: {
-    projectId?: string | null;
     spaceId?: string | null;
     authorId?: string | null;
     createdById?: string | null;
@@ -187,7 +187,7 @@ export async function assertAttachmentAccessHelper(
   requireWrite = false,
 ): Promise<void> {
   if (!userId || !deps.prismaService) return;
-  const effectiveSpaceId = attachment.projectId ?? attachment.spaceId;
+  const effectiveSpaceId = attachment.spaceId;
   if (effectiveSpaceId && effectiveSpaceId === userId) {
     return;
   }
@@ -202,7 +202,10 @@ export async function assertAttachmentAccessHelper(
           'You do not have access to this attachment',
         );
       }
-      if (requireWrite && context.role === 'reviewer') {
+      if (
+        requireWrite &&
+        !RolePolicy.satisfiesMinRole(context.role as Role, Role.CONTRIBUTOR)
+      ) {
         throw new ForbiddenException(
           'Reviewers cannot delete project attachments',
         );
@@ -228,7 +231,12 @@ export async function assertAttachmentAccessHelper(
     if (!member && !isCreator) {
       throw new ForbiddenException('You do not have access to this attachment');
     }
-    if (requireWrite && !isCreator && member?.role === 'reviewer') {
+    if (
+      requireWrite &&
+      !isCreator &&
+      (!member?.role ||
+        !RolePolicy.satisfiesMinRole(member.role as Role, Role.CONTRIBUTOR))
+    ) {
       throw new ForbiddenException(
         'Reviewers cannot delete project attachments',
       );
@@ -259,7 +267,7 @@ export async function deleteAttachmentRecordHelper(
   );
   const fileId = metaFileId || urlMatch?.[1];
 
-  const targetSpaceId = attachment.projectId ?? authorId;
+  const targetSpaceId = attachment.spaceId ?? authorId;
   if (fileId && deps.filesPort?.deleteFile) {
     try {
       if (targetSpaceId) {
@@ -285,7 +293,7 @@ export async function deleteAttachmentRecordHelper(
   await deps.attachmentRepository.delete(id);
 
   if (attachment.entityType === EntityType.work_item) {
-    await deps.invalidateCache(attachment.projectId, attachment.entityId);
+    await deps.invalidateCache(attachment.spaceId, attachment.entityId);
   }
 
   deps.emitAttachmentEvent('attachment.deleted', {
@@ -293,7 +301,7 @@ export async function deleteAttachmentRecordHelper(
     entityType: attachment.entityType,
     entityId: attachment.entityId,
     authorId,
-    ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
+    ...(attachment.spaceId ? { spaceId: attachment.spaceId } : {}),
   });
 
   return { success: true, id };
@@ -330,7 +338,7 @@ export async function queryWorkItemsByLinkedEntityHelper(
                 stateId: true,
                 state: true,
                 priority: true,
-                projectId: true,
+                spaceId: true,
                 createdAt: true,
                 updatedAt: true,
               },
@@ -342,23 +350,23 @@ export async function queryWorkItemsByLinkedEntityHelper(
 
   let authorizedLinks = links;
   if (userId && deps.prismaService && links.length > 0) {
-    const projectIds = Array.from(
+    const spaceIds = Array.from(
       new Set(
         links
-          .map((l) => l.workItem?.projectId)
-          .filter((pid): pid is string => Boolean(pid)),
+          .map((l) => l.workItem?.spaceId)
+          .filter((sid): sid is string => Boolean(sid)),
       ),
     );
-    if (projectIds.length > 0) {
+    if (spaceIds.length > 0) {
       const [memberships, ownedProjects] = await Promise.all([
         deps.prismaService.projectMember.findMany({
-          where: { userId, projectId: { in: projectIds } },
+          where: { userId, projectId: { in: spaceIds } },
           select: { projectId: true },
         }),
         deps.prismaService.project?.findMany
           ? deps.prismaService.project.findMany({
               where: {
-                id: { in: projectIds },
+                id: { in: spaceIds },
                 createdById: userId,
                 deletedAt: null,
               },
@@ -367,11 +375,12 @@ export async function queryWorkItemsByLinkedEntityHelper(
           : Promise.resolve([]),
       ]);
       const allowed = new Set([
+        userId,
         ...memberships.map((m) => m.projectId),
         ...ownedProjects.map((p) => p.id),
       ]);
       authorizedLinks = links.filter((l) =>
-        Boolean(l.workItem?.projectId && allowed.has(l.workItem.projectId)),
+        Boolean(l.workItem?.spaceId && allowed.has(l.workItem.spaceId)),
       );
     } else {
       authorizedLinks = [];

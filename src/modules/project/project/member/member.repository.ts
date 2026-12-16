@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { Role, Prisma } from '@prisma/client';
 import { MinimalUser } from '../core/types/project.type';
@@ -272,7 +272,7 @@ export class MemberRepository {
 
     const affectedItems = await db.workItem.findMany({
       where: {
-        projectId,
+        spaceId: projectId,
         deletedAt: null,
         OR: [{ assigneeId: userId }, { assignees: { some: { userId } } }],
       },
@@ -290,7 +290,7 @@ export class MemberRepository {
     await db.workItemAssignee.deleteMany({
       where: {
         userId,
-        workItem: { projectId },
+        workItem: { spaceId: projectId },
       },
     });
 
@@ -426,31 +426,6 @@ export class MemberRepository {
     newOwner: ProjectMemberWithUser;
   }> {
     return this.prisma.$transaction(async (tx) => {
-      const project = await tx.project.findUnique({
-        where: { id: projectId },
-        select: { identifier: true },
-      });
-      if (project?.identifier) {
-        const collision = await tx.project.findFirst({
-          where: {
-            id: { not: projectId },
-            createdById: newOwnerId,
-            identifier: project.identifier,
-          },
-          select: { id: true },
-        });
-        if (collision) {
-          throw new ConflictException(
-            `Target owner already has a project with identifier "${project.identifier}"`,
-          );
-        }
-      }
-
-      await tx.project.update({
-        where: { id: projectId },
-        data: { createdById: newOwnerId },
-      });
-
       const previousOwner = await tx.projectMember.update({
         where: {
           projectId_userId: {
@@ -458,7 +433,7 @@ export class MemberRepository {
             userId: currentOwnerId,
           },
         },
-        data: { role: Role.coordinator },
+        data: { role: Role.owner },
         include: {
           user: { select: USER_SELECT },
         },

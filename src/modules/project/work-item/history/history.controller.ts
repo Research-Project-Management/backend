@@ -15,9 +15,10 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { HistoryService } from './history.service';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Work Item History & Activity')
 @ApiBearerAuth('JWT-auth')
@@ -27,8 +28,8 @@ export class HistoryController {
   constructor(private readonly historyService: HistoryService) {}
 
   @Get('work-items/:workItemId/activity')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'Get activity events for work item',
   })

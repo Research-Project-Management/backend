@@ -27,7 +27,7 @@ import { formatWorkItem } from '@/modules/project/work-item/core/utils/core.util
 import { formatEntityAttachments } from '@/modules/project/work-item/core/utils/attachment.util';
 import { USER_MINIMAL_SELECT } from '@/modules/project/work-item/common/types/shared.types';
 import { invalidateWorkItemCache } from '@/modules/project/work-item/common/constants/redis.constant';
-import { AccessService } from '@/modules/project/project/access';
+import { AuthzService, RolePolicy, Role } from '@/modules/identity/authz';
 import type { AttachmentHelperDeps } from './helpers/attachment.helper-types';
 import {
   assertUploadedBlobOwnershipHelper,
@@ -56,7 +56,7 @@ export class AttachmentService {
     private readonly filesPort?: IFilesPort,
     @Optional() private readonly eventEmitter?: EventEmitter2,
     @Optional() private readonly cache?: RedisCacheService,
-    @Optional() private readonly accessService?: AccessService,
+    @Optional() private readonly accessService?: AuthzService,
   ) {}
 
   private buildDeps(): AttachmentHelperDeps {
@@ -68,10 +68,10 @@ export class AttachmentService {
       cache: this.cache,
       accessService: this.accessService,
       logger: this.logger,
-      assertProjectWriteAccess: (projectId, userId) =>
-        this.assertProjectWriteAccess(projectId, userId),
-      invalidateCache: (projectId, workItemId) =>
-        this.invalidateCache(projectId, workItemId),
+      assertProjectWriteAccess: (spaceId, userId) =>
+        this.assertProjectWriteAccess(spaceId, userId),
+      invalidateCache: (spaceId, workItemId) =>
+        this.invalidateCache(spaceId, workItemId),
       findWorkItem: (workItemId) => this.findWorkItem(workItemId),
       requireWorkItem: (workItemId) => this.requireWorkItem(workItemId),
       emitAttachmentEvent: (event, payload) =>
@@ -92,29 +92,29 @@ export class AttachmentService {
   }
 
   private async assertProjectWriteAccess(
-    projectId: string | null | undefined,
+    spaceId: string | null | undefined,
     userId: string,
   ): Promise<void> {
-    if (!projectId || !userId || !this.accessService) return;
+    if (!spaceId || !userId || !this.accessService) return;
     const context = await this.accessService.getMemberAccessContext(
-      projectId,
+      spaceId,
       userId,
     );
     if (!context) {
       throw new ForbiddenException('You do not have access to this project');
     }
-    if (context.role === 'reviewer') {
+    if (!RolePolicy.satisfiesMinRole(context.role as Role, Role.CONTRIBUTOR)) {
       throw new ForbiddenException(
         'Reviewers cannot modify project attachments',
       );
     }
   }
 
-  private async invalidateCache(
-    projectId?: string | null,
-    workItemId?: string,
-  ) {
-    await invalidateWorkItemCache(this.cache, { projectId, workItemId });
+  private async invalidateCache(spaceId?: string | null, workItemId?: string) {
+    await invalidateWorkItemCache(this.cache, {
+      projectId: spaceId,
+      workItemId,
+    });
   }
 
   private async findWorkItem(workItemId: string) {
@@ -126,7 +126,7 @@ export class AttachmentService {
     if (isUuid(workItemId) || !this.prismaService.workItem.findFirst) {
       return this.prismaService.workItem.findUnique({
         where: { id: workItemId },
-        select: { id: true, projectId: true },
+        select: { id: true, spaceId: true },
       });
     }
     return this.prismaService.workItem.findFirst({
@@ -134,7 +134,7 @@ export class AttachmentService {
         identifier: { equals: workItemId, mode: 'insensitive' },
         deletedAt: null,
       },
-      select: { id: true, projectId: true },
+      select: { id: true, spaceId: true },
     });
   }
 
@@ -153,7 +153,7 @@ export class AttachmentService {
       entityType: EntityType;
       entityId: string;
       authorId?: string;
-      projectId?: string | null;
+      spaceId?: string | null;
     },
   ) {
     this.eventEmitter?.emit(event, payload);
@@ -194,7 +194,7 @@ export class AttachmentService {
                 dueDate: true,
               },
             },
-            project: { select: { id: true } },
+            space: { select: { id: true } },
           },
         });
 
@@ -206,7 +206,7 @@ export class AttachmentService {
       EntityType.work_item,
       basic.id,
     );
-    await this.invalidateCache(basic.projectId, basic.id);
+    await this.invalidateCache(basic.spaceId, basic.id);
     return formatWorkItem({
       ...workItem,
       attachments: formatEntityAttachments(records),
@@ -221,7 +221,6 @@ export class AttachmentService {
     return {
       message,
       workItem: formattedWorkItem,
-      item: formattedWorkItem,
       ...(extraKey && extraValue ? { [extraKey]: extraValue } : {}),
     };
   }
@@ -254,7 +253,7 @@ export class AttachmentService {
     const workItem = await this.requireWorkItem(workItemId);
     await assertUploadedBlobOwnershipHelper(
       this.buildDeps(),
-      workItem.projectId,
+      workItem.spaceId,
       authorId,
       dto.storageKey,
       dto.url,
@@ -269,19 +268,19 @@ export class AttachmentService {
         storageKey: dto.storageKey,
         size: dto.size || 0,
         mimeType: dto.mimeType || 'application/octet-stream',
-        projectId: workItem.projectId,
+        spaceId: workItem.spaceId ?? undefined,
         metadata: dto.metadata,
       },
       authorId,
     );
 
-    await this.invalidateCache(workItem.projectId, workItem.id);
+    await this.invalidateCache(workItem.spaceId, workItem.id);
     this.emitAttachmentEvent('attachment.created', {
       attachmentId: attachment.id,
       entityType: EntityType.work_item,
       entityId: workItem.id,
       authorId,
-      projectId: workItem.projectId,
+      spaceId: workItem.spaceId,
     });
 
     return attachment;
@@ -306,7 +305,7 @@ export class AttachmentService {
       );
     }
     const res = await this.deleteAttachment(attachmentId, authorId);
-    await this.invalidateCache(workItem.projectId, workItem.id);
+    await this.invalidateCache(workItem.spaceId, workItem.id);
     return res;
   }
 
@@ -324,7 +323,7 @@ export class AttachmentService {
         url: `/pages/${pageId}`,
         mimeType: 'application/x-page',
         size: 0,
-        projectId: workItem.projectId,
+        spaceId: workItem.spaceId ?? undefined,
         metadata: { category: 'page', pageId, title },
       },
       authorId,
@@ -373,7 +372,7 @@ export class AttachmentService {
         url,
         mimeType: 'application/x-paper',
         size: 0,
-        projectId: workItem.projectId,
+        spaceId: workItem.spaceId ?? undefined,
         metadata: {
           category: 'paper',
           paperId,
@@ -420,7 +419,7 @@ export class AttachmentService {
     const workItem = await this.requireWorkItem(workItemId);
     await assertUploadedBlobOwnershipHelper(
       deps,
-      workItem.projectId,
+      workItem.spaceId,
       authorId,
       undefined,
       dto.url,
@@ -438,7 +437,7 @@ export class AttachmentService {
         url: dto.url,
         mimeType: dto.type || 'application/octet-stream',
         size: parsedSize,
-        projectId: workItem.projectId,
+        spaceId: workItem.spaceId ?? undefined,
         metadata: { category: 'file', name: dto.name },
       },
       authorId,
@@ -480,7 +479,7 @@ export class AttachmentService {
         url: dto.url,
         mimeType: 'text/uri-list',
         size: 0,
-        projectId: workItem.projectId,
+        spaceId: workItem.spaceId ?? undefined,
         metadata: { category: 'link', title, url: dto.url },
       },
       authorId,

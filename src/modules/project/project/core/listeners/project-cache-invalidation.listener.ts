@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { RedisCacheService } from '@/core';
-import { PROJECT_ACCESS_REDIS_KEYS } from '../../access/constants/redis.constant';
+import { AUTHZ_REDIS_KEYS } from '@/modules/identity/authz';
 import { PROJECT_REDIS_KEYS } from '../constants/cache.constant';
 
 interface ProjectCacheEvent {
@@ -41,9 +41,9 @@ export class ProjectCacheInvalidationListener {
     if (pid && targetUserIds.length > 0) {
       for (const uid of targetUserIds) {
         await Promise.all([
-          this.redisCache.del(PROJECT_ACCESS_REDIS_KEYS.context(pid, uid)),
-          this.redisCache.del(PROJECT_ACCESS_REDIS_KEYS.role(pid, uid)),
-          this.redisCache.del(PROJECT_ACCESS_REDIS_KEYS.permissions(pid, uid)),
+          this.redisCache.del(AUTHZ_REDIS_KEYS.context(pid, uid)),
+          this.redisCache.del(AUTHZ_REDIS_KEYS.role(pid, uid)),
+          this.redisCache.del(AUTHZ_REDIS_KEYS.permissions(pid, uid)),
         ]);
       }
     }

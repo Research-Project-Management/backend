@@ -5,6 +5,7 @@
  * and cross-project workload aggregation.
  */
 
+import { isPersonalSpaceAlias } from '@/core';
 import { inferStateGroup, type StateGroup } from '@/modules/project/work-item';
 import {
   ActivityFeedItem,
@@ -24,9 +25,7 @@ export function normalizeYourWorkScopeProjectId(
   const trimmed = rawProjectId?.trim();
   if (
     !trimmed ||
-    ['personal', 'me', 'user', 'null', 'undefined', 'default', ''].includes(
-      trimmed.toLowerCase(),
-    ) ||
+    isPersonalSpaceAlias(trimmed) ||
     (userId && trimmed.toLowerCase() === userId.trim().toLowerCase())
   ) {
     return undefined;
@@ -88,10 +87,10 @@ export function formatYourWorkActivities(
             avatar: activityEvent.actor.avatar || null,
           }
         : undefined,
-      project: activityEvent.projectId
+      project: activityEvent.spaceId
         ? {
-            id: activityEvent.projectId,
-            name: activityEvent.project?.name || '',
+            id: activityEvent.spaceId,
+            name: activityEvent.space?.project?.name || '',
           }
         : undefined,
     };
@@ -162,10 +161,10 @@ export function aggregateYourWorkBreakdowns(params: {
     item: UserWorkItem,
     category: 'assigned' | 'created',
   ) => {
-    if (!item.projectId) return;
-    if (!projectMap.has(item.projectId)) {
-      projectMap.set(item.projectId, {
-        id: item.projectId,
+    if (!item.spaceId) return;
+    if (!projectMap.has(item.spaceId)) {
+      projectMap.set(item.spaceId, {
+        id: item.spaceId,
         name: item.project?.name || 'Untitled Project',
         identifier: item.project?.identifier || null,
         avatar: item.project?.avatar || null,
@@ -174,7 +173,7 @@ export function aggregateYourWorkBreakdowns(params: {
         created: [],
       });
     }
-    projectMap.get(item.projectId)![category].push(item);
+    projectMap.get(item.spaceId)![category].push(item);
   };
 
   assigned.forEach((t) => registerProjectWorkItem(t, 'assigned'));

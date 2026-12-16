@@ -16,7 +16,7 @@ describe('MilestoneService', () => {
 
   const sampleMilestone: MilestoneWithProgress = {
     id: 'ms-1',
-    projectId: PROJ_ID,
+    spaceId: PROJ_ID,
     name: 'Proposal Submission',
     description: 'Submit proposal',
     targetDate: new Date('2026-12-15'),
@@ -67,13 +67,35 @@ describe('MilestoneService', () => {
     expect(repo.nextSequence).toHaveBeenCalledWith(PROJ_ID);
     expect(repo.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        projectId: PROJ_ID,
+        spaceId: PROJ_ID,
         name: 'Experiment Freeze',
         description: 'Lock results',
         sequence: 1,
         createdById: USER_ID,
       }),
     );
+  });
+
+  it('creates milestone inside a personal space when spaceId matches userId', async () => {
+    const ensurePersonalSpace = jest.fn().mockResolvedValue(undefined);
+    repo.ensurePersonalSpace = ensurePersonalSpace;
+    repo.create.mockResolvedValueOnce({
+      ...sampleMilestone,
+      spaceId: USER_ID,
+    });
+
+    const created = await service.create(USER_ID, USER_ID, {
+      name: 'Personal Thesis Draft',
+    });
+
+    expect(ensurePersonalSpace).toHaveBeenCalledWith(USER_ID);
+    expect(repo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spaceId: USER_ID,
+        name: 'Personal Thesis Draft',
+      }),
+    );
+    expect(created.spaceId).toBe(USER_ID);
   });
 
   it('throws NotFoundException when milestone does not exist', async () => {

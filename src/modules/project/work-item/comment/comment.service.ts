@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CommentRepository } from './comment.repository';
-import { ResourceAccessPolicy, Role } from '@/modules/project/project/access';
+import { Role } from '@/modules/identity/authz';
 import {
   CreateCommentDto,
   UpdateCommentDto,
@@ -71,18 +71,19 @@ export class CommentService {
   constructor(
     private readonly commentRepository: CommentRepository,
     @Optional() private readonly eventEmitter?: EventEmitter2,
-    @Optional() private readonly resourcePolicy?: ResourceAccessPolicy,
   ) {}
 
   private isProjectCreatorForComment(
     comment: {
       workItem?: {
-        project?: { createdById?: string | null } | null;
+        space?: {
+          project?: { createdById?: string | null } | null;
+        } | null;
       } | null;
     },
     userId: string,
   ): boolean {
-    return comment.workItem?.project?.createdById === userId;
+    return comment.workItem?.space?.project?.createdById === userId;
   }
 
   private async assertCanModifyComment(
@@ -97,11 +98,11 @@ export class CommentService {
       throw new NotFoundException('Comment not found');
     }
 
-    const projectId = comment.workItem?.projectId;
+    const spaceId = comment.workItem?.spaceId;
     let role = Role.CONTRIBUTOR;
-    if (projectId) {
+    if (spaceId) {
       const memberRole = await this.commentRepository.findProjectMemberRole(
-        projectId,
+        spaceId,
         userId,
       );
       if (memberRole) {
@@ -109,17 +110,7 @@ export class CommentService {
       }
     }
 
-    if (this.resourcePolicy) {
-      this.resourcePolicy.assertCanModifyComment(
-        { userId, role },
-        { id: comment.id, authorId: comment.authorId },
-        action,
-      );
-      return comment;
-    }
-
-    // Academic Integrity Fallback:
-    // Update strictly requires comment author (prevents tampering with peer reviews)
+    // Update strictly requires comment author (academic integrity: no tampering with peer reviews)
     if (action === 'update') {
       if (comment.authorId !== userId) {
         throw new ForbiddenException(
@@ -188,13 +179,13 @@ export class CommentService {
       });
     }
 
-    const commentProjectId =
+    const commentSpaceId =
       'workItem' in comment &&
       comment.workItem &&
       typeof comment.workItem === 'object' &&
-      'projectId' in comment.workItem &&
-      typeof comment.workItem.projectId === 'string'
-        ? comment.workItem.projectId
+      'spaceId' in comment.workItem &&
+      typeof comment.workItem.spaceId === 'string'
+        ? comment.workItem.spaceId
         : undefined;
 
     this.eventEmitter?.emit('comment.created', {
@@ -202,7 +193,7 @@ export class CommentService {
       commentId: comment.id,
       authorId: userId,
       content: comment.content,
-      ...(commentProjectId ? { projectId: commentProjectId } : {}),
+      ...(commentSpaceId ? { spaceId: commentSpaceId } : {}),
     });
 
     return { comment };
@@ -234,7 +225,7 @@ export class CommentService {
       workItemId: comment?.workItemId,
       commentId: comment?.id,
       authorId: userId,
-      projectId: existing.workItem?.projectId,
+      spaceId: existing.workItem?.spaceId,
     });
 
     return { comment };
@@ -253,7 +244,7 @@ export class CommentService {
       workItemId: existing.workItemId,
       commentId,
       authorId: userId,
-      projectId: existing.workItem?.projectId,
+      spaceId: existing.workItem?.spaceId,
     });
 
     return { success: true };

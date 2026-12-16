@@ -30,9 +30,10 @@ import {
 } from './dto/attachment.dto';
 import { EntityType } from '@prisma/client';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Work Item Attachments')
 @ApiBearerAuth('JWT-auth')
@@ -42,8 +43,8 @@ export class AttachmentController {
   constructor(private readonly attachmentService: AttachmentService) {}
 
   @Get('work-items/:workItemId/attachments')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get all attachments for a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   async getAttachments(@Param('workItemId') workItemId: string) {
@@ -51,8 +52,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attachments')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add an attachment to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
@@ -71,8 +72,8 @@ export class AttachmentController {
   }
 
   @Delete('work-items/:workItemId/attachments/:attachmentId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Delete an attachment from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'attachmentId', description: 'Attachment ID' })
@@ -89,8 +90,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attach/pages')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach a page to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
@@ -103,8 +104,8 @@ export class AttachmentController {
   }
 
   @Delete('work-items/:workItemId/attach/pages/:pageId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Detach a page from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'pageId', description: 'Page ID' })
@@ -117,8 +118,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attach/papers')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach a research paper to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
@@ -131,8 +132,8 @@ export class AttachmentController {
   }
 
   @Delete('work-items/:workItemId/attach/papers/:paperId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Detach a research paper from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'paperId', description: 'Paper ID' })
@@ -145,8 +146,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attach/files')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach a file to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
@@ -159,8 +160,8 @@ export class AttachmentController {
   }
 
   @Delete('work-items/:workItemId/attach/files/:fileId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Detach a file from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'fileId', description: 'File ID' })
@@ -173,8 +174,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attach/links')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach an external link to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
@@ -187,8 +188,8 @@ export class AttachmentController {
   }
 
   @Delete('work-items/:workItemId/attach/links/:linkIndex')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Detach an external link from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'linkIndex', description: 'Link index or ID' })
@@ -201,8 +202,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attachments/presign')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Generate presigned URL for direct attachment upload',
@@ -218,7 +219,7 @@ export class AttachmentController {
         contentType: dto.contentType,
         mimeType: dto.mimeType,
         size: dto.size,
-        projectId: dto.projectId,
+        spaceId: dto.spaceId,
         entityType: dto.entityType || EntityType.work_item,
         entityId: workItemId,
       },
@@ -227,8 +228,8 @@ export class AttachmentController {
   }
 
   @Post('work-items/:workItemId/attachments/upload')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Multipart stream upload attachment directly' })
   async upload(@Req() req: FastifyRequest, @CurrentUser('id') userId: string) {

@@ -11,9 +11,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { EntityType } from '@prisma/client';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   GetEntityActivityQueryDto,
   GetProjectActivityQueryDto,
@@ -42,8 +43,8 @@ export class ActivityController {
   }
 
   @Get('api/v1/spaces/:spaceId/activities')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project activity feed' })
   getProjectActivityFeed(
     @Param('spaceId', ParseUUIDPipe) spaceId: string,

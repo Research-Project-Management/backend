@@ -21,9 +21,6 @@ export class RecentItemResponse {
   spaceId?: string | null;
 
   @ApiPropertyOptional()
-  projectId?: string | null;
-
-  @ApiPropertyOptional()
   project?: {
     id: string;
     name?: string | null;
@@ -64,9 +61,6 @@ export class ActivityFeedItemResponse {
 
   @ApiPropertyOptional()
   spaceId?: string | null;
-
-  @ApiPropertyOptional()
-  projectId?: string | null;
 
   @ApiProperty()
   createdAt!: Date;

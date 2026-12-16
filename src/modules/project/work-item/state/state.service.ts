@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { RedisCacheService } from '@/core';
+import { isUuid, RedisCacheService } from '@/core';
 import { StateRepository } from './state.repository';
 import {
   CreateStateDto,
@@ -36,23 +36,47 @@ export class StateService {
     @Optional() private readonly cache?: RedisCacheService,
   ) {}
 
-  private async ensureProjectExists(projectId: string) {
+  private async ensureProjectExists(projectId: string, userId?: string) {
     const project = await this.stateRepository.findProjectById(projectId);
-    if (!project) {
-      throw new NotFoundException('Project not found');
+    if (project) {
+      return project;
     }
-    return project;
+
+    if (typeof this.stateRepository.findSpaceById === 'function') {
+      const space = await this.stateRepository.findSpaceById(projectId);
+      if (space) {
+        return { id: space.id, name: 'Personal' };
+      }
+    }
+
+    if (
+      userId &&
+      isUuid(projectId) &&
+      projectId.trim().toLowerCase() === userId.trim().toLowerCase() &&
+      typeof this.stateRepository.ensurePersonalSpace === 'function'
+    ) {
+      const personalSpace =
+        await this.stateRepository.ensurePersonalSpace(userId);
+      if (personalSpace) {
+        return { id: personalSpace.id, name: 'Personal' };
+      }
+    }
+
+    throw new NotFoundException('Project not found');
   }
 
   /**
    * Retrieves all states configured for a project, sorted by sequence ascending.
    * Returns both `states` and `columns` for full backwards compatibility.
    */
-  async getStates(projectId: string): Promise<{
+  async getStates(
+    projectId: string,
+    userId?: string,
+  ): Promise<{
     states: WorkItemState[];
     columns: WorkItemState[];
   }> {
-    await this.ensureProjectExists(projectId);
+    await this.ensureProjectExists(projectId, userId);
     const states = await this.stateRepository.findProjectStates(projectId);
     return { states, columns: states };
   }
@@ -63,8 +87,9 @@ export class StateService {
   async getStateById(
     projectId: string,
     stateId: string,
+    userId?: string,
   ): Promise<WorkItemState> {
-    const { states } = await this.getStates(projectId);
+    const { states } = await this.getStates(projectId, userId);
     const state = states.find((s) => s.id === stateId);
     if (!state) {
       throw new NotFoundException(`State with ID '${stateId}' not found`);
@@ -77,8 +102,9 @@ export class StateService {
    */
   async getStateWorkItemCounts(
     projectId: string,
+    userId?: string,
   ): Promise<Record<string, number>> {
-    await this.ensureProjectExists(projectId);
+    await this.ensureProjectExists(projectId, userId);
     return this.stateRepository.countWorkItemsByState(projectId);
   }
 
@@ -98,7 +124,7 @@ export class StateService {
     states: WorkItemState[];
     columns: WorkItemState[];
   }> {
-    await this.ensureProjectExists(projectId);
+    await this.ensureProjectExists(projectId, userId);
 
     const existingStates =
       await this.stateRepository.findProjectStates(projectId);
@@ -215,7 +241,7 @@ export class StateService {
     states: WorkItemState[];
     columns: WorkItemState[];
   }> {
-    await this.ensureProjectExists(projectId);
+    await this.ensureProjectExists(projectId, userId);
 
     const existingStates =
       await this.stateRepository.findProjectStates(projectId);
@@ -357,7 +383,7 @@ export class StateService {
     columns: WorkItemState[];
     migratedTo?: string;
   }> {
-    await this.ensureProjectExists(projectId);
+    await this.ensureProjectExists(projectId, userId);
 
     if (fallbackStateId && fallbackStateId === stateId) {
       throw new BadRequestException(
@@ -455,7 +481,7 @@ export class StateService {
     states: WorkItemState[];
     columns: WorkItemState[];
   }> {
-    await this.ensureProjectExists(projectId);
+    await this.ensureProjectExists(projectId, userId);
 
     const items = reorderStatesDto.states || reorderStatesDto.columns;
     if (!Array.isArray(items) || items.length === 0) {
@@ -506,7 +532,7 @@ export class StateService {
     states: WorkItemState[];
     columns: WorkItemState[];
   }> {
-    await this.ensureProjectExists(projectId);
+    await this.ensureProjectExists(projectId, userId);
 
     let defaultStates: WorkItemState[];
     if (

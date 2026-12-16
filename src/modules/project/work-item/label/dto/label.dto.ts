@@ -13,9 +13,7 @@ import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SpaceLabel } from '@prisma/client';
 
-export type Label = SpaceLabel & {
-  projectId?: string | null;
-};
+export type Label = SpaceLabel;
 
 export interface LabelWithChildren extends Label {
   children?: Label[];
@@ -165,7 +163,7 @@ export class QueryLabelDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 }
 
 export class CreateLabelDto extends CreateProjectLabelDto {
@@ -177,7 +175,7 @@ export class CreateLabelDto extends CreateProjectLabelDto {
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 }
 
 export class UpdateLabelDto extends UpdateProjectLabelDto {

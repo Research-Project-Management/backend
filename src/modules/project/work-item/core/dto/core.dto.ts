@@ -52,11 +52,6 @@ export class CreateWorkItemDto {
   @IsOptional()
   columnId?: string;
 
-  @ApiPropertyOptional({ description: 'Alias for columnId' })
-  @IsString()
-  @IsOptional()
-  stateId?: string;
-
   @ApiPropertyOptional({ description: 'Assignee identifier or name' })
   @IsString()
   @IsOptional()
@@ -208,11 +203,6 @@ export class UpdateWorkItemDto {
   @IsString()
   @IsOptional()
   columnId?: string;
-
-  @ApiPropertyOptional({ description: 'Alias for columnId' })
-  @IsString()
-  @IsOptional()
-  stateId?: string;
 
   @ApiPropertyOptional({
     description: 'Milestone ID to assign this work item to (or null to unlink)',
@@ -380,10 +370,10 @@ export class BulkUpdateWorkItemDto {
   @IsObject()
   data!: BulkUpdatePayload;
 
-  @ApiPropertyOptional({ description: 'Project ID' })
+  @ApiPropertyOptional({ description: 'Space ID' })
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 }
 
 export class BulkDeleteWorkItemDto {
@@ -404,10 +394,10 @@ export class BulkDeleteWorkItemDto {
   @IsOptional()
   ids?: string[];
 
-  @ApiPropertyOptional({ description: 'Project ID' })
+  @ApiPropertyOptional({ description: 'Space ID' })
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 }
 
 export class ReorderWorkItemDto {
@@ -428,11 +418,6 @@ export class ReorderWorkItemDto {
   @IsOptional()
   columnId?: string;
 
-  @ApiPropertyOptional({ description: 'Alias for columnId' })
-  @IsString()
-  @IsOptional()
-  stateId?: string;
-
   @ApiPropertyOptional({
     description: 'Target rank position in column',
     example: 1,
@@ -443,15 +428,10 @@ export class ReorderWorkItemDto {
 }
 
 export class DuplicateWorkItemDto {
-  @ApiPropertyOptional({ description: 'Destination project ID' })
+  @ApiPropertyOptional({ description: 'Destination space ID' })
   @IsString()
   @IsOptional()
-  destinationProjectId?: string;
-
-  @ApiPropertyOptional({ description: 'Alias for destination project ID' })
-  @IsString()
-  @IsOptional()
-  projectId?: string;
+  destinationSpaceId?: string;
 }
 
 // ── Query & Filter DTO ───────────────────────────────────────────────────────
@@ -488,10 +468,10 @@ const toArrayOrString = ({
 };
 
 export class QueryWorkItemDto {
-  @ApiPropertyOptional({ description: 'Filter by project ID' })
+  @ApiPropertyOptional({ description: 'Filter by space ID' })
   @IsOptional()
   @IsString()
-  projectId?: string;
+  spaceId?: string;
 
   @ApiPropertyOptional({
     description: 'Filter by work item ID(s) or identifier(s)',

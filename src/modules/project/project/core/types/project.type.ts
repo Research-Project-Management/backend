@@ -1,6 +1,5 @@
 import {
   Project,
-  ProjectMember,
   Role,
   ProjectLabel,
   ProjectState,
@@ -32,6 +31,7 @@ export interface ProjectPermissions {
 export type ProjectWithMembers = Project & {
   state?: ProjectState | null;
   createdBy?: MinimalUser | null;
+  lead?: MinimalUser | null;
   members?: ProjectMemberWithUser[];
   labels?: Array<ProjectLabel & { label: SpaceLabel }>;
 };

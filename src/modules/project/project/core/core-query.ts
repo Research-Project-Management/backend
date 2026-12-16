@@ -17,7 +17,6 @@ export function resolveUserRoleInProject(
   if (!userId || !project) return Role.reviewer;
   const member = project.members?.find((item) => item.userId === userId);
   if (member?.role) return member.role as Role;
-  if (project.createdById === userId) return Role.owner;
   return Role.reviewer;
 }
 
@@ -45,9 +44,7 @@ export async function findUserProjects(
 
   const [membershipMap, favoriteIds] = await Promise.all([
     repository.findMembershipsForUser(
-      projects
-        .filter((project) => project.createdById !== userId)
-        .map((project) => project.id),
+      projects.map((project) => project.id),
       userId,
     ),
     repository.findUserFavoriteProjectIds?.(userId) ??
@@ -55,11 +52,9 @@ export async function findUserProjects(
   ]);
   const enrich = (project: ProjectWithMembers): EnrichedProject => {
     const yourRole =
-      project.createdById === userId
-        ? Role.owner
-        : membershipMap.get(project.id) ||
-          project.members?.find((member) => member.userId === userId)?.role ||
-          Role.reviewer;
+      membershipMap.get(project.id) ||
+      project.members?.find((member) => member.userId === userId)?.role ||
+      Role.reviewer;
     return {
       ...project,
       settings: sanitizeProjectSettingsForRole(project.settings, yourRole),
@@ -77,10 +72,10 @@ export async function findUserProjects(
   return {
     projects: enrichedProjects,
     myProjects: enrichedProjects.filter(
-      (project) => project.createdById === userId,
+      (project) => project.yourRole === Role.owner,
     ),
     sharedProjects: enrichedProjects.filter(
-      (project) => project.createdById !== userId,
+      (project) => project.yourRole !== Role.owner,
     ),
     total: enrichedProjects.length,
   };

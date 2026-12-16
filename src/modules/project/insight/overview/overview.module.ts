@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 import { OverviewController } from './controllers/overview.controller';
 import { OverviewCacheInvalidationListener } from './listeners/overview-cache-invalidation.listener';
 import { OverviewService } from './overview.service';
 import { OverviewRepository } from './repositories/overview.repository';
 
 @Module({
-  imports: [AccessModule],
+  imports: [AuthzModule],
   controllers: [OverviewController],
   providers: [
     OverviewService,

@@ -78,8 +78,12 @@ export class CommentRepository {
       include: {
         workItem: {
           select: {
-            projectId: true,
-            project: { select: { id: true, createdById: true } },
+            spaceId: true,
+            space: {
+              select: {
+                project: { select: { id: true, createdById: true } },
+              },
+            },
           },
         },
       },
@@ -110,7 +114,7 @@ export class CommentRepository {
       },
       include: {
         createdBy: { select: USER_MINIMAL_SELECT },
-        workItem: { select: { projectId: true } },
+        workItem: { select: { spaceId: true } },
       },
     });
     return mapCommentAuthor(comment)!;

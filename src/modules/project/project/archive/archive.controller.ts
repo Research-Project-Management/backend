@@ -19,9 +19,11 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
+  Permission,
   ProjectRoles,
-} from '@/modules/project/project/access';
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { ArchiveService } from './archive.service';
 import {
   BulkArchiveProjectItemsDto,
@@ -52,7 +54,7 @@ export class ArchiveController {
   }
 
   @Patch(':projectId/archive')
-  @UseGuards(ProjectAccessGuard)
+  @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
   @ApiOperation({
     summary: 'Archive a project (freezes data and hides from active lists)',
@@ -65,7 +67,7 @@ export class ArchiveController {
   }
 
   @Patch(':projectId/unarchive')
-  @UseGuards(ProjectAccessGuard)
+  @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
   @ApiOperation({ summary: 'Unarchive/restore a project to active status' })
   unarchiveProject(
@@ -76,8 +78,8 @@ export class ArchiveController {
   }
 
   @Get(':projectId/archives')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
     summary:
       'Get project-scoped archived items (work items and pages) for a single project',
@@ -94,8 +96,8 @@ export class ArchiveController {
   }
 
   @Post(':projectId/archives')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Archive work items and/or pages within a single project',
@@ -109,8 +111,8 @@ export class ArchiveController {
   }
 
   @Post(':projectId/archives/work-items')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Archive one or more work items within a single project',
@@ -124,8 +126,8 @@ export class ArchiveController {
   }
 
   @Post(':projectId/archives/restore')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Restore archived work items and/or pages within a single project',
@@ -139,8 +141,8 @@ export class ArchiveController {
   }
 
   @Delete(':projectId/archives')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:

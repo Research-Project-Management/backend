@@ -20,9 +20,11 @@ import { CurrentUser } from '@/modules/identity/auth';
 import { RelationService } from './relation.service';
 import { AddRelationDto, RelationResponseDto } from './dto/relation.dto';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+  ResolvedSpace,
+} from '@/modules/identity/authz';
 
 @ApiTags('Work Item Relations')
 @ApiBearerAuth('JWT-auth')
@@ -32,8 +34,8 @@ export class RelationController {
   constructor(private readonly relationService: RelationService) {}
 
   @Get('spaces/:spaceId/work-items/cpm')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary:
       'Compute server-side Critical Path Method (CPM), DAG topological sort, cycle detection, and schedule violations for a project',
@@ -42,13 +44,13 @@ export class RelationController {
     status: 200,
     description: 'Project CPM analysis and dependency violations',
   })
-  async getProjectCpm(@Param('spaceId') spaceId: string) {
+  async getProjectCpm(@ResolvedSpace() spaceId: string) {
     return this.relationService.getProjectCpmAnalysis(spaceId);
   }
 
   @Get('work-items/:workItemId/relations')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get all relations and blockers for a work item' })
   @ApiResponse({ status: 200, description: 'List of enriched relations' })
   async getRelations(@Param('workItemId') workItemId: string) {
@@ -57,8 +59,8 @@ export class RelationController {
 
   @Post('work-items/:workItemId/relations')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Add a bidirectional relation to a work item' })
   @ApiResponse({
     status: 201,
@@ -74,8 +76,8 @@ export class RelationController {
   }
 
   @Delete('work-items/:workItemId/relations/:targetWorkItemId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Remove a bidirectional relation from a work item' })
   @ApiResponse({
     status: 200,
@@ -95,8 +97,8 @@ export class RelationController {
   }
 
   @Get('work-items/:workItemId/relations/violations')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'Get violated timeline-dependency relations for a work item',
   })

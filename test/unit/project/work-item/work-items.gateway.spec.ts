@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common/constants';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { Server, Socket } from 'socket.io';
-import { Role } from '@/modules/project/project/access';
+import { Role } from '@/modules/identity/authz';
 import { WorkItemsEventsBridge } from '@/modules/realtime/adapters/work-items';
 import {
   WORK_ITEMS_EVENTS,
@@ -139,22 +139,22 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
         }),
       });
 
-    it('rejects unauthenticated sockets, blank projectIds, and non-members while admitting project members/reviewers', async () => {
+    it('rejects unauthenticated sockets, blank spaceIds, and non-members while admitting project members/reviewers', async () => {
       await expect(
         guard.canActivate(
-          makeCtx({ authenticated: false }, { projectId: 'proj-1' }),
+          makeCtx({ authenticated: false }, { spaceId: 'proj-1' }),
         ),
       ).rejects.toThrow(RealtimeAuthRequiredException);
 
       await expect(
         guard.canActivate(
-          makeCtx({ authenticated: true, userId: '' }, { projectId: 'proj-1' }),
+          makeCtx({ authenticated: true, userId: '' }, { spaceId: 'proj-1' }),
         ),
       ).rejects.toThrow(RealtimeAuthRequiredException);
 
       await expect(
         guard.canActivate(
-          makeCtx({ authenticated: true, userId: 'u-1' }, { projectId: '   ' }),
+          makeCtx({ authenticated: true, userId: 'u-1' }, { spaceId: '   ' }),
         ),
       ).rejects.toThrow(RealtimeValidationFailedException);
 
@@ -163,7 +163,7 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
         guard.canActivate(
           makeCtx(
             { authenticated: true, userId: 'outsider' },
-            { projectId: 'proj-1' },
+            { spaceId: 'proj-1' },
           ),
         ),
       ).rejects.toThrow(RealtimeAccessDeniedException);
@@ -173,7 +173,7 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
         guard.canActivate(
           makeCtx(
             { authenticated: true, userId: 'reviewer-1' },
-            { projectId: 'proj-1' },
+            { spaceId: 'proj-1' },
           ),
         ),
       ).resolves.toBe(true);
@@ -205,13 +205,13 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
 
       const { socket, join, leave } = makeSocket({ userId: 'user-1' });
       await expect(
-        gateway.handleJoinProject(socket, { projectId: 'proj-1' }),
-      ).resolves.toEqual({ success: true, projectId: 'proj-1' });
+        gateway.handleJoinProject(socket, { spaceId: 'proj-1' }),
+      ).resolves.toEqual({ success: true, spaceId: 'proj-1' });
       expect(join).toHaveBeenCalledWith(WORK_ITEMS_ROOMS.project('proj-1'));
 
       await expect(
-        gateway.handleLeaveProject(socket, { projectId: 'proj-1' }),
-      ).resolves.toEqual({ success: true, projectId: 'proj-1' });
+        gateway.handleLeaveProject(socket, { spaceId: 'proj-1' }),
+      ).resolves.toEqual({ success: true, spaceId: 'proj-1' });
       expect(leave).toHaveBeenCalledWith(WORK_ITEMS_ROOMS.project('proj-1'));
 
       const { socket: burstSocket } = makeSocket({
@@ -220,23 +220,23 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
       });
       const burst = workItemsConfig.getRateLimitBudgets().joinLeave.burst;
       for (let i = 0; i < burst; i += 1) {
-        await gateway.handleLeaveProject(burstSocket, { projectId: 'proj-1' });
+        await gateway.handleLeaveProject(burstSocket, { spaceId: 'proj-1' });
       }
       await expect(
-        gateway.handleLeaveProject(burstSocket, { projectId: 'proj-1' }),
+        gateway.handleLeaveProject(burstSocket, { spaceId: 'proj-1' }),
       ).rejects.toThrow(RealtimeRateLimitedException);
     });
 
-    it('delivers work-item/state domain events strictly to project:<projectId> and evicts revoked member sockets', async () => {
-      const p1 = { projectId: 'proj-9', entityId: 'wi-1', verb: 'created' };
+    it('delivers work-item/state domain events strictly to project:<spaceId> and evicts revoked member sockets', async () => {
+      const p1 = { spaceId: 'proj-9', entityId: 'wi-1', verb: 'created' };
       const p2 = {
-        projectId: 'proj-9',
+        spaceId: 'proj-9',
         entityId: 'wi-1',
         verb: 'transitioned',
       };
-      const p3 = { projectId: 'proj-9', entityId: 'wi-1', verb: 'updated' };
-      const p4 = { projectId: 'proj-9', entityId: 'wi-1', verb: 'deleted' };
-      const p5 = { projectId: 'proj-9', entityId: 'proj-9', verb: 'updated' };
+      const p3 = { spaceId: 'proj-9', entityId: 'wi-1', verb: 'updated' };
+      const p4 = { spaceId: 'proj-9', entityId: 'wi-1', verb: 'deleted' };
+      const p5 = { spaceId: 'proj-9', entityId: 'proj-9', verb: 'updated' };
 
       await bridge.handleWorkItemCreated(p1);
       await bridge.handleWorkItemDuplicated(p1);
@@ -293,7 +293,7 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
       );
       expect(targetEmit).toHaveBeenCalledWith(
         WORK_ITEMS_EVENTS.ACCESS_REVOKED,
-        { projectId: 'proj-1' },
+        { spaceId: 'proj-1' },
       );
       expect(targetLeave).toHaveBeenCalledWith(
         WORK_ITEMS_ROOMS.project('proj-1'),

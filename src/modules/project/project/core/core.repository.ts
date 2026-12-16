@@ -147,6 +147,7 @@ export class CoreRepository {
       where,
       include: {
         createdBy: { select: USER_SELECT },
+        lead: { select: USER_SELECT },
         members: {
           include: { user: { select: USER_SELECT } },
           orderBy: { joinedAt: 'asc' },
@@ -169,6 +170,7 @@ export class CoreRepository {
       where: { id: trimmed },
       include: {
         createdBy: { select: USER_SELECT },
+        lead: { select: USER_SELECT },
         members: {
           include: { user: { select: USER_SELECT } },
           orderBy: { joinedAt: 'asc' },
@@ -270,11 +272,10 @@ export class CoreRepository {
             'milestones',
             'pages',
             'chat',
-            'analytics',
-            'archives',
           ],
           settings: (data.settings || {}) as Prisma.InputJsonValue,
           createdById: userId,
+          leadUserId: userId,
           members: { create: { userId, role: Role.owner } },
           ...(data.labelIds && data.labelIds.length > 0
             ? {
@@ -283,16 +284,6 @@ export class CoreRepository {
                 },
               }
             : {}),
-          states: {
-            create: DEFAULT_WORK_ITEM_STATES.map((s) => ({
-              name: s.name,
-              color: s.color,
-              group: s.group,
-              sequence: s.sequence,
-              isDefault: s.isDefault ?? false,
-              description: s.description || '',
-            })),
-          },
           projectStates: {
             create: DEFAULT_PROJECT_STATES.map((s) => ({
               name: s.name,
@@ -320,6 +311,18 @@ export class CoreRepository {
           type: 'project',
           projectId: created.id,
         },
+      });
+      await tx.workItemState.createMany({
+        data: DEFAULT_WORK_ITEM_STATES.map((s) => ({
+          spaceId: created.id,
+          name: s.name,
+          color: s.color,
+          group: s.group,
+          sequence: s.sequence,
+          isDefault: s.isDefault ?? false,
+          description: s.description || '',
+        })),
+        skipDuplicates: true,
       });
       return created;
     });
@@ -354,6 +357,18 @@ export class CoreRepository {
     const project = await this.prisma.project.update({
       where: { id: projectId },
       data,
+      include: PROJECT_MUTATION_INCLUDE,
+    });
+    return mapProjectWithMembers(project);
+  }
+
+  async setProjectLead(
+    projectId: string,
+    leadUserId: string,
+  ): Promise<ProjectWithMembers> {
+    const project = await this.prisma.project.update({
+      where: { id: projectId },
+      data: { lead: { connect: { id: leadUserId } } },
       include: PROJECT_MUTATION_INCLUDE,
     });
     return mapProjectWithMembers(project);
@@ -430,16 +445,16 @@ export class CoreRepository {
   }
 
   async deleteColumnWithWorkItemMigration(
-    projectId: string,
+    spaceId: string,
     stateId: string,
     fallbackStateId: string,
   ): Promise<Project> {
     return this.prisma.$transaction(async (tx) => {
       await tx.workItem.updateMany({
-        where: { projectId, stateId, deletedAt: null },
+        where: { spaceId, stateId, deletedAt: null },
         data: { stateId: fallbackStateId },
       });
-      return tx.project.findUniqueOrThrow({ where: { id: projectId } });
+      return tx.project.findUniqueOrThrow({ where: { id: spaceId } });
     });
   }
 

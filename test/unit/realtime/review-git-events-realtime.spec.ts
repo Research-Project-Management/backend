@@ -36,11 +36,7 @@ import { DocPatcher } from '@/modules/pages/review/adapters/doc-patcher.adapter'
 import { TrackChange } from '@/modules/pages/review/domain/change.domain';
 import { TextRange } from '@/modules/pages/review/domain/text-range.domain';
 import type { StructureService } from '@/modules/pages/structure';
-import {
-  AccessService,
-  Permission,
-  Role,
-} from '@/modules/project/project/access';
+import { AuthzService, Permission, Role } from '@/modules/identity/authz';
 import {
   DiffOffsetMapper,
   LineOffsetsIndex,
@@ -603,14 +599,14 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
 
       let accessCalls = 0;
       const accessSvc = new RealtimeAccessService(
-        fromPartial<AccessService>({
+        fromPartial<AuthzService>({
           getMemberAccessContext: async () => {
             accessCalls++;
             return {
               role: Role.CONTRIBUTOR,
               effectivePermissions: [
                 Permission.DOCUMENT_READ,
-                Permission.DOCUMENT_EDIT,
+                Permission.DOCUMENT_UPDATE,
               ],
             };
           },

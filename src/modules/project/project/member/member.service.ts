@@ -20,7 +20,7 @@ import {
 } from './types/member.type';
 import { isOwner, canDemoteOrRemoveOwner } from './utils/role.util';
 import { CACHE_KEYS } from '../core/constants/cache.constant';
-import { PROJECT_ACCESS_REDIS_KEYS } from '../access/constants/redis.constant';
+import { AUTHZ_REDIS_KEYS } from '@/modules/identity/authz';
 import {
   IdentityFacade,
   AUDIT_ACTIONS,
@@ -100,6 +100,7 @@ export class MemberService {
     projectId: string,
     dto: AddProjectMemberDto,
     actorId?: string,
+    actorRole?: Role | string,
   ): Promise<{ message: string; member: ProjectMemberWithUser }> {
     const project = await this.memberRepo.findProject(projectId);
     if (!project) {
@@ -117,13 +118,7 @@ export class MemberService {
     }
 
     const role = dto.role || Role.contributor;
-
-    // Prevent assigning owner role via invitation
-    if (isOwner(role)) {
-      throw new ForbiddenException(
-        'Cannot invite a user as project owner. Use transfer ownership instead.',
-      );
-    }
+    this.assertActorCanManageOwnerBoundary(actorRole, role);
 
     const member = await this.memberRepo.createMember(
       projectId,
@@ -170,6 +165,7 @@ export class MemberService {
     projectId: string,
     dto: BulkAddProjectMembersDto,
     actorId?: string,
+    actorRole?: Role | string,
   ): Promise<BulkAddProjectMembersResult> {
     const project = await this.memberRepo.findProject(projectId);
     if (!project) {
@@ -177,13 +173,7 @@ export class MemberService {
     }
 
     const targetRole = dto.role || Role.contributor;
-
-    // Block bulk-assigning owner role
-    if (isOwner(targetRole)) {
-      throw new ForbiddenException(
-        'Cannot bulk-assign owner role. Use transfer ownership instead.',
-      );
-    }
+    this.assertActorCanManageOwnerBoundary(actorRole, targetRole);
 
     const addedMembers: ProjectMemberWithUser[] = [];
     let skippedCount = 0;
@@ -233,13 +223,14 @@ export class MemberService {
   /**
    * Update a project member's role.
    * Enforces:
-   * 1. Single-Owner Protection: cannot demote the only owner of the project.
+   * 1. Last-Owner Protection: cannot demote the only owner of the project.
    */
   async updateMemberRole(
     projectId: string,
     targetUserId: string,
     dto: UpdateProjectMemberDto,
     actorId?: string,
+    actorRole?: Role | string,
   ): Promise<{ message: string; member: ProjectMemberWithUser }> {
     const existing = await this.memberRepo.findMember(projectId, targetUserId);
     if (!existing) {
@@ -251,12 +242,8 @@ export class MemberService {
       throw new NotFoundException('Project not found');
     }
 
-    // Cannot assign owner role via update — use transfer ownership
-    if (isOwner(dto.role)) {
-      throw new ForbiddenException(
-        'Cannot assign owner role. Use transfer ownership instead.',
-      );
-    }
+    this.assertActorCanManageOwnerBoundary(actorRole, existing.role);
+    this.assertActorCanManageOwnerBoundary(actorRole, dto.role);
 
     let member: ProjectMemberWithUser;
     if (typeof this.memberRepo.updateMemberRoleAtomic === 'function') {
@@ -338,6 +325,7 @@ export class MemberService {
     projectId: string,
     targetUserId: string,
     actorId?: string,
+    actorRole?: Role | string,
   ): Promise<{ message: string }> {
     const existing = await this.memberRepo.findMember(projectId, targetUserId);
     if (!existing) {
@@ -348,6 +336,8 @@ export class MemberService {
     if (!project) {
       throw new NotFoundException('Project not found');
     }
+
+    this.assertActorCanManageOwnerBoundary(actorRole, existing.role);
 
     let affectedWorkItemIds: string[] = [];
     if (typeof this.memberRepo.removeMemberWithCleanup === 'function') {
@@ -362,7 +352,7 @@ export class MemberService {
       }
       affectedWorkItemIds = outcome.affectedWorkItemIds;
     } else {
-      // Single-Owner Invariant: cannot remove the only owner
+      // Last-Owner Invariant: cannot remove the only owner
       if (isOwner(existing.role)) {
         const ownerCount = await this.memberRepo.countOwners(projectId);
         if (!canDemoteOrRemoveOwner(ownerCount)) {
@@ -433,13 +423,13 @@ export class MemberService {
   }
 
   /**
-   * Transfer project ownership to another existing member.
+   * Add another existing member as a project owner.
    * Enforces:
-   * 1. Actor cannot transfer ownership to themselves.
+   * 1. Actor cannot add themselves as an owner.
    * 2. Project must exist.
    * 3. Actor must be an active owner.
    * 4. Target user must be an existing member of the project.
-   * Invalidation: Evicts role/permission/detail caches for both previous and new owners.
+   * Invalidation: Evicts role/permission/detail caches for both owners.
    */
   async transferOwnership(
     projectId: string,
@@ -451,7 +441,7 @@ export class MemberService {
     newOwner: ProjectMemberWithUser;
   }> {
     if (actorId === newOwnerId) {
-      throw new BadRequestException('Cannot transfer ownership to yourself');
+      throw new BadRequestException('User is already an owner');
     }
 
     const project = await this.memberRepo.findProject(projectId);
@@ -462,7 +452,7 @@ export class MemberService {
     const currentMember = await this.memberRepo.findMember(projectId, actorId);
     if (!currentMember || !isOwner(currentMember.role)) {
       throw new ForbiddenException(
-        'Only the current project owner can transfer ownership',
+        'Only a project owner can add another owner',
       );
     }
 
@@ -522,6 +512,17 @@ export class MemberService {
     };
   }
 
+  private assertActorCanManageOwnerBoundary(
+    actorRole: Role | string | undefined,
+    targetRole: Role | string,
+  ): void {
+    if (actorRole && actorRole !== Role.owner && targetRole === Role.owner) {
+      throw new ForbiddenException(
+        'Only project owners can assign, modify, or remove owners',
+      );
+    }
+  }
+
   private async invalidateMemberCaches(
     projectId: string,
     userId: string,
@@ -530,11 +531,9 @@ export class MemberService {
     if (!this.cache) return;
     try {
       await Promise.all([
-        this.cache.del(PROJECT_ACCESS_REDIS_KEYS.role(projectId, userId)),
-        this.cache.del(
-          PROJECT_ACCESS_REDIS_KEYS.permissions(projectId, userId),
-        ),
-        this.cache.del(PROJECT_ACCESS_REDIS_KEYS.context(projectId, userId)),
+        this.cache.del(AUTHZ_REDIS_KEYS.role(projectId, userId)),
+        this.cache.del(AUTHZ_REDIS_KEYS.permissions(projectId, userId)),
+        this.cache.del(AUTHZ_REDIS_KEYS.context(projectId, userId)),
         this.cache.del(CACHE_KEYS.detail(projectId)),
         this.cache.del(CACHE_KEYS.overview(projectId)),
         this.cache.del(CACHE_KEYS.userProjects(userId)),

@@ -1,4 +1,4 @@
-import { PrismaService } from '@/core';
+import { isUuid, PrismaService } from '@/core';
 import { Prisma, EntityType } from '@prisma/client';
 import {
   WorkItemWithRelations,
@@ -57,7 +57,7 @@ export const BASE_WORK_ITEM_INCLUDE = {
       sourceWorkItem: { select: { id: true, title: true, identifier: true } },
     },
   },
-  project: { select: { id: true } },
+  space: { select: { id: true } },
 } as const;
 
 export type WorkItemCreatePayload = (
@@ -181,7 +181,7 @@ function normalizeWorkItemMutationPayload(
     normalized.createdById = authorId;
   }
   const hasRelationConnect = Boolean(
-    (normalized.project as { connect?: unknown } | undefined)?.connect ||
+    (normalized.space as { connect?: unknown } | undefined)?.connect ||
     (normalized.createdBy as { connect?: unknown } | undefined)?.connect ||
     (normalized.assignee as { connect?: unknown } | undefined)?.connect ||
     (normalized.parentWorkItem as { connect?: unknown } | undefined)?.connect ||
@@ -245,10 +245,20 @@ export async function queryAssigneeWorkItemsList(
         OR: [{ assigneeId: userId }, { assignees: { some: { userId } } }],
       },
       {
-        project: {
-          deletedAt: null,
-          OR: [{ createdById: userId }, { members: { some: { userId } } }],
-        },
+        OR: [
+          { spaceId: userId },
+          {
+            space: {
+              project: {
+                deletedAt: null,
+                OR: [
+                  { createdById: userId },
+                  { members: { some: { userId } } },
+                ],
+              },
+            },
+          },
+        ],
       },
     ],
   };
@@ -256,7 +266,7 @@ export async function queryAssigneeWorkItemsList(
   if (projectId) {
     const canonicalProjectId = await resolveCanonicalProjectId(projectId);
     if (canonicalProjectId) {
-      where.projectId = canonicalProjectId;
+      where.spaceId = canonicalProjectId;
     }
   }
 
@@ -308,7 +318,7 @@ export async function executeCreateWorkItemTx(
     await syncHandler.syncLabels(
       tx,
       created.id,
-      created.projectId,
+      created.spaceId,
       created.createdById,
       rawLabels,
       false,
@@ -371,7 +381,7 @@ export async function executeUpdateWorkItemTx(
       await syncHandler.syncLabels(
         tx,
         workItemId,
-        updated.projectId,
+        updated.spaceId,
         updated.createdById,
         labelsToSync,
         true,
@@ -390,15 +400,77 @@ export async function executeUpdateWorkItemTx(
 export async function queryProjectWithStatesRecord(
   prismaService: PrismaService,
   projectId: string,
+  ownerUserId?: string,
 ) {
-  return prismaService.project.findFirst({
+  const project = await prismaService.project.findFirst({
     where: buildProjectIdOrIdentifierWhere(projectId),
     select: {
       id: true,
       name: true,
-      states: {
-        orderBy: { sequence: 'asc' },
+      space: {
+        select: {
+          workItemStates: {
+            orderBy: { sequence: 'asc' },
+          },
+        },
       },
     },
   });
+  if (project) {
+    return {
+      id: project.id,
+      name: project.name,
+      states: project.space?.workItemStates ?? [],
+    };
+  }
+
+  if (
+    isUuid(projectId) &&
+    typeof prismaService.space?.findUnique === 'function'
+  ) {
+    let space = await prismaService.space.findUnique({
+      where: { id: projectId },
+      select: {
+        id: true,
+        type: true,
+        workItemStates: {
+          orderBy: { sequence: 'asc' },
+        },
+      },
+    });
+
+    if (
+      !space &&
+      ownerUserId &&
+      ownerUserId.trim().toLowerCase() === projectId.trim().toLowerCase() &&
+      typeof prismaService.space?.upsert === 'function'
+    ) {
+      space = await prismaService.space.upsert({
+        where: { id: projectId },
+        create: {
+          id: projectId,
+          type: 'personal',
+          ownerUserId: projectId,
+        },
+        update: {},
+        select: {
+          id: true,
+          type: true,
+          workItemStates: {
+            orderBy: { sequence: 'asc' },
+          },
+        },
+      });
+    }
+
+    if (space) {
+      return {
+        id: space.id,
+        name: space.type === 'personal' ? 'Personal' : space.id,
+        states: space.workItemStates ?? [],
+      };
+    }
+  }
+
+  return null;
 }

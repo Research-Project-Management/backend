@@ -157,7 +157,7 @@ export type WorkItemWithRelations = Prisma.WorkItemGetPayload<{
         sourceWorkItem: { select: { id: true; title: true; identifier: true } };
       };
     };
-    project: { select: { id: true } };
+    space: { select: { id: true } };
   };
 }> & {
   columnId: string;
@@ -189,7 +189,7 @@ export interface WorkItemResponse {
   completed: boolean;
   rank: number;
   timeSpent?: number | null;
-  projectId: string;
+  spaceId: string;
   authorId: string;
   assigneeId?: string | null;
   assigneeIds?: string[];

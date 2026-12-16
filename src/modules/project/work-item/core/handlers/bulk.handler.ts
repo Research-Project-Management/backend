@@ -19,6 +19,7 @@ import {
 import { normalizeStringIds } from '@/modules/project/work-item/common/types/shared.types';
 import { invalidateWorkItemCache } from '@/modules/project/work-item/common/constants/redis.constant';
 import { RedisCacheService, isUuid } from '@/core';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 import { Prisma } from '@prisma/client';
 
 @Injectable()
@@ -61,10 +62,10 @@ export class BulkHandler {
     if (validIds.length === 0) return [];
 
     const items = await this.coreRepository.findWorkItemsByIds(validIds);
-    const foreignItem = items.find((i) => i.projectId !== projectId);
+    const foreignItem = items.find((i) => i.spaceId !== projectId);
     if (foreignItem || items.length !== validIds.length) {
       throw new ForbiddenException(
-        'One or more work items do not belong to the target project',
+        'One or more work items do not belong to the target space',
       );
     }
     return items;
@@ -77,7 +78,7 @@ export class BulkHandler {
     if (projectId) return projectId;
     if (rawIds.length > 0) {
       const firstItem = await this.coreRepository.findWorkItemById(rawIds[0]);
-      if (firstItem) return firstItem.projectId;
+      if (firstItem) return firstItem.spaceId;
     }
     return '';
   }
@@ -92,7 +93,7 @@ export class BulkHandler {
     const validIds = this.normalizeIds(rawIds).filter(isUuid);
     const allItems = await this.coreRepository.findWorkItemsByIds(validIds);
     const items = effectiveProjectId
-      ? allItems.filter((t) => t.projectId === effectiveProjectId)
+      ? allItems.filter((t) => t.spaceId === effectiveProjectId)
       : allItems;
 
     let canonicalLabelName = labelId;
@@ -221,7 +222,7 @@ export class BulkHandler {
       );
       if (!targetState) {
         throw new BadRequestException(
-          'Invalid columnId/stateId: state does not belong to this project',
+          'Invalid columnId: state does not belong to this project',
         );
       }
       data.columnId = targetState.id;
@@ -319,10 +320,13 @@ export class BulkHandler {
         effectiveProjectId,
         userId,
       );
-      if (role === 'reviewer') {
+      if (
+        !role ||
+        !RolePolicy.satisfiesMinRole(role as Role, Role.CONTRIBUTOR)
+      ) {
         throw new ForbiddenException('Reviewers cannot delete work items');
       }
-      if (role === 'contributor') {
+      if (role === Role.CONTRIBUTOR) {
         const hasForeignAuthor = targetItems.some(
           (item) => item.createdById !== userId,
         );

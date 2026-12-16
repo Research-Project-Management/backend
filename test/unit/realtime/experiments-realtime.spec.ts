@@ -3,7 +3,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { Server, Socket } from 'socket.io';
 import type { PrismaService } from '@/core';
-import type { AccessService } from '@/modules/project/project/access';
+import type { AuthzService } from '@/modules/identity/authz';
 import {
   EXPERIMENTS_EVENTS,
   EXPERIMENTS_ROOMS,
@@ -90,11 +90,11 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
           ),
       },
     });
-    const projectAccess = fromPartial<AccessService>({
+    const projectAccess = fromPartial<AuthzService>({
       getRole: jest
         .fn()
         .mockImplementation(async (projId: string, uid: string) =>
-          projId === 'proj-1' && uid === 'user-1' ? 'viewer' : null,
+          projId === 'proj-1' && uid === 'user-1' ? 'reviewer' : null,
         ),
       invalidateAccessCache: jest.fn().mockResolvedValue(undefined),
     });

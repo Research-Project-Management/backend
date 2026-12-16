@@ -8,7 +8,7 @@ import {
 export interface MilestoneCreateData<
   TStatus extends MilestoneStatusValue = MilestoneStatusValue,
 > {
-  projectId: string;
+  spaceId: string;
   name: string;
   description?: string;
   targetDate?: Date | null;
@@ -30,7 +30,7 @@ export interface MilestoneUpdateData<
 export interface MilestoneCreateInput<
   TStatus extends MilestoneStatusValue = MilestoneStatusValue,
 > {
-  projectId: string;
+  spaceId: string;
   name: string;
   description?: string;
   targetDate?: string | null;
@@ -56,7 +56,7 @@ export interface MilestoneUpdateInput<
 export class MilestoneDomain<
   TStatus extends MilestoneStatusValue = MilestoneStatusValue,
 > {
-  private readonly projectId: string;
+  private readonly spaceId: string;
   private readonly name: string;
   private readonly description: string;
   private readonly targetDate: Date | null;
@@ -65,7 +65,7 @@ export class MilestoneDomain<
   private readonly createdById?: string;
 
   private constructor(params: {
-    projectId: string;
+    spaceId: string;
     name: string;
     description: string;
     targetDate: Date | null;
@@ -73,7 +73,7 @@ export class MilestoneDomain<
     sequence: number;
     createdById?: string;
   }) {
-    this.projectId = params.projectId;
+    this.spaceId = params.spaceId;
     this.name = params.name;
     this.description = params.description;
     this.targetDate = params.targetDate;
@@ -89,7 +89,7 @@ export class MilestoneDomain<
     const parsedDate = MilestoneDomain.parseTargetDate(input.targetDate);
 
     return new MilestoneDomain({
-      projectId: input.projectId,
+      spaceId: input.spaceId,
       name: cleanName,
       description: input.description?.trim() ?? '',
       targetDate: parsedDate,
@@ -142,7 +142,7 @@ export class MilestoneDomain<
 
   toCreateData(): MilestoneCreateData<TStatus> {
     return {
-      projectId: this.projectId,
+      spaceId: this.spaceId,
       name: this.name,
       description: this.description,
       targetDate: this.targetDate,

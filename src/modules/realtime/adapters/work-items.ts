@@ -1,14 +1,14 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService, isUuid } from '@/core';
-import { AccessService } from '@/modules/project/project/access';
+import { AuthzService } from '@/modules/identity/authz';
 import { WORK_ITEMS_EVENTS } from '../channels/work-items/config';
 import { RealtimeEventBus } from '../core/bus';
 import type { WorkItemsAccessPort } from '../ports/work-items';
 
 @Injectable()
 export class WorkItemsAccessAdapter implements WorkItemsAccessPort {
-  constructor(private readonly accessService: AccessService) {}
+  constructor(private readonly accessService: AuthzService) {}
 
   public async getRole(
     projectId: string,
@@ -181,6 +181,9 @@ export class WorkItemsEventsBridge {
   private async resolveProjectId(
     payload: Record<string, unknown>,
   ): Promise<string | null> {
+    if (typeof payload.spaceId === 'string' && payload.spaceId.length > 0) {
+      return payload.spaceId;
+    }
     if (typeof payload.projectId === 'string' && payload.projectId.length > 0) {
       return payload.projectId;
     }
@@ -197,11 +200,11 @@ export class WorkItemsEventsBridge {
       const item = await this.prisma.workItem
         .findUnique({
           where: { id: workItemId },
-          select: { projectId: true },
+          select: { spaceId: true },
         })
         .catch((_err) => null);
-      if (item?.projectId) {
-        return item.projectId;
+      if (item?.spaceId) {
+        return item.spaceId;
       }
     }
 
@@ -213,16 +216,17 @@ export class WorkItemsEventsBridge {
     event: string,
   ): Promise<void> {
     if (!payload) return;
-    const projectId = await this.resolveProjectId(payload);
-    if (!projectId) {
+    const spaceId = await this.resolveProjectId(payload);
+    if (!spaceId) {
       return;
     }
 
+    const { projectId: _legacyProjectId, ...restPayload } = payload;
     await this.realtimeBus.publish({
       type: 'work-item:event',
-      projectId,
+      projectId: spaceId,
       event,
-      payload: { ...payload, projectId },
+      payload: { ...restPayload, spaceId },
     });
   }
 }

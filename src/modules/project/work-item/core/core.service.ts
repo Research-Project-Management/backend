@@ -27,7 +27,8 @@ import {
   type StateMinimalDescriptor,
 } from '@/modules/project/work-item/state/utils/state.util';
 import { invalidateWorkItemCache } from '@/modules/project/work-item/common/constants/redis.constant';
-import { ResourceAccessPolicy, Role } from '@/modules/project/project/access';
+import { Role } from '@/modules/identity/authz';
+import { assertCanModifyWorkItem } from './helpers/work-item-access.policy';
 import type { CoreServiceHelperDeps } from './helpers/core.helper-types';
 import {
   executeCreateWorkItem,
@@ -59,7 +60,6 @@ export class CoreService {
     @Optional() bulkHandler?: BulkHandler,
     @Optional() private readonly eventEmitter?: EventEmitter2,
     @Optional() private readonly cache?: RedisCacheService,
-    @Optional() private readonly resourcePolicy?: ResourceAccessPolicy,
   ) {
     this.bulkHandler =
       bulkHandler ||
@@ -75,7 +75,6 @@ export class CoreService {
       eventHandler: this.eventHandler,
       eventEmitter: this.eventEmitter,
       cache: this.cache,
-      resourcePolicy: this.resourcePolicy,
       inflightProjectQueries: this.inflightProjectQueries,
       invalidateCache: (projectId, workItemId) =>
         this.invalidateCache(projectId, workItemId),
@@ -209,7 +208,7 @@ export class CoreService {
     const parent = await this.coreRepository.findWorkItemById(parentWorkItemId);
     if (!parent) throw new NotFoundException('Parent work item not found');
 
-    return this.createWorkItem(parent.projectId, authorId, {
+    return this.createWorkItem(parent.spaceId, authorId, {
       ...createWorkItemDto,
       parentWorkItemId: parent.id,
     });
@@ -232,15 +231,18 @@ export class CoreService {
     const item = await this.coreRepository.findWorkItemById(workItemId);
     if (!item) throw new NotFoundException('WorkItem not found');
 
-    if (userId && this.resourcePolicy) {
+    if (
+      userId &&
+      typeof this.coreRepository.findProjectMemberRole === 'function'
+    ) {
       const memberRole = await this.coreRepository.findProjectMemberRole(
-        item.projectId,
+        item.spaceId,
         userId,
       );
       if (!memberRole) {
         throw new ForbiddenException('Access denied to delete this work item');
       }
-      this.resourcePolicy.assertCanModifyWorkItem(
+      assertCanModifyWorkItem(
         { userId, role: memberRole as Role },
         { id: item.id, createdById: item.createdById },
         'delete',
@@ -248,14 +250,14 @@ export class CoreService {
     }
 
     await this.coreRepository.softDeleteWorkItem(item.id);
-    await this.invalidateCache(item.projectId, item.id);
+    await this.invalidateCache(item.spaceId, item.id);
     if (item.parentWorkItemId) {
-      await this.invalidateCache(item.projectId, item.parentWorkItemId);
+      await this.invalidateCache(item.spaceId, item.parentWorkItemId);
     }
     this.eventHandler.emitWorkItemDeleted({
       workItemId: item.id,
       actorId: userId,
-      projectId: item.projectId,
+      projectId: item.spaceId,
     });
     return { message: 'WorkItem deleted successfully' };
   }
@@ -318,9 +320,9 @@ export class CoreService {
 
     const updated = await this.coreRepository.disconnectParentWorkItem(item.id);
 
-    await this.invalidateCache(item.projectId, item.id);
+    await this.invalidateCache(item.spaceId, item.id);
     if (item.parentWorkItemId) {
-      await this.invalidateCache(item.projectId, item.parentWorkItemId);
+      await this.invalidateCache(item.spaceId, item.parentWorkItemId);
     }
     const formatted = formatWorkItem(updated);
     return {

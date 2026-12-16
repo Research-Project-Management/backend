@@ -15,14 +15,14 @@ export async function queryWorkItemAnalyticsSummary(
   byPriority: Record<string, number>;
 }> {
   const baseWhere = {
-    projectId,
+    spaceId: projectId,
     deletedAt: null,
     archivedAt: null,
   };
 
   const [states, stateGroups, priorityGroups, overdue] = await Promise.all([
     prismaService.workItemState.findMany({
-      where: { projectId },
+      where: { spaceId: projectId },
       select: { id: true, group: true },
     }),
     prismaService.workItem.groupBy({
@@ -206,7 +206,7 @@ export async function bulkUpdateWorkItemsTx(
     const matched = await tx.workItem.findMany({
       where: {
         id: { in: validIds },
-        projectId,
+        spaceId: projectId,
         deletedAt: null,
         archivedAt: null,
       },
@@ -220,7 +220,7 @@ export async function bulkUpdateWorkItemsTx(
     const result = await tx.workItem.updateMany({
       where: {
         id: { in: scopedIds },
-        projectId,
+        spaceId: projectId,
         deletedAt: null,
         archivedAt: null,
       },
@@ -261,7 +261,7 @@ export async function bulkDeleteWorkItemsTx(
     await tx.workItem.updateMany({
       where: {
         parentWorkItemId: { in: validIds },
-        projectId,
+        spaceId: projectId,
         deletedAt: null,
       },
       data: { parentWorkItemId: null },
@@ -269,7 +269,7 @@ export async function bulkDeleteWorkItemsTx(
     return tx.workItem.updateMany({
       where: {
         id: { in: validIds },
-        projectId,
+        spaceId: projectId,
         deletedAt: null,
       },
       data: {
@@ -281,7 +281,7 @@ export async function bulkDeleteWorkItemsTx(
 
 export async function queryStateGroupCounts(
   prismaService: PrismaService,
-  projectId: string,
+  spaceId: string,
 ): Promise<Record<string, number>> {
   const counts: Record<string, number> = {
     backlog: 0,
@@ -296,14 +296,14 @@ export async function queryStateGroupCounts(
       prismaService.workItem.groupBy({
         by: ['stateId'],
         where: {
-          projectId,
+          spaceId,
           deletedAt: null,
           archivedAt: null,
         },
         _count: { id: true },
       }),
       prismaService.workItemState.findMany({
-        where: { projectId },
+        where: { spaceId },
         select: { id: true, group: true },
       }),
     ]);
@@ -318,7 +318,7 @@ export async function queryStateGroupCounts(
     // Graceful fallback for mock environments where groupBy is not implemented
     const workItems = await prismaService.workItem.findMany({
       where: {
-        projectId,
+        spaceId,
         deletedAt: null,
         archivedAt: null,
       },
@@ -340,12 +340,12 @@ export async function queryStateGroupCounts(
 
 export async function queryOverdueCount(
   prismaService: PrismaService,
-  projectId: string,
+  spaceId: string,
 ): Promise<number> {
   const now = new Date();
   return prismaService.workItem.count({
     where: {
-      projectId,
+      spaceId,
       deletedAt: null,
       archivedAt: null,
       dueDate: { lt: now },

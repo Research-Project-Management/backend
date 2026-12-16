@@ -29,9 +29,10 @@ import {
   ReorderProjectStatesDto,
 } from './dto/project-state.dto';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Project States')
 @ApiBearerAuth('JWT-auth')
@@ -53,8 +54,8 @@ export class StateController {
   // ── Project Specific States (Customizable & Drag-and-Drop Reorderable) ──────
 
   @Get(':projectId/settings/states')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
     summary:
       'List all states configured for a project, sorted by sequence for drag & drop UI',
@@ -68,8 +69,8 @@ export class StateController {
   }
 
   @Post(':projectId/settings/states')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Create a new custom state for the project (Owner only)',
@@ -83,8 +84,8 @@ export class StateController {
   }
 
   @Patch(':projectId/settings/states/:stateId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary:
       'Update a project state name, color, description, or sequence (Owner only)',
@@ -104,8 +105,8 @@ export class StateController {
   }
 
   @Post(':projectId/settings/states/reset')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary:
       'Reset project states to the 8 standard default research states (Owner only)',
@@ -118,8 +119,8 @@ export class StateController {
   }
 
   @Put(':projectId/settings/states/reorder')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary: 'Reorder project states sequence after drag & drop (Owner only)',
   })
@@ -132,8 +133,8 @@ export class StateController {
   }
 
   @Delete(':projectId/settings/states/:stateId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary:
       'Permanently delete a custom state with optional fallback state migration (Owner only)',
@@ -161,8 +162,8 @@ export class StateController {
   // ── Project State Status & Transitions ──────────────────────────────────────
 
   @Get(':projectId/settings/state')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
     summary: 'Get current state of a research project',
   })
@@ -176,8 +177,8 @@ export class StateController {
   }
 
   @Patch(':projectId/settings/state')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary: 'Update research project state by stateId (Owner only)',
   })

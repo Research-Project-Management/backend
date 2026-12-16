@@ -1,13 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PrismaService, isUuid } from '@/core';
+import { PrismaService, isPersonalSpaceAlias, isUuid } from '@/core';
 import { Prisma, SpaceLabel } from '@prisma/client';
 import { Label, LabelWithChildren, ReorderLabelItem } from './dto/label.dto';
 
 function mapLabel(raw: SpaceLabel): Label {
-  const isPersonal = raw.spaceId === raw.createdById;
   return {
     ...raw,
-    projectId: isPersonal ? null : raw.spaceId,
   };
 }
 
@@ -86,7 +84,7 @@ export class LabelRepository {
   async findUserLabels(
     userId: string,
     type?: string,
-    projectId?: string | null,
+    spaceId?: string | null,
   ): Promise<Label[]> {
     const rawType = type?.trim().toLowerCase();
     const isHierarchyFilter =
@@ -99,15 +97,11 @@ export class LabelRepository {
       : normalizeLabelSubsystemType(type);
 
     const effectiveSpaceId =
-      projectId &&
-      !['personal', 'me', 'user', 'null', 'undefined', 'default', ''].includes(
-        projectId.trim().toLowerCase(),
-      ) &&
-      isUuid(projectId.trim())
-        ? projectId.trim()
+      spaceId && !isPersonalSpaceAlias(spaceId) && isUuid(spaceId.trim())
+        ? spaceId.trim()
         : userId;
     const spaceFilter =
-      projectId !== undefined ? { spaceId: effectiveSpaceId } : {};
+      spaceId !== undefined ? { spaceId: effectiveSpaceId } : {};
     const labels = await this.prisma.spaceLabel.findMany({
       where: {
         createdById: userId,
@@ -188,14 +182,14 @@ export class LabelRepository {
   }
 
   async findDuplicate(params: {
-    projectId: string | null;
+    spaceId: string | null;
     name: string;
     type?: string;
     parentId?: string | null;
     excludeId?: string;
     createdById?: string;
   }): Promise<Label | null> {
-    const spaceId = params.projectId || params.createdById;
+    const spaceId = params.spaceId || params.createdById;
     const normalizedType = normalizeLabelSubsystemType(params.type);
     const label = await this.prisma.spaceLabel.findFirst({
       where: {
@@ -213,12 +207,11 @@ export class LabelRepository {
   async create(
     data: Omit<Prisma.SpaceLabelUncheckedCreateInput, 'spaceId'> & {
       spaceId?: string;
-      projectId?: string | null;
       type?: string;
     },
   ): Promise<Label> {
-    const { projectId, spaceId, type, ...rest } = data;
-    const effectiveSpaceId = spaceId || projectId || rest.createdById;
+    const { spaceId, type, ...rest } = data;
+    const effectiveSpaceId = spaceId || rest.createdById;
     const created = await this.prisma.spaceLabel.create({
       data: {
         ...rest,
@@ -452,7 +445,7 @@ export class LabelRepository {
       const result = await this.prisma.workItemLabelAssignment.deleteMany({
         where: {
           labelId: { in: validLabelIds },
-          workItem: { projectId },
+          workItem: { spaceId: projectId },
         },
       });
       return result.count;

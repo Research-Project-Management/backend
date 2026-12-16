@@ -28,16 +28,17 @@ import {
 } from './dto/label.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
-function normalizeLabelProjectId(
-  projectId?: string | null,
+function normalizeLabelSpaceId(
+  spaceId?: string | null,
   userId?: string,
 ): string | undefined {
-  if (!projectId) return undefined;
-  const trimmed = projectId.trim();
+  if (!spaceId) return undefined;
+  const trimmed = spaceId.trim();
   if (isPersonalSpaceAlias(trimmed)) {
     return undefined;
   }
@@ -57,8 +58,8 @@ export class LabelController {
   // ── Space-Scoped Endpoints (Canonical) ───────────────────────────────────
 
   @Get('spaces/:spaceId/labels')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'List all project or personal labels with hierarchical sub-labels',
   })
@@ -68,12 +69,12 @@ export class LabelController {
     @Query() query?: QueryLabelDto,
     @CurrentUser('id') userId?: string,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
-    if (!normalizedProjectId && userId) {
+    const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
+    if (!normalizedSpaceId && userId) {
       return this.labelService.getLabels(userId, query?.type, undefined);
     }
     return this.labelService.getProjectLabels(
-      normalizedProjectId || spaceId,
+      normalizedSpaceId || spaceId,
       query?.type,
       userId,
     );
@@ -81,8 +82,8 @@ export class LabelController {
 
   @Post('spaces/:spaceId/labels')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Create a new project or personal label' })
   @ApiResponse({ status: 201, description: 'Label created successfully' })
   async createProjectLabel(
@@ -90,8 +91,8 @@ export class LabelController {
     @CurrentUser('id') userId: string,
     @Body() dto: CreateProjectLabelDto,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
-    if (!normalizedProjectId) {
+    const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
+    if (!normalizedSpaceId) {
       return this.labelService.createLabel(userId, {
         name: dto.name,
         color: dto.color,
@@ -99,35 +100,31 @@ export class LabelController {
         parentId: dto.parentId,
         sortOrder: dto.sortOrder,
         type: dto.type,
-        projectId: undefined,
+        spaceId: undefined,
       });
     }
-    return this.labelService.createProjectLabel(
-      normalizedProjectId,
-      userId,
-      dto,
-    );
+    return this.labelService.createProjectLabel(normalizedSpaceId, userId, dto);
   }
 
   @Get('spaces/:spaceId/labels/:labelId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get details of a specific label' })
   async getProjectLabelById(
     @Param('spaceId') spaceId: string,
     @Param('labelId') labelId: string,
     @CurrentUser('id') userId: string,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
-    if (!normalizedProjectId) {
+    const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
+    if (!normalizedSpaceId) {
       return this.labelService.getPersonalLabelById(labelId, userId);
     }
-    return this.labelService.getProjectLabelById(normalizedProjectId, labelId);
+    return this.labelService.getProjectLabelById(normalizedSpaceId, labelId);
   }
 
   @Patch('spaces/:spaceId/labels/:labelId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({
     summary: 'Update label attributes or parent',
   })
@@ -137,12 +134,12 @@ export class LabelController {
     @CurrentUser('id') userId: string,
     @Body() dto: UpdateProjectLabelDto,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
-    if (!normalizedProjectId) {
+    const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
+    if (!normalizedSpaceId) {
       return this.labelService.updateLabel(labelId, dto, userId);
     }
     return this.labelService.updateProjectLabel(
-      normalizedProjectId,
+      normalizedSpaceId,
       labelId,
       dto,
       userId,
@@ -150,8 +147,8 @@ export class LabelController {
   }
 
   @Delete('spaces/:spaceId/labels/:labelId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary: 'Delete label and detach from work items',
   })
@@ -160,12 +157,12 @@ export class LabelController {
     @Param('labelId') labelId: string,
     @CurrentUser('id') userId: string,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
-    if (!normalizedProjectId) {
+    const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
+    if (!normalizedSpaceId) {
       return this.labelService.deleteLabel(labelId, userId);
     }
     return this.labelService.deleteProjectLabel(
-      normalizedProjectId,
+      normalizedSpaceId,
       labelId,
       userId,
     );
@@ -173,25 +170,25 @@ export class LabelController {
 
   @Post('spaces/:spaceId/labels/reorder')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Reorder space labels sequence' })
   async reorderProjectLabels(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() dto: ReorderLabelsDto,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
+    const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
     return this.labelService.reorderProjectLabels(
-      normalizedProjectId || userId,
+      normalizedSpaceId || userId,
       dto,
     );
   }
 
   @Post('spaces/:spaceId/labels/import')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Bulk import project labels' })
   @ApiResponse({ status: 201, description: 'Labels imported successfully' })
   async importProjectLabels(
@@ -199,9 +196,9 @@ export class LabelController {
     @CurrentUser('id') userId: string,
     @Body() dto: ImportLabelsDto,
   ) {
-    const normalizedProjectId = normalizeLabelProjectId(spaceId, userId);
+    const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
     return this.labelService.importProjectLabels(
-      normalizedProjectId || spaceId,
+      normalizedSpaceId || spaceId,
       userId,
       dto,
     );

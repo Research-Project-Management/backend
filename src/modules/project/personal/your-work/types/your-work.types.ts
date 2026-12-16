@@ -67,11 +67,11 @@ export interface ActivityFeedItem {
   oldValue?: string | null;
   newValue?: string | null;
   actorId: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   createdAt: Date;
   entityId: string;
   actor?: ActivityFeedActor | null;
-  project?: ActivityFeedProject | null;
+  space?: { project?: ActivityFeedProject | null } | null;
 }
 
 export interface YourWorkActivityItem {
@@ -92,38 +92,4 @@ export interface YourWorkActivityItem {
     id: string;
     name: string;
   };
-}
-
-export interface PersonalProjectScope extends ProjectMinimal {
-  memberRole: string;
-  canWrite: boolean;
-}
-
-export interface PersonalMilestoneItem {
-  id: string;
-  projectId: string;
-  name: string;
-  description: string | null;
-  targetDate: Date | null;
-  status: string;
-  sequence: number;
-  project: {
-    id: string;
-    name: string;
-    identifier: string | null;
-    avatar: string | null;
-  };
-  totalItems: number;
-  completedItems: number;
-  progress: number;
-}
-
-export interface PersonalWorkItemsResponse {
-  workItems: UserWorkItem[];
-  projects: PersonalProjectScope[];
-}
-
-export interface PersonalMilestonesResponse {
-  milestones: PersonalMilestoneItem[];
-  projects: PersonalProjectScope[];
 }

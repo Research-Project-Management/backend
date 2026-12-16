@@ -8,7 +8,7 @@ export type { MilestoneProgress };
 
 export interface MilestoneRecord {
   id: string;
-  projectId: string;
+  spaceId: string;
   name: string;
   description: string | null;
   targetDate: Date | null;

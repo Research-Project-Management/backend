@@ -8,10 +8,10 @@ import { CloneHandler } from './handlers/clone.handler';
 import { EventHandler } from './handlers/event.handler';
 import { SyncHandler } from './handlers/sync.handler';
 import { BulkHandler } from './handlers/bulk.handler';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 
 @Module({
-  imports: [AccessModule],
+  imports: [AuthzModule],
   controllers: [CoreController],
   providers: [
     CoreService,

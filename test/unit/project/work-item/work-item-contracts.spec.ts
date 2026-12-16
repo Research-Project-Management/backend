@@ -8,7 +8,7 @@ import { CommentService } from '@/modules/project/work-item/comment/comment.serv
 import { normalizeLabelSubsystemType } from '@/modules/project/work-item/label/label.repository';
 import {
   assertValidParentLabelRecord,
-  isPersonalLabelProjectId,
+  isPersonalLabelSpaceId,
   normalizeRequestedLabelType,
 } from '@/modules/project/work-item/label/utils/label.helper';
 import { computeReorderedStates } from '@/modules/project/work-item/state/utils/state.util';
@@ -31,11 +31,11 @@ describe('Work-Item Contracts, Security Invariants & Top-5 Analytics', () => {
       ).toBeUndefined();
     });
 
-    it('detects personal vs project label projectIds accurately', () => {
-      expect(isPersonalLabelProjectId(undefined, 'user-1')).toBe(true);
-      expect(isPersonalLabelProjectId('personal', 'user-1')).toBe(true);
-      expect(isPersonalLabelProjectId('user-1', 'user-1')).toBe(true);
-      expect(isPersonalLabelProjectId('proj-abc', 'user-1')).toBe(false);
+    it('detects personal vs project label spaceIds accurately', () => {
+      expect(isPersonalLabelSpaceId(undefined, 'user-1')).toBe(true);
+      expect(isPersonalLabelSpaceId('personal', 'user-1')).toBe(true);
+      expect(isPersonalLabelSpaceId('user-1', 'user-1')).toBe(true);
+      expect(isPersonalLabelSpaceId('proj-abc', 'user-1')).toBe(false);
     });
 
     it('enforces single-level parent label ownership rules', () => {
@@ -45,15 +45,15 @@ describe('Work-Item Contracts, Security Invariants & Top-5 Analytics', () => {
 
       expect(() =>
         assertValidParentLabelRecord(
-          { id: 'lbl-1', projectId: 'proj-other', createdById: 'u2' },
-          { scope: 'project', projectId: 'proj-1' },
+          { id: 'lbl-1', spaceId: 'proj-other', createdById: 'u2' },
+          { scope: 'project', spaceId: 'proj-1' },
         ),
       ).toThrow(BadRequestException);
 
       expect(() =>
         assertValidParentLabelRecord(
-          { id: 'lbl-child', projectId: 'proj-1', parentId: 'lbl-root' },
-          { scope: 'project', projectId: 'proj-1' },
+          { id: 'lbl-child', spaceId: 'proj-1', parentId: 'lbl-root' },
+          { scope: 'project', spaceId: 'proj-1' },
         ),
       ).toThrow(BadRequestException);
     });

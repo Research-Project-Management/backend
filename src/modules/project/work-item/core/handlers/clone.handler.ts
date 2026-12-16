@@ -16,8 +16,8 @@ export class CloneHandler {
     authorId: string,
     destinationProjectId?: string,
   ) {
-    const targetProjectId = destinationProjectId || sourceWorkItem.projectId;
-    const isSameProject = targetProjectId === sourceWorkItem.projectId;
+    const targetProjectId = destinationProjectId || sourceWorkItem.spaceId;
+    const isSameProject = targetProjectId === sourceWorkItem.spaceId;
 
     let targetColumnId = sourceWorkItem.columnId || sourceWorkItem.stateId;
     let isCompleted = sourceWorkItem.completed;
@@ -88,7 +88,7 @@ export class CloneHandler {
       completed: isCompleted,
       startDate: sourceWorkItem.startDate,
       dueDate: sourceWorkItem.dueDate,
-      projectId: targetProjectId,
+      spaceId: targetProjectId,
       createdById: authorId,
       assigneeId: isSameProject ? sourceWorkItem.assigneeId || null : null,
       assigneeIds: sameProjectAssigneeIds,

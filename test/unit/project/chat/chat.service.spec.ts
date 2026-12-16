@@ -343,12 +343,12 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
         .mockResolvedValueOnce({
           id: PROJ_1,
           createdById: 'user-owner',
-          members: [{ userId: 'user-member-1' }],
+          members: [{ userId: 'user-owner', role: 'owner' }],
         })
         .mockResolvedValueOnce({
           id: PROJ_1,
           createdById: 'user-owner',
-          members: [{ userId: 'user-member-1' }],
+          members: [{ userId: 'user-owner', role: 'owner' }],
         });
       mockPrisma.project.findUnique.mockResolvedValueOnce({
         name: 'Project Alpha',
@@ -384,7 +384,7 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
       mockPrisma.project.findFirst.mockResolvedValue({
         id: PROJ_1,
         createdById: 'user-owner',
-        members: [{ userId: 'user-1' }],
+        members: [{ userId: 'user-owner', role: 'owner' }],
       });
       mockPrisma.conversation.findFirst.mockResolvedValueOnce(null);
       mockPrisma.conversation.create.mockImplementationOnce(

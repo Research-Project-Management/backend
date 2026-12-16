@@ -65,16 +65,20 @@ export class MilestoneService {
     userId: string,
     dto: CreateMilestoneDto,
   ): Promise<MilestoneWithProgress> {
-    if (
-      !isUuid(projectId) ||
-      projectId.trim().toLowerCase() === userId.trim().toLowerCase()
-    ) {
+    if (!isUuid(projectId)) {
       throw new BadRequestException(
-        'Milestones cannot be created inside a personal space',
+        'Milestones can only be created inside a valid space',
       );
     }
 
-    if (typeof this.milestoneRepo.findProject === 'function') {
+    const isPersonalSpace =
+      projectId.trim().toLowerCase() === userId.trim().toLowerCase();
+
+    if (isPersonalSpace) {
+      if (typeof this.milestoneRepo.ensurePersonalSpace === 'function') {
+        await this.milestoneRepo.ensurePersonalSpace(userId);
+      }
+    } else if (typeof this.milestoneRepo.findProject === 'function') {
       const project = await this.milestoneRepo.findProject(projectId);
       if (!project) {
         throw new BadRequestException(
@@ -89,7 +93,7 @@ export class MilestoneService {
     let entity: MilestoneDomain<NonNullable<CreateMilestoneDto['status']>>;
     try {
       entity = MilestoneDomain.create({
-        projectId,
+        spaceId: projectId,
         name: dto.name,
         description: dto.description,
         targetDate: dto.targetDate,

@@ -394,9 +394,9 @@ export class RelationService {
       throw new BadRequestException('Cannot link WorkItem to itself');
     }
 
-    if (sourceItem.projectId !== targetItem.projectId) {
+    if (sourceItem.spaceId !== targetItem.spaceId) {
       throw new BadRequestException(
-        'Cannot link work items across different projects',
+        'Cannot link work items across different spaces',
       );
     }
 
@@ -421,7 +421,7 @@ export class RelationService {
         targetItem.id,
         sourceItem.id,
         'blocks',
-        sourceItem.projectId,
+        sourceItem.spaceId,
       );
       if (wouldCycle) {
         throw new BadRequestException(
@@ -433,7 +433,7 @@ export class RelationService {
         sourceItem.id,
         targetItem.id,
         'blocks',
-        sourceItem.projectId,
+        sourceItem.spaceId,
       );
       if (wouldCycle) {
         throw new BadRequestException(
@@ -445,7 +445,7 @@ export class RelationService {
         targetItem.id,
         sourceItem.id,
         'duplicate_of',
-        sourceItem.projectId,
+        sourceItem.spaceId,
       );
       if (wouldCycle) {
         throw new BadRequestException(
@@ -457,7 +457,7 @@ export class RelationService {
         sourceItem.id,
         targetItem.id,
         'duplicate_of',
-        sourceItem.projectId,
+        sourceItem.spaceId,
       );
       if (wouldCycle) {
         throw new BadRequestException(
@@ -512,8 +512,8 @@ export class RelationService {
       });
     });
 
-    await this.invalidateCache(sourceItem.projectId, sourceItem.id);
-    await this.invalidateCache(targetItem.projectId, targetItem.id);
+    await this.invalidateCache(sourceItem.spaceId, sourceItem.id);
+    await this.invalidateCache(targetItem.spaceId, targetItem.id);
 
     if (this.eventEmitter) {
       const relationPayload = {
@@ -524,7 +524,7 @@ export class RelationService {
         targetWorkItemId: targetItem.id,
         type: addRelationDto.type,
         actorId,
-        projectId: sourceItem.projectId,
+        spaceId: sourceItem.spaceId,
         verb: 'updated',
       };
       this.eventEmitter.emit('work-item.relation.added', relationPayload);
@@ -564,9 +564,9 @@ export class RelationService {
       });
     });
 
-    await this.invalidateCache(sourceItem.projectId, sourceItem.id);
+    await this.invalidateCache(sourceItem.spaceId, sourceItem.id);
     if (targetItem) {
-      await this.invalidateCache(targetItem.projectId, targetItem.id);
+      await this.invalidateCache(targetItem.spaceId, targetItem.id);
     }
 
     if (this.eventEmitter) {
@@ -577,7 +577,7 @@ export class RelationService {
         sourceWorkItemId: sourceItem.id,
         targetWorkItemId,
         actorId,
-        projectId: sourceItem.projectId,
+        spaceId: sourceItem.spaceId,
         verb: 'updated',
       };
       this.eventEmitter.emit('work-item.relation.removed', relationPayload);

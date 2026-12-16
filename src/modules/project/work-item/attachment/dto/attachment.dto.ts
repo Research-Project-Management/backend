@@ -73,10 +73,10 @@ export class CreateAttachmentDto extends BaseAttachmentMetadataDto {
   @IsString()
   url!: string;
 
-  @ApiPropertyOptional({ description: 'Project ID' })
+  @ApiPropertyOptional({ description: 'Space ID' })
   @IsOptional()
   @IsString()
-  projectId?: string;
+  spaceId?: string;
 }
 
 export class PresignAttachmentDto {
@@ -127,10 +127,10 @@ export class PresignAttachmentDto {
   @Min(1)
   size?: number;
 
-  @ApiPropertyOptional({ description: 'Project ID' })
+  @ApiPropertyOptional({ description: 'Space ID' })
   @IsOptional()
   @IsString()
-  projectId?: string;
+  spaceId?: string;
 }
 
 export class AddAttachmentDto extends BaseAttachmentMetadataDto {

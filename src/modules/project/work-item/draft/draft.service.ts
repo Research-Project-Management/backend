@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DraftRepository } from './draft.repository';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 import { CoreService } from '@/modules/project/work-item/core/core.service';
 import {
   CreateDraftDto,
@@ -46,7 +47,10 @@ export class DraftService {
         'Access denied: You are not a member of the target project',
       );
     }
-    if (requireWrite && role === 'reviewer') {
+    if (
+      requireWrite &&
+      !RolePolicy.satisfiesMinRole(role as Role, Role.CONTRIBUTOR)
+    ) {
       throw new ForbiddenException(
         'Reviewers cannot publish work items into this project',
       );
@@ -155,7 +159,7 @@ export class DraftService {
         );
       }
 
-      const publishedWorkItem = result?.workItem || result?.item;
+      const publishedWorkItem = result?.workItem;
 
       this.eventEmitter?.emit('draft.published', {
         draftId: id,

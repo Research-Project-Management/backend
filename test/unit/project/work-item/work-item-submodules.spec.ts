@@ -45,7 +45,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         title: 'Task 1',
         content: '',
         columnId: '326b4b76-cc73-4788-894d-aea0e0301507',
-        project: { connect: { id: '4e61078c-0073-4d42-9970-75e5e106286a' } },
+        space: { connect: { id: '4e61078c-0073-4d42-9970-75e5e106286a' } },
         author: { connect: { id: '3f3fb23b-2193-4763-84e5-c934a10b3cd9' } },
       });
 
@@ -62,7 +62,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         title: 'Cloned Task',
         content: '',
         columnId: '326b4b76-cc73-4788-894d-aea0e0301507',
-        projectId: '4e61078c-0073-4d42-9970-75e5e106286a',
+        spaceId: '4e61078c-0073-4d42-9970-75e5e106286a',
         authorId: '3f3fb23b-2193-4763-84e5-c934a10b3cd9',
       });
 
@@ -151,7 +151,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         fromPartial({
           id: 'wi-1',
           identifier: 'FLUX-1',
-          projectId: 'proj-1',
+          spaceId: 'proj-1',
           assigneeId: null,
         }),
       );
@@ -159,7 +159,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         fromPartial({ userId: 'user-2', role: 'contributor' }),
       );
       mockRepo.assignWorkItem.mockResolvedValueOnce(
-        fromPartial({ id: 'wi-1', projectId: 'proj-1', assigneeId: 'user-2' }),
+        fromPartial({ id: 'wi-1', spaceId: 'proj-1', assigneeId: 'user-2' }),
       );
       await expect(
         service.assignWorkItem('proj-1', 'wi-1', 'user-2', 'actor-1'),
@@ -177,7 +177,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
       mockRepo.findWorkItemWithProject.mockResolvedValue(
         fromPartial({
           id: 'wi-1',
-          projectId: 'proj-1',
+          spaceId: 'proj-1',
           assigneeId: 'u-1',
           assigneeIds: ['u-1', 'u-2'],
         }),
@@ -292,7 +292,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           if (id === 'parent-1') {
             return fromPartial({
               id: 'parent-1',
-              projectId: 'proj-1',
+              spaceId: 'proj-1',
               parentId: null,
               children: [],
             });
@@ -300,7 +300,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           if (id === 'sub-1') {
             return fromPartial({
               id: 'sub-1',
-              projectId: 'proj-1',
+              spaceId: 'proj-1',
               parentId: 'parent-1',
               children: [],
             });
@@ -309,7 +309,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
             return fromPartial({
               id: 'lbl-with-kids',
               name: 'Backend',
-              projectId: 'proj-1',
+              spaceId: 'proj-1',
               parentId: null,
               children: [{ id: 'lbl-child', name: 'Prisma' }],
             });
@@ -516,8 +516,8 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           authorId: 'other-user',
           workItemId: 'wi-1',
           workItem: {
-            projectId: 'proj-1',
-            project: { id: 'proj-1', createdById: 'proj-creator' },
+            spaceId: 'proj-1',
+            space: { project: { id: 'proj-1', createdById: 'proj-creator' } },
           },
         }),
       );
@@ -726,7 +726,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         fromPartial<YourWorkService>({ getYourWork: getYourWorkSvc }),
       );
       const spaceUuid = '11111111-1111-4111-8111-111111111111';
-      await yourWorkController.getYourWork('u-1', spaceUuid, undefined);
+      await yourWorkController.getYourWork('u-1', spaceUuid);
       expect(getYourWorkSvc).toHaveBeenCalledWith(spaceUuid, 'u-1');
     });
   });

@@ -22,7 +22,10 @@ export async function executeCreateWorkItem(
   authorId: string,
   createWorkItemDto: CreateWorkItemDto,
 ) {
-  const rawProject = await deps.coreRepository.findProjectWithStates(projectId);
+  const rawProject = await deps.coreRepository.findProjectWithStates(
+    projectId,
+    authorId,
+  );
   if (!rawProject) throw new NotFoundException('Project not found');
 
   if (
@@ -38,7 +41,7 @@ export async function executeCreateWorkItem(
     await deps.resolveStateAndCompletion({
       projectId: rawProject.id,
       states: rawProject.states,
-      columnId: createWorkItemDto.columnId ?? createWorkItemDto.stateId,
+      columnId: createWorkItemDto.columnId,
       completed: createWorkItemDto.completed,
       isCreate: true,
     });
@@ -73,7 +76,7 @@ export async function executeCreateWorkItem(
   let validParentId: string | null = null;
   if (parentId && isUuid(parentId)) {
     const parentItem = await deps.coreRepository.findWorkItemById(parentId);
-    if (parentItem && parentItem.projectId === rawProject.id) {
+    if (parentItem && parentItem.spaceId === rawProject.id) {
       validParentId = parentItem.id;
     }
   }
@@ -132,7 +135,7 @@ export async function executeCreateWorkItem(
           : null,
         timeSpent: createWorkItemDto.timeSpent || 0,
         assigneeIds: validAssigneeIds,
-        project: { connect: { id: rawProject.id } },
+        space: { connect: { id: rawProject.id } },
         author: { connect: { id: authorId } },
         ...(targetColumn ? { state: { connect: { id: targetColumn } } } : {}),
         ...(validAssigneeId
@@ -183,7 +186,7 @@ export async function executeCreateWorkItem(
     sequenceNumber: workItem.sequenceNumber,
   });
   const labelLookup = await deps.buildLabelLookup(
-    workItem.projectId,
+    workItem.spaceId,
     workItem.labels || [],
   );
   const formatted = formatWorkItem(
@@ -195,7 +198,7 @@ export async function executeCreateWorkItem(
     },
     labelLookup,
   );
-  return { workItem: formatted, item: formatted };
+  return { workItem: formatted };
 }
 
 export async function executeUpdateWorkItem(
@@ -230,8 +233,8 @@ export async function executeUpdateWorkItem(
 
   const { columnId: targetColumnId, isCompleted: targetIsCompleted } =
     await deps.resolveStateAndCompletion({
-      projectId: existing.projectId,
-      columnId: updateWorkItemDto.columnId ?? updateWorkItemDto.stateId,
+      projectId: existing.spaceId,
+      columnId: updateWorkItemDto.columnId,
       completed: updateWorkItemDto.completed,
       isCreate: false,
       existingStateGroup: existing.state?.group,
@@ -245,7 +248,7 @@ export async function executeUpdateWorkItem(
   if (updateWorkItemDto.assigneeIds !== undefined) {
     validAssigneeIds = Array.isArray(updateWorkItemDto.assigneeIds)
       ? await deps.resolveValidAssignees(
-          existing.projectId,
+          existing.spaceId,
           updateWorkItemDto.assigneeIds,
         )
       : [];
@@ -265,7 +268,7 @@ export async function executeUpdateWorkItem(
       }
     } else if (isUuid(updateWorkItemDto.assigneeId)) {
       const isMember = await deps.coreRepository.isProjectMember(
-        existing.projectId,
+        existing.spaceId,
         updateWorkItemDto.assigneeId,
       );
       assigneeUpdate = isMember
@@ -298,7 +301,7 @@ export async function executeUpdateWorkItem(
       .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
       .map((l) => l.trim());
     resolvedUpdateLabels = await deps.resolveLabelTokensToNames(
-      existing.projectId,
+      existing.spaceId,
       rawUpdateLabels,
     );
   }
@@ -314,7 +317,7 @@ export async function executeUpdateWorkItem(
       );
     } else {
       const parent = await deps.coreRepository.findWorkItemById(parentId);
-      if (parent && parent.projectId === existing.projectId) {
+      if (parent && parent.spaceId === existing.spaceId) {
         if (parent.id === workItemId || parent.id === existing.id) {
           throw new BadRequestException(
             'A work item cannot be set as its own parent',
@@ -351,7 +354,7 @@ export async function executeUpdateWorkItem(
       if (typeof deps.coreRepository.findMilestoneById === 'function') {
         const milestone = await deps.coreRepository.findMilestoneById(
           updateWorkItemDto.milestoneId,
-          existing.projectId,
+          existing.spaceId,
         );
         if (!milestone) {
           throw new BadRequestException(
@@ -416,21 +419,21 @@ export async function executeUpdateWorkItem(
   ) {
     await deps.coreRepository.syncAttachments(
       existing.id,
-      existing.projectId,
+      existing.spaceId,
       userId,
       updateWorkItemDto.attachments,
     );
   }
 
-  await deps.invalidateCache(existing.projectId, existing.id);
+  await deps.invalidateCache(existing.spaceId, existing.id);
   if (existing.parentWorkItemId) {
-    await deps.invalidateCache(existing.projectId, existing.parentWorkItemId);
+    await deps.invalidateCache(existing.spaceId, existing.parentWorkItemId);
   }
   if (
     resolvedNewParentId &&
     resolvedNewParentId !== existing.parentWorkItemId
   ) {
-    await deps.invalidateCache(existing.projectId, resolvedNewParentId);
+    await deps.invalidateCache(existing.spaceId, resolvedNewParentId);
   }
 
   deps.eventHandler.dispatchUpdateEvents(
@@ -440,11 +443,11 @@ export async function executeUpdateWorkItem(
     targetColumnId,
   );
   const labelLookup = await deps.buildLabelLookup(
-    updated.projectId,
+    updated.spaceId,
     updated.labels || [],
   );
   const formatted = formatWorkItem(updated, labelLookup);
-  return { workItem: formatted, item: formatted };
+  return { workItem: formatted };
 }
 
 export async function executeDuplicateWorkItem(
@@ -457,7 +460,7 @@ export async function executeDuplicateWorkItem(
   if (!source) throw new NotFoundException('WorkItem not found');
 
   const sourceMemberRole = await deps.coreRepository.findProjectMemberRole(
-    source.projectId,
+    source.spaceId,
     userId,
   );
   if (!sourceMemberRole) {
@@ -466,7 +469,7 @@ export async function executeDuplicateWorkItem(
     );
   }
 
-  if (destinationProjectId && destinationProjectId !== source.projectId) {
+  if (destinationProjectId && destinationProjectId !== source.spaceId) {
     const destMemberRole = await deps.coreRepository.findProjectMemberRole(
       destinationProjectId,
       userId,
@@ -484,7 +487,7 @@ export async function executeDuplicateWorkItem(
   }
 
   let cloned!: Awaited<ReturnType<CoreRepository['createWorkItem']>>;
-  let targetProjectId = destinationProjectId || source.projectId;
+  let targetProjectId = destinationProjectId || source.spaceId;
   for (let attempt = 0; attempt < 3; attempt++) {
     const built = await deps.cloneHandler.buildCloneData(
       source,
@@ -519,7 +522,6 @@ export async function executeDuplicateWorkItem(
   const formatted = formatWorkItem(cloned);
   return {
     workItem: formatted,
-    item: formatted,
     message: 'WorkItem duplicated successfully',
   };
 }

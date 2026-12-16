@@ -273,7 +273,7 @@ export async function buildWorkItemQuery(
   },
 ): Promise<BuiltWorkItemQuery> {
   const where: Prisma.WorkItemWhereInput = {
-    projectId: canonicalProjectId,
+    spaceId: canonicalProjectId,
     deletedAt: null,
   };
 
@@ -317,7 +317,7 @@ export async function buildWorkItemQuery(
       const matched = await prismaService.workItemState
         .findMany({
           where: {
-            projectId: canonicalProjectId,
+            spaceId: canonicalProjectId,
             OR: [
               { name: { in: nonUuids, mode: 'insensitive' } },
               { group: { in: nonUuids, mode: 'insensitive' } },
@@ -338,7 +338,7 @@ export async function buildWorkItemQuery(
       const groups = normalizeFilterArray(filter.stateGroup);
       if (groups.length > 0) {
         const matchingStates = await prismaService.workItemState.findMany({
-          where: { projectId: canonicalProjectId, group: { in: groups } },
+          where: { spaceId: canonicalProjectId, group: { in: groups } },
           select: { id: true },
         });
         const stateIdsFromGroup = matchingStates.map((s) => s.id);
@@ -556,7 +556,7 @@ export async function buildWorkItemQuery(
               .findMany({
                 where: {
                   entityType: { in: entityTypes },
-                  workItem: { projectId: canonicalProjectId, deletedAt: null },
+                  workItem: { spaceId: canonicalProjectId, deletedAt: null },
                 },
                 select: { workItemId: true },
               })

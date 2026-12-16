@@ -139,12 +139,4 @@ export class CreateProjectDto {
   @IsString({ each: true })
   @IsOptional()
   modules?: string[];
-
-  @ApiPropertyOptional({
-    description: 'Whether project is private',
-    default: false,
-  })
-  @IsBoolean()
-  @IsOptional()
-  isPrivate?: boolean;
 }

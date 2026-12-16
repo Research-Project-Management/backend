@@ -15,7 +15,7 @@ import type { AttachmentHelperDeps } from './attachment.helper-types';
 
 export async function assertUploadedBlobOwnershipHelper(
   deps: AttachmentHelperDeps,
-  projectId: string | null | undefined,
+  spaceId: string | null | undefined,
   userId: string,
   storageKey?: string,
   url?: string,
@@ -38,7 +38,7 @@ export async function assertUploadedBlobOwnershipHelper(
     const owned = await deps.filesPort.verifyBlobOwnership({
       fileId,
       userId,
-      spaceId: projectId ?? userId,
+      spaceId: spaceId ?? userId,
     });
     if (!owned) {
       throw new ForbiddenException(
@@ -61,7 +61,7 @@ export async function assertUploadedBlobOwnershipHelper(
       const owned = await deps.filesPort.verifyBlobOwnership({
         fileId: blob.id,
         userId,
-        spaceId: projectId ?? userId,
+        spaceId: spaceId ?? userId,
       });
       if (!owned) {
         throw new ForbiddenException(
@@ -149,20 +149,20 @@ export async function uploadMultipartAttachmentHelper(
 
   const entityType = (fields.entityType || 'work_item') as EntityType;
   let resolvedEntityId = entityId;
-  let resolvedProjectId = fields.projectId;
+  let resolvedSpaceId = fields.spaceId;
 
   if (entityType === EntityType.work_item) {
     const workItem = await deps.findWorkItem(entityId);
     if (workItem) {
       resolvedEntityId = workItem.id;
-      resolvedProjectId = workItem.projectId ?? resolvedProjectId;
+      resolvedSpaceId = workItem.spaceId ?? resolvedSpaceId;
     } else if (routeWorkItemId) {
       throw new NotFoundException(`Work item ${routeWorkItemId} not found`);
     }
   }
 
-  if (resolvedProjectId) {
-    await deps.assertProjectWriteAccess(resolvedProjectId, authorId);
+  if (resolvedSpaceId) {
+    await deps.assertProjectWriteAccess(resolvedSpaceId, authorId);
   }
 
   if (!deps.filesPort) {
@@ -174,7 +174,7 @@ export async function uploadMultipartAttachmentHelper(
     filename,
     buffer,
     mimeType,
-    spaceId: resolvedProjectId ?? authorId,
+    spaceId: resolvedSpaceId ?? authorId,
   });
   const url = uploadRes.url;
   const finalKey = uploadRes.path;
@@ -189,7 +189,7 @@ export async function uploadMultipartAttachmentHelper(
       storageKey: finalKey,
       size: buffer.length,
       mimeType,
-      projectId: resolvedProjectId,
+      spaceId: resolvedSpaceId,
       metadata: {
         ...(fileId ? { fileId } : {}),
         source: 'work-item',
@@ -201,7 +201,7 @@ export async function uploadMultipartAttachmentHelper(
   );
 
   if (entityType === EntityType.work_item) {
-    await deps.invalidateCache(resolvedProjectId, resolvedEntityId);
+    await deps.invalidateCache(resolvedSpaceId, resolvedEntityId);
   }
 
   deps.emitAttachmentEvent('attachment.created', {
@@ -209,7 +209,7 @@ export async function uploadMultipartAttachmentHelper(
     entityType,
     entityId: resolvedEntityId,
     authorId,
-    ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
+    ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
   });
 
   return {

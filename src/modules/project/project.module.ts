@@ -4,7 +4,7 @@ import { StateModule } from './project/state/state.module';
 import { MemberModule } from './project/member/member.module';
 import { InvitationModule } from './project/invitation/invitation.module';
 import { StatusUpdateModule } from './insight/status-update/status-update.module';
-import { AccessModule } from './project/access/access.module';
+import { AuthzModule } from '@/modules/identity/authz';
 import { ArchiveModule } from './project/archive/archive.module';
 import { WorkItemModule } from './work-item';
 import { StickyModule } from './personal/sticky/sticky.module';
@@ -18,7 +18,7 @@ import { MilestoneModule } from './milestone/milestone.module';
 
 @Module({
   imports: [
-    AccessModule,
+    AuthzModule,
     CoreModule,
     StateModule,
     MemberModule,
@@ -36,7 +36,7 @@ import { MilestoneModule } from './milestone/milestone.module';
     CallModule,
   ],
   exports: [
-    AccessModule,
+    AuthzModule,
     CoreModule,
     StateModule,
     MemberModule,

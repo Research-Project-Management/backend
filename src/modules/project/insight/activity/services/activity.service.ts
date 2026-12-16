@@ -60,9 +60,10 @@ export class ActivityService {
           ACTIVITY_REDIS_KEYS.entityFeed(event.entityType, event.entityId),
         ),
       ];
-      if (event.projectId) {
+      const spaceId = event.spaceId || event.projectId;
+      if (spaceId) {
         deletions.push(
-          this.cache.del(ACTIVITY_REDIS_KEYS.projectFeed(event.projectId)),
+          this.cache.del(ACTIVITY_REDIS_KEYS.projectFeed(spaceId)),
         );
       }
       if (event.actorId) {
@@ -147,14 +148,14 @@ export class ActivityService {
       safeLimit,
     );
     if (!userId || events.length === 0) return events;
-    const projectIds = Array.from(
+    const spaceIds = Array.from(
       new Set(
         events
-          .map((e) => e.projectId)
-          .filter((pid): pid is string => Boolean(pid)),
+          .map((e) => e.spaceId)
+          .filter((sid): sid is string => Boolean(sid)),
       ),
     );
-    if (projectIds.length === 0) {
+    if (spaceIds.length === 0) {
       return events.filter((e) => !e.actorId || e.actorId === userId);
     }
     const allowedProjectIds =
@@ -162,8 +163,8 @@ export class ActivityService {
     const allowedSet = new Set(allowedProjectIds);
     return events.filter(
       (e) =>
-        (e.projectId && allowedSet.has(e.projectId)) ||
-        (!e.projectId && e.actorId === userId),
+        (e.spaceId && (allowedSet.has(e.spaceId) || e.spaceId === userId)) ||
+        (!e.spaceId && e.actorId === userId),
     );
   }
 
@@ -491,8 +492,8 @@ export class ActivityService {
             .filter((t) => t.entityType === 'project')
             .map((t) => t.entityId),
           ...uniqueTargets
-            .map((t) => t.projectId)
-            .filter((pid): pid is string => Boolean(pid)),
+            .map((t) => t.spaceId)
+            .filter((sid): sid is string => Boolean(sid)),
         ]),
       );
 

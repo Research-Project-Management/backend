@@ -1,40 +1,35 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { fromPartial } from '@total-typescript/shoehorn';
-import type { PrismaService } from '@/core';
 import { RedisCacheService } from '@/core/infrastructure/redis/cache.service';
 import { ProjectCacheInvalidationListener } from '@/modules/project/project/core/listeners/project-cache-invalidation.listener';
-import { AccessService } from '@/modules/project/project/access/access.service';
-import { AccessConfigService } from '@/modules/project/project/access/config/access.config';
-import {
-  computeEffectivePermissions,
-  evaluateMemberPermission,
-  ROLE_PERMISSIONS,
-} from '@/modules/project/project/access/constants/permission.constant';
-import { Permission } from '@/modules/project/project/access/enums/permission.enum';
-import { Role } from '@/modules/project/project/access/enums/role.enum';
-import { ProjectAccessGuard } from '@/modules/project/project/access/guards/project-access.guard';
-import {
-  type PolicySubject,
-  ResourceAccessPolicy,
-} from '@/modules/project/project/access/policies/resource-access.policy';
-import { ProjectResourceResolver } from '@/modules/project/project/access/resolvers/project-resource.resolver';
+import { MemberRepository } from '@/modules/project/project/member/member.repository';
+import { MemberService } from '@/modules/project/project/member/member.service';
+import { Role as PrismaRole } from '@prisma/client';
 import {
   ALL_PERMISSIONS_MASK,
+  AuthzConfigService,
+  AuthzGuard,
+  AuthzService,
+  computeEffectivePermissions,
   decodeBitmaskToPermissions,
   encodePermissionsToBitmask,
+  evaluateMemberPermission,
   ORDERED_PERMISSIONS,
+  Permission,
   PERMISSION_TO_BIT,
   PermissionBitmaskUtil,
   ROLE_BASE_BITMASKS,
-} from '@/modules/project/project/access/utils/permission-bitmask.util';
+  ROLE_PERMISSIONS,
+  Role,
+} from '@/modules/identity/authz';
 
 describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Eviction', () => {
   describe('Permission Bitmask Engine & Role Matrix Parity', () => {
-    it('maps all 54 unique permissions into distinct power-of-two bits within PostgreSQL BIGINT range', () => {
+    it('maps all 58 unique permissions into distinct power-of-two bits within PostgreSQL BIGINT range', () => {
       const allPerms = Object.values(Permission);
-      expect(allPerms).toHaveLength(54);
-      expect(ORDERED_PERMISSIONS).toHaveLength(54);
+      expect(allPerms).toHaveLength(58);
+      expect(ORDERED_PERMISSIONS).toHaveLength(58);
 
       const seenBits = new Set<bigint>();
       for (const perm of ORDERED_PERMISSIONS) {
@@ -44,14 +39,14 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         expect(seenBits.has(bit)).toBe(false);
         seenBits.add(bit);
       }
-      expect(seenBits.size).toBe(54);
-      expect(ALL_PERMISSIONS_MASK).toBe((1n << 54n) - 1n);
+      expect(seenBits.size).toBe(58);
+      expect(ALL_PERMISSIONS_MASK).toBe((1n << 58n) - 1n);
       expect(ALL_PERMISSIONS_MASK).toBeLessThan(9223372036854775807n);
     });
 
     it('round-trips subsets, ALL_PERMISSIONS_MASK, 0n, hex strings, and matches ROLE_PERMISSIONS for every role', () => {
       const sample = [
-        Permission.PROJECT_VIEW,
+        Permission.PROJECT_READ,
         Permission.DOCUMENT_COMPILE,
         Permission.LIBRARY_UPLOAD,
         Permission.AI_EXECUTE,
@@ -59,7 +54,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       expect(
         decodeBitmaskToPermissions(encodePermissionsToBitmask(sample)),
       ).toEqual(expect.arrayContaining(sample));
-      expect(decodeBitmaskToPermissions(ALL_PERMISSIONS_MASK)).toHaveLength(54);
+      expect(decodeBitmaskToPermissions(ALL_PERMISSIONS_MASK)).toHaveLength(58);
       expect(decodeBitmaskToPermissions(0n)).toEqual([]);
 
       for (const role of Object.values(Role)) {
@@ -89,7 +84,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
           [Permission.DOCUMENT_DELETE]: false,
         }),
       ).toBe(ALL_PERMISSIONS_MASK);
-      expect(computeEffectivePermissions(Role.OWNER)).toHaveLength(54);
+      expect(computeEffectivePermissions(Role.OWNER)).toHaveLength(58);
 
       expect(
         PermissionBitmaskUtil.evaluate(
@@ -144,113 +139,19 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       expect(
         PermissionBitmaskUtil.hasAny(coordinatorMask, [
           Permission.PROJECT_DELETE,
-          Permission.PROJECT_MANAGE_MEMBERS,
+          Permission.PROJECT_CREATE,
         ]),
       ).toBe(false);
     });
   });
 
-  describe('ResourceAccessPolicy (ABAC Ownership, Academic Integrity & Freeze Guards)', () => {
-    const policy = new ResourceAccessPolicy();
-    const author: PolicySubject = {
-      userId: 'u-author',
-      role: Role.CONTRIBUTOR,
-    };
-    const peer: PolicySubject = { userId: 'u-peer', role: Role.CONTRIBUTOR };
-    const owner: PolicySubject = { userId: 'u-owner', role: Role.OWNER };
-    const coord: PolicySubject = { userId: 'u-coord', role: Role.COORDINATOR };
-    const reviewer: PolicySubject = { userId: 'u-rev', role: Role.REVIEWER };
-
-    it('prevents comment tampering (even by Owner) while allowing Owner moderation deletes', () => {
-      const comment = { id: 'c-1', authorId: 'u-author' };
-      expect(() =>
-        policy.assertCanModifyComment(author, comment, 'update'),
-      ).not.toThrow();
-      expect(() =>
-        policy.assertCanModifyComment(peer, comment, 'update'),
-      ).toThrow(ForbiddenException);
-      expect(() =>
-        policy.assertCanModifyComment(owner, comment, 'update'),
-      ).toThrow(ForbiddenException);
-
-      expect(() =>
-        policy.assertCanModifyComment(author, comment, 'delete'),
-      ).not.toThrow();
-      expect(() =>
-        policy.assertCanModifyComment(owner, comment, 'delete'),
-      ).not.toThrow();
-      expect(() =>
-        policy.assertCanModifyComment(peer, comment, 'delete'),
-      ).toThrow(ForbiddenException);
-    });
-
-    it('enforces work item creator/coordinator/owner boundaries, lock protection, and reviewer read-only restrictions', () => {
-      const item = { id: 'wi-1', createdById: 'u-author', isLocked: false };
-      const locked = { id: 'wi-2', createdById: 'u-author', isLocked: true };
-
-      expect(() =>
-        policy.assertCanModifyWorkItem(author, item, 'delete'),
-      ).not.toThrow();
-      expect(() =>
-        policy.assertCanModifyWorkItem(peer, item, 'delete'),
-      ).toThrow(ForbiddenException);
-      expect(() =>
-        policy.assertCanModifyWorkItem(coord, item, 'delete'),
-      ).not.toThrow();
-      expect(() =>
-        policy.assertCanModifyWorkItem(reviewer, item, 'update'),
-      ).toThrow(ForbiddenException);
-
-      expect(() =>
-        policy.assertCanModifyWorkItem(author, locked, 'update'),
-      ).toThrow(ForbiddenException);
-      expect(() =>
-        policy.assertCanModifyWorkItem(coord, locked, 'update'),
-      ).not.toThrow();
-      expect(() =>
-        policy.assertCanModifyWorkItem(owner, locked, 'update'),
-      ).not.toThrow();
-    });
-
-    it('protects published/frozen pages from contributor deletion while allowing administrative Owner deletion', () => {
-      const draft = {
-        id: 'd-1',
-        authorId: 'u-author',
-        isLocked: false,
-        status: 'draft',
-      };
-      const published = {
-        id: 'd-2',
-        authorId: 'u-author',
-        isLocked: true,
-        status: 'published',
-      };
-
-      expect(() =>
-        policy.assertCanModifyDocument(author, draft, 'delete'),
-      ).not.toThrow();
-      expect(() =>
-        policy.assertCanModifyDocument(peer, draft, 'delete'),
-      ).toThrow(ForbiddenException);
-      expect(() =>
-        policy.assertCanModifyDocument(author, published, 'delete'),
-      ).toThrow(ForbiddenException);
-      expect(() =>
-        policy.assertCanModifyDocument(owner, published, 'delete'),
-      ).not.toThrow();
-    });
-  });
-
-  describe('ProjectAccessGuard (SEC-01 IDOR & Membership Enforcement)', () => {
+  describe('AuthzGuard (Scope Context & Membership Enforcement)', () => {
     const projectAId = 'a0000000-0000-4000-8000-000000000001';
-    const projectBId = 'b0000000-0000-4000-8000-000000000002';
-    const pageAId = 'c0000000-0000-4000-8000-000000000003';
     const userAId = 'u0000000-0000-4000-8000-000000000001';
     const userBId = 'u0000000-0000-4000-8000-000000000002';
 
-    it('rejects cross-project IDOR hints, rejects non-members, and attaches resolvedProjectId for authorized members', async () => {
-      const resolveAuthoritativeProjectId = jest.fn();
-      const guard = new ProjectAccessGuard(
+    it('rejects requests without project/space context, rejects non-members, and attaches resolvedProjectId for authorized members', async () => {
+      const guard = new AuthzGuard(
         fromPartial<Reflector>({
           getAllAndOverride: jest.fn((key: string) => {
             if (key === 'roles') return [Role.CONTRIBUTOR];
@@ -259,16 +160,19 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
             return undefined;
           }),
         }),
-        fromPartial<PrismaService>({}),
-        fromPartial<AccessService>({
+        fromPartial<AuthzService>({
           getMemberAccessContext: jest.fn(
             async (projId: string, uId: string) => {
               if (projId === projectAId && uId === userAId) {
                 return {
+                  projectId: projectAId,
+                  userId: userAId,
                   role: Role.CONTRIBUTOR,
                   permissionOverrides: {},
                   effectivePermissions: [],
-                  effectiveBitmask: ROLE_BASE_BITMASKS[Role.CONTRIBUTOR],
+                  permissionBitmask: PermissionBitmaskUtil.toHex(
+                    ROLE_BASE_BITMASKS[Role.CONTRIBUTOR],
+                  ),
                 };
               }
               return null;
@@ -277,8 +181,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
           hasRole: jest.fn().mockReturnValue(true),
           hasPermission: jest.fn().mockReturnValue(true),
         }),
-        fromPartial<ProjectResourceResolver>({ resolveAuthoritativeProjectId }),
-        fromPartial<AccessConfigService>({
+        fromPartial<AuthzConfigService>({
           enforcementMode: 'enforce',
           isOperator: jest.fn().mockReturnValue(false),
         }),
@@ -291,45 +194,100 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
           switchToHttp: () => ({ getRequest: () => req }),
         });
 
-      // SEC-01 IDOR: foreign resource + owned project header
-      resolveAuthoritativeProjectId.mockRejectedValueOnce(
-        new ForbiddenException({ code: 'PROJECT_CONTEXT_MISMATCH' }),
-      );
+      // Missing project/space context rejected
       await expect(
         guard.canActivate(
           makeCtx({
             user: { sub: userBId },
-            params: { pageId: pageAId },
-            headers: { 'x-project-id': projectBId },
+            params: {},
+            headers: {},
           }),
         ),
       ).rejects.toThrow(ForbiddenException);
 
       // Authorized member
-      resolveAuthoritativeProjectId.mockResolvedValue({
-        projectId: projectAId,
-        spaceId: projectAId,
-        isPersonalSpace: false,
-        source: 'resource',
-      });
       const memberReq: Record<string, unknown> = {
         user: { sub: userAId },
-        params: { pageId: pageAId },
-        headers: { 'x-project-id': projectAId },
+        params: { projectId: projectAId },
+        headers: {},
       };
       await expect(guard.canActivate(makeCtx(memberReq))).resolves.toBe(true);
       expect(memberReq.resolvedProjectId).toBe(projectAId);
+      expect(Object.isFrozen(memberReq.authz)).toBe(true);
+      expect(memberReq.authz).toMatchObject({
+        userId: userAId,
+        spaceId: projectAId,
+        isPersonalSpace: false,
+        role: Role.CONTRIBUTOR,
+      });
 
       // Non-member rejected
       await expect(
         guard.canActivate(
           makeCtx({
-            user: { sub: 'unrelated-user-id' },
-            params: { pageId: pageAId },
+            user: { sub: userBId },
+            params: { projectId: projectAId },
             headers: {},
           }),
         ),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('normalizes personal space aliases to userId with OWNER role', async () => {
+      const guard = new AuthzGuard(
+        fromPartial<Reflector>({
+          getAllAndOverride: jest.fn((key: string) => {
+            if (key === 'min_role') return Role.CONTRIBUTOR;
+            if (key === 'no_project_context') return false;
+            return undefined;
+          }),
+        }),
+        fromPartial<AuthzService>({
+          getMemberAccessContext: jest.fn(
+            async (projId: string, uId: string) => {
+              if (projId === userAId && uId === userAId) {
+                return {
+                  projectId: userAId,
+                  userId: userAId,
+                  role: Role.OWNER,
+                  permissionOverrides: {},
+                  effectivePermissions: [],
+                  permissionBitmask:
+                    PermissionBitmaskUtil.toHex(ALL_PERMISSIONS_MASK),
+                };
+              }
+              return null;
+            },
+          ),
+        }),
+        fromPartial<AuthzConfigService>({
+          enforcementMode: 'enforce',
+          isOperator: jest.fn().mockReturnValue(false),
+        }),
+      );
+
+      const personalReq: Record<string, unknown> = {
+        user: { sub: userAId },
+        params: { spaceId: 'personal' },
+        headers: {},
+      };
+      const ctx = fromPartial<ExecutionContext>({
+        getHandler: () => (() => undefined) as never,
+        getClass: () => class Dummy {} as never,
+        switchToHttp: () => ({ getRequest: () => personalReq }),
+      });
+
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(personalReq.resolvedProjectId).toBe(userAId);
+      expect(personalReq.isPersonalSpace).toBe(true);
+      expect(personalReq.role).toBe(Role.OWNER);
+      expect(Object.isFrozen(personalReq.authz)).toBe(true);
+      expect(personalReq.authz).toMatchObject({
+        userId: userAId,
+        spaceId: userAId,
+        isPersonalSpace: true,
+        role: Role.OWNER,
+      });
     });
   });
 
@@ -385,6 +343,69 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       expect(del).toHaveBeenCalledWith(
         `flux:proj:access:${projectId}:u-new-owner`,
       );
+    });
+  });
+
+  describe('MemberService Privilege Escalation Protection', () => {
+    it('blocks non-OWNER actors (e.g. COORDINATOR) from adding, promoting to, demoting, or removing an OWNER', async () => {
+      const projectId = 'a0000000-0000-4000-8000-000000000001';
+      const actorId = 'u0000000-0000-4000-8000-000000000010';
+      const targetUserId = 'u0000000-0000-4000-8000-000000000020';
+
+      const findMember = jest.fn();
+      const memberService = new MemberService(
+        fromPartial<MemberRepository>({
+          findProject: jest.fn().mockResolvedValue({ id: projectId }),
+          findUser: jest.fn().mockResolvedValue({ id: targetUserId }),
+          findMember,
+        }),
+      );
+
+      // (a) Add a user as OWNER
+      findMember.mockResolvedValueOnce(null);
+      await expect(
+        memberService.addMember(
+          projectId,
+          { userId: targetUserId, role: PrismaRole.owner },
+          actorId,
+          Role.COORDINATOR,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      // (b) Promote a CONTRIBUTOR to OWNER
+      findMember.mockResolvedValueOnce({ role: PrismaRole.contributor });
+      await expect(
+        memberService.updateMemberRole(
+          projectId,
+          targetUserId,
+          { role: PrismaRole.owner },
+          actorId,
+          Role.COORDINATOR,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      // (c) Demote an OWNER
+      findMember.mockResolvedValueOnce({ role: PrismaRole.owner });
+      await expect(
+        memberService.updateMemberRole(
+          projectId,
+          targetUserId,
+          { role: PrismaRole.contributor },
+          actorId,
+          Role.COORDINATOR,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      // (d) Remove an OWNER
+      findMember.mockResolvedValueOnce({ role: PrismaRole.owner });
+      await expect(
+        memberService.removeMember(
+          projectId,
+          targetUserId,
+          actorId,
+          Role.COORDINATOR,
+        ),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

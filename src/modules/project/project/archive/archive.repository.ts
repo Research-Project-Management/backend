@@ -152,7 +152,7 @@ export class ArchiveRepository {
     if (!canonicalId) return [];
 
     const where: Prisma.WorkItemWhereInput = {
-      projectId: canonicalId,
+      spaceId: canonicalId,
       archivedAt: { not: null },
       deletedAt: null,
     };
@@ -176,7 +176,7 @@ export class ArchiveRepository {
         completed: true,
         archivedAt: true,
         updatedAt: true,
-        projectId: true,
+        spaceId: true,
         state: {
           select: { group: true },
         },
@@ -276,7 +276,7 @@ export class ArchiveRepository {
     const result = await this.prisma.workItem.updateMany({
       where: {
         id: { in: validIds },
-        projectId: canonicalId,
+        spaceId: canonicalId,
         deletedAt: null,
       },
       data: {

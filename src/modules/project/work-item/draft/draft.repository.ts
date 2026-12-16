@@ -65,9 +65,7 @@ export class DraftRepository {
       },
     });
     if (!project) return null;
-    if (project.members?.[0]?.role) return project.members[0].role;
-    if (project.createdById === userId) return 'owner';
-    return null;
+    return project.members?.[0]?.role ?? null;
   }
 
   private async hydrateProjects(
@@ -98,7 +96,13 @@ export class DraftRepository {
                 id: true,
                 name: true,
                 identifier: true,
-                states: { select: { id: true, name: true, isDefault: true } },
+                space: {
+                  select: {
+                    workItemStates: {
+                      select: { id: true, name: true, isDefault: true },
+                    },
+                  },
+                },
               },
             })
             .catch((_err) => {
@@ -106,7 +110,17 @@ export class DraftRepository {
               return [];
             })
         : [];
-    const projectMap = new Map(projects.map((p) => [p.id, p]));
+    const projectMap = new Map(
+      projects.map((p) => [
+        p.id,
+        {
+          id: p.id,
+          name: p.name,
+          identifier: p.identifier,
+          states: p.space?.workItemStates ?? [],
+        },
+      ]),
+    );
 
     return drafts.map((d) => {
       const proj = projectMap.get(d.spaceId) ?? null;

@@ -22,7 +22,7 @@ interface MockGraphItem {
   id: string;
   identifier?: string;
   title: string;
-  projectId: string;
+  spaceId: string;
   startDate?: Date;
   dueDate?: Date;
   relations: Array<{
@@ -57,7 +57,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
           id,
           identifier: `FLUX-${i}`,
           title: `Research Milestone ${i}`,
-          projectId: 'proj-flux-1',
+          spaceId: 'proj-flux-1',
           relations: [],
         };
         itemStore.set(id, item);
@@ -244,7 +244,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         id: '00000000-0000-4000-8000-999999999999',
         identifier: 'EXT-1',
         title: 'External Issue',
-        projectId: 'proj-external-99',
+        spaceId: 'proj-external-99',
         relations: [],
       };
       itemStore.set(external.id, external);
@@ -263,7 +263,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
       itemStore.set('pred-1', {
         id: 'pred-1',
         title: 'Predecessor Task',
-        projectId: 'proj-flux-1',
+        spaceId: 'proj-flux-1',
         startDate: new Date('2028-02-29T00:00:00.000Z'),
         dueDate: new Date('2026-10-15T00:00:00.000Z'),
         relations: [
@@ -304,7 +304,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         'succ-fs': {
           id: 'succ-fs',
           title: 'FS',
-          projectId: 'proj-flux-1',
+          spaceId: 'proj-flux-1',
           startDate: new Date('2026-10-14T23:59:59.999Z'),
           dueDate: new Date('2026-10-20T00:00:00.000Z'),
           relations: [],
@@ -312,7 +312,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         'succ-ss': {
           id: 'succ-ss',
           title: 'SS Leap',
-          projectId: 'proj-flux-1',
+          spaceId: 'proj-flux-1',
           startDate: new Date('2028-02-28T23:59:59.999Z'),
           dueDate: new Date('2028-03-05T00:00:00.000Z'),
           relations: [],
@@ -320,7 +320,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         'succ-ff': {
           id: 'succ-ff',
           title: 'FF',
-          projectId: 'proj-flux-1',
+          spaceId: 'proj-flux-1',
           startDate: new Date('2026-10-10T00:00:00.000Z'),
           dueDate: new Date('2026-10-14T23:59:59.999Z'),
           relations: [],
@@ -328,7 +328,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         'succ-sf': {
           id: 'succ-sf',
           title: 'SF',
-          projectId: 'proj-flux-1',
+          spaceId: 'proj-flux-1',
           startDate: new Date('2028-02-20T00:00:00.000Z'),
           dueDate: new Date('2028-02-28T23:59:59.999Z'),
           relations: [],
@@ -336,7 +336,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         'succ-ok': {
           id: 'succ-ok',
           title: 'Exact Handoff',
-          projectId: 'proj-flux-1',
+          spaceId: 'proj-flux-1',
           startDate: new Date('2026-10-15T00:00:00.000Z'),
           dueDate: new Date('2026-10-20T00:00:00.000Z'),
           relations: [],
@@ -368,7 +368,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
             id: UUID_1,
             identifier: 'FLUX-1',
             title: 'Root',
-            projectId: 'proj-1',
+            spaceId: 'proj-1',
             parentWorkItemId: null,
           },
         ],
@@ -378,7 +378,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
             id: UUID_2,
             identifier: 'FLUX-2',
             title: 'Child',
-            projectId: 'proj-1',
+            spaceId: 'proj-1',
             parentWorkItemId: UUID_1,
           },
         ],
@@ -388,7 +388,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
             id: UUID_3,
             identifier: 'FLUX-3',
             title: 'Grandchild',
-            projectId: 'proj-1',
+            spaceId: 'proj-1',
             parentWorkItemId: UUID_2,
           },
         ],
@@ -433,12 +433,12 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
 
       const deepItems = new Map<
         string,
-        { id: string; projectId: string; parentWorkItemId: string | null }
+        { id: string; spaceId: string; parentWorkItemId: string | null }
       >();
       for (let i = 1; i <= 12; i++) {
         deepItems.set(`node-${i}`, {
           id: `node-${i}`,
-          projectId: 'proj-1',
+          spaceId: 'proj-1',
           parentWorkItemId: i > 1 ? `node-${i - 1}` : null,
         });
       }
@@ -569,7 +569,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
             states: [{ id: 'done', name: 'Done', group: 'completed' }],
           }),
           findWorkItemsByIds: jest.fn(async (ids: string[]) =>
-            ids.map((id) => ({ id, projectId: PROJ_ID })),
+            ids.map((id) => ({ id, spaceId: PROJ_ID })),
           ),
           bulkUpdateWorkItems,
         }),
@@ -611,7 +611,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         fromPartial<CoreRepository>({
           findWorkItemById: jest.fn(async () => ({
             id: ID_A,
-            projectId: PROJ_ID,
+            spaceId: PROJ_ID,
             title: 'Original Title',
             updatedAt: currentUpdatedAt,
           })) as never,
@@ -620,7 +620,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
               currentUpdatedAt = new Date('2026-10-14T12:00:05.000Z');
               return {
                 id: ID_A,
-                projectId: PROJ_ID,
+                spaceId: PROJ_ID,
                 ...data,
                 updatedAt: currentUpdatedAt,
               };
@@ -752,7 +752,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
           sequenceNumber: seq,
           title: `Research Task FLUX-${seq}: Adaptive Moment Estimation ($\\beta_1, \\beta_2$)`,
           content: `## Objective\nProve $\\mathbb{E}[v_t] = \\mathbb{E}[g_t^2](1 - \\beta_2^t)$ for task FLUX-${seq}.`,
-          projectId: 'proj-flux-research',
+          spaceId: 'proj-flux-research',
           authorId: 'user-lead',
           columnId: state.id,
           state,

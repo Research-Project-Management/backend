@@ -7,7 +7,7 @@ export class CreateCommentDto {
 
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 
   @IsOptional()
   attachments?: Record<string, unknown>[];
@@ -20,7 +20,7 @@ export class UpdateCommentDto {
 
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 
   @IsOptional()
   attachments?: Record<string, unknown>[];
@@ -33,7 +33,7 @@ export class AddReplyDto {
 
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 }
 
 export class ReactCommentDto {
@@ -43,5 +43,5 @@ export class ReactCommentDto {
 
   @IsString()
   @IsOptional()
-  projectId?: string;
+  spaceId?: string;
 }

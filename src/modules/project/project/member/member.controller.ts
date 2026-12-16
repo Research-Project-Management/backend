@@ -3,7 +3,6 @@ import {
   Get,
   Post,
   Put,
-  Patch,
   Delete,
   Body,
   Param,
@@ -26,9 +25,13 @@ import { TransferOwnershipDto } from './dto/transfer.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzContext,
+  AuthzGuard,
+  CurrentAuthz,
+  Permission,
   ProjectRoles,
-} from '@/modules/project/project/access';
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Project Members')
 @ApiBearerAuth('JWT-auth')
@@ -38,8 +41,8 @@ export class MemberController {
   constructor(private readonly memberService: MemberService) {}
 
   @Get(':projectId/members')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
     summary: 'List project members with filtering and pagination',
   })
@@ -52,8 +55,8 @@ export class MemberController {
   }
 
   @Get(':projectId/members/:userId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get details of a specific project member' })
   @ApiResponse({ status: 200, description: 'Member details' })
   async getMember(
@@ -65,8 +68,8 @@ export class MemberController {
 
   @Post(':projectId/members')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Add a member to the project' })
   @ApiResponse({
     status: 201,
@@ -75,15 +78,16 @@ export class MemberController {
   async addMember(
     @Param('projectId') projectId: string,
     @CurrentUser('id') actorId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
     @Body() dto: AddProjectMemberDto,
   ) {
-    return this.memberService.addMember(projectId, dto, actorId);
+    return this.memberService.addMember(projectId, dto, actorId, authz?.role);
   }
 
   @Post(':projectId/members/bulk')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({
     summary: 'Bulk-add members to the project with designated roles',
   })
@@ -91,17 +95,23 @@ export class MemberController {
   async bulkAddMembers(
     @Param('projectId') projectId: string,
     @CurrentUser('id') actorId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
     @Body() dto: BulkAddProjectMembersDto,
   ) {
-    return this.memberService.bulkAddMembers(projectId, dto, actorId);
+    return this.memberService.bulkAddMembers(
+      projectId,
+      dto,
+      actorId,
+      authz?.role,
+    );
   }
 
   @Put(':projectId/members/:userId')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({
-    summary: 'Update project member role (Single-Owner protected)',
+    summary: 'Update project member role (last-owner protected)',
   })
   @ApiResponse({
     status: 200,
@@ -111,17 +121,24 @@ export class MemberController {
     @Param('projectId') projectId: string,
     @Param('userId') userId: string,
     @CurrentUser('id') actorId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
     @Body() dto: UpdateProjectMemberDto,
   ) {
-    return this.memberService.updateMemberRole(projectId, userId, dto, actorId);
+    return this.memberService.updateMemberRole(
+      projectId,
+      userId,
+      dto,
+      actorId,
+      authz?.role,
+    );
   }
 
   @Delete(':projectId/members/:userId')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({
-    summary: 'Remove a member from the project (Single-Owner protected)',
+    summary: 'Remove a member from the project (last-owner protected)',
   })
   @ApiResponse({
     status: 200,
@@ -131,15 +148,21 @@ export class MemberController {
     @Param('projectId') projectId: string,
     @Param('userId') userId: string,
     @CurrentUser('id') actorId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    return this.memberService.removeMember(projectId, userId, actorId);
+    return this.memberService.removeMember(
+      projectId,
+      userId,
+      actorId,
+      authz?.role,
+    );
   }
 
   @Post(':projectId/leave')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
+  @UseGuards(AuthzGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
-  @ApiOperation({ summary: 'Leave project (Single-Owner protected)' })
+  @ApiOperation({ summary: 'Leave project (last-owner protected)' })
   @ApiResponse({ status: 200, description: 'Left project successfully' })
   async leaveProject(
     @Param('projectId') projectId: string,
@@ -150,7 +173,7 @@ export class MemberController {
 
   @Post(':projectId/transfer-ownership')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
+  @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
   @ApiOperation({
     summary: 'Transfer project ownership to another existing member',

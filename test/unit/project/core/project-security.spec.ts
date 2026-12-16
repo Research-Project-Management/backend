@@ -18,7 +18,7 @@ import { InvitationService } from '@/modules/project/project/invitation/invitati
 import { MemberRepository } from '@/modules/project/project/member/member.repository';
 import { MemberService } from '@/modules/project/project/member/member.service';
 
-describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Governance', () => {
+describe('Project Security: Invitations, Atomic Identifiers & Owner Governance', () => {
   describe('InvitationService - Zero-Trust joinByCode & createInvitation', () => {
     let invitationService: InvitationService;
     let mockRepo: jest.Mocked<InvitationRepository>;
@@ -119,7 +119,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
       ).resolves.toMatchObject({ message: 'Successfully joined project' });
     });
 
-    it('blocks role escalation, self-invites, non-existent users, existing members, and inactive projects in createInvitation', async () => {
+    it('allows owner invitations while blocking self-invites, non-existent users, existing members, and inactive projects in createInvitation', async () => {
       mockRepo.findProjectByIdOrIdentifier.mockResolvedValue(
         fromPartial({ id: 'proj-123', name: 'Genome Project', isActive: true }),
       );
@@ -130,14 +130,14 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         fromPartial({ id: 'target-user-uuid', email: 'colleague@flux.ac.vn' }),
       );
 
-      // Owner role escalation blocked
+      // Multiple project owners are allowed.
       await expect(
         invitationService.createInvitation(
           'proj-123',
           { email: 'colleague@flux.ac.vn', role: Role.owner },
           'inviter-uuid',
         ),
-      ).rejects.toThrow(ForbiddenException);
+      ).resolves.toMatchObject({ message: 'Invitation created' });
 
       // Self-invite blocked
       await expect(
@@ -229,7 +229,6 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         'experiments',
         'pages',
         'analytics',
-        'archives',
         'chat',
       ]);
       expect(
@@ -248,8 +247,6 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         'milestones',
         'pages',
         'chat',
-        'analytics',
-        'archives',
       ]);
 
       expect(deriveProjectPrefix(null, 'Deep Learning Genome')).toBe('DLG');
@@ -258,7 +255,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
     });
   });
 
-  describe('MemberService - Single-Owner Invariant & Atomic Ownership Transfer', () => {
+  describe('MemberService - Last-Owner Protection & Ownership Management', () => {
     let memberService: MemberService;
     let mockMemberRepo: jest.Mocked<MemberRepository>;
 
@@ -304,7 +301,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
       expect(promoted.member.role).toBe(Role.coordinator);
     });
 
-    it('enforces ownership transfer guards and atomically swaps previous owner to coordinator', async () => {
+    it('enforces ownership transfer guards and preserves the previous owner', async () => {
       await expect(
         memberService.transferOwnership('proj-123', 'owner-1', 'owner-1'),
       ).rejects.toThrow(BadRequestException);
@@ -339,7 +336,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         );
       mockMemberRepo.transferOwnership.mockResolvedValueOnce(
         fromPartial({
-          previousOwner: { userId: 'owner-1', role: Role.coordinator },
+          previousOwner: { userId: 'owner-1', role: Role.owner },
           newOwner: { userId: 'member-2', role: Role.owner },
         }),
       );
@@ -349,7 +346,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Single-Owner Gover
         'owner-1',
         'member-2',
       );
-      expect(transferred.previousOwner.role).toBe(Role.coordinator);
+      expect(transferred.previousOwner.role).toBe(Role.owner);
       expect(transferred.newOwner.role).toBe(Role.owner);
     });
   });

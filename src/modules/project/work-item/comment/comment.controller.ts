@@ -19,26 +19,27 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 
 @ApiTags('Work Items')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class CommentController {
   constructor(private readonly commentService: CommentService) {}
 
   @Get('work-items/:workItemId/comments')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.COMMENT_READ)
   @ApiOperation({ summary: 'Get all comments for a work item' })
   async getComments(@Param('workItemId') workItemId: string) {
     return this.commentService.getComments(workItemId);
   }
 
   @Post('work-items/:workItemId/comments')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.COMMENT_CREATE)
   @ApiOperation({ summary: 'Add a comment to a work item' })
   async createComment(
     @Param('workItemId') workItemId: string,
@@ -53,7 +54,7 @@ export class CommentController {
   }
 
   @Put('work-items/comments/:commentId')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.COMMENT_UPDATE_OWN)
   @ApiOperation({ summary: 'Update a WorkItem comment' })
   async updateComment(
     @Param('commentId') commentId: string,
@@ -68,7 +69,7 @@ export class CommentController {
   }
 
   @Delete('work-items/comments/:commentId')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.COMMENT_DELETE_OWN)
   @ApiOperation({ summary: 'Delete a WorkItem comment' })
   async deleteComment(
     @Param('commentId') commentId: string,
@@ -78,7 +79,7 @@ export class CommentController {
   }
 
   @Post('work-items/comments/:commentId/replies')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.COMMENT_CREATE)
   @ApiOperation({ summary: 'Reply to a WorkItem comment' })
   async addReply(
     @Param('commentId') commentId: string,
@@ -89,7 +90,7 @@ export class CommentController {
   }
 
   @Post('work-items/comments/:commentId/reactions')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.COMMENT_CREATE)
   @ApiOperation({ summary: 'React to a WorkItem comment with emoji' })
   async reactToComment(
     @Param('commentId') commentId: string,

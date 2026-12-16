@@ -104,9 +104,9 @@ export class AnalyticsRepository {
     };
   }
 
-  async findSummaryWorkItems(projectId: string): Promise<SummaryWorkItemRow[]> {
+  async findSummaryWorkItems(spaceId: string): Promise<SummaryWorkItemRow[]> {
     const rows = await this.prisma.workItem.findMany({
-      where: { projectId, deletedAt: null, archivedAt: null },
+      where: { spaceId, deletedAt: null, archivedAt: null },
       select: {
         id: true,
         identifier: true,
@@ -145,11 +145,9 @@ export class AnalyticsRepository {
     }));
   }
 
-  async findProjectMilestones(
-    projectId: string,
-  ): Promise<SummaryMilestoneRow[]> {
+  async findProjectMilestones(spaceId: string): Promise<SummaryMilestoneRow[]> {
     return this.prisma.projectMilestone.findMany({
-      where: { projectId },
+      where: { spaceId },
       orderBy: [{ targetDate: 'asc' }, { sequence: 'asc' }],
       select: {
         id: true,
@@ -160,13 +158,11 @@ export class AnalyticsRepository {
     });
   }
 
-  async findBlockingRelations(
-    projectId: string,
-  ): Promise<BlockingRelationRow[]> {
+  async findBlockingRelations(spaceId: string): Promise<BlockingRelationRow[]> {
     return this.prisma.workItemRelation.findMany({
       where: {
         type: { in: ['blocks', 'blocked_by'] },
-        sourceWorkItem: { projectId, deletedAt: null, archivedAt: null },
+        sourceWorkItem: { spaceId, deletedAt: null, archivedAt: null },
         targetWorkItem: { deletedAt: null, archivedAt: null },
       },
       select: {
@@ -178,12 +174,12 @@ export class AnalyticsRepository {
   }
 
   async findThroughputWorkItems(
-    projectId: string,
+    spaceId: string,
     fromDate: Date,
   ): Promise<ThroughputWorkItemRow[]> {
     const rows = await this.prisma.workItem.findMany({
       where: {
-        projectId,
+        spaceId,
         deletedAt: null,
         archivedAt: null,
         OR: [
@@ -207,12 +203,12 @@ export class AnalyticsRepository {
   }
 
   async findBreakdownWorkItems(
-    projectId: string,
+    spaceId: string,
     milestoneId?: string,
   ): Promise<BreakdownWorkItemRow[]> {
     const rows = await this.prisma.workItem.findMany({
       where: {
-        projectId,
+        spaceId,
         deletedAt: null,
         archivedAt: null,
         ...(milestoneId ? { milestoneId } : {}),
@@ -445,7 +441,7 @@ export class AnalyticsRepository {
       await Promise.all([
         this.prisma.workItem.findMany({
           where: {
-            projectId,
+            spaceId: projectId,
             deletedAt: null,
             archivedAt: null,
             updatedAt: { gte: fromDate },

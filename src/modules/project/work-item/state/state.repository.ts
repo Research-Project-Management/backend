@@ -22,16 +22,42 @@ export class StateRepository {
     });
   }
 
-  async findProjectStates(projectId: string): Promise<WorkItemState[]> {
+  async findSpaceById(spaceId: string) {
+    if (!isUuid(spaceId) || !this.prismaService.space?.findUnique) {
+      return null;
+    }
+    return this.prismaService.space.findUnique({
+      where: { id: spaceId },
+      select: { id: true, type: true },
+    });
+  }
+
+  async ensurePersonalSpace(userId: string) {
+    if (!isUuid(userId) || !this.prismaService.space?.upsert) {
+      return null;
+    }
+    return this.prismaService.space.upsert({
+      where: { id: userId },
+      create: {
+        id: userId,
+        type: 'personal',
+        ownerUserId: userId,
+      },
+      update: {},
+      select: { id: true, type: true },
+    });
+  }
+
+  async findProjectStates(spaceId: string): Promise<WorkItemState[]> {
     let states = await this.prismaService.workItemState.findMany({
-      where: { projectId },
+      where: { spaceId },
       orderBy: { sequence: 'asc' },
     });
 
     if (states.length === 0) {
-      await this.seedDefaultStates(projectId);
+      await this.seedDefaultStates(spaceId);
       states = await this.prismaService.workItemState.findMany({
-        where: { projectId },
+        where: { spaceId },
         orderBy: { sequence: 'asc' },
       });
     }
@@ -50,7 +76,7 @@ export class StateRepository {
     }));
   }
 
-  async seedDefaultStates(projectId: string): Promise<void> {
+  async seedDefaultStates(spaceId: string): Promise<void> {
     await this.prismaService.workItemState.createMany({
       data: DEFAULT_WORK_ITEM_STATES.map((s) => ({
         name: s.name,
@@ -60,14 +86,14 @@ export class StateRepository {
         sequence: s.sequence,
         isDefault: s.isDefault,
         description: s.description || '',
-        projectId,
+        spaceId,
       })),
       skipDuplicates: true,
     });
   }
 
   async saveProjectStates(
-    projectId: string,
+    spaceId: string,
     states: WorkItemState[],
   ): Promise<WorkItemState[]> {
     const normalizedStates = states.map((s) => ({
@@ -99,7 +125,7 @@ export class StateRepository {
             sequence: s.sequence,
             isDefault: s.isDefault ?? false,
             description: s.description || '',
-            projectId,
+            spaceId,
           },
         }),
       ),
@@ -108,12 +134,12 @@ export class StateRepository {
   }
 
   async countWorkItemsByState(
-    projectId: string,
+    spaceId: string,
   ): Promise<Record<string, number>> {
     const counts = await this.prismaService.workItem.groupBy({
       by: ['stateId'],
       where: {
-        projectId,
+        spaceId,
         deletedAt: null,
         archivedAt: null,
       },
@@ -130,12 +156,12 @@ export class StateRepository {
   }
 
   async countWorkItemsInState(
-    projectId: string,
+    spaceId: string,
     stateId: string,
   ): Promise<number> {
     return this.prismaService.workItem.count({
       where: {
-        projectId,
+        spaceId,
         stateId,
         deletedAt: null,
       },
@@ -143,14 +169,14 @@ export class StateRepository {
   }
 
   async migrateWorkItemsToState(
-    projectId: string,
+    spaceId: string,
     fromStateId: string,
     toStateId: string,
     isToCompleted: boolean,
   ): Promise<number> {
     const result = await this.prismaService.workItem.updateMany({
       where: {
-        projectId,
+        spaceId,
         stateId: fromStateId,
         deletedAt: null,
       },
@@ -163,7 +189,7 @@ export class StateRepository {
   }
 
   async deleteStateWithWorkItemMigration(
-    projectId: string,
+    spaceId: string,
     deletedStateId: string,
     fallbackStateId: string,
     updatedStates: WorkItemState[],
@@ -175,7 +201,7 @@ export class StateRepository {
       if (deletedStateId !== fallbackStateId) {
         await transaction.workItem.updateMany({
           where: {
-            projectId,
+            spaceId,
             stateId: deletedStateId,
           },
           data: {
@@ -189,7 +215,7 @@ export class StateRepository {
       await transaction.workItemState.deleteMany({
         where: {
           id: deletedStateId,
-          projectId,
+          spaceId,
         },
       });
 
@@ -198,7 +224,7 @@ export class StateRepository {
         await Promise.all(
           updatedStates.map((state) =>
             transaction.workItemState.updateMany({
-              where: { id: state.id, projectId },
+              where: { id: state.id, spaceId },
               data: {
                 sequence: state.sequence,
                 isDefault: state.isDefault,
@@ -210,16 +236,14 @@ export class StateRepository {
     });
   }
 
-  async resetProjectToDefaultStates(
-    projectId: string,
-  ): Promise<WorkItemState[]> {
+  async resetProjectToDefaultStates(spaceId: string): Promise<WorkItemState[]> {
     return this.prismaService.$transaction(async (tx) => {
       const existingStates = await tx.workItemState.findMany({
-        where: { projectId },
+        where: { spaceId },
         select: { id: true, name: true, group: true },
       });
 
-      // Temporarily rename existing states to avoid (projectId, name) unique constraint
+      // Temporarily rename existing states to avoid (spaceId, name) unique constraint
       // conflicts while inserting the freshly generated default states.
       for (const oldState of existingStates) {
         await tx.workItemState.update({
@@ -248,7 +272,7 @@ export class StateRepository {
           sequence: s.sequence,
           isDefault: s.isDefault ?? false,
           description: s.description || '',
-          projectId,
+          spaceId,
         })),
       });
 
@@ -258,7 +282,7 @@ export class StateRepository {
         const matched =
           newStates.find((ns) => ns.group === oldState.group) || defaultTarget;
         await tx.workItem.updateMany({
-          where: { projectId, stateId: oldState.id },
+          where: { spaceId, stateId: oldState.id },
           data: {
             stateId: matched.id,
             completed: matched.group === 'completed',
@@ -269,7 +293,7 @@ export class StateRepository {
       if (existingStates.length > 0) {
         await tx.workItemState.deleteMany({
           where: {
-            projectId,
+            spaceId,
             id: { in: existingStates.map((s) => s.id) },
           },
         });

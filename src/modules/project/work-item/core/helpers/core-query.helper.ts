@@ -122,19 +122,16 @@ export async function executeGetUserWorkItems(
 
   const records = await deps.coreRepository.findWorkItemsByAssignee(
     userId,
-    query?.projectId,
+    query?.spaceId,
     take,
     skip,
   );
 
-  const projectIds = Array.from(new Set(records.map((r) => r.projectId)));
+  const spaceIds = Array.from(new Set(records.map((r) => r.spaceId)));
   const allLabelNamesOrIds = Array.from(
     new Set(records.flatMap((r) => (Array.isArray(r.labels) ? r.labels : []))),
   );
-  const labelLookup = await deps.buildLabelLookup(
-    projectIds,
-    allLabelNamesOrIds,
-  );
+  const labelLookup = await deps.buildLabelLookup(spaceIds, allLabelNamesOrIds);
 
   return records.map((record) => formatWorkItem(record, labelLookup));
 }
@@ -151,7 +148,6 @@ export async function executeGetWorkItemById(
       return {
         ...cached,
         workItem: cached,
-        item: cached,
       };
     }
   }
@@ -159,7 +155,7 @@ export async function executeGetWorkItemById(
   const item = await deps.coreRepository.findWorkItemById(workItemId);
   if (!item) throw new NotFoundException('WorkItem not found');
   const labelLookup = await deps.buildLabelLookup(
-    item.projectId,
+    item.spaceId,
     item.labels || [],
   );
   const formatted = formatWorkItem(item, labelLookup);
@@ -169,7 +165,6 @@ export async function executeGetWorkItemById(
   return {
     ...formatted,
     workItem: formatted,
-    item: formatted,
   };
 }
 
@@ -182,18 +177,18 @@ export async function executeReorderWorkItem(
   const item = await deps.coreRepository.findWorkItemById(workItemId);
   if (!item) throw new NotFoundException('WorkItem not found');
 
-  const requestedColumn = reorderDto.columnId ?? reorderDto.stateId;
+  const requestedColumn = reorderDto.columnId;
   const targetColumn = requestedColumn || item.columnId;
   const targetRank = typeof reorderDto.rank === 'number' ? reorderDto.rank : 0;
 
   let targetStateDone: boolean | undefined;
   if (typeof deps.coreRepository.findStateById === 'function') {
     const targetState = await deps.coreRepository
-      .findStateById(targetColumn, item.projectId)
+      .findStateById(targetColumn, item.spaceId)
       .catch((_err) => null);
     if (requestedColumn && !targetState) {
       throw new BadRequestException(
-        'Invalid columnId/stateId: state does not belong to this project',
+        'Invalid columnId: state does not belong to this project',
       );
     }
     if (targetState) {
@@ -204,11 +199,11 @@ export async function executeReorderWorkItem(
   const columnItems =
     typeof deps.coreRepository.findStateWorkItemsForRank === 'function'
       ? await deps.coreRepository.findStateWorkItemsForRank(
-          item.projectId,
+          item.spaceId,
           targetColumn,
         )
       : await deps.coreRepository.findStateWorkItems(
-          item.projectId,
+          item.spaceId,
           targetColumn,
         );
 
@@ -243,12 +238,12 @@ export async function executeReorderWorkItem(
 
   if (updates.length > 0) {
     await deps.coreRepository.updateWorkItemsRank(updates);
-    await deps.invalidateCache(item.projectId, item.id);
+    await deps.invalidateCache(item.spaceId, item.id);
   }
 
   deps.eventHandler.emitWorkItemReordered({
     workItemId: item.id,
-    projectId: item.projectId,
+    projectId: item.spaceId,
     columnId: targetColumn,
     rank: targetRank,
     actorId: userId,

@@ -21,7 +21,7 @@ import {
   LabelWithChildren,
 } from './dto/label.dto';
 import { RedisCacheService } from '@/core';
-import { AccessService } from '@/modules/project/project/access';
+import { AuthzService } from '@/modules/identity/authz';
 import { WORK_ITEM_REDIS_KEYS } from '@/modules/project/work-item/common/constants/redis.constant';
 import {
   DEFAULT_LABEL_PALETTE,
@@ -30,7 +30,7 @@ import {
   hasLibraryLabelInHierarchy,
   importLabelRowsBatch,
   invalidateLabelCacheEntries,
-  isPersonalLabelProjectId,
+  isPersonalLabelSpaceId,
   normalizeRequestedLabelType,
   pickDefaultLabelColor,
 } from './utils/label.helper';
@@ -42,7 +42,7 @@ export class LabelService {
   constructor(
     private readonly labelRepository: LabelRepository,
     @Optional() private readonly cache?: RedisCacheService,
-    @Optional() private readonly accessService?: AccessService,
+    @Optional() private readonly accessService?: AuthzService,
   ) {}
 
   private normalizeRequestedType(type?: string): string | undefined {
@@ -98,8 +98,7 @@ export class LabelService {
     if (!label) {
       throw new NotFoundException('Label not found');
     }
-    const labelProjectId = label.projectId ?? label.spaceId;
-    if (labelProjectId && labelProjectId !== projectId) {
+    if (label.spaceId && label.spaceId !== projectId) {
       throw new ForbiddenException('Label does not belong to this project');
     }
     return label;
@@ -116,7 +115,7 @@ export class LabelService {
     const parent = await this.labelRepository.findById(parentId);
     assertValidParentLabelRecord(parent, {
       scope: 'project',
-      projectId,
+      spaceId: projectId,
       excludeLabelId,
     });
   }
@@ -171,7 +170,7 @@ export class LabelService {
     if (!label) {
       throw new NotFoundException('Label not found');
     }
-    if (label.projectId) {
+    if (label.spaceId && label.spaceId !== label.createdById) {
       throw new ForbiddenException('Label does not belong to personal space');
     }
     if (label.createdById !== userId) {
@@ -235,7 +234,6 @@ export class LabelService {
       sortOrder,
       parentId: dto.parentId || null,
       spaceId: projectId,
-      projectId,
       createdById: userId,
     });
 
@@ -434,9 +432,9 @@ export class LabelService {
   }
 
   async createLabel(userId: string, dto: CreateLabelDto) {
-    const rawProjectId = dto.projectId?.trim();
-    if (rawProjectId && !isPersonalLabelProjectId(rawProjectId, userId)) {
-      return this.createProjectLabel(rawProjectId, userId, dto);
+    const rawSpaceId = dto.spaceId?.trim();
+    if (rawSpaceId && !isPersonalLabelSpaceId(rawSpaceId, userId)) {
+      return this.createProjectLabel(rawSpaceId, userId, dto);
     }
 
     if (dto.parentId) {
@@ -446,7 +444,7 @@ export class LabelService {
     const labelType = normalizeLabelSubsystemType(dto.type) || 'work_item';
     const existing = await this.labelRepository.findDuplicate?.({
       createdById: userId,
-      projectId: null,
+      spaceId: null,
       name: dto.name,
       type: labelType,
       parentId: dto.parentId,
@@ -465,7 +463,6 @@ export class LabelService {
       type: labelType,
       parentId: dto.parentId || null,
       spaceId: userId,
-      projectId: null,
       createdById: userId,
     });
 
@@ -480,13 +477,13 @@ export class LabelService {
     if (!existing) {
       throw new NotFoundException('Label not found');
     }
-    if (existing.projectId) {
+    if (existing.spaceId && existing.spaceId !== existing.createdById) {
       if (!this.accessService && existing.createdById !== userId) {
         throw new ForbiddenException(
           'Use project-scoped label endpoint to update project labels',
         );
       }
-      return this.updateProjectLabel(existing.projectId, labelId, dto, userId);
+      return this.updateProjectLabel(existing.spaceId, labelId, dto, userId);
     }
     if (existing.createdById !== userId) {
       throw new ForbiddenException(
@@ -522,7 +519,7 @@ export class LabelService {
       const lookupName = dto.name?.trim() || existing.name;
       const duplicate = await this.labelRepository.findDuplicate?.({
         createdById: userId,
-        projectId: null,
+        spaceId: null,
         name: lookupName,
         type: targetType,
         excludeId: labelId,
@@ -543,7 +540,11 @@ export class LabelService {
       ...(dto.sortOrder !== undefined && { sortOrder: dto.sortOrder }),
     });
 
-    await this.invalidateLabelCache(userId, label.projectId || undefined, {
+    const updatedSpaceId =
+      label.spaceId && label.spaceId !== label.createdById
+        ? label.spaceId
+        : undefined;
+    await this.invalidateLabelCache(userId, updatedSpaceId, {
       isLibraryType: existingType === 'library' || targetType === 'library',
     });
     return { label };
@@ -554,13 +555,13 @@ export class LabelService {
     if (!label) {
       throw new NotFoundException('Label not found');
     }
-    if (label.projectId) {
+    if (label.spaceId && label.spaceId !== label.createdById) {
       if (!this.accessService && label.createdById !== userId) {
         throw new ForbiddenException(
           'Use project-scoped label endpoint to delete project labels',
         );
       }
-      return this.deleteProjectLabel(label.projectId, labelId, userId);
+      return this.deleteProjectLabel(label.spaceId, labelId, userId);
     }
     if (label.createdById !== userId) {
       throw new ForbiddenException(
@@ -574,7 +575,11 @@ export class LabelService {
       label.children,
       normalizeLabelSubsystemType,
     );
-    await this.invalidateLabelCache(userId, label.projectId || undefined, {
+    const deletedSpaceId =
+      label.spaceId && label.spaceId !== label.createdById
+        ? label.spaceId
+        : undefined;
+    await this.invalidateLabelCache(userId, deletedSpaceId, {
       isLibraryType: hasLibraryLabel,
     });
     return { message: 'Label deleted successfully' };

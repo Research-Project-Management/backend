@@ -44,7 +44,7 @@ export class RelationRepository {
     if (!canonicalProjectId) return [];
     const items = await this.prismaService.workItem.findMany({
       where: {
-        projectId: canonicalProjectId,
+        spaceId: canonicalProjectId,
         deletedAt: null,
         archivedAt: null,
       },
@@ -148,8 +148,8 @@ export class RelationRepository {
 
     const dbRelations = await this.prismaService.workItemRelation.findMany({
       where: {
-        sourceWorkItem: { projectId, deletedAt: null },
-        targetWorkItem: { projectId, deletedAt: null },
+        sourceWorkItem: { spaceId: projectId, deletedAt: null },
+        targetWorkItem: { spaceId: projectId, deletedAt: null },
         type: { in: prismaRelationTypes },
       },
       select: { sourceId: true, targetId: true, type: true },

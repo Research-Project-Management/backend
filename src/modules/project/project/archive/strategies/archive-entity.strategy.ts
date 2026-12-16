@@ -86,7 +86,7 @@ export class WorkItemArchiveStrategy implements ArchiveEntityStrategy<ArchivedWo
     search?: string,
   ): Prisma.WorkItemWhereInput {
     const where: Prisma.WorkItemWhereInput = {
-      projectId: canonicalProjectId,
+      spaceId: canonicalProjectId,
       archivedAt: { not: null },
       deletedAt: null,
     };
@@ -122,7 +122,7 @@ export class WorkItemArchiveStrategy implements ArchiveEntityStrategy<ArchivedWo
         completed: true,
         archivedAt: true,
         updatedAt: true,
-        projectId: true,
+        spaceId: true,
         state: { select: { group: true } },
         assignee: { select: USER_SELECT },
       },
@@ -159,7 +159,7 @@ export class WorkItemArchiveStrategy implements ArchiveEntityStrategy<ArchivedWo
     const result = await this.prisma.workItem.updateMany({
       where: {
         id: { in: validIds },
-        projectId: canonicalProjectId,
+        spaceId: canonicalProjectId,
         archivedAt: null,
         deletedAt: null,
       },
@@ -179,7 +179,7 @@ export class WorkItemArchiveStrategy implements ArchiveEntityStrategy<ArchivedWo
     const result = await this.prisma.workItem.updateMany({
       where: {
         id: { in: validIds },
-        projectId: canonicalProjectId,
+        spaceId: canonicalProjectId,
         deletedAt: null,
       },
       data: { archivedAt: null },
@@ -198,7 +198,7 @@ export class WorkItemArchiveStrategy implements ArchiveEntityStrategy<ArchivedWo
     const result = await this.prisma.workItem.updateMany({
       where: {
         id: { in: validIds },
-        projectId: canonicalProjectId,
+        spaceId: canonicalProjectId,
         archivedAt: { not: null },
         deletedAt: null,
       },

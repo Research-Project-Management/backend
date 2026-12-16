@@ -1,4 +1,5 @@
 import { PrismaService, isUuid } from '@/core';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 import { Prisma } from '@prisma/client';
 import { buildProjectIdOrIdentifierWhere } from '@/modules/project/work-item/common/types/shared.types';
 import { deriveProjectPrefix } from '../utils/core.util';
@@ -15,21 +16,25 @@ export async function queryProjectMemberRole(
   const project = isUuid(projectId)
     ? await prismaService.project.findUnique({
         where: { id: projectId },
-        select: { id: true, createdById: true },
+        select: { id: true },
       })
     : await prismaService.project.findFirst({
         where: {
           identifier: { equals: projectId, mode: 'insensitive' },
           deletedAt: null,
         },
-        select: { id: true, createdById: true },
+        select: { id: true },
       });
 
-  if (!project) return null;
-  if (project.createdById === userId) {
-    return 'owner';
+  if (!project) {
+    if (
+      isUuid(projectId) &&
+      projectId.trim().toLowerCase() === userId.trim().toLowerCase()
+    ) {
+      return Role.OWNER;
+    }
+    return null;
   }
-
   const member = await prismaService.projectMember.findFirst({
     where: { projectId: project.id, userId },
     select: { role: true },
@@ -46,22 +51,39 @@ export async function filterAllowedProjectMembers(
   const validUids = userIds.filter(isUuid);
   if (validUids.length === 0) return [];
   try {
+    const writableRoles = Object.values(Role).filter((r) =>
+      RolePolicy.satisfiesMinRole(r, Role.CONTRIBUTOR),
+    );
     const members = await prismaService.projectMember.findMany({
       where: {
         projectId,
         userId: { in: validUids },
-        role: { in: ['owner', 'coordinator', 'contributor'] },
+        role: { in: writableRoles },
       },
       select: { userId: true },
     });
     const allowedSet = new Set(members.map((m) => m.userId));
+    const selfUid = validUids.find(
+      (uid) => uid.toLowerCase() === projectId.toLowerCase(),
+    );
+    if (selfUid && !allowedSet.has(selfUid)) {
+      const space = await prismaService.space
+        ?.findUnique?.({
+          where: { id: projectId },
+          select: { type: true },
+        })
+        .catch(() => null);
+      if (space?.type === 'personal') {
+        allowedSet.add(selfUid);
+      }
+    }
     return validUids.filter((uid) => allowedSet.has(uid));
   } catch (_err) {
     // Fallback for mocked unit tests without projectMember.findMany
     const results: string[] = [];
     for (const uid of validUids) {
       const role = await queryProjectMemberRole(prismaService, projectId, uid);
-      if (role && role !== 'reviewer') {
+      if (role && RolePolicy.satisfiesMinRole(role as Role, Role.CONTRIBUTOR)) {
         results.push(uid);
       }
     }
@@ -108,13 +130,13 @@ export async function findProjectLabelsByIdsQuery(
 export async function findProjectStateByIdQuery(
   prismaService: PrismaService,
   stateId: string,
-  projectId?: string,
+  spaceId?: string,
 ) {
   if (!stateId || typeof stateId !== 'string') return null;
-  if (projectId && isUuid(projectId)) {
+  if (spaceId && isUuid(spaceId)) {
     return prismaService.workItemState
       .findFirst({
-        where: { id: stateId, projectId },
+        where: { id: stateId, spaceId },
         select: {
           id: true,
           name: true,
@@ -122,7 +144,7 @@ export async function findProjectStateByIdQuery(
           group: true,
           sequence: true,
           isDefault: true,
-          projectId: true,
+          spaceId: true,
         },
       })
       .catch((_err) => null);
@@ -137,7 +159,7 @@ export async function findProjectStateByIdQuery(
         group: true,
         sequence: true,
         isDefault: true,
-        projectId: true,
+        spaceId: true,
       },
     })
     .catch((_err) => null);
@@ -146,13 +168,13 @@ export async function findProjectStateByIdQuery(
 export async function findProjectMilestoneByIdQuery(
   prismaService: PrismaService,
   milestoneId: string,
-  projectId: string,
+  spaceId: string,
 ) {
-  if (!isUuid(milestoneId) || !isUuid(projectId)) return null;
+  if (!isUuid(milestoneId) || !isUuid(spaceId)) return null;
   return prismaService.projectMilestone
     ?.findFirst?.({
-      where: { id: milestoneId, projectId },
-      select: { id: true, projectId: true },
+      where: { id: milestoneId, spaceId },
+      select: { id: true, spaceId: true },
     })
     .catch((_err) => null);
 }
@@ -168,24 +190,27 @@ export async function queryProjectPrefix(
     })
     .catch(() => null);
 
-  return deriveProjectPrefix(project?.identifier, project?.name);
+  if (!project) {
+    return 'PER';
+  }
+  return deriveProjectPrefix(project.identifier, project.name);
 }
 
 export async function queryMaxSequence(
   prismaService: PrismaService,
-  projectId: string,
+  spaceId: string,
 ): Promise<number> {
   const [lastWorkItem, project] = await Promise.all([
     prismaService.workItem
       .findFirst({
-        where: { projectId },
+        where: { spaceId },
         orderBy: { sequenceNumber: 'desc' },
         select: { sequenceNumber: true },
       })
       .catch(() => null),
     prismaService.project
       .findUnique({
-        where: { id: projectId },
+        where: { id: spaceId },
         select: { workItemSequence: true },
       })
       .catch(() => null),
@@ -229,21 +254,18 @@ export async function allocateNextProjectSequence(
   executeTx: <T>(
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
   ) => Promise<T>,
-  projectId: string,
+  spaceId: string,
 ): Promise<number> {
-  if (
-    isUuid(projectId) &&
-    typeof prismaService.project?.update === 'function'
-  ) {
+  if (isUuid(spaceId) && typeof prismaService.project?.update === 'function') {
     return executeTx(async (tx) => {
       const [lastWorkItem, project] = await Promise.all([
         tx.workItem.findFirst({
-          where: { projectId },
+          where: { spaceId },
           orderBy: { sequenceNumber: 'desc' },
           select: { sequenceNumber: true },
         }),
         tx.project.findUnique({
-          where: { id: projectId },
+          where: { id: spaceId },
           select: { workItemSequence: true },
         }),
       ]);
@@ -252,24 +274,26 @@ export async function allocateNextProjectSequence(
         project?.workItemSequence ?? 0,
       );
       const next = baseline + 1;
-      await tx.project.update({
-        where: { id: projectId },
-        data: { workItemSequence: next },
-      });
+      if (project) {
+        await tx.project.update({
+          where: { id: spaceId },
+          data: { workItemSequence: next },
+        });
+      }
       return next;
     });
   }
-  const maxSeq = await queryMaxSequence(prismaService, projectId);
+  const maxSeq = await queryMaxSequence(prismaService, spaceId);
   const nextSeq = maxSeq + 1;
-  await syncProjectSequenceValue(prismaService, projectId, nextSeq);
+  await syncProjectSequenceValue(prismaService, spaceId, nextSeq);
   return nextSeq;
 }
 
 export async function seedProjectDefaultStatesTx(
   prismaService: PrismaService,
-  projectId: string,
+  spaceId: string,
 ) {
-  if (!isUuid(projectId)) return [];
+  if (!isUuid(spaceId)) return [];
   await prismaService.workItemState.createMany({
     data: DEFAULT_WORK_ITEM_STATES.map((s) => ({
       name: s.name,
@@ -279,12 +303,12 @@ export async function seedProjectDefaultStatesTx(
       sequence: s.sequence,
       isDefault: s.isDefault ?? false,
       description: s.description || '',
-      projectId,
+      spaceId,
     })),
     skipDuplicates: true,
   });
   return prismaService.workItemState.findMany({
-    where: { projectId },
+    where: { spaceId },
     orderBy: { sequence: 'asc' },
   });
 }

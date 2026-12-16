@@ -27,9 +27,11 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+  ResolvedSpace,
+} from '@/modules/identity/authz';
 
 @ApiTags('Work Item States')
 @ApiBearerAuth('JWT-auth')
@@ -39,8 +41,8 @@ export class StateController {
   constructor(private readonly stateService: StateService) {}
 
   @Get('spaces/:spaceId/states')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'List all project work item states with lifecycle groups',
   })
@@ -48,13 +50,16 @@ export class StateController {
     status: 200,
     description: 'List of states grouped by sequence and lifecycle group',
   })
-  async getStates(@Param('spaceId') spaceId: string) {
-    return this.stateService.getStates(spaceId);
+  async getStates(
+    @ResolvedSpace() spaceId: string,
+    @CurrentUser('id') userId?: string,
+  ) {
+    return this.stateService.getStates(spaceId, userId);
   }
 
   @Get('spaces/:spaceId/states/counts')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'Get active work item counts by state in a project',
   })
@@ -62,33 +67,37 @@ export class StateController {
     status: 200,
     description: 'Map of stateId to WorkItem count',
   })
-  async getStateWorkItemCounts(@Param('spaceId') spaceId: string) {
-    return this.stateService.getStateWorkItemCounts(spaceId);
+  async getStateWorkItemCounts(
+    @ResolvedSpace() spaceId: string,
+    @CurrentUser('id') userId?: string,
+  ) {
+    return this.stateService.getStateWorkItemCounts(spaceId, userId);
   }
 
   @Get('spaces/:spaceId/states/:stateId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get details of a specific state' })
   @ApiResponse({ status: 200, description: 'State details' })
   async getStateById(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
+    @CurrentUser('id') userId?: string,
   ) {
-    return this.stateService.getStateById(spaceId, stateId);
+    return this.stateService.getStateById(spaceId, stateId, userId);
   }
 
   @Post('spaces/:spaceId/states')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary:
       'Create a new work item state with group categorization (Admin only)',
   })
   @ApiResponse({ status: 201, description: 'Created state object' })
   async createState(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() createStateDto: CreateStateDto,
   ) {
@@ -96,15 +105,15 @@ export class StateController {
   }
 
   @Put('spaces/:spaceId/states/reorder')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary:
       'Reorder states sequence and optionally update groups (Admin only)',
   })
   @ApiResponse({ status: 200, description: 'Updated list of states' })
   async reorderStates(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() reorderStatesDto: ReorderStatesDto,
   ) {
@@ -112,28 +121,28 @@ export class StateController {
   }
 
   @Post('spaces/:spaceId/states/reset')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary: 'Reset project states to the 5 default preset states (Admin only)',
   })
   @ApiResponse({ status: 200, description: 'Standard preset states' })
   async resetStates(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.stateService.resetToDefaultStates(spaceId, userId);
   }
 
   @Put('spaces/:spaceId/states/:stateId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary: 'Update state name, color, group, or default flag (Admin only)',
   })
   @ApiResponse({ status: 200, description: 'Updated state object' })
   async updateState(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
     @CurrentUser('id') userId: string,
     @Body() updateStateDto: UpdateStateDto,
@@ -147,8 +156,8 @@ export class StateController {
   }
 
   @Delete('spaces/:spaceId/states/:stateId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary: 'Delete a state with safe WorkItem migration rules',
   })
@@ -167,7 +176,7 @@ export class StateController {
     description: 'Updated states after deletion and migration',
   })
   async deleteState(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
     @Query('targetStateId') targetStateId?: string,
     @Query('targetColumnId') targetColumnId?: string,

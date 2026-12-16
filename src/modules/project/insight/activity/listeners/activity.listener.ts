@@ -12,6 +12,7 @@ export interface WorkItemEventPayload {
   verb?: string;
   actorId?: string;
   authorId?: string;
+  spaceId?: string;
   projectId?: string;
   field?: string;
   oldValue?: string;
@@ -67,7 +68,7 @@ export class ActivityListener {
         entityId,
         verb: event.verb || 'updated',
         actorId: event.actorId || event.authorId || '',
-        projectId: event.projectId,
+        spaceId: event.spaceId || event.projectId,
         field: event.field,
         oldValue:
           event.oldValue !== undefined ? String(event.oldValue) : undefined,
@@ -83,7 +84,7 @@ export class ActivityListener {
           entityId,
           verb: 'transitioned',
           actorId: event.actorId || event.authorId || '',
-          projectId: event.projectId,
+          spaceId: event.spaceId || event.projectId,
           field: 'state',
           oldValue: undefined,
           newValue: event.columnId,
@@ -103,7 +104,7 @@ export class ActivityListener {
       entityId: event.commentId || targetId,
       verb: event.content !== undefined ? 'commented' : 'updated_comment',
       actorId: event.authorId || '',
-      projectId: event.projectId,
+      spaceId: event.spaceId || event.projectId,
       field: 'comment',
       newValue:
         typeof event.content === 'string'
@@ -173,7 +174,7 @@ export class ActivityListener {
         entityId,
         verb: event.verb || 'updated',
         actorId: event.actorId || '',
-        projectId: event.projectId,
+        spaceId: event.spaceId || event.projectId,
       });
       await this.handleGenericActivity(activityEvent);
     }

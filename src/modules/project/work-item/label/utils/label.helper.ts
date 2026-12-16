@@ -3,7 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import type { RedisCacheService } from '@/core';
+import { isPersonalSpaceAlias, type RedisCacheService } from '@/core';
 import {
   WORK_ITEM_REDIS_KEYS,
   invalidateWorkItemCache,
@@ -46,23 +46,20 @@ export function normalizeRequestedLabelType(
   return normalizeSubsystem(type) || rawType;
 }
 
-/** Checks whether a raw projectId token maps to personal user-owned labels. */
-export function isPersonalLabelProjectId(
-  rawProjectId: string | undefined,
+/** Checks whether a raw spaceId token maps to personal user-owned labels. */
+export function isPersonalLabelSpaceId(
+  rawSpaceId: string | undefined,
   userId: string,
 ): boolean {
-  if (!rawProjectId) return true;
-  const lower = rawProjectId.toLowerCase();
+  if (!rawSpaceId || !rawSpaceId.trim()) return true;
   return (
-    ['personal', 'me', 'user', 'null', 'undefined', 'default', ''].includes(
-      lower,
-    ) || lower === userId.trim().toLowerCase()
+    isPersonalSpaceAlias(rawSpaceId) ||
+    rawSpaceId.trim().toLowerCase() === userId.trim().toLowerCase()
   );
 }
 
 export interface ParentLabelRecord {
   id: string;
-  projectId?: string | null;
   spaceId?: string | null;
   createdById?: string | null;
   parentId?: string | null;
@@ -77,7 +74,7 @@ export function assertValidParentLabelRecord(
   options: {
     scope: 'personal' | 'project';
     userId?: string;
-    projectId?: string;
+    spaceId?: string;
     excludeLabelId?: string;
   },
 ): void {
@@ -85,14 +82,16 @@ export function assertValidParentLabelRecord(
     throw new NotFoundException('Parent label not found');
   }
   if (options.scope === 'personal') {
-    if (parent.projectId || parent.createdById !== options.userId) {
+    const isProjectScoped = Boolean(
+      parent.spaceId && parent.spaceId !== parent.createdById,
+    );
+    if (isProjectScoped || parent.createdById !== options.userId) {
       throw new BadRequestException(
         'Parent label must belong to your personal labels',
       );
     }
   } else {
-    const parentProjectId = parent.projectId ?? parent.spaceId;
-    if (parentProjectId !== options.projectId) {
+    if (parent.spaceId !== options.spaceId) {
       throw new BadRequestException(
         'Parent label must belong to the same project',
       );
@@ -205,7 +204,6 @@ export async function importLabelRowsBatch<TLabel>(
       sortOrder: number;
       parentId: null;
       spaceId: string;
-      projectId: string;
       createdById: string;
     }) => Promise<TLabel>;
   },
@@ -240,7 +238,6 @@ export async function importLabelRowsBatch<TLabel>(
         sortOrder: nextSortOrder,
         parentId: null,
         spaceId: options.projectId,
-        projectId: options.projectId,
         createdById: options.userId,
       });
       nextSortOrder += 10000;

@@ -5,7 +5,7 @@ import {
   IsOptional,
   IsUUID,
 } from 'class-validator';
-import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { CreateProjectDto } from './create.dto';
 
 /**
@@ -53,6 +53,14 @@ export class ToggleFavoriteDto {
   @IsBoolean()
   @IsOptional()
   isFavorite?: boolean;
+}
+
+export class SetProjectLeadDto {
+  @ApiProperty({
+    description: 'Existing project member assigned as the research lead',
+  })
+  @IsUUID('all')
+  leadUserId!: string;
 }
 
 export class AssignProjectLabelsDto {

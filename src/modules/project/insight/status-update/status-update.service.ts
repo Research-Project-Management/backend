@@ -9,6 +9,7 @@ import { StatusUpdateRepository } from './status-update.repository';
 import { CreateProjectStatusUpdateDto } from './dto/create-status-update.dto';
 import { UpdateProjectStatusUpdateDto } from './dto/update-status-update.dto';
 import { RedisCacheService } from '@/core';
+import { Role } from '@/modules/identity/authz';
 import { CACHE_KEYS } from '@/modules/project/project/core/constants/cache.constant';
 
 @Injectable()
@@ -61,7 +62,7 @@ export class StatusUpdateService {
 
   private mapStatusUpdate(item: {
     id: string;
-    projectId: string;
+    spaceId: string;
     status: string;
     message: string;
     createdById: string;
@@ -75,7 +76,7 @@ export class StatusUpdateService {
     const avatarUrl = item.createdBy.profile?.avatar ?? null;
     return {
       id: item.id,
-      projectId: item.projectId,
+      spaceId: item.spaceId,
       status: item.status,
       message: item.message,
       createdById: item.createdById,
@@ -114,16 +115,16 @@ export class StatusUpdateService {
   }
 
   async updateUpdate(
-    projectId: string,
+    spaceId: string,
     updateId: string,
     dto: UpdateProjectStatusUpdateDto,
     actorId?: string,
     actorRole?: string,
   ) {
     const existing = await this.repo.findById(updateId);
-    if (!existing || existing.projectId !== projectId) {
+    if (!existing || existing.spaceId !== spaceId) {
       throw new NotFoundException(
-        `Status update "${updateId}" not found in project "${projectId}"`,
+        `Status update "${updateId}" not found in space "${spaceId}"`,
       );
     }
 
@@ -131,7 +132,7 @@ export class StatusUpdateService {
       actorId &&
       existing.createdById &&
       existing.createdById !== actorId &&
-      actorRole !== 'owner'
+      actorRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
         'Only the author or project owner can edit this status update',
@@ -139,21 +140,21 @@ export class StatusUpdateService {
     }
 
     const item = await this.repo.update(updateId, dto);
-    await this.invalidateOverviewCache(projectId);
-    void this.emitTimelineUpdated(projectId);
+    await this.invalidateOverviewCache(spaceId);
+    void this.emitTimelineUpdated(spaceId);
     return this.mapStatusUpdate(item);
   }
 
   async deleteUpdate(
-    projectId: string,
+    spaceId: string,
     updateId: string,
     actorId?: string,
     actorRole?: string,
   ) {
     const existing = await this.repo.findById(updateId);
-    if (!existing || existing.projectId !== projectId) {
+    if (!existing || existing.spaceId !== spaceId) {
       throw new NotFoundException(
-        `Status update "${updateId}" not found in project "${projectId}"`,
+        `Status update "${updateId}" not found in space "${spaceId}"`,
       );
     }
 
@@ -161,7 +162,7 @@ export class StatusUpdateService {
       actorId &&
       existing.createdById &&
       existing.createdById !== actorId &&
-      actorRole !== 'owner'
+      actorRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
         'Only the author or project owner can delete this status update',
@@ -169,8 +170,8 @@ export class StatusUpdateService {
     }
 
     await this.repo.delete(updateId);
-    await this.invalidateOverviewCache(projectId);
-    void this.emitTimelineUpdated(projectId);
+    await this.invalidateOverviewCache(spaceId);
+    void this.emitTimelineUpdated(spaceId);
     return { success: true };
   }
 }

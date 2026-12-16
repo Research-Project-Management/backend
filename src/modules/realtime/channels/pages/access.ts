@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { AccessService, Role, Permission } from '@/modules/project/project/access';
+import { AuthzService, Role, Permission } from '@/modules/identity/authz';
 import { DocstoreService } from '@/modules/pages/docstore/docstore.service';
 import { PrismaService, isUuid } from '@/core';
 import { RealtimeServiceUnavailableException } from '../../core/errors';
@@ -33,7 +33,7 @@ export class RealtimeAccessService {
   private readonly keysByProject = new Map<string, Set<string>>();
 
   constructor(
-    private readonly accessService: AccessService,
+    private readonly accessService: AuthzService,
     private readonly prisma: PrismaService,
     @Optional() private readonly config?: PagesRealtimeConfigService,
     @Optional() private readonly docstoreService?: DocstoreService,
@@ -268,13 +268,13 @@ export class RealtimeAccessService {
         return deniedResult;
       }
 
-      const canRead =
-        context.effectivePermissions.includes(Permission.DOCUMENT_READ) ||
-        context.effectivePermissions.includes(Permission.DOCUMENT_VIEW);
+      const canRead = context.effectivePermissions.includes(
+        Permission.DOCUMENT_READ,
+      );
 
-      const canWrite =
-        context.effectivePermissions.includes(Permission.DOCUMENT_UPDATE) ||
-        context.effectivePermissions.includes(Permission.DOCUMENT_EDIT);
+      const canWrite = context.effectivePermissions.includes(
+        Permission.DOCUMENT_UPDATE,
+      );
 
       const accessResult: RealtimeProjectAccess = {
         canRead,

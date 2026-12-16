@@ -14,7 +14,7 @@ import {
   DocstoreService,
   IDocPersistor,
 } from '@/modules/pages/docstore';
-import { AccessCoreModule } from '@/modules/project/project/access/access-core.module';
+import { AuthzServiceModule } from '@/modules/identity/authz';
 import { CALL_REALTIME_PORT } from '../ports/call';
 import { CHAT_REALTIME_PORT } from '../ports/chat';
 import { EXPERIMENTS_ACCESS_PORT } from '../ports/experiments';
@@ -32,7 +32,7 @@ import { WorkItemsAccessAdapter } from './work-items';
     PrismaModule,
     RedisModule,
     UserCoreModule,
-    AccessCoreModule,
+    AuthzServiceModule,
   ],
   providers: [
     RealtimeIdentityLookup,
@@ -57,7 +57,7 @@ import { WorkItemsAccessAdapter } from './work-items';
   ],
   exports: [
     IdentityFacade,
-    AccessCoreModule,
+    AuthzServiceModule,
     DocstoreService,
     CHAT_REALTIME_PORT,
     CALL_REALTIME_PORT,

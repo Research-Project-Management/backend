@@ -104,7 +104,10 @@ export class EventHandler {
       entityType: 'work_item',
       entityId: existing.id,
       actorId: userId || '',
-      projectId: existing.projectId,
+      spaceId: existing.spaceId,
+      // Overview cache invalidation and project activity use projectId as the
+      // canonical project context. Keep spaceId for consumers that need it.
+      projectId: existing.spaceId,
     };
 
     const existingColumnId = existing.columnId ?? existing.stateId;

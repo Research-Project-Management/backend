@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@/core';
 import { FilesModule } from '@/modules/files/files.module';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 import { AttachmentController } from './attachment.controller';
 import { AttachmentService } from './attachment.service';
 import { AttachmentRepository } from './attachment.repository';
 
 @Module({
-  imports: [PrismaModule, FilesModule, AccessModule],
+  imports: [PrismaModule, FilesModule, AuthzModule],
   controllers: [AttachmentController],
   providers: [AttachmentService, AttachmentRepository],
   exports: [AttachmentService, AttachmentRepository],

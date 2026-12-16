@@ -4,9 +4,12 @@ import {
   type OverviewPageItem,
   type ProjectOverview,
   type RawOverviewLibraryItem,
+  type RawOverviewMilestoneFocus,
+  type RawOverviewStatusUpdate,
   type RawOverviewMember,
   type RawOverviewPage,
   type RawOverviewProject,
+  type RawOverviewSummary,
 } from '../types/overview.types';
 
 const ROLE_ORDER: Readonly<Record<string, number>> = {
@@ -28,7 +31,11 @@ export function assembleProjectOverview(input: {
   readonly members: readonly RawOverviewMember[];
   readonly recentPages: readonly RawOverviewPage[];
   readonly recentLibraryItems: readonly RawOverviewLibraryItem[];
+  readonly milestoneFocus: readonly RawOverviewMilestoneFocus[];
+  readonly latestStatusUpdate: RawOverviewStatusUpdate | null;
+  readonly summary: RawOverviewSummary;
 }): ProjectOverview {
+  const { summary } = input;
   const members: OverviewMember[] = [...input.members]
     .map((m) => ({
       userId: m.userId,
@@ -58,6 +65,29 @@ export function assembleProjectOverview(input: {
       createdAt: item.createdAt.toISOString(),
     }));
 
+  const milestoneFocus = input.milestoneFocus.map((milestone) => ({
+    id: milestone.id,
+    name: milestone.name,
+    targetDate: milestone.targetDate?.toISOString().slice(0, 10) ?? null,
+    status: milestone.status,
+    totalWorkItems: milestone.workItems.length,
+    completedWorkItems: milestone.workItems.filter((item) => item.completed)
+      .length,
+  }));
+
+  const latestStatusUpdate = input.latestStatusUpdate
+    ? {
+        id: input.latestStatusUpdate.id,
+        status: input.latestStatusUpdate.status,
+        message: input.latestStatusUpdate.message,
+        createdAt: input.latestStatusUpdate.createdAt.toISOString(),
+        author: {
+          name: input.latestStatusUpdate.createdBy.profile?.name ?? 'User',
+          avatarUrl: input.latestStatusUpdate.createdBy.profile?.avatar ?? null,
+        },
+      }
+    : null;
+
   return {
     project: {
       id: input.project.id,
@@ -74,5 +104,10 @@ export function assembleProjectOverview(input: {
     members,
     recentPages,
     recentLibraryItems,
+    workItems: summary.workItems,
+    milestones: summary.milestones,
+    milestoneFocus,
+    latestStatusUpdate,
+    experiments: summary.experiments,
   };
 }

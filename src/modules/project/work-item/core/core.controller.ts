@@ -25,9 +25,11 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+  ResolvedSpace,
+} from '@/modules/identity/authz';
 
 @ApiTags('Planning Work Items')
 @ApiBearerAuth('JWT-auth')
@@ -49,31 +51,31 @@ export class CoreController {
   }
 
   @Get('spaces/:spaceId/work-items')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'Get all work items in a project with optional filters',
   })
   async getProjectWorkItems(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Query() queryWorkItemDto: QueryWorkItemDto,
   ) {
     return this.coreService.getProjectWorkItems(spaceId, queryWorkItemDto);
   }
 
   @Get('spaces/:spaceId/work-items/analytics')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({
     summary: 'Get project work item analytics and dimensional breakdowns',
   })
-  async getProjectWorkItemAnalytics(@Param('spaceId') spaceId: string) {
+  async getProjectWorkItemAnalytics(@ResolvedSpace() spaceId: string) {
     return this.coreService.getWorkItemAnalytics(spaceId);
   }
 
   @Get('work-items/:workItemId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get a single work item by ID or identifier' })
   async getWorkItemById(@Param('workItemId') workItemId: string) {
     return this.coreService.getWorkItemById(workItemId);
@@ -81,11 +83,11 @@ export class CoreController {
 
   @Post('spaces/:spaceId/work-items')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_CREATE)
   @ApiOperation({ summary: 'Create a new work item in a project' })
   async createWorkItem(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() createWorkItemDto: CreateWorkItemDto,
   ) {
@@ -93,8 +95,8 @@ export class CoreController {
   }
 
   @Put('work-items/:workItemId')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Update a work item' })
   async updateWorkItem(
     @Param('workItemId') workItemId: string,
@@ -110,8 +112,8 @@ export class CoreController {
 
   @Delete('work-items/:workItemId')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_DELETE)
   @ApiOperation({ summary: 'Delete a work item' })
   async deleteWorkItem(
     @Param('workItemId') workItemId: string,
@@ -122,8 +124,8 @@ export class CoreController {
 
   @Post('work-items/:workItemId/children')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_CREATE)
   @ApiOperation({
     summary: 'Create a child work item under a parent work item',
   })
@@ -141,8 +143,8 @@ export class CoreController {
 
   @Put('work-items/:workItemId/reorder')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Reorder a work item in Kanban or List view' })
   async reorderWorkItem(
     @Body('workItemId') workItemIdFromBody: string | undefined,
@@ -164,17 +166,17 @@ export class CoreController {
 
   @Put('spaces/:spaceId/work-items/bulk')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Bulk update multiple work items' })
   async bulkUpdate(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() bulkUpdateWorkItemDto: BulkUpdateWorkItemDto,
   ) {
-    const effectiveProjectId = spaceId || bulkUpdateWorkItemDto.projectId || '';
+    const effectiveSpaceId = spaceId || bulkUpdateWorkItemDto.spaceId || '';
     return this.coreService.bulkUpdate(
-      effectiveProjectId,
+      effectiveSpaceId,
       bulkUpdateWorkItemDto,
       userId,
     );
@@ -182,17 +184,17 @@ export class CoreController {
 
   @Post('spaces/:spaceId/work-items/bulk-delete')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_DELETE)
   @ApiOperation({ summary: 'Bulk delete multiple work items' })
   async bulkDelete(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
     @Body() bulkDeleteWorkItemDto: BulkDeleteWorkItemDto,
   ) {
-    const effectiveProjectId = spaceId || bulkDeleteWorkItemDto.projectId || '';
+    const effectiveSpaceId = spaceId || bulkDeleteWorkItemDto.spaceId || '';
     return this.coreService.bulkDelete(
-      effectiveProjectId,
+      effectiveSpaceId,
       bulkDeleteWorkItemDto,
       userId,
     );
@@ -200,27 +202,24 @@ export class CoreController {
 
   @Post('work-items/:workItemId/duplicate')
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_CREATE)
   @ApiOperation({ summary: 'Duplicate a work item' })
   async duplicateWorkItem(
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
     @Body() duplicateWorkItemDto: DuplicateWorkItemDto,
   ) {
-    const targetProjectId =
-      duplicateWorkItemDto?.destinationProjectId ||
-      duplicateWorkItemDto?.projectId;
     return this.coreService.duplicateWorkItem(
       workItemId,
       userId,
-      targetProjectId,
+      duplicateWorkItemDto?.destinationSpaceId,
     );
   }
 
   @Post('work-items/:workItemId/convert-to-root')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Convert a child work item to a root work item' })
   async convertToRootWorkItem(@Param('workItemId') workItemId: string) {
     return this.coreService.convertToRootWorkItem(workItemId);

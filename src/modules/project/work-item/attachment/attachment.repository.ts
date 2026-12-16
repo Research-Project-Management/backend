@@ -19,7 +19,6 @@ function mapAttachment<
   const { createdBy, ...rest } = attachment;
   return {
     ...rest,
-    projectId: attachment.spaceId ?? null,
     authorId: attachment.createdById ?? null,
     author: mapUserMinimal(createdBy),
   };
@@ -34,7 +33,7 @@ export class AttachmentRepository {
       data: {
         entityType: data.entityType,
         entityId: data.entityId,
-        spaceId: data.projectId,
+        spaceId: data.spaceId,
         filename: data.filename,
         url: data.url,
         storageKey: data.storageKey,
@@ -90,13 +89,13 @@ export class AttachmentRepository {
     if (!this.prisma.workItem?.findFirst) {
       return this.prisma.workItem.findUnique({
         where: { id: workItemId },
-        select: { id: true, projectId: true },
+        select: { id: true, spaceId: true },
       });
     }
     if (isUuid(workItemId)) {
       return this.prisma.workItem.findFirst({
         where: { id: workItemId, deletedAt: null },
-        select: { id: true, projectId: true },
+        select: { id: true, spaceId: true },
       });
     }
     return this.prisma.workItem.findFirst({
@@ -104,7 +103,7 @@ export class AttachmentRepository {
         identifier: { equals: workItemId, mode: 'insensitive' },
         deletedAt: null,
       },
-      select: { id: true, projectId: true },
+      select: { id: true, spaceId: true },
     });
   }
 
@@ -192,7 +191,7 @@ export class AttachmentRepository {
             stateId: true,
             state: true,
             priority: true,
-            projectId: true,
+            spaceId: true,
             createdAt: true,
             updatedAt: true,
           },

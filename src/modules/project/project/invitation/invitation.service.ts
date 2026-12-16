@@ -12,7 +12,7 @@ import { Role, InvitationStatus } from '@prisma/client';
 import type { AuthenticatedUser } from '@/modules/identity/identity.facade';
 import { RedisCacheService } from '@/core';
 import { CACHE_KEYS } from '../core/constants/cache.constant';
-import { PROJECT_ACCESS_REDIS_KEYS } from '../access/constants/redis.constant';
+import { AUTHZ_REDIS_KEYS } from '@/modules/identity/authz';
 import { sanitizeProjectSettingsForRole } from '../core/utils/permission.util';
 import { getLinkSharing, toggleLinkSharing } from './link-sharing';
 
@@ -33,11 +33,9 @@ export class InvitationService {
     if (!this.cache) return;
     try {
       await Promise.all([
-        this.cache.del(PROJECT_ACCESS_REDIS_KEYS.role(projectId, userId)),
-        this.cache.del(
-          PROJECT_ACCESS_REDIS_KEYS.permissions(projectId, userId),
-        ),
-        this.cache.del(PROJECT_ACCESS_REDIS_KEYS.context(projectId, userId)),
+        this.cache.del(AUTHZ_REDIS_KEYS.role(projectId, userId)),
+        this.cache.del(AUTHZ_REDIS_KEYS.permissions(projectId, userId)),
+        this.cache.del(AUTHZ_REDIS_KEYS.context(projectId, userId)),
         this.cache.del(CACHE_KEYS.detail(projectId)),
         this.cache.del(CACHE_KEYS.overview(projectId)),
         this.cache.del(CACHE_KEYS.userProjects(userId)),
@@ -373,13 +371,6 @@ export class InvitationService {
     if (project.isActive === false || project.isArchived === true) {
       throw new BadRequestException(
         'Cannot send invitations for an archived or inactive project',
-      );
-    }
-
-    // Zero-Trust: Prevent assigning owner role via invitation
-    if (dto.role === Role.owner) {
-      throw new ForbiddenException(
-        'Cannot invite a member with owner role. Use transfer ownership instead.',
       );
     }
 

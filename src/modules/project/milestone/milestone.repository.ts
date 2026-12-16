@@ -15,13 +15,13 @@ export class MilestoneRepository {
 
   private async countActiveItemsForMilestone(
     milestoneId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{ totalItems: number; completedItems: number }> {
     const groups = await this.prisma.workItem.groupBy({
       by: ['completed'],
       where: {
         milestoneId,
-        ...(projectId ? { projectId } : {}),
+        ...(spaceId ? { spaceId } : {}),
         deletedAt: null,
         archivedAt: null,
       },
@@ -39,12 +39,12 @@ export class MilestoneRepository {
   }
 
   async findAllByProject(
-    projectId: string,
+    spaceId: string,
     status?: MilestoneStatus,
   ): Promise<MilestoneWithProgress[]> {
     const rows = await this.prisma.projectMilestone.findMany({
       where: {
-        projectId,
+        spaceId,
         ...(status ? { status } : {}),
       },
       orderBy: [
@@ -62,7 +62,7 @@ export class MilestoneRepository {
     const countGroups = await this.prisma.workItem.groupBy({
       by: ['milestoneId', 'completed'],
       where: {
-        projectId,
+        spaceId,
         milestoneId: { in: milestoneIds },
         deletedAt: null,
         archivedAt: null,
@@ -100,12 +100,12 @@ export class MilestoneRepository {
   }
 
   async findById(
-    projectId: string,
+    spaceId: string,
     milestoneId: string,
   ): Promise<MilestoneDetail | null> {
     const [row, counts] = await Promise.all([
       this.prisma.projectMilestone.findFirst({
-        where: { id: milestoneId, projectId },
+        where: { id: milestoneId, spaceId },
         include: {
           workItems: {
             where: { deletedAt: null, archivedAt: null },
@@ -130,15 +130,15 @@ export class MilestoneRepository {
           },
         },
       }),
-      this.countActiveItemsForMilestone(milestoneId, projectId),
+      this.countActiveItemsForMilestone(milestoneId, spaceId),
     ]);
 
     return row ? milestoneMapper.toDetail(row, counts) : null;
   }
 
-  async nextSequence(projectId: string): Promise<number> {
+  async nextSequence(spaceId: string): Promise<number> {
     const agg = await this.prisma.projectMilestone.aggregate({
-      where: { projectId },
+      where: { spaceId },
       _max: { sequence: true },
     });
     const { _max: maxValues } = agg;
@@ -148,7 +148,7 @@ export class MilestoneRepository {
   async create(data: CreateMilestoneData): Promise<MilestoneWithProgress> {
     const created = await this.prisma.projectMilestone.create({
       data: {
-        projectId: data.projectId,
+        spaceId: data.spaceId,
         name: data.name,
         description: data.description ?? '',
         targetDate: data.targetDate ?? null,
@@ -193,14 +193,26 @@ export class MilestoneRepository {
     });
   }
 
+  async ensurePersonalSpace(userId: string): Promise<void> {
+    await this.prisma.space.upsert({
+      where: { id: userId },
+      create: {
+        id: userId,
+        type: 'personal',
+        ownerUserId: userId,
+      },
+      update: {},
+    });
+  }
+
   async countValidWorkItems(
-    projectId: string,
+    spaceId: string,
     workItemIds: string[],
   ): Promise<number> {
     if (workItemIds.length === 0) return 0;
     return this.prisma.workItem.count({
       where: {
-        projectId,
+        spaceId,
         id: { in: workItemIds },
         deletedAt: null,
         archivedAt: null,
@@ -209,13 +221,13 @@ export class MilestoneRepository {
   }
 
   async linkWorkItems(
-    projectId: string,
+    spaceId: string,
     milestoneId: string,
     workItemIds: string[],
   ): Promise<number> {
     const result = await this.prisma.workItem.updateMany({
       where: {
-        projectId,
+        spaceId,
         id: { in: workItemIds },
         deletedAt: null,
         archivedAt: null,
@@ -226,14 +238,14 @@ export class MilestoneRepository {
   }
 
   async unlinkWorkItem(
-    projectId: string,
+    spaceId: string,
     milestoneId: string,
     workItemId: string,
   ): Promise<number> {
     const result = await this.prisma.workItem.updateMany({
       where: {
         id: workItemId,
-        projectId,
+        spaceId,
         milestoneId,
       },
       data: { milestoneId: null },

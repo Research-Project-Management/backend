@@ -14,7 +14,7 @@ export type {
 };
 
 export interface CreateMilestoneData {
-  projectId: string;
+  spaceId: string;
   name: string;
   description?: string;
   targetDate?: Date | null;

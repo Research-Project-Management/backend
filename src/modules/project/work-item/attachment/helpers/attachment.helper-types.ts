@@ -3,7 +3,7 @@ import type { EventEmitter2 } from '@nestjs/event-emitter';
 import type { EntityType } from '@prisma/client';
 import type { PrismaService, RedisCacheService } from '@/core';
 import type { IFilesPort } from '@/modules/files/types/files.type';
-import type { AccessService } from '@/modules/project/project/access';
+import type { AuthzService } from '@/modules/identity/authz';
 import type { AttachmentRepository } from '../attachment.repository';
 
 export interface AttachmentHelperDeps {
@@ -12,22 +12,22 @@ export interface AttachmentHelperDeps {
   filesPort?: IFilesPort;
   eventEmitter?: EventEmitter2;
   cache?: RedisCacheService;
-  accessService?: AccessService;
+  accessService?: AuthzService;
   logger: Logger;
   assertProjectWriteAccess: (
-    projectId: string | null | undefined,
+    spaceId: string | null | undefined,
     userId: string,
   ) => Promise<void>;
   invalidateCache: (
-    projectId?: string | null,
+    spaceId?: string | null,
     workItemId?: string,
   ) => Promise<void>;
   findWorkItem: (
     workItemId: string,
-  ) => Promise<{ id: string; projectId: string | null } | null>;
+  ) => Promise<{ id: string; spaceId: string | null } | null>;
   requireWorkItem: (
     workItemId: string,
-  ) => Promise<{ id: string; projectId: string | null }>;
+  ) => Promise<{ id: string; spaceId: string | null }>;
   emitAttachmentEvent: (
     event: 'attachment.created' | 'attachment.deleted',
     payload: {
@@ -35,7 +35,7 @@ export interface AttachmentHelperDeps {
       entityType: EntityType;
       entityId: string;
       authorId?: string;
-      projectId?: string | null;
+      spaceId?: string | null;
     },
   ) => void;
   buildAttachmentMutationResponse: <

@@ -38,10 +38,15 @@ export class AssignmentRepository {
     const item = await this.prismaService.workItem.findFirst({
       where: buildWorkItemIdOrIdentifierWhere(workItemId),
       include: {
-        project: {
+        space: {
           select: {
             id: true,
-            settings: true,
+            project: {
+              select: {
+                id: true,
+                settings: true,
+              },
+            },
           },
         },
         assignee: {
@@ -58,8 +63,10 @@ export class AssignmentRepository {
       },
     });
     if (!item) return null;
+    const { space, ...rest } = item;
     return {
-      ...item,
+      ...rest,
+      project: space.project,
       assignee: mapUserMinimal(item.assignee),
     };
   }
@@ -169,7 +176,7 @@ export class AssignmentRepository {
   }
 
   async bulkAssignWorkItems(
-    projectId: string,
+    spaceId: string,
     workItemIds: string[],
     assigneeId: string | null,
   ): Promise<number> {
@@ -177,7 +184,7 @@ export class AssignmentRepository {
       const matched = await tx.workItem.findMany({
         where: {
           id: { in: workItemIds },
-          projectId,
+          spaceId,
           deletedAt: null,
         },
         select: { id: true },
@@ -190,7 +197,7 @@ export class AssignmentRepository {
       const result = await tx.workItem.updateMany({
         where: {
           id: { in: scopedIds },
-          projectId,
+          spaceId,
           deletedAt: null,
         },
         data: {

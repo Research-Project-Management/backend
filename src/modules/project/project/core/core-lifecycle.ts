@@ -47,11 +47,9 @@ function emitDeleted(
 }
 
 function assertOwner(project: ProjectWithMembers, userId: string) {
-  const owner =
-    project.createdById === userId ||
-    project.members?.some(
-      (member) => member.userId === userId && member.role === Role.owner,
-    );
+  const owner = project.members?.some(
+    (member) => member.userId === userId && member.role === Role.owner,
+  );
   if (!owner)
     throw new ForbiddenException('Only project owner can delete project');
 }
@@ -108,10 +106,8 @@ export async function restoreProject(
   const restored = await deps.repository.restoreProject(projectId);
   await deps.invalidateCache(projectId, memberIds(restored, userId));
   const yourRole =
-    restored.createdById === userId
-      ? Role.owner
-      : restored.members?.find((member) => member.userId === userId)?.role ||
-        Role.reviewer;
+    restored.members?.find((member) => member.userId === userId)?.role ||
+    Role.reviewer;
   const isFavorite =
     (await deps.repository.isProjectFavoritedByUser?.(projectId, userId)) ??
     false;
@@ -142,10 +138,8 @@ export async function findTrashedProjects(
   ]);
   return projects.map((project) => {
     const yourRole =
-      project.createdById === userId
-        ? Role.owner
-        : project.members?.find((member) => member.userId === userId)?.role ||
-          Role.reviewer;
+      project.members?.find((member) => member.userId === userId)?.role ||
+      Role.reviewer;
     return {
       ...project,
       settings: sanitizeProjectSettingsForRole(project.settings, yourRole),

@@ -81,7 +81,7 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
         };
         yield { type: 'field', fieldname: 'entityType', value: 'work_item' };
         yield { type: 'field', fieldname: 'entityId', value: 'item-uuid-1' };
-        yield { type: 'field', fieldname: 'projectId', value: 'proj-uuid-1' };
+        yield { type: 'field', fieldname: 'spaceId', value: 'proj-uuid-1' };
       } as never,
     });
 
@@ -99,11 +99,11 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
     const paramItemId = '22222222-2222-2222-2222-222222222222';
     mockWorkItemFindUnique.mockResolvedValue({
       id: paramItemId,
-      projectId: 'proj-resolved-1',
+      spaceId: 'proj-resolved-1',
     });
     mockWorkItemFindFirst.mockResolvedValue({
       id: paramItemId,
-      projectId: 'proj-resolved-1',
+      spaceId: 'proj-resolved-1',
     });
 
     const paramReq = fromPartial<FastifyRequest>({
@@ -158,7 +158,7 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
         id: 'att-proj-1',
         entityType: EntityType.work_item,
         entityId: 'item-uuid-1',
-        projectId: 'proj-space-1',
+        spaceId: 'proj-space-1',
         metadata: { fileId: 'cas-file-proj-1' },
       }),
     );
@@ -197,12 +197,12 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
     const mockItemId = '11111111-1111-1111-1111-111111111111';
     mockWorkItemFindUnique.mockResolvedValue({
       id: mockItemId,
-      projectId: 'proj-1',
+      spaceId: 'proj-1',
       columnId: 'col-1',
     });
     mockWorkItemFindFirst.mockResolvedValue({
       id: mockItemId,
-      projectId: 'proj-1',
+      spaceId: 'proj-1',
       columnId: 'col-1',
     });
     mockRepo.findByEntity.mockResolvedValueOnce([

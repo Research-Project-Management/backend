@@ -19,9 +19,9 @@ const CREATED_BY_SELECT = {
 export class StatusUpdateRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findManyByProjectId(projectId: string) {
+  async findManyByProjectId(spaceId: string) {
     return this.prisma.projectUpdate.findMany({
-      where: { projectId },
+      where: { spaceId },
       include: {
         createdBy: CREATED_BY_SELECT,
       },
@@ -29,9 +29,9 @@ export class StatusUpdateRepository {
     });
   }
 
-  async findLatestByProjectId(projectId: string) {
+  async findLatestByProjectId(spaceId: string) {
     return this.prisma.projectUpdate.findFirst({
-      where: { projectId },
+      where: { spaceId },
       include: {
         createdBy: CREATED_BY_SELECT,
       },
@@ -49,13 +49,13 @@ export class StatusUpdateRepository {
   }
 
   async create(
-    projectId: string,
+    spaceId: string,
     userId: string,
     dto: CreateProjectStatusUpdateDto,
   ) {
     return this.prisma.projectUpdate.create({
       data: {
-        projectId,
+        spaceId,
         createdById: userId,
         status: dto.status,
         message: dto.message,

@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { isUuid } from '@/core';
+import { Role } from '@/modules/identity/authz';
 import { PrismaService } from '@/core/infrastructure/database/prisma.service';
 import { ChatCacheService, CachedMessage } from './chat-cache.service';
 import { getUserConversations } from './chat-conversations';
@@ -173,14 +174,15 @@ export class ChatService {
       throw new NotFoundException('Project not found');
     }
 
-    const isProjectOwner = conv.project?.createdById === userId;
-    const isProjectMember = (conv.project?.members.length || 0) > 0;
-
-    if (!isProjectMember && !isProjectOwner) {
+    const projectMember = conv.project?.members.find(
+      (member) => member.userId === userId,
+    );
+    if (!projectMember) {
       throw new ForbiddenException(
         'You do not have access to this project channel',
       );
     }
+    const isProjectOwner = projectMember.role === Role.OWNER;
 
     if (conv.members.length === 0) {
       await this.prisma.conversationMember.upsert({

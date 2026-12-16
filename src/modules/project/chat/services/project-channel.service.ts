@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '@/core/infrastructure/database/prisma.service';
 import { RedisCacheService, isUuid } from '@/core';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 import { ConversationType, ConversationMemberRole } from '@prisma/client';
 import { CHAT_REDIS_KEYS } from '../constants/redis-keys.constant';
 import {
@@ -84,10 +85,8 @@ export class ProjectChannelService {
       throw new NotFoundException('Project not found');
     }
 
-    const isOwner = project.createdById === userId;
-    const isMember = project.members.length > 0;
-
-    if (!isOwner && !isMember) {
+    const member = project.members[0];
+    if (!member) {
       throw new ForbiddenException('You are not a member of this project');
     }
 
@@ -114,12 +113,11 @@ export class ProjectChannelService {
       throw new NotFoundException('Project not found');
     }
 
-    if (project.createdById === userId) {
-      return true;
-    }
-
     const member = project.members[0];
-    if (member && (member.role === 'owner' || member.role === 'coordinator')) {
+    if (
+      member?.role &&
+      RolePolicy.satisfiesMinRole(member.role as Role, Role.COORDINATOR)
+    ) {
       return true;
     }
 

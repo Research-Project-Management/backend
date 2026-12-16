@@ -7,9 +7,10 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
-} from '@/modules/project/project/access';
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import {
   GetBreakdownQueryDto,
   GetReportQueryDto,
@@ -25,8 +26,8 @@ import type {
 
 @ApiTags('Project Analytics')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
-@ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+@UseGuards(JwtAuthGuard, AuthzGuard)
+@RequirePermission(Permission.PROJECT_READ)
 @Controller('api/v1/spaces/:spaceId/analytics')
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}

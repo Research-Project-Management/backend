@@ -1,6 +1,5 @@
 import type { EventEmitter2 } from '@nestjs/event-emitter';
 import type { RedisCacheService } from '@/core';
-import type { ResourceAccessPolicy } from '@/modules/project/project/access';
 import type { StateMinimalDescriptor } from '@/modules/project/work-item/state/utils/state.util';
 import type { CoreRepository } from '../core.repository';
 import type { IdHandler } from '../handlers/id.handler';
@@ -17,7 +16,6 @@ export interface CoreServiceHelperDeps {
   eventHandler: EventHandler;
   eventEmitter?: EventEmitter2;
   cache?: RedisCacheService;
-  resourcePolicy?: ResourceAccessPolicy;
   inflightProjectQueries: Map<string, Promise<WorkItemResponse[]>>;
   invalidateCache: (projectId: string, workItemId?: string) => Promise<void>;
   resolveValidAssignees: (

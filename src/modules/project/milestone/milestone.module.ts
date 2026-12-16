@@ -2,10 +2,10 @@ import { Module } from '@nestjs/common';
 import { MilestoneController } from './milestone.controller';
 import { MilestoneRepository } from './milestone.repository';
 import { MilestoneService } from './milestone.service';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 
 @Module({
-  imports: [AccessModule],
+  imports: [AuthzModule],
   controllers: [MilestoneController],
   providers: [MilestoneService, MilestoneRepository],
   exports: [MilestoneService, MilestoneRepository],

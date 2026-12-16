@@ -20,7 +20,7 @@ export function isExecutionRole(role: Role): boolean {
 
 /**
  * Checks whether an owner can be demoted or removed given the current owner count in the project.
- * Enforces the Single-Owner Invariant (there must always be at least one owner).
+ * Enforces the last-owner invariant (there must always be at least one owner).
  */
 export function canDemoteOrRemoveOwner(ownerCount: number): boolean {
   return ownerCount > 1;

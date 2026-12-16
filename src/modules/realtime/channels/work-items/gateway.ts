@@ -149,12 +149,12 @@ export class WorkItemsGateway
     this.enforceRateLimit(client, WORK_ITEMS_EVENTS.JOIN);
     const userId = this.getAuthenticatedUserId(client);
 
-    const projectId = payload.projectId.trim();
-    const room = WORK_ITEMS_ROOMS.project(projectId);
+    const spaceId = payload.spaceId.trim();
+    const room = WORK_ITEMS_ROOMS.project(spaceId);
     await client.join(room);
     this.logger.debug(`User ${userId} joined work-items room ${room}`);
 
-    return { success: true, projectId };
+    return { success: true, spaceId };
   }
 
   @SubscribeMessage(WORK_ITEMS_EVENTS.LEAVE)
@@ -165,10 +165,10 @@ export class WorkItemsGateway
     this.enforceRateLimit(client, WORK_ITEMS_EVENTS.LEAVE);
     this.getAuthenticatedUserId(client);
 
-    const projectId = payload.projectId.trim();
-    await client.leave(WORK_ITEMS_ROOMS.project(projectId));
+    const spaceId = payload.spaceId.trim();
+    await client.leave(WORK_ITEMS_ROOMS.project(spaceId));
 
-    return { success: true, projectId };
+    return { success: true, spaceId };
   }
 
   /**
@@ -177,6 +177,7 @@ export class WorkItemsGateway
    */
   @OnEvent('project.member_removed')
   public async handleLocalMemberRemoved(event?: {
+    spaceId?: string;
     projectId?: string;
     entityId?: string;
     userId?: string;
@@ -186,31 +187,31 @@ export class WorkItemsGateway
     if (this.realtimeBus) {
       return;
     }
-    const projectId = event?.projectId || event?.entityId;
+    const spaceId = event?.spaceId || event?.projectId || event?.entityId;
     const userId = event?.userId || event?.targetUserId || event?.oldValue;
-    if (projectId && userId) {
-      await this.handleMemberRemoved(projectId, userId);
+    if (spaceId && userId) {
+      await this.handleMemberRemoved(spaceId, userId);
     }
   }
 
   public async handleMemberRemoved(
-    projectId: string,
+    spaceId: string,
     userId: string,
   ): Promise<void> {
-    if (!projectId || !userId) {
+    if (!spaceId || !userId) {
       return;
     }
 
     await this.accessPort
-      .invalidateAccessCache(projectId, userId)
+      .invalidateAccessCache(spaceId, userId)
       .catch(() => {});
 
     await evictUserFromRoom(
       this.server,
-      WORK_ITEMS_ROOMS.project(projectId),
+      WORK_ITEMS_ROOMS.project(spaceId),
       userId,
       WORK_ITEMS_EVENTS.ACCESS_REVOKED,
-      { projectId },
+      { spaceId },
       { localOnly: true },
     );
   }

@@ -19,24 +19,26 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
-  ProjectRoles,
+  AuthzGuard,
   CurrentMember,
   MemberAccessContext,
-} from '@/modules/project/project/access';
+  Permission,
+  ProjectRoles,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { StatusUpdateService } from './status-update.service';
 import { CreateProjectStatusUpdateDto } from './dto/create-status-update.dto';
 import { UpdateProjectStatusUpdateDto } from './dto/update-status-update.dto';
 
 @ApiTags('Project Status Updates')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @Controller('api/v1/spaces/:spaceId/status-updates')
 export class StatusUpdateController {
   constructor(private readonly service: StatusUpdateService) {}
 
   @Get()
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
     summary: 'List all status updates for a project (chronological)',
   })
@@ -46,7 +48,7 @@ export class StatusUpdateController {
   }
 
   @Get('latest')
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get the latest status update for a project' })
   @ApiResponse({ status: 200, description: 'Latest status update or null' })
   getLatestUpdate(@Param('spaceId', ParseUUIDPipe) spaceId: string) {

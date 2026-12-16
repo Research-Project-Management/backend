@@ -3,11 +3,15 @@ import { PrismaService } from '@/core';
 import type {
   RawOverviewLibraryItem,
   RawOverviewMember,
+  RawOverviewMilestoneFocus,
+  RawOverviewStatusUpdate,
   RawOverviewPage,
   RawOverviewProject,
+  RawOverviewSummary,
 } from '../types/overview.types';
 
 const RECENT_ASSETS_LIMIT = 5;
+const MILESTONE_FOCUS_LIMIT = 3;
 
 @Injectable()
 export class OverviewRepository {
@@ -94,5 +98,137 @@ export class OverviewRepository {
         createdAt: true,
       },
     });
+  }
+
+  async findMilestoneFocus(
+    projectId: string,
+  ): Promise<RawOverviewMilestoneFocus[]> {
+    const rows = await this.prisma.projectMilestone.findMany({
+      where: { spaceId: projectId, status: 'active' },
+      orderBy: [{ targetDate: 'asc' }, { sequence: 'asc' }],
+      take: MILESTONE_FOCUS_LIMIT,
+      select: {
+        id: true,
+        name: true,
+        targetDate: true,
+        status: true,
+        workItems: {
+          where: { deletedAt: null, archivedAt: null },
+          select: { completed: true },
+        },
+      },
+    });
+
+    return rows;
+  }
+
+  async findLatestStatusUpdate(
+    projectId: string,
+  ): Promise<RawOverviewStatusUpdate | null> {
+    return this.prisma.projectUpdate.findFirst({
+      where: { spaceId: projectId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        status: true,
+        message: true,
+        createdAt: true,
+        createdBy: {
+          select: { profile: { select: { name: true, avatar: true } } },
+        },
+      },
+    });
+  }
+
+  async findSummary(
+    projectId: string,
+    spaceIds: readonly string[],
+  ): Promise<RawOverviewSummary> {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const [
+      workItems,
+      completedWorkItems,
+      overdueWorkItems,
+      milestones,
+      activeMilestones,
+      completedMilestones,
+      overdueMilestones,
+      experiments,
+      runs,
+      completedRuns,
+      failedRuns,
+    ] = await Promise.all([
+      this.prisma.workItem.count({
+        where: { spaceId: projectId, deletedAt: null, archivedAt: null },
+      }),
+      this.prisma.workItem.count({
+        where: {
+          spaceId: projectId,
+          deletedAt: null,
+          archivedAt: null,
+          completed: true,
+        },
+      }),
+      this.prisma.workItem.count({
+        where: {
+          spaceId: projectId,
+          deletedAt: null,
+          archivedAt: null,
+          completed: false,
+          dueDate: { lt: today },
+        },
+      }),
+      this.prisma.projectMilestone.count({ where: { spaceId: projectId } }),
+      this.prisma.projectMilestone.count({
+        where: { spaceId: projectId, status: 'active' },
+      }),
+      this.prisma.projectMilestone.count({
+        where: { spaceId: projectId, status: 'completed' },
+      }),
+      this.prisma.projectMilestone.count({
+        where: {
+          spaceId: projectId,
+          status: 'active',
+          targetDate: { lt: today },
+        },
+      }),
+      this.prisma.experiment.count({
+        where: { spaceId: { in: [...spaceIds] }, deletedAt: null },
+      }),
+      this.prisma.experimentRun.count({
+        where: { spaceId: { in: [...spaceIds] }, deletedAt: null },
+      }),
+      this.prisma.experimentRun.count({
+        where: {
+          spaceId: { in: [...spaceIds] },
+          deletedAt: null,
+          status: 'completed',
+        },
+      }),
+      this.prisma.experimentRun.count({
+        where: {
+          spaceId: { in: [...spaceIds] },
+          deletedAt: null,
+          status: 'failed',
+        },
+      }),
+    ]);
+
+    return {
+      workItems: {
+        total: workItems,
+        completed: completedWorkItems,
+        overdue: overdueWorkItems,
+      },
+      milestones: {
+        total: milestones,
+        active: activeMilestones,
+        completed: completedMilestones,
+        overdue: overdueMilestones,
+      },
+      experiments: { total: experiments, runs, completedRuns, failedRuns },
+    };
   }
 }

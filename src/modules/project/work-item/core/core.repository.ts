@@ -104,8 +104,12 @@ export class CoreRepository {
     );
   }
 
-  async findProjectWithStates(projectId: string) {
-    return queryProjectWithStatesRecord(this.prismaService, projectId);
+  async findProjectWithStates(projectId: string, ownerUserId?: string) {
+    return queryProjectWithStatesRecord(
+      this.prismaService,
+      projectId,
+      ownerUserId,
+    );
   }
 
   async findWorkItemById(
@@ -125,25 +129,25 @@ export class CoreRepository {
   async findWorkItemParentNode(workItemId: string): Promise<{
     id: string;
     parentWorkItemId: string | null;
-    projectId: string;
+    spaceId: string;
   } | null> {
     return this.prismaService.workItem.findFirst({
       where: buildWorkItemIdOrIdentifierWhere(workItemId),
       select: {
         id: true,
         parentWorkItemId: true,
-        projectId: true,
+        spaceId: true,
       },
     });
   }
 
   async countStateWorkItems(
-    projectId: string,
+    spaceId: string,
     columnId: string,
   ): Promise<number> {
     return this.prismaService.workItem.count({
       where: {
-        projectId,
+        spaceId,
         stateId: columnId,
         deletedAt: null,
         archivedAt: null,
@@ -151,9 +155,9 @@ export class CoreRepository {
     });
   }
 
-  async countProjectWorkItems(projectId: string): Promise<number> {
+  async countProjectWorkItems(spaceId: string): Promise<number> {
     return this.prismaService.workItem.count({
-      where: { projectId, deletedAt: null, archivedAt: null },
+      where: { spaceId, deletedAt: null, archivedAt: null },
     });
   }
 
@@ -194,7 +198,7 @@ export class CoreRepository {
   }
 
   async findStateWorkItemsForRank(
-    projectId: string,
+    spaceId: string,
     columnId: string,
   ): Promise<
     Array<{
@@ -207,7 +211,7 @@ export class CoreRepository {
   > {
     const items = await this.prismaService.workItem.findMany({
       where: {
-        projectId,
+        spaceId,
         stateId: columnId,
         deletedAt: null,
         archivedAt: null,
@@ -249,12 +253,12 @@ export class CoreRepository {
   }
 
   async findStateWorkItems(
-    projectId: string,
+    spaceId: string,
     columnId: string,
   ): Promise<Array<WorkItem & { columnId: string; authorId: string }>> {
     const items = await this.prismaService.workItem.findMany({
       where: {
-        projectId,
+        spaceId,
         stateId: columnId,
         deletedAt: null,
         archivedAt: null,
@@ -424,9 +428,9 @@ export class CoreRepository {
     });
   }
 
-  async findProjectStates(projectId: string) {
+  async findProjectStates(spaceId: string) {
     return this.prismaService.workItemState.findMany({
-      where: { projectId },
+      where: { spaceId },
       orderBy: { sequence: 'asc' },
     });
   }
