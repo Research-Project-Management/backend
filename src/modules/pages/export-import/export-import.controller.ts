@@ -21,11 +21,11 @@ import {
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import {
   resolveActiveProjectId,
   resolvePageControllerCoordinates,
@@ -117,7 +117,7 @@ function resolveExplicitPageId(
 @ApiTags('Pages - Export & Import')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 export class ExportImportController {
   constructor(
     private readonly exportService: ExportService,

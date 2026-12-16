@@ -11,7 +11,7 @@ import { AuthenticatedRequest, isUuid } from '@/core';
 import { UserResolverService, getRecordSpaceId } from '@/modules/pages/core';
 import { ScopeRepository } from '@/modules/pages/docstore';
 import { PageService } from '@/modules/pages/page';
-import { ProjectRolePolicy, Role } from '@/modules/project/project/access';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 import { CommentThread } from '../domain/comment.domain';
 import { validateCommentLines } from '../domain/review.policy';
 import { TextRange } from '../domain/text-range.domain';
@@ -81,9 +81,12 @@ export class CommentsService {
     authSpace?: string | { id: string } | null,
     pagination?: { cursor?: string; limit?: number },
   ) {
-    const isPaginated = pagination?.limit !== undefined || Boolean(pagination?.cursor);
+    const isPaginated =
+      pagination?.limit !== undefined || Boolean(pagination?.cursor);
     const emptyRes = () =>
-      isPaginated ? { comments: [], nextCursor: null, hasMore: false } : { comments: [] };
+      isPaginated
+        ? { comments: [], nextCursor: null, hasMore: false }
+        : { comments: [] };
     if (!isUuid(targetId)) return emptyRes();
 
     try {
@@ -103,11 +106,15 @@ export class CommentsService {
       let hasMore = false;
 
       if (isPaginated) {
-        const page = await this.repo.listThreadsPaginated(spaceId, docTargetId, {
-          isResolved,
-          cursor: pagination?.cursor,
-          limit: pagination?.limit,
-        });
+        const page = await this.repo.listThreadsPaginated(
+          spaceId,
+          docTargetId,
+          {
+            isResolved,
+            cursor: pagination?.cursor,
+            limit: pagination?.limit,
+          },
+        );
         threads = page.items;
         nextCursor = page.nextCursor;
         hasMore = page.hasMore;
@@ -148,13 +155,15 @@ export class CommentsService {
     routeSpaceId?: string,
     authSpace?: string | { id: string } | null,
   ) {
-    const { docId, spaceId, pageId, crossSpaceMismatch } = await this.resolveTarget(
-      targetId,
-      routeSpaceId,
-      authSpace,
-      body?.spaceId,
-    );
-    if (crossSpaceMismatch) throw new NotFoundException(`Document ${targetId} not found`);
+    const { docId, spaceId, pageId, crossSpaceMismatch } =
+      await this.resolveTarget(
+        targetId,
+        routeSpaceId,
+        authSpace,
+        body?.spaceId,
+      );
+    if (crossSpaceMismatch)
+      throw new NotFoundException(`Document ${targetId} not found`);
     const docTargetId = docId || targetId;
     if (!spaceId || !isUuid(spaceId) || !isUuid(docTargetId)) {
       throw new BadRequestException(
@@ -174,7 +183,10 @@ export class CommentsService {
       req?.user?.email?.split('@')[0] ||
       'Collaborator';
 
-    const { startLine, endLine } = validateCommentLines(body.line, body.lineEnd);
+    const { startLine, endLine } = validateCommentLines(
+      body.line,
+      body.lineEnd,
+    );
     const saved = await this.repo.saveThread(
       CommentThread.create({
         spaceId,
@@ -196,7 +208,10 @@ export class CommentsService {
       page: docTargetId,
       projectPageId: docTargetId,
       docId: docTargetId,
-      author: { id: userId || saved.createdById || 'anonymous', name: authorName },
+      author: {
+        id: userId || saved.createdById || 'anonymous',
+        name: authorName,
+      },
       content: saved.quote || '',
       line: saved.range.startLine,
       lineEnd: saved.range.endLine,
@@ -222,7 +237,11 @@ export class CommentsService {
   public async update(
     targetId: string,
     commentId: string,
-    body: { content?: string; status?: 'open' | 'resolved'; resolved?: boolean },
+    body: {
+      content?: string;
+      status?: 'open' | 'resolved';
+      resolved?: boolean;
+    },
     req: AuthenticatedRequest,
     routeSpaceId?: string,
     authSpace?: string | { id: string } | null,
@@ -236,10 +255,11 @@ export class CommentsService {
       authSpace,
     );
 
-    const hasResolutionChange = body.resolved !== undefined || body.status !== undefined;
+    const hasResolutionChange =
+      body.resolved !== undefined || body.status !== undefined;
     if (
       hasResolutionChange &&
-      !ProjectRolePolicy.satisfiesMinRole(role ?? Role.REVIEWER, Role.CONTRIBUTOR)
+      !RolePolicy.satisfiesMinRole(role ?? Role.REVIEWER, Role.CONTRIBUTOR)
     ) {
       throw new ForbiddenException({
         statusCode: 403,
@@ -267,7 +287,8 @@ export class CommentsService {
           ? body.status === 'resolved'
           : thread.isResolved;
     const quote = body.content !== undefined ? body.content : thread.quote;
-    const spaceId = thread.doc?.spaceId || getRecordSpaceId(thread) || targetSpaceId;
+    const spaceId =
+      thread.doc?.spaceId || getRecordSpaceId(thread) || targetSpaceId;
 
     await this.repo.updateThread(spaceId, commentId, {
       quote,
@@ -279,12 +300,10 @@ export class CommentsService {
           }
         : {}),
     });
-    const { thread: updated, commentPayload } = await formatReloadedThreadHelper(
-      this.context,
-      spaceId,
-      commentId,
-      { throwIfMissing: true },
-    );
+    const { thread: updated, commentPayload } =
+      await formatReloadedThreadHelper(this.context, spaceId, commentId, {
+        throwIfMissing: true,
+      });
 
     const mentionedUserIds =
       body.content !== undefined
@@ -314,7 +333,13 @@ export class CommentsService {
     role?: Role,
   ) {
     const { spaceId: targetSpaceId, thread: existing } =
-      await loadUnlockedThreadOrThrow(this.context, targetId, commentId, routeSpaceId, authSpace);
+      await loadUnlockedThreadOrThrow(
+        this.context,
+        targetId,
+        commentId,
+        routeSpaceId,
+        authSpace,
+      );
 
     assertCommentAuthorOrPolicy(
       req,
@@ -326,7 +351,8 @@ export class CommentsService {
     );
 
     const userId = req?.user?.id || req?.user?.sub;
-    const spaceId = existing.doc?.spaceId || getRecordSpaceId(existing) || targetSpaceId;
+    const spaceId =
+      existing.doc?.spaceId || getRecordSpaceId(existing) || targetSpaceId;
     await this.repo.deleteThread(spaceId, commentId, userId);
     emitReviewEvent(this.eventEmitter, spaceId, REVIEW_EVENTS.COMMENT_DELETED, {
       docId: existing.docId,
@@ -357,12 +383,11 @@ export class CommentsService {
       resolvedAt: isResolved ? new Date() : null,
       resolvedById: isResolved && isUuid(currentUserId) ? currentUserId : null,
     });
-    const { thread: updated, commentPayload } = await formatReloadedThreadHelper(
-      this.context,
-      spaceId,
-      commentId,
-      { extraUserIds: [currentUserId], throwIfMissing: true },
-    );
+    const { thread: updated, commentPayload } =
+      await formatReloadedThreadHelper(this.context, spaceId, commentId, {
+        extraUserIds: [currentUserId],
+        throwIfMissing: true,
+      });
 
     emitReviewEvent(
       this.eventEmitter,
@@ -387,7 +412,15 @@ export class CommentsService {
     routeSpaceId?: string,
     authSpace?: string | { id: string } | null,
   ) {
-    return addCommentReplyHelper(this.context, targetId, commentId, body, req, routeSpaceId, authSpace);
+    return addCommentReplyHelper(
+      this.context,
+      targetId,
+      commentId,
+      body,
+      req,
+      routeSpaceId,
+      authSpace,
+    );
   }
 
   public updateReply(
@@ -400,7 +433,17 @@ export class CommentsService {
     authSpace?: string | { id: string } | null,
     role?: Role,
   ) {
-    return updateCommentReplyHelper(this.context, targetId, commentId, replyId, body, routeSpaceId, req, authSpace, role);
+    return updateCommentReplyHelper(
+      this.context,
+      targetId,
+      commentId,
+      replyId,
+      body,
+      routeSpaceId,
+      req,
+      authSpace,
+      role,
+    );
   }
 
   public deleteReply(
@@ -412,6 +455,15 @@ export class CommentsService {
     authSpace?: string | { id: string } | null,
     role?: Role,
   ) {
-    return deleteCommentReplyHelper(this.context, targetId, commentId, replyId, routeSpaceId, req, authSpace, role);
+    return deleteCommentReplyHelper(
+      this.context,
+      targetId,
+      commentId,
+      replyId,
+      routeSpaceId,
+      req,
+      authSpace,
+      role,
+    );
   }
 }

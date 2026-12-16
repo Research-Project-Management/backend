@@ -17,11 +17,11 @@ import { AuthenticatedRequest } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   CurrentRole,
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import {
   CreateCommentDto,
   ReplyDto,
@@ -33,7 +33,7 @@ import { CommentsService } from '../services/comments.service';
 @ApiTags('Pages - Review & Comments')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/docs/:docId/comments')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class CommentsController {
   constructor(private readonly commentsService: CommentsService) {}

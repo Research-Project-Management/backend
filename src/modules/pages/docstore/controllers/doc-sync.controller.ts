@@ -20,11 +20,11 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { PrismaService, isUuid } from '@/core';
 import {
   LIVE_COLLABORATION_PORT,
@@ -40,7 +40,7 @@ import { ScopeRepository } from '../repositories/scope.repository';
 @ApiTags('Pages - Documents')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class DocSyncController {
   private readonly liveCollab: LiveCollaborationPort;

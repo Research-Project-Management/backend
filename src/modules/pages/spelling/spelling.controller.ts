@@ -23,11 +23,11 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import { SpellingService } from './spelling.service';
@@ -46,7 +46,7 @@ interface AuthenticatedRequest {
 @ApiTags('Pages - Spelling & Dictionary')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/spelling')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class SpellingController {
   constructor(private readonly spellingService: SpellingService) {}

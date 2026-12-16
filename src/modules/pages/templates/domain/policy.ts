@@ -4,6 +4,7 @@
  * quotas, MIME map, slug normalizer, and `Role`-aligned RBAC predicates.
  */
 
+import { Role, RoleHierarchy } from '@/modules/identity/authz/domain/role.enum';
 import { isPersonalSpaceId } from '@/modules/pages/core';
 import { InvalidTemplateError } from './errors';
 
@@ -108,7 +109,10 @@ export function deriveTemplateScope(
   return 'project';
 }
 
-export function toTemplateSlug(rawName: string, fallbackSuffix?: string): string {
+export function toTemplateSlug(
+  rawName: string,
+  fallbackSuffix?: string,
+): string {
   const base = rawName
     .trim()
     .toLowerCase()
@@ -188,5 +192,8 @@ export function canManageTemplate(params: {
   ) {
     return true;
   }
-  return params.memberRole === 'owner' || params.memberRole === 'coordinator';
+  return (
+    (RoleHierarchy[params.memberRole as Role] ?? 0) >=
+    RoleHierarchy[Role.COORDINATOR]
+  );
 }

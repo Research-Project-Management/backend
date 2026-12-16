@@ -22,14 +22,14 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  CurrentAccessContext,
-  type MemberAccessContext,
+  AuthzGuard,
+  type AuthzContext,
+  CurrentAuthz,
   NoProjectContext,
-  ProjectAccessGuard,
-  RequireRole,
+  Permission,
+  RequirePermission,
   ResolvedSpace,
-  Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import {
   readPagesConfig,
   resolvePageControllerCoordinates,
@@ -69,13 +69,13 @@ export class TokenController {
   }
 
   @Get('spaces/:spaceId/git')
-  @UseGuards(JwtAuthGuard, ProjectAccessGuard)
-  @RequireRole(Role.REVIEWER)
+  @UseGuards(JwtAuthGuard, AuthzGuard)
+  @RequirePermission(Permission.GIT_BRIDGE_PULL)
   public async getRepoInfo(
     @Param('spaceId') routeSpaceId: string,
     @Query() query: RepoQueryDto,
     @ResolvedSpace() spaceId: string | undefined,
-    @CurrentAccessContext() access: MemberAccessContext | null,
+    @CurrentAuthz() authz: AuthzContext | null,
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest,
   ) {
@@ -98,7 +98,7 @@ export class TokenController {
       coords.pageId,
     );
     const effectiveRole =
-      access?.role ??
+      authz?.role ??
       (effectiveSpaceId.toLowerCase() === userId?.toLowerCase()
         ? 'owner'
         : null);

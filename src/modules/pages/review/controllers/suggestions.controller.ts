@@ -14,18 +14,18 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedRequest } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { BatchResolveDto, CreateSuggestionDto } from '../dto/review.dto';
 import { SuggestionsService } from '../services/suggestions.service';
 
 @ApiTags('Pages - Review & Comments')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/docs/:docId/suggestions')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class SuggestionsController {
   constructor(private readonly suggestionsService: SuggestionsService) {}
@@ -101,8 +101,7 @@ export class SuggestionsController {
     @ResolvedSpace() authSpace: string | { id: string } | null,
     @Req() req?: AuthenticatedRequest,
   ) {
-    const isAccept =
-      body.action === 'accept' || body.action === 'accept_all';
+    const isAccept = body.action === 'accept' || body.action === 'accept_all';
     const { resolvedCount, skippedIds } =
       await this.suggestionsService.batchResolve(
         docId,

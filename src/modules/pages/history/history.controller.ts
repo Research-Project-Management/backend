@@ -27,11 +27,11 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import {
   AuthenticatedRequest,
   UserRateLimit,
@@ -54,7 +54,7 @@ import { DiffQueryDto, DiffResponseDto } from './dto/diff.dto';
 @ApiTags('Pages - History & Snapshots')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/history')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class HistoryController {
   constructor(

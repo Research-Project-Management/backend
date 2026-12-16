@@ -9,7 +9,11 @@ import { AuthenticatedRequest, isUuid } from '@/core';
 import { UserResolverService, getRecordSpaceId } from '@/modules/pages/core';
 import { ScopeRepository } from '@/modules/pages/docstore';
 import { PageService } from '@/modules/pages/page';
-import { ResourceAccessPolicy, Role } from '@/modules/project/project/access';
+import {
+  Permission,
+  PermissionBitmaskUtil,
+  Role,
+} from '@/modules/identity/authz';
 import { CommentReply } from '../domain/comment.domain';
 import { assertCanModifyItem } from '../domain/review.policy';
 import { extractMentionUserIds, toCommentDto } from '../mappers/review.mapper';
@@ -31,7 +35,9 @@ export function resolveMentionTargets(
   previousContent?: string | null,
 ): string[] {
   const normalizedAuthor = authorId ? authorId.toLowerCase() : null;
-  const prevSet = previousContent ? new Set(extractMentionUserIds(previousContent)) : null;
+  const prevSet = previousContent
+    ? new Set(extractMentionUserIds(previousContent))
+    : null;
   return extractMentionUserIds(content).filter(
     (id) => id !== normalizedAuthor && (!prevSet || !prevSet.has(id)),
   );
@@ -51,24 +57,60 @@ export async function assertDocNotLockedHelper(
   }
 }
 
+function assertCommentMutationAllowed(
+  userId: string,
+  role: Role,
+  permissionBitmask: string | undefined,
+  authorId: string,
+  action: 'update' | 'delete',
+): void {
+  const isAuthor = userId === authorId;
+  if (action === 'update') {
+    if (!isAuthor) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'FORBIDDEN_COMMENT_UPDATE',
+        message:
+          'Academic integrity violation: Only the original author can edit their own comment or review.',
+      });
+    }
+    return;
+  }
+
+  if (isAuthor || role === Role.OWNER) {
+    return;
+  }
+  if (permissionBitmask) {
+    const mask = PermissionBitmaskUtil.fromHex(permissionBitmask);
+    if (PermissionBitmaskUtil.has(mask, Permission.COMMENT_DELETE_ANY)) {
+      return;
+    }
+  }
+  throw new ForbiddenException({
+    statusCode: 403,
+    code: 'FORBIDDEN_COMMENT_DELETE',
+    message:
+      'Insufficient authority: You can only delete your own comments unless you possess moderation privileges.',
+  });
+}
+
 export function assertCommentAuthorOrPolicy(
   req: AuthenticatedRequest | undefined,
   role: Role | undefined,
-  itemId: string,
+  _itemId: string,
   authorId: string | null | undefined,
   action: 'update' | 'delete',
   fallbackMessage: string,
 ): void {
   const userId = req?.user?.id || req?.user?.sub;
-  const reqCtx = req as { projectMember?: { permissionBitmask?: string } } | undefined;
+  const reqCtx = req as
+    { projectMember?: { permissionBitmask?: string } } | undefined;
   if (authorId && !(action === 'delete' && role === Role.COORDINATOR)) {
-    new ResourceAccessPolicy().assertCanModifyComment(
-      {
-        userId: userId ?? '',
-        role: role ?? Role.REVIEWER,
-        permissionBitmask: reqCtx?.projectMember?.permissionBitmask,
-      },
-      { id: itemId, authorId },
+    assertCommentMutationAllowed(
+      userId ?? '',
+      role ?? Role.REVIEWER,
+      reqCtx?.projectMember?.permissionBitmask,
+      authorId,
       action,
     );
     return;
@@ -95,7 +137,8 @@ export async function loadUnlockedThreadOrThrow(
     routeSpaceId,
     fallbackPrisma: ctx.repo.getPrisma?.(),
   });
-  if (!spaceId || crossSpaceMismatch) throw new NotFoundException(notFoundMessage);
+  if (!spaceId || crossSpaceMismatch)
+    throw new NotFoundException(notFoundMessage);
 
   const [thread, preloadedReview] = await Promise.all([
     ctx.repo.findThread(spaceId, commentId, docId),
@@ -170,7 +213,9 @@ export async function addCommentReplyHelper(
     authSpace,
   );
   if (thread.isResolved) {
-    throw new BadRequestException('Cannot add reply to a resolved comment thread');
+    throw new BadRequestException(
+      'Cannot add reply to a resolved comment thread',
+    );
   }
 
   const reply = CommentReply.create({
@@ -215,11 +260,15 @@ export async function updateCommentReplyHelper(
   role?: Role,
 ) {
   if (!isUuid(replyId) || !isUuid(commentId)) {
-    throw new BadRequestException('Valid UUIDs are required for commentId and replyId');
+    throw new BadRequestException(
+      'Valid UUIDs are required for commentId and replyId',
+    );
   }
   const trimmed = typeof body?.content === 'string' ? body.content.trim() : '';
   if (!trimmed || trimmed.length > 10000) {
-    throw new BadRequestException('Reply content must be between 1 and 10000 characters');
+    throw new BadRequestException(
+      'Reply content must be between 1 and 10000 characters',
+    );
   }
 
   const { spaceId, thread } = await loadUnlockedThreadOrThrow(
@@ -242,24 +291,32 @@ export async function updateCommentReplyHelper(
 
   const userId = req?.user?.id || req?.user?.sub;
   if (reply.createdById) {
-    const reqCtx = req as { projectMember?: { permissionBitmask?: string } } | undefined;
-    new ResourceAccessPolicy().assertCanModifyComment(
-      {
-        userId: userId ?? '',
-        role: role ?? Role.REVIEWER,
-        permissionBitmask: reqCtx?.projectMember?.permissionBitmask,
-      },
-      { id: replyId, authorId: reply.createdById },
+    const reqCtx = req as
+      { projectMember?: { permissionBitmask?: string } } | undefined;
+    assertCommentMutationAllowed(
+      userId ?? '',
+      role ?? Role.REVIEWER,
+      reqCtx?.projectMember?.permissionBitmask,
+      reply.createdById,
       'update',
     );
   }
 
   await ctx.repo.updateReply(thread.id, replyId, trimmed, userId);
-  const mentionedUserIds = resolveMentionTargets(trimmed, userId, reply.content);
-  const { commentPayload } = await formatReloadedThreadHelper(ctx, spaceId, commentId, {
-    includeAvatar: true,
-    includeDocId: false,
-  });
+  const mentionedUserIds = resolveMentionTargets(
+    trimmed,
+    userId,
+    reply.content,
+  );
+  const { commentPayload } = await formatReloadedThreadHelper(
+    ctx,
+    spaceId,
+    commentId,
+    {
+      includeAvatar: true,
+      includeDocId: false,
+    },
+  );
 
   emitReviewEvent(ctx.eventEmitter, spaceId, REVIEW_EVENTS.REPLY_UPDATED, {
     docId: thread.docId,
@@ -283,7 +340,9 @@ export async function deleteCommentReplyHelper(
   role?: Role,
 ) {
   if (!isUuid(replyId) || !isUuid(commentId)) {
-    throw new BadRequestException('Valid UUIDs are required for commentId and replyId');
+    throw new BadRequestException(
+      'Valid UUIDs are required for commentId and replyId',
+    );
   }
 
   const { spaceId, thread } = await loadUnlockedThreadOrThrow(
@@ -316,9 +375,14 @@ export async function deleteCommentReplyHelper(
     replyId,
   });
 
-  const { commentPayload } = await formatReloadedThreadHelper(ctx, spaceId, commentId, {
-    includeAvatar: true,
-    includeDocId: false,
-  });
+  const { commentPayload } = await formatReloadedThreadHelper(
+    ctx,
+    spaceId,
+    commentId,
+    {
+      includeAvatar: true,
+      includeDocId: false,
+    },
+  );
   return { success: true, comment: commentPayload };
 }

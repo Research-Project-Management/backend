@@ -15,18 +15,18 @@ import { AuthenticatedRequest } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   CurrentRole,
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   ResolvedSpace,
   Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { UpdateReviewStatusDto } from '../dto/status.dto';
 import { ReviewStatusService } from '../services/status.service';
 
 @ApiTags('Pages - Review & Comments')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class ReviewStatusController {
   constructor(private readonly statusService: ReviewStatusService) {}

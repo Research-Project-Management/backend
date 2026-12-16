@@ -8,7 +8,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { FastifyInstance } from 'fastify';
 import { PrismaModule } from '@/core';
 import { IdentityModule } from '@/modules/identity/identity.module';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 import { DocstoreModule } from '@/modules/pages/docstore';
 import { FilestoreModule } from '@/modules/pages/filestore';
 import { StructureModule } from '@/modules/pages/structure';
@@ -33,7 +33,7 @@ const LFS_JSON_TYPE = 'application/vnd.git-lfs+json';
   imports: [
     PrismaModule,
     IdentityModule,
-    AccessModule,
+    AuthzModule,
     DocstoreModule,
     FilestoreModule,
     StructureModule,

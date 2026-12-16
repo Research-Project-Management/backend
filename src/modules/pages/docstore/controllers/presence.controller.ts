@@ -8,11 +8,11 @@ import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { AuthenticatedRequest } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import { PresenceService } from '../services/presence.service';
@@ -20,7 +20,7 @@ import { PresenceService } from '../services/presence.service';
 @ApiTags('Pages - Search & Presence')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class PresenceController {
   constructor(private readonly presenceService: PresenceService) {}

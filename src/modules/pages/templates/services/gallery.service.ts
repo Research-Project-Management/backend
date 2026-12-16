@@ -8,7 +8,7 @@ import { isUuid } from '@/core';
 import { isPersonalSpaceId } from '@/modules/pages/core';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { type IFilesPort } from '@/modules/files/types/files.type';
-import { AccessService } from '@/modules/project/project/access';
+import { AuthzService, Role } from '@/modules/identity/authz';
 import {
   filterBuiltinTemplates,
   findBuiltinTemplate,
@@ -35,7 +35,7 @@ import { TemplatesRepository } from '../templates.repository';
 export class GalleryService {
   constructor(
     private readonly repo: TemplatesRepository,
-    @Optional() private readonly access?: AccessService,
+    @Optional() private readonly access?: AuthzService,
     @Optional()
     @Inject(FILES_PORT)
     private readonly filesPort?: IFilesPort,
@@ -198,7 +198,9 @@ export class GalleryService {
     if (!existing) throw new TemplateNotFoundError(id);
 
     await this.assertCanManage(existing, userId);
-    const { deleted, releasedBlobIds } = await this.repo.deleteById(existing.id);
+    const { deleted, releasedBlobIds } = await this.repo.deleteById(
+      existing.id,
+    );
     if (!deleted) throw new TemplateNotFoundError(id);
 
     if (this.filesPort && releasedBlobIds.length > 0) {
@@ -239,8 +241,8 @@ export class GalleryService {
     if (!spaceId || !userId || !isUuid(spaceId) || !isUuid(userId)) {
       return null;
     }
-    if (spaceId.toLowerCase() === userId.toLowerCase()) return 'owner';
-    if (!this.access) return 'contributor';
+    if (spaceId.toLowerCase() === userId.toLowerCase()) return Role.OWNER;
+    if (!this.access) return Role.CONTRIBUTOR;
     return this.access.getRole(spaceId, userId).catch(() => null);
   }
 }

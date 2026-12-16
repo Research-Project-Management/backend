@@ -19,11 +19,11 @@ import {
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import {
   AuthenticatedRequest,
   UserRateLimit,
@@ -36,7 +36,7 @@ import { SearchReplaceService } from '../services/search-replace.service';
 @ApiTags('Pages - Search & Presence')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class SearchReplaceController {
   constructor(private readonly searchReplaceService: SearchReplaceService) {}

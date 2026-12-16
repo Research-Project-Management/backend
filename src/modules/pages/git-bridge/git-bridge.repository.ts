@@ -7,7 +7,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import { IdentityFacade } from '@/modules/identity/identity.facade';
-import { AccessService } from '@/modules/project/project/access';
+import { AuthzService, Role } from '@/modules/identity/authz';
 import { ProjectRole } from './domain/policy';
 
 export interface TokenRecord {
@@ -47,7 +47,7 @@ export class GitBridgeRepository {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly identity?: IdentityFacade,
-    @Optional() private readonly access?: AccessService,
+    @Optional() private readonly access?: AuthzService,
   ) {}
 
   // ─── 1. GitAccessToken (BCNF: CK1 = {id}, CK2 = {tokenHash}) ────────────────
@@ -320,7 +320,7 @@ export class GitBridgeRepository {
       select: { ownerUserId: true, projectId: true },
     });
     if (space) {
-      if (space.ownerUserId === userId) return 'owner';
+      if (space.ownerUserId === userId) return Role.OWNER;
       if (space.projectId) {
         return this.lookupProjectRole(space.projectId, userId);
       }
@@ -349,7 +349,7 @@ export class GitBridgeRepository {
       where: { id: projectId, deletedAt: null },
       select: { createdById: true },
     });
-    return project?.createdById === userId ? 'owner' : null;
+    return project?.createdById === userId ? Role.OWNER : null;
   }
 
   public async resolveTarget(

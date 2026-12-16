@@ -9,6 +9,7 @@
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
+import { RolePolicy, Role } from '@/modules/identity/authz';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import { type IFilesPort } from '@/modules/files/types/files.type';
 import {
@@ -92,9 +93,8 @@ export class PublishService {
         );
       }
       if (
-        sourceRole !== 'owner' &&
-        sourceRole !== 'coordinator' &&
-        sourceRole !== 'contributor'
+        !sourceRole ||
+        !RolePolicy.satisfiesMinRole(sourceRole as Role, Role.CONTRIBUTOR)
       ) {
         throw new TemplateForbiddenError(
           'Contributor role or higher is required to publish a Project template',

@@ -8,11 +8,11 @@ import { Controller, Get, Put, Param, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { PageService, type PageDocRanges } from './services/page.service';
 import { UpdatePageContentDto } from './dto/page.dto';
 
@@ -21,7 +21,7 @@ export type { PageDocRanges };
 @ApiTags('Pages - Documents')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class DocController {
   constructor(private readonly pageService: PageService) {}

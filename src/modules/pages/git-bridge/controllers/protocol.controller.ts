@@ -19,7 +19,7 @@ import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
-import { NoProjectContext } from '@/modules/project/project/access';
+import { NoProjectContext } from '@/modules/identity/authz';
 import {
   canRead,
   canWrite,

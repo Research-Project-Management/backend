@@ -26,11 +26,11 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import { CitationsService } from './services/citations.service';
@@ -57,7 +57,7 @@ interface RequestWithUser {
 @ApiTags('Pages - Citations & Bibliography')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/citations')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class CitationsController {
   constructor(private readonly citationsService: CitationsService) {}

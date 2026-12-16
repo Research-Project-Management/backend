@@ -6,7 +6,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@/core';
 import { FilesModule } from '@/modules/files/files.module';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 import { DocstoreModule } from '@/modules/pages/docstore';
 import { GalleryService } from './services/gallery.service';
 import { InstantiateService } from './services/instantiate.service';
@@ -15,7 +15,7 @@ import { TemplatesController } from './templates.controller';
 import { TemplatesRepository } from './templates.repository';
 
 @Module({
-  imports: [PrismaModule, AccessModule, FilesModule, DocstoreModule],
+  imports: [PrismaModule, AuthzModule, FilesModule, DocstoreModule],
   controllers: [TemplatesController],
   providers: [
     TemplatesRepository,

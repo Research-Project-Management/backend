@@ -28,12 +28,12 @@ import type { FastifyRequest } from 'fastify';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
+  AuthzGuard,
   NoProjectContext,
-  ProjectAccessGuard,
-  RequireRole,
+  Permission,
+  RequirePermission,
   ResolvedSpace,
-  Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import {
   InstantiateTemplateDto,
@@ -115,8 +115,8 @@ export class TemplatesController {
   }
 
   @Post('spaces/:spaceId/templates/:templateId/instantiate')
-  @UseGuards(ProjectAccessGuard, UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @UseGuards(AuthzGuard, UserRateLimitGuard)
+  @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Instantiate a new Page from a template' })

@@ -6,12 +6,25 @@
  * - Block 3 (PDF Preview & Diagnostics): Last CLSI build metadata (0 raw PDF bytes)
  */
 
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { PrismaService } from '@/core';
-import { Role, RoleHierarchy } from '@/modules/project/project/access';
+import { Role, RoleHierarchy } from '@/modules/identity/authz';
 import { ClsiService, type EditorLastBuildSummary } from '@/modules/pages/clsi';
-import { NodePathVo, filterRecordsByPageScope, isRecordDeleted } from '@/modules/pages/core';
-import { DocstoreService, findPageRecordWithNode, formatPageByIdResponse } from '@/modules/pages/docstore';
+import {
+  NodePathVo,
+  filterRecordsByPageScope,
+  isRecordDeleted,
+} from '@/modules/pages/core';
+import {
+  DocstoreService,
+  findPageRecordWithNode,
+  formatPageByIdResponse,
+} from '@/modules/pages/docstore';
 import { PageService } from '@/modules/pages/page';
 import { StructureService } from '@/modules/pages/structure';
 import {
@@ -52,7 +65,9 @@ export class EditorBootstrapService {
         : DEFAULT_SOFT_BRANCH_DEADLINE_MS;
   }
 
-  public async bootstrapEditor(params: BootstrapEditorParams): Promise<EditorBootstrapResponseDto> {
+  public async bootstrapEditor(
+    params: BootstrapEditorParams,
+  ): Promise<EditorBootstrapResponseDto> {
     const requestedFileKey = params.requestedFileId?.trim() || 'root';
     const resolvedAuthProjectId = this.pageService.resolveActiveProjectId(
       params.authorizedProjectId as string | { id: string } | null | undefined,
@@ -60,16 +75,20 @@ export class EditorBootstrapService {
     if (!params.userId) {
       return this.executeBootstrap(params, resolvedAuthProjectId);
     }
-    const roleKey = String(params.role || 'viewer').toLowerCase();
+    const roleKey = String(params.role || 'reviewer').toLowerCase();
     const coalesceKey = `editor-boot:${resolvedAuthProjectId || 'auto'}:${params.userId}:${roleKey}:${params.pageOrProjectId}:${requestedFileKey}`;
-    return this.coalescer.run(coalesceKey, () => this.executeBootstrap(params, resolvedAuthProjectId));
+    return this.coalescer.run(coalesceKey, () =>
+      this.executeBootstrap(params, resolvedAuthProjectId),
+    );
   }
 
   private async executeBootstrap(
     params: BootstrapEditorParams,
     resolvedAuthProjectId?: string,
   ): Promise<EditorBootstrapResponseDto> {
-    const spaceId = resolvedAuthProjectId || (await this.pageService.resolveProjectId(params.pageOrProjectId));
+    const spaceId =
+      resolvedAuthProjectId ||
+      (await this.pageService.resolveProjectId(params.pageOrProjectId));
     if (!spaceId) {
       throw new NotFoundException({
         statusCode: 404,
@@ -78,8 +97,13 @@ export class EditorBootstrapService {
       });
     }
 
-    const { projectRow, entryRecord, entryPageId, validPageRow, canonicalPageId } =
-      await resolveBootstrapWorkspaceRows(this.prisma, params, spaceId);
+    const {
+      projectRow,
+      entryRecord,
+      entryPageId,
+      validPageRow,
+      canonicalPageId,
+    } = await resolveBootstrapWorkspaceRows(this.prisma, params, spaceId);
 
     const [allNodes, githubLinkRow] = await Promise.all([
       this.structureService.getAllNodes(spaceId, undefined, canonicalPageId),
@@ -87,25 +111,39 @@ export class EditorBootstrapService {
         ? Promise.resolve(
             this.prisma.pageGithubLink.findFirst({
               where: { pageId: validPageRow.id },
-              select: { id: true, repoFullName: true, branch: true, lastSyncedAt: true },
+              select: {
+                id: true,
+                repoFullName: true,
+                branch: true,
+                lastSyncedAt: true,
+              },
             }),
           ).catch(() => null)
         : Promise.resolve(null),
     ]);
 
-    const scopedAllNodes = filterRecordsByPageScope(allNodes, canonicalPageId, spaceId);
-    const { validNodes, nodeByDocId, deletedDocIds, rootNode } = indexScopedBootstrapNodes(
-      scopedAllNodes,
-      validPageRow?.rootDocId,
+    const scopedAllNodes = filterRecordsByPageScope(
+      allNodes,
+      canonicalPageId,
+      spaceId,
     );
+    const { validNodes, nodeByDocId, deletedDocIds, rootNode } =
+      indexScopedBootstrapNodes(scopedAllNodes, validPageRow?.rootDocId);
 
     const entryMatchesValidPage =
-      !validPageRow || (entryRecord && (entryRecord.id === validPageRow.rootDocId || entryPageId === validPageRow.id));
+      !validPageRow ||
+      (entryRecord &&
+        (entryRecord.id === validPageRow.rootDocId ||
+          entryPageId === validPageRow.id));
 
     const rootDocId =
-      (validPageRow?.rootDocId && !deletedDocIds.has(validPageRow.rootDocId) ? validPageRow.rootDocId : undefined) ??
+      (validPageRow?.rootDocId && !deletedDocIds.has(validPageRow.rootDocId)
+        ? validPageRow.rootDocId
+        : undefined) ??
       rootNode?.docId ??
-      (entryRecord && !isRecordDeleted(entryRecord) && entryMatchesValidPage ? entryRecord.id : undefined);
+      (entryRecord && !isRecordDeleted(entryRecord) && entryMatchesValidPage
+        ? entryRecord.id
+        : undefined);
 
     if (!rootDocId) {
       throw new NotFoundException({
@@ -116,12 +154,22 @@ export class EditorBootstrapService {
     }
 
     let rootRecord: PageDocWithNode | null =
-      entryRecord && entryRecord.id === rootDocId && !isRecordDeleted(entryRecord)
+      entryRecord &&
+      entryRecord.id === rootDocId &&
+      !isRecordDeleted(entryRecord)
         ? entryRecord
         : await findPageRecordWithNode(this.prisma, rootDocId, spaceId);
 
-    if ((!rootRecord || isRecordDeleted(rootRecord)) && rootNode?.docId && rootNode.docId !== rootDocId) {
-      rootRecord = await findPageRecordWithNode(this.prisma, rootNode.docId, spaceId);
+    if (
+      (!rootRecord || isRecordDeleted(rootRecord)) &&
+      rootNode?.docId &&
+      rootNode.docId !== rootDocId
+    ) {
+      rootRecord = await findPageRecordWithNode(
+        this.prisma,
+        rootNode.docId,
+        spaceId,
+      );
     }
     if (!rootRecord || isRecordDeleted(rootRecord)) {
       throw new NotFoundException({
@@ -135,9 +183,17 @@ export class EditorBootstrapService {
     let fallbackToRoot = false;
     const explicitFileId = params.requestedFileId?.trim() || undefined;
 
-    if (explicitFileId && explicitFileId !== rootRecord.id && explicitFileId !== `${rootRecord.id}-main`) {
+    if (
+      explicitFileId &&
+      explicitFileId !== rootRecord.id &&
+      explicitFileId !== `${rootRecord.id}-main`
+    ) {
       const candidateDoc = await findStrictActiveDocCandidate(
-        this.prisma, spaceId, canonicalPageId, explicitFileId, rootRecord.id,
+        this.prisma,
+        spaceId,
+        canonicalPageId,
+        explicitFileId,
+        rootRecord.id,
       );
       if (candidateDoc && !isRecordDeleted(candidateDoc)) {
         activeRecord = candidateDoc;
@@ -159,16 +215,26 @@ export class EditorBootstrapService {
     const flushTargets = Array.from(new Set([rootRecord.id, activeRecord.id]));
     const liveCollab = this.pageService.getLiveCollaboration();
     if (liveCollab) {
-      const flushedIds = await liveCollab.flushDocs(spaceId, flushTargets).catch((): string[] => []);
+      const flushedIds = await liveCollab
+        .flushDocs(spaceId, flushTargets)
+        .catch((): string[] => []);
       if (Array.isArray(flushedIds) && flushedIds.length > 0) {
-        const shouldRefreshRoot = rootRecord.id !== activeRecord.id && flushedIds.includes(rootRecord.id);
+        const shouldRefreshRoot =
+          rootRecord.id !== activeRecord.id &&
+          flushedIds.includes(rootRecord.id);
         const [refreshedActive, refreshedRoot] = await Promise.all([
           this.prisma.pageDoc
-            .findFirst({ where: { id: activeRecord.id, spaceId, deletedAt: null }, include: { node: true } })
+            .findFirst({
+              where: { id: activeRecord.id, spaceId, deletedAt: null },
+              include: { node: true },
+            })
             .catch(() => null),
           shouldRefreshRoot
             ? this.prisma.pageDoc
-                .findFirst({ where: { id: rootRecord.id, spaceId, deletedAt: null }, include: { node: true } })
+                .findFirst({
+                  where: { id: rootRecord.id, spaceId, deletedAt: null },
+                  include: { node: true },
+                })
                 .catch(() => null)
             : Promise.resolve(null),
         ]);
@@ -179,26 +245,44 @@ export class EditorBootstrapService {
     }
 
     const rootRecordPath =
-      rootRecord.node?.path || rootRecord.lastKnownPath || (rootRecord as { path?: string }).path || 'main.tex';
-    const mainFilePath = NodePathVo.toRelative(rootNode?.path || rootRecordPath || 'main.tex') || 'main.tex';
+      rootRecord.node?.path ||
+      rootRecord.lastKnownPath ||
+      (rootRecord as { path?: string }).path ||
+      'main.tex';
+    const mainFilePath =
+      NodePathVo.toRelative(rootNode?.path || rootRecordPath || 'main.tex') ||
+      'main.tex';
     const rootRanges =
-      rootRecord.ranges && typeof rootRecord.ranges === 'object' ? (rootRecord.ranges as Record<string, unknown>) : {};
+      rootRecord.ranges && typeof rootRecord.ranges === 'object'
+        ? (rootRecord.ranges as Record<string, unknown>)
+        : {};
     const workspaceTitle =
-      (validPageRow?.title && validPageRow.title.trim() ? validPageRow.title : undefined) ||
-      (typeof rootRanges.title === 'string' && rootRanges.title.trim() ? rootRanges.title : undefined) ||
+      (validPageRow?.title && validPageRow.title.trim()
+        ? validPageRow.title
+        : undefined) ||
+      (typeof rootRanges.title === 'string' && rootRanges.title.trim()
+        ? rootRanges.title
+        : undefined) ||
       projectRow?.name ||
       rootNode?.name ||
       mainFilePath;
 
     const tree = buildBootstrapTreeDto(
-      validNodes, rootRecord, spaceId, canonicalPageId, mainFilePath, rootRecordPath,
+      validNodes,
+      rootRecord,
+      spaceId,
+      canonicalPageId,
+      mainFilePath,
+      rootRecordPath,
     );
 
     const normalizedRole = (params.role || Role.REVIEWER).toLowerCase();
-    const roleRank = RoleHierarchy[normalizedRole as Role] ?? RoleHierarchy[Role.REVIEWER];
+    const roleRank =
+      RoleHierarchy[normalizedRole as Role] ?? RoleHierarchy[Role.REVIEWER];
     const canEdit = roleRank >= RoleHierarchy[Role.CONTRIBUTOR];
 
-    const deadlineMs = params.softBranchDeadlineMs ?? this.defaultSoftBranchDeadlineMs;
+    const deadlineMs =
+      params.softBranchDeadlineMs ?? this.defaultSoftBranchDeadlineMs;
     const degradedBranches: EditorBootstrapDegradedBranch[] = [];
     const fallbackLastBuild: EditorLastBuildSummary = {
       status: 'uncompiled',
@@ -211,7 +295,11 @@ export class EditorBootstrapService {
     const [formatted, symbols, lastBuild] = await Promise.all([
       formatPageByIdResponse(this.docstoreService, activeRecord),
       withBranchDeadline(
-        this.structureService.getProjectSymbols(spaceId, canonicalPageId, validNodes),
+        this.structureService.getProjectSymbols(
+          spaceId,
+          canonicalPageId,
+          validNodes,
+        ),
         deadlineMs,
         'symbols',
       ).catch((err) => {
@@ -222,7 +310,11 @@ export class EditorBootstrapService {
         return null;
       }),
       withBranchDeadline(
-        this.clsiService.getLastBuildSummary(spaceId, mainFilePath, canonicalPageId),
+        this.clsiService.getLastBuildSummary(
+          spaceId,
+          mainFilePath,
+          canonicalPageId,
+        ),
         deadlineMs,
         'lastBuild',
       ).catch((err) => {
@@ -235,8 +327,11 @@ export class EditorBootstrapService {
     ]);
 
     const activeRecordPath =
-      activeRecord.node?.path || activeRecord.lastKnownPath || (activeRecord as { path?: string }).path;
-    const activeHash = (formatted as { hash?: string | null }).hash ?? activeRecord.hash ?? null;
+      activeRecord.node?.path ||
+      activeRecord.lastKnownPath ||
+      (activeRecord as { path?: string }).path;
+    const activeHash =
+      (formatted as { hash?: string | null }).hash ?? activeRecord.hash ?? null;
     const activeDoc: EditorBootstrapActiveDocDto = {
       id: activeRecord.id,
       nodeId: activeRecord.node?.id ?? null,
@@ -280,11 +375,15 @@ export class EditorBootstrapService {
         rootDocId: rootRecord.id,
         projectName: projectRow?.name ?? null,
         title: workspaceTitle,
-        ...(validPageRow?.description !== undefined ? { description: validPageRow.description } : {}),
+        ...(validPageRow?.description !== undefined
+          ? { description: validPageRow.description }
+          : {}),
         ...(validPageRow?.status ? { status: validPageRow.status } : {}),
         ...(validPageRow?.compiler ? { compiler: validPageRow.compiler } : {}),
         ...(validPageRow?.texlive ? { texlive: validPageRow.texlive } : {}),
-        ...(validPageRow?.spellLang ? { spellLang: validPageRow.spellLang } : {}),
+        ...(validPageRow?.spellLang
+          ? { spellLang: validPageRow.spellLang }
+          : {}),
         mainFilePath,
         permissions: { role: normalizedRole, canEdit, canCompile: canEdit },
         githubLink,

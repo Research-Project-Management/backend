@@ -9,7 +9,7 @@
 import { Global, Module } from '@nestjs/common';
 import { PrismaModule } from '@/core';
 import { IdentityModule } from '@/modules/identity/identity.module';
-import { AccessModule } from '@/modules/project/project/access';
+import { AuthzModule } from '@/modules/identity/authz';
 import { RealtimeClientModule } from '@/modules/realtime/client/module';
 import { PagesConfigService } from './config/pages.config';
 import { WorkspaceCollectorService } from './services/workspace-collector.service';
@@ -18,7 +18,7 @@ import { UserResolverService } from './services/user-resolver.service';
 
 @Global()
 @Module({
-  imports: [PrismaModule, IdentityModule, AccessModule, RealtimeClientModule],
+  imports: [PrismaModule, IdentityModule, AuthzModule, RealtimeClientModule],
   providers: [
     PagesConfigService,
     WorkspaceCollectorService,
@@ -26,7 +26,7 @@ import { UserResolverService } from './services/user-resolver.service';
     UserResolverService,
   ],
   exports: [
-    AccessModule,
+    AuthzModule,
     PagesConfigService,
     WorkspaceCollectorService,
     PageDomainEventBus,

@@ -300,7 +300,7 @@ export async function resolveSpaceRootDocIds(
 
 /**
  * Resolves canonical `(spaceId, pageId)` coordinates from Nest route params,
- * query params, `@ResolvedProject()`, and guard-attached request context.
+ * query params, `@ResolvedSpace()`, and guard-attached request context.
  */
 export function resolvePageControllerCoordinates(
   params: {

@@ -1,6 +1,6 @@
 import { ReviewBadRequestError, ReviewForbiddenError } from './review.errors';
 import type { ReviewRoundInfo } from '@/modules/pages/docstore';
-import { Role } from '@/modules/project/project/access';
+import { Role, RoleHierarchy } from '@/modules/identity/authz/domain/role.enum';
 
 export const REVIEW_STATUSES = [
   'draft',
@@ -22,13 +22,15 @@ const REVIEW_TRANSITIONS: Record<ReviewStatus, readonly ReviewStatus[]> = {
   locked: ['draft'],
 };
 
-const PRIVILEGED_ROLES = new Set(['owner', 'coordinator']);
-const CONTRIBUTOR_OR_ABOVE = new Set(['owner', 'coordinator', 'contributor']);
 const PRIVILEGED_TARGET_STATUSES = new Set<ReviewStatus>([
   'draft',
   'submitted',
   'locked',
 ]);
+
+function hasMinRole(role: string, minRole: Role): boolean {
+  return (RoleHierarchy[role as Role] ?? 0) >= RoleHierarchy[minRole];
+}
 
 export function assertReviewTransitionAllowed(candidate: {
   role: string;
@@ -40,20 +42,26 @@ export function assertReviewTransitionAllowed(candidate: {
 
   if (
     PRIVILEGED_TARGET_STATUSES.has(toStatus) &&
-    !PRIVILEGED_ROLES.has(normalizedRole)
+    !hasMinRole(normalizedRole, Role.COORDINATOR)
   ) {
     throw new ReviewForbiddenError(
       'Only project owner or coordinator can set status to draft, submitted, or locked',
     );
   }
 
-  if (toStatus === 'in_review' && !CONTRIBUTOR_OR_ABOVE.has(normalizedRole)) {
+  if (
+    toStatus === 'in_review' &&
+    !hasMinRole(normalizedRole, Role.CONTRIBUTOR)
+  ) {
     throw new ReviewForbiddenError(
       'Only project contributors or owners can request review',
     );
   }
 
-  if (fromStatus === 'locked' && !PRIVILEGED_ROLES.has(normalizedRole)) {
+  if (
+    fromStatus === 'locked' &&
+    !hasMinRole(normalizedRole, Role.COORDINATOR)
+  ) {
     throw new ReviewForbiddenError(
       'Document review is locked; only owner or coordinator can change it',
     );

@@ -24,11 +24,11 @@ import type { FastifyRequest } from 'fastify';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  ProjectAccessGuard,
+  AuthzGuard,
   RequireRole,
   Role,
   ResolvedSpace,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import { StructureService } from './structure.service';
 import { CreateNodeDto, MoveNodeDto, RenameNodeDto } from './dto/node.dto';
 import { NodeNotFoundError, StructureError } from './domain/structure.errors';
@@ -37,7 +37,7 @@ import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 @ApiTags('Pages - Virtual Tree & Structure')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/structure')
-@UseGuards(JwtAuthGuard, ProjectAccessGuard)
+@UseGuards(JwtAuthGuard, AuthzGuard)
 @RequireRole(Role.REVIEWER)
 export class StructureController {
   constructor(private readonly structureService: StructureService) {}

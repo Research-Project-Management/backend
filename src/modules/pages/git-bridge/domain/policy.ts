@@ -3,10 +3,10 @@
  * Quotas, RBAC predicates, and `RepoPathVo` Value Object (GoF Factory Method).
  */
 
+import { Role, RoleHierarchy } from '@/modules/identity/authz/domain/role.enum';
 import { GitBridgeError } from './errors';
 
 export type GitService = 'git-upload-pack' | 'git-receive-pack';
-export type ProjectRole = 'owner' | 'coordinator' | 'contributor' | 'reviewer';
 
 export const GIT_SERVICES: ReadonlySet<string> = new Set<GitService>([
   'git-upload-pack',
@@ -44,7 +44,7 @@ export function canRead(
 export function canWrite(
   role: ProjectRole | string | null | undefined,
 ): boolean {
-  return role === 'owner' || role === 'coordinator' || role === 'contributor';
+  return (RoleHierarchy[role as Role] ?? 0) >= RoleHierarchy[Role.CONTRIBUTOR];
 }
 
 export function parseRepoId(raw: string): string | null {
