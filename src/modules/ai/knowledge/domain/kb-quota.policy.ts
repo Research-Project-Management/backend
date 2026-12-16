@@ -1,3 +1,8 @@
+import { Permission } from '@/modules/identity/authz/domain/permission.enum';
+import { roleHasPermission } from '@/modules/identity/authz/domain/permission.matrix';
+import type { Role } from '@/modules/identity/authz/domain/role.enum';
+import type { ProjectMemberRole } from '../../access/types/access.type';
+
 export const EMBEDDING_DIMENSIONS = 1024;
 export const FLOAT32_BYTES = 4;
 export const DENSE_VECTOR_BYTES = EMBEDDING_DIMENSIONS * FLOAT32_BYTES; // 4,096 B
@@ -126,8 +131,6 @@ export function estimateDocumentChunks(
   );
 }
 
-export type ProjectRole = 'owner' | 'coordinator' | 'contributor' | 'reviewer';
-
 export function isSharedKbMetadata(meta: Record<string, unknown>): boolean {
   const status = typeof meta.ragStatus === 'string' ? meta.ragStatus : '';
   if (status === 'indexed') return true;
@@ -149,15 +152,18 @@ export function canViewScopedFile(params: {
 
 export function canManageProjectKb(params: {
   isPersonalScope: boolean;
-  projectRole?: ProjectRole | null;
+  projectRole?: ProjectMemberRole | null;
   userId: string;
   fileCreatedById?: string | null;
 }): boolean {
   if (params.isPersonalScope) return true;
-  if (params.projectRole === 'owner' || params.projectRole === 'coordinator') {
+  if (!params.projectRole) return false;
+  if (
+    roleHasPermission(params.projectRole as Role, Permission.AI_MANAGE_PROMPTS)
+  ) {
     return true;
   }
-  if (params.projectRole === 'contributor') {
+  if (roleHasPermission(params.projectRole as Role, Permission.FILE_UPLOAD)) {
     return Boolean(
       params.fileCreatedById && params.fileCreatedById === params.userId,
     );
@@ -167,7 +173,7 @@ export function canManageProjectKb(params: {
 
 export function canDeleteScopedFile(params: {
   isPersonalScope: boolean;
-  projectRole?: ProjectRole | null;
+  projectRole?: ProjectMemberRole | null;
   userId: string;
   fileCreatedById?: string | null;
   isSharedKb: boolean;

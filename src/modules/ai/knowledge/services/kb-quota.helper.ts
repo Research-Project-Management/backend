@@ -7,13 +7,13 @@ import {
 import { getErrorMessage } from '@/core';
 import { DEFAULT_STORAGE_QUOTA_BYTES } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
+import type { ProjectMemberRole } from '../../access/types/access.type';
 import type { IAiEnginePort } from '../../engine/engine.port';
 import {
   QDRANT_RAM_BYTES_PER_CHUNK,
   MAX_ACTIVE_TURN_FILES,
   MAX_CHAT_SESSION_FILES,
   MAX_SINGLE_UPLOAD_BYTES,
-  type ProjectRole,
   canManageProjectKb,
   canViewScopedFile,
   computeSpaceKnowledgeQuota,
@@ -128,7 +128,7 @@ export async function promoteStoredFileToKb(params: {
   userId: string;
   spaceId: string;
   isPersonalScope: boolean;
-  projectRole?: ProjectRole | null;
+  projectRole?: ProjectMemberRole | null;
   docId: string;
   repo: KnowledgeRepository;
   engine: IAiEnginePort;
@@ -257,7 +257,7 @@ export async function demoteStoredFileFromKb(params: {
   userId: string;
   spaceId: string;
   isPersonalScope: boolean;
-  projectRole?: ProjectRole | null;
+  projectRole?: ProjectMemberRole | null;
   docId: string;
   repo: KnowledgeRepository;
   engine: IAiEnginePort;

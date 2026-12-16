@@ -8,6 +8,7 @@ import {
 import { getErrorMessage } from '@/core';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
+import { Permission, Role, roleHasPermission } from '@/modules/identity/authz';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import { AccessService } from '../../access/services/access.service';
 import type { IAiEnginePort } from '../../engine/engine.port';
@@ -228,8 +229,11 @@ export class KnowledgeService {
       }
     } else if (
       !isPersonalScope &&
-      scope.projectRole !== 'owner' &&
-      scope.projectRole !== 'coordinator'
+      (!scope.projectRole ||
+        !roleHasPermission(
+          scope.projectRole as Role,
+          Permission.AI_MANAGE_PROMPTS,
+        ))
     ) {
       throw new ForbiddenException(
         'Only project owners or coordinators can delete shared knowledge sources',

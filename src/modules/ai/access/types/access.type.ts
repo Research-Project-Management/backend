@@ -1,5 +1,6 @@
-export type ProjectMemberRole =
-  'owner' | 'coordinator' | 'contributor' | 'reviewer';
+import type { Role } from '@/modules/identity/authz/domain/role.enum';
+
+export type ProjectMemberRole = `${Role}`;
 
 export interface ResolvedSpaceScope {
   spaceId: string;

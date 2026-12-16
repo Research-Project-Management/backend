@@ -21,6 +21,7 @@ import {
   JwtAuthGuard,
   VerifiedEmailGuard,
 } from '@/modules/identity/auth';
+import { Permission, Role, roleHasPermission } from '@/modules/identity/authz';
 import { SpaceAccessService } from '../../access/services/space.service';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
@@ -34,10 +35,13 @@ import {
 } from '../dto/query.dto';
 import { ChatService } from '../services/chat.service';
 
-/** Personal spaces (no project) are owner-only; project spaces need owner/coordinator. */
+/** Personal spaces (no project) are owner-only; project spaces require AI_MANAGE_PROMPTS. */
 function assertCanManageMcp(scope: ResolvedSpaceScope): void {
   if (scope.projectId === null) return;
-  if (scope.projectRole !== 'owner' && scope.projectRole !== 'coordinator') {
+  if (
+    !scope.projectRole ||
+    !roleHasPermission(scope.projectRole as Role, Permission.AI_MANAGE_PROMPTS)
+  ) {
     throw new ForbiddenException(
       'Only project owners or coordinators can manage MCP servers',
     );

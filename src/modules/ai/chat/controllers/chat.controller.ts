@@ -22,6 +22,11 @@ import {
   Public,
   VerifiedEmailGuard,
 } from '@/modules/identity/auth';
+import {
+  AuthzGuard,
+  Permission,
+  RequirePermission,
+} from '@/modules/identity/authz';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
 import { isSafeResolvedExternalUrl } from '../domain/url.validator';
@@ -370,6 +375,8 @@ export class ChatController {
   }
 
   @Delete('memory/:spaceId')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.AI_EXECUTE)
   @ApiOperation({ summary: 'Clear AI chat memory for user in space' })
   async clearMemory(
     @CurrentUser('id') userId: string,

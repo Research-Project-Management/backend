@@ -24,14 +24,13 @@ import {
 import { BypassEnvelope } from '@/core/http/decorators/bypass.decorator';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
-  CurrentAccessContext,
-  MemberAccessContext,
-  ProjectAccessGuard,
-  ProjectRoles,
-  RequireRole,
+  AuthzGuard,
+  type AuthzContext,
+  CurrentAuthz,
+  Permission,
+  RequirePermission,
   ResolvedSpace,
-  Role,
-} from '@/modules/project/project/access';
+} from '@/modules/identity/authz';
 import type { EditorBootstrapResponseDto } from '@/modules/pages';
 import {
   BffService,
@@ -76,8 +75,8 @@ export class BffController {
   }
 
   @Get('spaces/:spaceId/bootstrap')
-  @UseGuards(ProjectAccessGuard)
-  @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
     summary:
       'Hydrate Web project screen (project overview + shaped chat channels)',
@@ -118,8 +117,8 @@ export class BffController {
   }
 
   @Get('spaces/:spaceId/editor-bootstrap')
-  @UseGuards(ProjectAccessGuard)
-  @RequireRole(Role.REVIEWER)
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.DOCUMENT_READ)
   @ApiOperation({
     summary:
       'Hydrate Web LaTeX/Docs editor (tree, active doc, last build metadata)',
@@ -133,14 +132,14 @@ export class BffController {
     @Query('fileId') fileId?: string,
     @CurrentUser('id') userId?: string,
     @ResolvedSpace() resolvedSpace?: string | null,
-    @CurrentAccessContext() accessCtx?: MemberAccessContext | null,
+    @CurrentAuthz() authz?: AuthzContext | null,
   ): Promise<BffEnvelope<EditorBootstrapResponseDto>> {
     return this.bffService.getEditorBootstrap({
       pageOrProjectId: req?.resolvedPageId || pageId || spaceId || '',
       userId: userId || '',
       requestedFileId: fileId,
       authorizedProjectId: resolvedSpace,
-      role: accessCtx?.role ?? null,
+      role: authz?.role ?? null,
     });
   }
 }

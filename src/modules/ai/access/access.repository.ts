@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { resolveDecryptedLlmOverride } from '@/modules/identity/user/utils/user.util';
+import { Role } from '@/modules/identity/authz';
 import { isValidUuid } from './domain/scope.mapper';
 import type {
   ChatOwnershipRecord,
@@ -12,14 +13,11 @@ import type {
   UserProfileContext,
 } from './types/access.type';
 
+const VALID_PROJECT_ROLES = new Set<string>(Object.values(Role));
+
 function normalizeProjectRole(raw: unknown): ProjectMemberRole | null {
-  if (
-    raw === 'owner' ||
-    raw === 'coordinator' ||
-    raw === 'contributor' ||
-    raw === 'reviewer'
-  ) {
-    return raw;
+  if (typeof raw === 'string' && VALID_PROJECT_ROLES.has(raw)) {
+    return raw as ProjectMemberRole;
   }
   return null;
 }
@@ -118,7 +116,7 @@ export class AccessRepository {
     if (!project) return null;
     const role: ProjectMemberRole | null =
       project.createdById === userId
-        ? 'owner'
+        ? Role.OWNER
         : normalizeProjectRole(project.members?.[0]?.role);
     return {
       id: project.id,
