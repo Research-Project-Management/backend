@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import * as bcrypt from 'bcrypt';
 import Redis from 'ioredis';
 import { SCHEMA_V42_DATA } from '../src/modules/library/core/types/schema.constants';
+import { uuidv7 } from '../src/modules/project/personal/sticky/utils/sticky.utils';
 
 function requireDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
@@ -2032,6 +2033,7 @@ Private notes and personal LaTeX drafts in Personal Space.
   for (const s of stickiesData) {
     await prisma.sticky.create({
       data: {
+        id: uuidv7(),
         title: s.title,
         content: s.content,
         color: s.color,

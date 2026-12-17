@@ -65,7 +65,7 @@ model Space {
   workItemStates    WorkItemState[]
   workItems         WorkItem[]
   milestones        ProjectMilestone[]
-  statusUpdates     ProjectUpdate[]
+  projectUpdates    ProjectUpdate[]
   workItemDrafts    WorkItemDraft[]
   entityAttachments EntityAttachment[]
   spaceLabels       SpaceLabel[]

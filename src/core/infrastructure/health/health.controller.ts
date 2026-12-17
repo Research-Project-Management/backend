@@ -5,6 +5,11 @@ import {
   HealthCheck,
   MemoryHealthIndicator,
 } from '@nestjs/terminus';
+import { ApiEnvelopeResponse } from '@/core/http/decorators/api-envelope-response.decorator';
+import {
+  HealthLivenessResponseDto,
+  QueueMetricsResponseDto,
+} from './health-response.dto';
 import { PrismaHealthIndicator } from './prisma.health';
 import { PrismaService } from '../database/prisma.service';
 import { RedisCacheService } from '../redis/cache.service';
@@ -47,6 +52,9 @@ export class HealthController {
 
   @Get('liveness')
   @ApiOperation({ summary: 'Container liveness probe' })
+  @ApiEnvelopeResponse(HealthLivenessResponseDto, {
+    description: 'Container liveness status',
+  })
   liveness() {
     return { status: 'ok', timestamp: new Date().toISOString() };
   }
@@ -61,6 +69,9 @@ export class HealthController {
   @Get('queues')
   @ApiOperation({
     summary: 'Queue & Background Worker Monitoring (Redis & Jobs)',
+  })
+  @ApiEnvelopeResponse(QueueMetricsResponseDto, {
+    description: 'Database pool, Redis, cache, and BullMQ queue metrics',
   })
   async getQueueMetrics() {
     const isRedisReady = this.redisCache?.isReady() ?? false;

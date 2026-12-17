@@ -1,12 +1,16 @@
 import { Controller, Get } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import { AppStatusResponseDto } from './app-response.dto';
 
 @ApiTags('System')
 @Controller()
 export class AppController {
   @Get()
   @ApiOperation({ summary: 'Check API service health status' })
-  @ApiResponse({ status: 200, description: 'API service is running correctly' })
+  @ApiEnvelopeResponse(AppStatusResponseDto, {
+    description: 'API service is running correctly',
+  })
   getStatus() {
     return {
       status: 'ok',

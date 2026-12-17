@@ -39,6 +39,7 @@ export * from './http/contracts/request.type';
 
 // HTTP - Decorators
 export * from './http/decorators/bypass.decorator';
+export * from './http/decorators/api-envelope-response.decorator';
 
 // HTTP - Filters
 export * from './http/filters/exception.filter';

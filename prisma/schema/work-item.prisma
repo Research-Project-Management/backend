@@ -29,7 +29,11 @@ model WorkItemState {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  workItems WorkItem[]
+  workItems            WorkItem[]
+  approvalRulesFrom    TransitionApprovalRule[]  @relation("ApprovalRuleFromState")
+  approvalRulesTo      TransitionApprovalRule[]  @relation("ApprovalRuleToState")
+  approvalRequestsFrom WorkItemApprovalRequest[] @relation("ApprovalRequestFromState")
+  approvalRequestsTo   WorkItemApprovalRequest[] @relation("ApprovalRequestToState")
 
   @@unique([spaceId, name])
   @@index([spaceId, group, sequence])
@@ -73,6 +77,7 @@ model WorkItem {
   outgoingRelations WorkItemRelation[]        @relation("SourceWorkItemRelations")
   incomingRelations WorkItemRelation[]        @relation("TargetWorkItemRelations")
   entityLinks       WorkItemEntityLink[]
+  approvalRequests  WorkItemApprovalRequest[]
 
   @@index([spaceId, stateId, rank])
   @@index([spaceId, stateId, deletedAt, rank])
@@ -92,6 +97,57 @@ model WorkItem {
   @@index([assigneeId, deletedAt, archivedAt, updatedAt(sort: Desc)])
   @@index([createdById, deletedAt, updatedAt(sort: Desc)])
   @@map("work_items")
+}
+
+enum WorkItemApprovalStatus {
+  pending
+  approved
+  changes_requested
+  rejected
+}
+
+model TransitionApprovalRule {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  spaceId      String   @map("space_id") @db.Uuid
+  fromStateId  String   @map("from_state_id") @db.Uuid
+  toStateId    String   @map("to_state_id") @db.Uuid
+  approverRole String?  @map("approver_role")
+  enabled      Boolean  @default(true)
+  createdById  String   @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  fromState WorkItemState             @relation("ApprovalRuleFromState", fields: [fromStateId], references: [id], onDelete: Cascade)
+  toState   WorkItemState             @relation("ApprovalRuleToState", fields: [toStateId], references: [id], onDelete: Cascade)
+  requests  WorkItemApprovalRequest[]
+
+  @@unique([spaceId, fromStateId, toStateId], map: "uq_transition_approval_rule_route")
+  @@index([spaceId, enabled], map: "idx_transition_approval_rules_space_enabled")
+  @@map("transition_approval_rules")
+}
+
+model WorkItemApprovalRequest {
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  workItemId    String                 @map("work_item_id") @db.Uuid
+  ruleId        String                 @map("rule_id") @db.Uuid
+  fromStateId   String                 @map("from_state_id") @db.Uuid
+  toStateId     String                 @map("to_state_id") @db.Uuid
+  requestedById String                 @map("requested_by_id") @db.Uuid
+  decidedById   String?                @map("decided_by_id") @db.Uuid
+  status        WorkItemApprovalStatus @default(pending)
+  decisionNote  String?                @map("decision_note") @db.Text
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  decidedAt     DateTime?              @map("decided_at") @db.Timestamptz(6)
+
+  workItem  WorkItem               @relation(fields: [workItemId], references: [id], onDelete: Cascade)
+  rule      TransitionApprovalRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  fromState WorkItemState          @relation("ApprovalRequestFromState", fields: [fromStateId], references: [id], onDelete: Restrict)
+  toState   WorkItemState          @relation("ApprovalRequestToState", fields: [toStateId], references: [id], onDelete: Restrict)
+
+  @@index([workItemId, status], map: "idx_work_item_approval_requests_item_status")
+  @@index([ruleId, status], map: "idx_work_item_approval_requests_rule_status")
+  @@map("work_item_approval_requests")
 }
 
 model WorkItemComment {

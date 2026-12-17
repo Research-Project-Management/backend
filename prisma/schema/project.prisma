@@ -23,12 +23,6 @@ enum ProjectPriority {
   none
 }
 
-enum ProjectUpdateStatus {
-  on_track
-  at_risk
-  off_track
-}
-
 model Project {
   id          String  @id @default(uuid(7)) @db.Uuid
   name        String  @db.VarChar(100)
@@ -53,7 +47,8 @@ model Project {
   createdBy   User     @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_projects_created_by_id")
   leadUserId  String?  @map("lead_user_id") @db.Uuid
   lead        User?    @relation("ProjectLead", fields: [leadUserId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_projects_lead_user_id")
-  modules     String[] @default(["overview", "work_items", "pages"])
+  // `pages` is the internal key displayed as Writing in the user-facing shell.
+  modules     String[] @default(["overview", "analytics", "work-items", "milestones", "pages", "chat"])
   settings    Json?    @default("{}") @db.JsonB
 
   workItemSequence Int @default(0) @map("work_item_sequence")
@@ -63,7 +58,8 @@ model Project {
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   // Space 1:1 Relation
-  space Space? @relation("ProjectSpace")
+  space    Space?          @relation("ProjectSpace")
+  closeout ProjectClosure?
 
   // Project-Scoped Relations
   members     ProjectMember[]
@@ -143,13 +139,12 @@ model ProjectFavorite {
 }
 
 model ProjectUpdate {
-  id          String              @id @default(uuid(7)) @db.Uuid
-  spaceId     String              @map("space_id") @db.Uuid
-  status      ProjectUpdateStatus @default(on_track)
-  message     String              @db.Text
-  createdById String              @map("created_by_id") @db.Uuid
-  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id          String   @id @default(uuid(7)) @db.Uuid
+  spaceId     String   @map("space_id") @db.Uuid
+  message     String   @db.Text
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   space     Space @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_updates_space_id")
   createdBy User  @relation("UserProjectUpdates", fields: [createdById], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_updates_created_by_id")
@@ -179,6 +174,23 @@ model ProjectState {
   @@index([projectId, group, sequence], map: "idx_project_states_group_seq")
   @@index([projectId, sequence], map: "idx_project_states_sequence")
   @@map("project_states")
+}
+
+model ProjectClosure {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  projectId    String    @unique @map("project_id") @db.Uuid
+  summary      String    @default("") @db.Text
+  outcomes     String    @default("") @db.Text
+  deliverables Json      @default("[]") @db.JsonB
+  closedAt     DateTime? @map("closed_at") @db.Timestamptz(6)
+  closedById   String?   @map("closed_by_id") @db.Uuid
+  reopenedAt   DateTime? @map("reopened_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_project_closures_project_id")
+
+  @@map("project_closures")
 }
 
 enum MilestoneStatus {

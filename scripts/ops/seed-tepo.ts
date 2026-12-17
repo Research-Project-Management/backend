@@ -78,6 +78,21 @@ function deterministicUuid(namespace: string, index: number): string {
   return `${p1}-${p2}-${p3}-${p4}-${p5}`;
 }
 
+function deterministicUuidV7(namespace: string, index: number): string {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`tepo-seed:${namespace}:${index}`)
+    .digest('hex');
+  // Format as RFC 9562 v7-compatible UUID (version nibble 7, variant 10xx)
+  const p1 = hash.slice(0, 8);
+  const p2 = hash.slice(8, 12);
+  const p3 = `7${hash.slice(13, 16)}`;
+  const variantNibble = (parseInt(hash.slice(16, 17), 16) & 0x3) | 0x8;
+  const p4 = `${variantNibble.toString(16)}${hash.slice(17, 20)}`;
+  const p5 = hash.slice(20, 32);
+  return `${p1}-${p2}-${p3}-${p4}-${p5}`;
+}
+
 function sha256Hex(content: string): string {
   return crypto.createHash('sha256').update(content).digest('hex');
 }
@@ -1908,7 +1923,7 @@ async function main() {
       projectStart.getTime() + Math.floor((idx / 40) * 265) * dayMs,
     );
     return {
-      id: deterministicUuid('sticky', n),
+      id: deterministicUuidV7('sticky', n),
       title: `[TEPO] Research Note #${n}`,
       content: `Quick reminder for ${WORK_ITEM_DOMAINS[idx % WORK_ITEM_DOMAINS.length]}: verify seed parity and update shared BibTeX before Friday review.`,
       color: STICKY_COLORS[idx % STICKY_COLORS.length],

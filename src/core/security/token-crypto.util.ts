@@ -7,6 +7,7 @@ import {
 
 const ALGORITHM = 'aes-256-gcm';
 const AUTH_TAG_LENGTH = 16;
+const IV_LENGTH = 12;
 
 function getEncryptionKey(): Buffer {
   const rawSecret =
@@ -37,7 +38,7 @@ export function encryptToken(plaintext: string): string {
   if (!plaintext) {
     throw new Error('Plaintext cannot be empty');
   }
-  const iv = randomBytes(12);
+  const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv(ALGORITHM, getEncryptionKey(), iv, {
     authTagLength: AUTH_TAG_LENGTH,
   });
@@ -66,6 +67,10 @@ export function decryptToken(cipherPayload: string): string {
   const [ivHex, authTagHex, encryptedHex] = parts;
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
+
+  if (iv.length !== IV_LENGTH) {
+    throw new Error(`Invalid IV length; expected ${IV_LENGTH} bytes`);
+  }
 
   if (authTag.length !== AUTH_TAG_LENGTH) {
     throw new Error(
