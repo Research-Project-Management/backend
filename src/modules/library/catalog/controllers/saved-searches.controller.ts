@@ -9,8 +9,10 @@ import {
   Query,
   UseGuards,
   Put,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -25,6 +27,12 @@ import {
   PreviewSavedSearchDto,
   ExecuteSavedSearchQueryDto,
 } from '@/modules/library/catalog/dto/saved-searches.dto';
+import {
+  DeleteSavedSearchResponseDto,
+  ExecuteSavedSearchResponseDto,
+  SavedSearchPreviewResponseDto,
+  SavedSearchResponseDto,
+} from '@/modules/library/catalog/dto/saved-search-curation-response.dto';
 
 @ApiTags('Library Saved Searches (Smart Collections)')
 @ApiBearerAuth('JWT-auth')
@@ -36,6 +44,7 @@ export class SavedSearchesController {
   @Get()
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List all saved searches' })
+  @ApiEnvelopeResponse(SavedSearchResponseDto, { isArray: true })
   async findAll(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -48,6 +57,9 @@ export class SavedSearchesController {
   @Post('preview')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Preview saved search condition results' })
+  @ApiEnvelopeResponse(SavedSearchPreviewResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async preview(
     @CurrentUser('id') userId: string,
     @Body() dto: PreviewSavedSearchDto,
@@ -63,6 +75,7 @@ export class SavedSearchesController {
   @Post()
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Create a saved search' })
+  @ApiEnvelopeResponse(SavedSearchResponseDto, { status: HttpStatus.CREATED })
   async create(
     @CurrentUser('id') userId: string,
     @Body() dto: CreateSavedSearchDto,
@@ -78,6 +91,7 @@ export class SavedSearchesController {
   @Get(':id')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get saved search by ID' })
+  @ApiEnvelopeResponse(SavedSearchResponseDto)
   async findById(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
@@ -91,6 +105,7 @@ export class SavedSearchesController {
   @Put(':id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a saved search' })
+  @ApiEnvelopeResponse(SavedSearchResponseDto)
   async update(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
@@ -105,6 +120,7 @@ export class SavedSearchesController {
   @Patch(':id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Patch a saved search' })
+  @ApiEnvelopeResponse(SavedSearchResponseDto)
   async updatePatch(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
@@ -118,6 +134,7 @@ export class SavedSearchesController {
   @Delete(':id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a saved search' })
+  @ApiEnvelopeResponse(DeleteSavedSearchResponseDto)
   async delete(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
@@ -131,6 +148,7 @@ export class SavedSearchesController {
   @Get(':id/execute')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Execute saved search and return matching items' })
+  @ApiEnvelopeResponse(ExecuteSavedSearchResponseDto)
   async execute(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,

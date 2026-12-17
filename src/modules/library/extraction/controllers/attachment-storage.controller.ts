@@ -21,6 +21,18 @@ import {
 } from '@nestjs/common';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  StorageUploadResponseDto,
+  PresignUploadResponseDto,
+  CompletePresignResponseDto,
+  InitiateMultipartResponseDto,
+  MultipartPartUrlResponseDto,
+  BatchMultipartPartUrlsResponseDto,
+  CompleteMultipartResponseDto,
+  AttachmentSuccessResponseDto,
+  PresignedDownloadUrlResponseDto,
+} from '@/modules/library/extraction/dto/extraction-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -105,6 +117,7 @@ export class AttachmentStorageController {
   @ApiOperation({
     summary: 'Upload a binary file directly via multipart stream to library',
   })
+  @ApiEnvelopeResponse(StorageUploadResponseDto, { status: HttpStatus.CREATED })
   async uploadLibraryFile(
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest,
@@ -113,7 +126,7 @@ export class AttachmentStorageController {
     @Query('spaceId') queryProjectId?: string,
   ) {
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
     if (!this.filesPort?.uploadFile) {
       throw new BadRequestException('Storage service is unavailable');
     }
@@ -210,6 +223,7 @@ export class AttachmentStorageController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Obtain presigned upload URL for direct S3 upload' })
+  @ApiEnvelopeResponse(PresignUploadResponseDto)
   async presignUpload(
     @CurrentUser('id') userId: string,
     @Body() dto: PresignUploadDto,
@@ -222,7 +236,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
     const mimeType = dto.mimeType || 'application/octet-stream';
 
     const res = await this.filesPort.presignUpload({
@@ -256,6 +270,7 @@ export class AttachmentStorageController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Complete and verify presigned S3 upload' })
+  @ApiEnvelopeResponse(CompletePresignResponseDto)
   async completePresignedUpload(
     @CurrentUser('id') userId: string,
     @Body() dto: CompletePresignDto,
@@ -270,7 +285,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
     const result = await this.filesPort.completePresignedUpload({
       storageKey: dto.storageKey,
       filename: dto.filename,
@@ -297,6 +312,7 @@ export class AttachmentStorageController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Initiate S3 multipart upload session' })
+  @ApiEnvelopeResponse(InitiateMultipartResponseDto)
   async initiateMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: InitiateMultipartDto,
@@ -309,7 +325,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
 
     const res = await this.filesPort.initiateMultipart({
       userId,
@@ -342,6 +358,7 @@ export class AttachmentStorageController {
   @ApiOperation({
     summary: 'Get presigned URL for specific S3 multipart chunk',
   })
+  @ApiEnvelopeResponse(MultipartPartUrlResponseDto)
   async getMultipartPartUrl(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
@@ -360,7 +377,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
     const partUrl = await this.filesPort.getMultipartPartUrl(
       sessionId,
       partNumber,
@@ -375,6 +392,7 @@ export class AttachmentStorageController {
   @ApiOperation({
     summary: 'Batch generate presigned URLs for multiple S3 multipart chunks',
   })
+  @ApiEnvelopeResponse(BatchMultipartPartUrlsResponseDto)
   async batchMultipartPartUrls(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
@@ -387,7 +405,7 @@ export class AttachmentStorageController {
       throw new BadRequestException('Batch multipart part URL unavailable');
     }
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
     const parts = await this.filesPort.presignMultipartParts(
       sessionId,
       dto.partNumbers,
@@ -400,6 +418,7 @@ export class AttachmentStorageController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Complete S3 multipart upload session' })
+  @ApiEnvelopeResponse(CompleteMultipartResponseDto)
   async completeMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: CompleteMultipartDto,
@@ -412,7 +431,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
 
     const res = await this.filesPort.completeMultipart({
       sessionId: dto.sessionId,
@@ -433,6 +452,7 @@ export class AttachmentStorageController {
   @Delete('attachments/multipart/:sessionId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Abort S3 multipart upload session' })
+  @ApiEnvelopeResponse(AttachmentSuccessResponseDto)
   async abortMultipart(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
@@ -446,7 +466,7 @@ export class AttachmentStorageController {
       );
     }
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = projectId || userId;
+    const spaceId = normalizeProjectSpaceId(projectId) || userId;
     await this.filesPort.abortMultipart(sessionId, {
       userId,
       spaceId,
@@ -668,6 +688,7 @@ export class AttachmentStorageController {
   @ApiOperation({
     summary: 'Get direct S3 presigned URL for downloading attachment',
   })
+  @ApiEnvelopeResponse(PresignedDownloadUrlResponseDto)
   async getAttachmentPresignedUrl(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,

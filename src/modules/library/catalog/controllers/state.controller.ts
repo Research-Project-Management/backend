@@ -11,7 +11,15 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiExtraModels,
+  ApiResponse,
+  getSchemaPath,
+} from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -24,6 +32,7 @@ import {
   UpdateStateDto,
   GetBatchStatesDto,
 } from '@/modules/library/catalog/dto/state.dto';
+import { ReadingStateResponseDto } from '@/modules/library/catalog/dto/catalog-meta-response.dto';
 
 @ApiTags('Library Reading State')
 @ApiBearerAuth('JWT-auth')
@@ -35,6 +44,7 @@ export class StateController {
   @Get()
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get user reading state for an item' })
+  @ApiEnvelopeResponse(ReadingStateResponseDto)
   async getState(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -48,6 +58,7 @@ export class StateController {
   @Put()
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Update user reading state for an item' })
+  @ApiEnvelopeResponse(ReadingStateResponseDto)
   async updateState(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -62,6 +73,7 @@ export class StateController {
   @Patch()
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Patch user reading state for an item' })
+  @ApiEnvelopeResponse(ReadingStateResponseDto)
   async patchState(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -82,6 +94,7 @@ export class StateController {
   @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark item as read' })
+  @ApiEnvelopeResponse(ReadingStateResponseDto)
   async markAsRead(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -95,6 +108,7 @@ export class StateController {
 
 @ApiTags('Library Reading State')
 @ApiBearerAuth('JWT-auth')
+@ApiExtraModels(ReadingStateResponseDto)
 @Controller('api/v1/spaces/:spaceId/library/state')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 export class StateBatchController {
@@ -104,6 +118,23 @@ export class StateBatchController {
   @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get batch reading states for items' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    schema: {
+      type: 'object',
+      required: ['success', 'data', 'timestamp'],
+      properties: {
+        success: { type: 'boolean', enum: [true] },
+        data: {
+          type: 'object',
+          additionalProperties: {
+            $ref: getSchemaPath(ReadingStateResponseDto),
+          },
+        },
+        timestamp: { type: 'string', format: 'date-time' },
+      },
+    },
+  })
   async getBatchStates(
     @CurrentUser('id') userId: string,
     @Body() dto?: GetBatchStatesDto,

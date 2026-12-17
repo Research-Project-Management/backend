@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/core';
 import type { ListRunsQuery } from '../core/types/experiments.type';
@@ -8,6 +8,7 @@ import {
   parseRunFilterExpression,
   type RunFilterPredicate,
 } from './domain/run-query.domain';
+import { decodeRunCursor, encodeRunCursor } from './domain/run-cursor.domain';
 import { DEFAULT_HEARTBEAT_STALE_MS } from './domain/run.domain';
 
 function escapeLikePattern(val: string): string {
@@ -95,20 +96,21 @@ function buildOrderBySql(
 ): Prisma.Sql {
   const dir = sortDir === 'asc' ? Prisma.raw('ASC') : Prisma.raw('DESC');
   if (spec.kind === 'metric') {
-    return Prisma.sql`(CASE WHEN jsonb_typeof(r.summary_metrics -> ${spec.key}) = 'number' THEN (r.summary_metrics ->> ${spec.key})::double precision ELSE NULL END) ${dir} NULLS LAST, r.created_at DESC`;
+    return Prisma.sql`(CASE WHEN jsonb_typeof(r.summary_metrics -> ${spec.key}) = 'number' THEN (r.summary_metrics ->> ${spec.key})::double precision ELSE NULL END) ${dir} NULLS LAST, r.created_at DESC, r.id DESC`;
   }
   if (spec.kind === 'param') {
-    return Prisma.sql`(CASE WHEN jsonb_typeof(r.hyperparameters -> ${spec.key}) = 'number' THEN (r.hyperparameters ->> ${spec.key})::double precision ELSE NULL END) ${dir} NULLS LAST, (CASE WHEN jsonb_typeof(r.hyperparameters -> ${spec.key}) <> 'number' THEN (r.hyperparameters ->> ${spec.key}) ELSE NULL END) ${dir} NULLS LAST, r.created_at DESC`;
+    return Prisma.sql`(CASE WHEN jsonb_typeof(r.hyperparameters -> ${spec.key}) = 'number' THEN (r.hyperparameters ->> ${spec.key})::double precision ELSE NULL END) ${dir} NULLS LAST, (CASE WHEN jsonb_typeof(r.hyperparameters -> ${spec.key}) <> 'number' THEN (r.hyperparameters ->> ${spec.key}) ELSE NULL END) ${dir} NULLS LAST, r.created_at DESC, r.id DESC`;
   }
-  if (spec.field === 'updatedAt') return Prisma.sql`r.updated_at ${dir}`;
+  if (spec.field === 'updatedAt')
+    return Prisma.sql`r.updated_at ${dir}, r.id ${dir}`;
   if (spec.field === 'durationMs') {
-    return Prisma.sql`r.duration_ms ${dir} NULLS LAST, r.created_at DESC`;
+    return Prisma.sql`r.duration_ms ${dir} NULLS LAST, r.created_at DESC, r.id DESC`;
   }
-  if (spec.field === 'name') return Prisma.sql`r.name ${dir}`;
+  if (spec.field === 'name') return Prisma.sql`r.name ${dir}, r.id ${dir}`;
   if (spec.field === 'status') {
-    return Prisma.sql`r.status::text ${dir}, r.created_at DESC`;
+    return Prisma.sql`r.status::text ${dir}, r.created_at DESC, r.id DESC`;
   }
-  return Prisma.sql`r.created_at ${dir}`;
+  return Prisma.sql`r.created_at ${dir}, r.id ${dir}`;
 }
 
 @Injectable()
@@ -130,9 +132,12 @@ export class RunQueryRepository {
     return false;
   }
 
-  async findMatchingRunIds(
-    query: ListRunsQuery,
-  ): Promise<{ ids: string[]; total: number }> {
+  async findMatchingRunIds(query: ListRunsQuery): Promise<{
+    ids: string[];
+    total: number;
+    nextCursor: string | null;
+    hasNextPage: boolean;
+  }> {
     const clauses: Prisma.Sql[] = [
       Prisma.sql`r.space_id = ${query.spaceId}::uuid`,
       query.onlyTrashed
@@ -205,7 +210,21 @@ export class RunQueryRepository {
     const sortDir = query.sortDir === 'asc' ? 'asc' : 'desc';
     const orderSql = buildOrderBySql(sortSpec, sortDir);
     const take = Math.min(500, Math.max(1, query.limit ?? 100));
-    const skip = Math.max(0, query.offset ?? 0);
+    const sortByKey = query.sortBy?.trim() || 'createdAt';
+
+    let skip = Math.max(0, query.offset ?? 0);
+    if (query.cursor) {
+      const decoded = decodeRunCursor(query.cursor);
+      if (
+        !decoded ||
+        decoded.mode !== 'offset' ||
+        decoded.sortBy !== sortByKey ||
+        decoded.sortDir !== sortDir
+      ) {
+        throw new BadRequestException('Invalid pagination cursor');
+      }
+      skip = decoded.offset;
+    }
 
     const [idRows, countRows] = await Promise.all([
       this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -214,7 +233,7 @@ export class RunQueryRepository {
         INNER JOIN experiments e ON e.id = r.experiment_id
         WHERE ${whereSql}
         ORDER BY ${orderSql}
-        LIMIT ${take}::int
+        LIMIT ${take + 1}::int
         OFFSET ${skip}::int
       `),
       this.prisma.$queryRaw<Array<{ cnt: number }>>(Prisma.sql`
@@ -225,9 +244,23 @@ export class RunQueryRepository {
       `),
     ]);
 
+    const hasNextPage = idRows.length > take;
+    const pageRows = hasNextPage ? idRows.slice(0, take) : idRows;
+    const nextCursor = hasNextPage
+      ? encodeRunCursor({
+          v: 1,
+          mode: 'offset',
+          sortBy: sortByKey,
+          sortDir,
+          offset: skip + pageRows.length,
+        })
+      : null;
+
     return {
-      ids: idRows.map((row) => row.id),
+      ids: pageRows.map((row) => row.id),
       total: countRows[0]?.cnt ?? 0,
+      nextCursor,
+      hasNextPage,
     };
   }
 }

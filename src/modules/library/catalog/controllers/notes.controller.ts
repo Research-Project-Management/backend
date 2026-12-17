@@ -10,9 +10,16 @@ import {
   UseGuards,
   BadRequestException,
   NotFoundException,
+  HttpStatus,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+} from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -26,6 +33,10 @@ import {
   UpdateNoteDto,
   ExtractNotesFromAnnotationsDto,
 } from '@/modules/library/catalog/dto/notes.dto';
+import {
+  ExtractNotesResponseDto,
+  LibraryNoteResponseDto,
+} from '@/modules/library/catalog/dto/notes-tags-collections-response.dto';
 
 @ApiTags('Library Notes')
 @ApiBearerAuth('JWT-auth')
@@ -37,6 +48,7 @@ export class NoteController {
   @Get()
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List library notes for user or project' })
+  @ApiEnvelopeResponse(LibraryNoteResponseDto, { isArray: true })
   async listNotes(
     @CurrentUser('id') currentUserId: string,
     @Query('itemId') itemId?: string,
@@ -56,6 +68,7 @@ export class NoteController {
   @Get(':id')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get a single note by ID' })
+  @ApiEnvelopeResponse(LibraryNoteResponseDto)
   async getNote(
     @CurrentUser('id') currentUserId: string,
     @Param('id') id: string,
@@ -82,6 +95,7 @@ export class NoteController {
   @Post()
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Create a research literature note' })
+  @ApiEnvelopeResponse(LibraryNoteResponseDto, { status: HttpStatus.CREATED })
   async createNote(
     @CurrentUser('id') currentUserId: string,
     @Body() dto: CreateNoteDto,
@@ -107,6 +121,7 @@ export class NoteController {
   @Patch(':id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a research note' })
+  @ApiEnvelopeResponse(LibraryNoteResponseDto)
   async updateNote(
     @CurrentUser('id') currentUserId: string,
     @Param('id') id: string,
@@ -131,6 +146,18 @@ export class NoteController {
   @Delete(':id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a research note' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    schema: {
+      type: 'object',
+      required: ['success', 'data', 'timestamp'],
+      properties: {
+        success: { type: 'boolean', enum: [true] },
+        data: { type: 'boolean' },
+        timestamp: { type: 'string', format: 'date-time' },
+      },
+    },
+  })
   async deleteNote(
     @CurrentUser('id') currentUserId: string,
     @Param('id') id: string,
@@ -165,6 +192,7 @@ export class NoteController {
   @ApiOperation({
     summary: 'Extract and compile notes from PDF annotations for an item',
   })
+  @ApiEnvelopeResponse(ExtractNotesResponseDto, { status: HttpStatus.CREATED })
   async extractNotes(
     @CurrentUser('id') currentUserId: string,
     @Param('itemId') itemId: string,

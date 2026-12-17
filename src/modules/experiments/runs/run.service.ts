@@ -10,6 +10,10 @@ import { EXPERIMENTS_REDIS_KEYS } from '../core/types/redis-keys.type';
 import { ExperimentsCacheService } from '../core/experiments-cache.service';
 import { downsampleByMetricKey } from './domain/lttb.domain';
 import { buildRunMetricsMatrix } from './domain/metrics-matrix.domain';
+import {
+  buildStandardRunNextCursor,
+  resolveStandardRunCursor,
+} from './domain/run-cursor.domain';
 import { MetricChunksRepository } from './metric-chunks.service';
 import { RunFacetsRepository } from './run-facets.repository';
 import type { CreateRunInput, UpdateRunInput } from './run-inputs.type';
@@ -35,16 +39,11 @@ export type { CreateRunInput, UpdateRunInput };
 export class RunService {
   constructor(
     private readonly repo: RunRepository,
-    @Optional()
-    private readonly facetsRepo?: RunFacetsRepository,
-    @Optional()
-    private readonly runQueryRepo?: RunQueryRepository,
-    @Optional()
-    private readonly metricChunksRepo?: MetricChunksRepository,
-    @Optional()
-    private readonly events?: EventEmitter2,
-    @Optional()
-    private readonly expCache?: ExperimentsCacheService,
+    @Optional() private readonly facetsRepo?: RunFacetsRepository,
+    @Optional() private readonly runQueryRepo?: RunQueryRepository,
+    @Optional() private readonly metricChunksRepo?: MetricChunksRepository,
+    @Optional() private readonly events?: EventEmitter2,
+    @Optional() private readonly expCache?: ExperimentsCacheService,
   ) {}
 
   async list(query: ListRunsQuery) {
@@ -61,13 +60,31 @@ export class RunService {
       return {
         items: items.map(enrichRunHealth),
         total: matched.total,
+        nextCursor: matched.nextCursor ?? null,
+        hasNextPage: matched.hasNextPage ?? false,
       };
     }
 
-    const res = await this.repo.list(query);
+    const resolvedCursor = resolveStandardRunCursor(query);
+    if (!resolvedCursor) {
+      throw new BadRequestException('Invalid pagination cursor');
+    }
+    const res = await this.repo.list({
+      ...query,
+      decodedCursor: resolvedCursor.decodedCursor,
+    });
     return {
       items: res.items.map(enrichRunHealth),
       total: res.total,
+      nextCursor: buildStandardRunNextCursor({
+        hasNextPage: res.hasNextPage,
+        lastItem: res.items[res.items.length - 1],
+        sortField: resolvedCursor.sortField,
+        sortDir: resolvedCursor.sortDir,
+        skip: res.skip,
+        pageCount: res.items.length,
+      }),
+      hasNextPage: res.hasNextPage,
     };
   }
 
@@ -82,9 +99,7 @@ export class RunService {
       };
     }
     const facetsRepo = this.facetsRepo;
-    if (!this.expCache) {
-      return facetsRepo.getFacets(spaceId, experimentId);
-    }
+    if (!this.expCache) return facetsRepo.getFacets(spaceId, experimentId);
     return this.expCache.getVersionedOrCompute(
       EXPERIMENTS_REDIS_KEYS.facetsEpoch(spaceId),
       (epoch) => EXPERIMENTS_REDIS_KEYS.facets(spaceId, experimentId, epoch),

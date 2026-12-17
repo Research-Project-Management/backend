@@ -15,6 +15,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { CollectionsService } from '@/modules/library/catalog/services/collections.service';
 import {
   CreateCollectionDto,
@@ -25,6 +26,16 @@ import {
   BulkDetachItemsDto,
   CopyCollectionDto,
 } from '@/modules/library/catalog/dto/collections.dto';
+import {
+  CollectionListResponseDto,
+  CollectionMutationCountResponseDto,
+  CollectionTreeResponseDto,
+  CopyCollectionResponseDto,
+  LibraryTagSuccessResponseDto,
+  MoveCollectionItemsResponseDto,
+  ReorderCollectionsResponseDto,
+  SingleCollectionResponseDto,
+} from '@/modules/library/catalog/dto/notes-tags-collections-response.dto';
 import { CollectionDeleteStrategy } from '@/modules/library/catalog/types/catalog.types';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
@@ -46,6 +57,7 @@ export class CollectionsController {
   @ApiOperation({
     summary: 'List all collections in personal or project scope',
   })
+  @ApiEnvelopeResponse(CollectionListResponseDto)
   async getCollections(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -58,6 +70,7 @@ export class CollectionsController {
   @Get('tree')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get collection tree in personal or project scope' })
+  @ApiEnvelopeResponse(CollectionTreeResponseDto)
   async getCollectionTree(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -71,6 +84,7 @@ export class CollectionsController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reorder collections' })
+  @ApiEnvelopeResponse(ReorderCollectionsResponseDto)
   async reorderCollections(
     @CurrentUser('id') userId: string,
     @Body() dto: ReorderCollectionsDto,
@@ -100,6 +114,9 @@ export class CollectionsController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create collection' })
+  @ApiEnvelopeResponse(SingleCollectionResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async createCollection(
     @CurrentUser('id') userId: string,
     @Body() dto: CreateCollectionDto,
@@ -115,6 +132,7 @@ export class CollectionsController {
   @Get(':collectionId')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get collection by ID' })
+  @ApiEnvelopeResponse(SingleCollectionResponseDto)
   async getCollectionById(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
@@ -132,6 +150,7 @@ export class CollectionsController {
   @Put(':collectionId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update collection' })
+  @ApiEnvelopeResponse(SingleCollectionResponseDto)
   async updateCollection(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
@@ -151,6 +170,7 @@ export class CollectionsController {
   @Delete(':collectionId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete collection' })
+  @ApiEnvelopeResponse(LibraryTagSuccessResponseDto)
   async deleteCollection(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
@@ -175,6 +195,7 @@ export class CollectionsController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Move items to collection' })
+  @ApiEnvelopeResponse(MoveCollectionItemsResponseDto)
   async moveItems(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
@@ -196,6 +217,7 @@ export class CollectionsController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Assign items to collection' })
+  @ApiEnvelopeResponse(CollectionMutationCountResponseDto)
   async assignItemsToCollection(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
@@ -215,6 +237,7 @@ export class CollectionsController {
   @Delete(':collectionId/items/:itemId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Detach item from collection' })
+  @ApiEnvelopeResponse(LibraryTagSuccessResponseDto)
   async detachItemFromCollection(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
@@ -234,6 +257,9 @@ export class CollectionsController {
   @Post(':collectionId/items/bulk-detach')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Detach multiple items from collection in batch' })
+  @ApiEnvelopeResponse(CollectionMutationCountResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async bulkDetachItems(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
@@ -255,6 +281,9 @@ export class CollectionsController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Atomically duplicate collection subtree and item memberships',
+  })
+  @ApiEnvelopeResponse(CopyCollectionResponseDto, {
+    status: HttpStatus.CREATED,
   })
   async copyCollection(
     @CurrentUser('id') userId: string,

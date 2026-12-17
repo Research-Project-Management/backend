@@ -11,7 +11,22 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiNoContentResponse,
+} from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  FeedSubscriptionsEnvelopeDataDto,
+  FeedSubscriptionEnvelopeDataDto,
+  ExportOpmlResponseDto,
+  ImportOpmlResponseDto,
+  GetFeedItemsResponseDto,
+  MarkFeedAllReadResponseDto,
+  FeedActionSuccessResponseDto,
+} from '@/modules/library/ingestion/dto/feeds-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -50,6 +65,7 @@ export class FeedsController {
   @ApiOperation({
     summary: 'Get subscribed academic RSS/Atom feeds in space',
   })
+  @ApiEnvelopeResponse(FeedSubscriptionsEnvelopeDataDto)
   async getSubscriptions(
     @CurrentUser('id') userId: string,
     @Param('spaceId') paramSpaceId?: string,
@@ -68,6 +84,9 @@ export class FeedsController {
   @Post('subscriptions')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Subscribe to an academic RSS/Atom feed in space' })
+  @ApiEnvelopeResponse(FeedSubscriptionEnvelopeDataDto, {
+    status: HttpStatus.CREATED,
+  })
   async subscribe(
     @CurrentUser('id') userId: string,
     @Body() dto: SubscribeFeedDto,
@@ -94,6 +113,7 @@ export class FeedsController {
   @Patch('subscriptions/:feedId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update feed subscription settings in space' })
+  @ApiEnvelopeResponse(FeedSubscriptionEnvelopeDataDto)
   async updateSubscription(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
@@ -118,6 +138,7 @@ export class FeedsController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Unsubscribe from a feed in space' })
+  @ApiNoContentResponse({ description: 'Unsubscribed from feed' })
   async unsubscribe(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
@@ -135,6 +156,7 @@ export class FeedsController {
   @Get('opml/export')
   @RequirePermission(Permission.LIBRARY_EXPORT)
   @ApiOperation({ summary: 'Export subscribed feeds in space as OPML 2.0 XML' })
+  @ApiEnvelopeResponse(ExportOpmlResponseDto)
   async exportOpml(
     @CurrentUser('id') userId: string,
     @Param('spaceId') paramSpaceId?: string,
@@ -158,6 +180,7 @@ export class FeedsController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Import RSS/Atom feeds from OPML 2.0 XML' })
+  @ApiEnvelopeResponse(ImportOpmlResponseDto)
   async importOpml(
     @CurrentUser('id') userId: string,
     @Body() dto: ImportOpmlDto,
@@ -180,6 +203,7 @@ export class FeedsController {
   @Get(':feedId/items')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get items/articles for a subscribed feed' })
+  @ApiEnvelopeResponse(GetFeedItemsResponseDto)
   async getFeedItems(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
@@ -222,6 +246,7 @@ export class FeedsController {
   @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark all items in a subscribed feed as read' })
+  @ApiEnvelopeResponse(MarkFeedAllReadResponseDto)
   async markFeedAllRead(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
@@ -245,6 +270,7 @@ export class FeedsController {
   @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toggle or set read status for a feed item' })
+  @ApiEnvelopeResponse(FeedActionSuccessResponseDto)
   async markItemRead(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -270,6 +296,7 @@ export class FeedsController {
   @RequirePermission(Permission.LIBRARY_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark multiple feed items as read in bulk' })
+  @ApiEnvelopeResponse(FeedActionSuccessResponseDto)
   async markAllRead(
     @CurrentUser('id') userId: string,
     @Body() dto: MarkAllReadDto,

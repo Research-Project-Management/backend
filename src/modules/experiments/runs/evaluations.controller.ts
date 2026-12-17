@@ -3,12 +3,14 @@ import {
   Body,
   Controller,
   Get,
+  HttpStatus,
   Param,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -16,6 +18,17 @@ import {
   RequirePermission,
 } from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '../core/access.service';
+import {
+  AppendEvaluationsResponseDto,
+  CompareEvalSamplesResponseDto,
+  ExportLatexMacrosResponseDto,
+  FrozenRunResponseDto,
+  ListEvaluationsResponseDto,
+  PowerTostAnalysisResponseDto,
+  RliableReportResponseDto,
+  SyncAllPageArtifactsResponseDto,
+  SyncMacrosToPageResponseDto,
+} from './evaluations-response.dto';
 import {
   AppendEvaluationsDto,
   CompareEvalSamplesDto,
@@ -43,6 +56,9 @@ export class EvaluationsController {
   ) {}
 
   @Post('export-macros')
+  @ApiEnvelopeResponse(ExportLatexMacrosResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_READ)
   async exportMacros(
     @CurrentUser('id') userId: string,
@@ -61,6 +77,9 @@ export class EvaluationsController {
   }
 
   @Post('sync-macros-to-page')
+  @ApiEnvelopeResponse(SyncMacrosToPageResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async syncMacrosToPage(
     @CurrentUser('id') userId: string,
@@ -84,6 +103,9 @@ export class EvaluationsController {
   }
 
   @Post('sync-all-page-artifacts')
+  @ApiEnvelopeResponse(SyncAllPageArtifactsResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async syncAllPageArtifacts(
     @CurrentUser('id') userId: string,
@@ -103,6 +125,9 @@ export class EvaluationsController {
   }
 
   @Post('compare-samples')
+  @ApiEnvelopeResponse(CompareEvalSamplesResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_READ)
   async compareSamples(
     @CurrentUser('id') userId: string,
@@ -124,6 +149,9 @@ export class EvaluationsController {
   }
 
   @Post('power-tost')
+  @ApiEnvelopeResponse(PowerTostAnalysisResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_READ)
   async analyzePowerAndTost(
     @CurrentUser('id') userId: string,
@@ -145,6 +173,7 @@ export class EvaluationsController {
   }
 
   @Post('rliable')
+  @ApiEnvelopeResponse(RliableReportResponseDto, { status: HttpStatus.CREATED })
   @RequirePermission(Permission.EXPERIMENT_READ)
   async computeRliable(
     @CurrentUser('id') userId: string,
@@ -166,6 +195,7 @@ export class EvaluationsController {
   }
 
   @Get(':id/evaluations')
+  @ApiEnvelopeResponse(ListEvaluationsResponseDto)
   @RequirePermission(Permission.EXPERIMENT_READ)
   async listEvaluations(
     @CurrentUser('id') userId: string,
@@ -200,6 +230,9 @@ export class EvaluationsController {
   }
 
   @Post(':id/evaluations')
+  @ApiEnvelopeResponse(AppendEvaluationsResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_RUN)
   async appendEvaluations(
     @CurrentUser('id') userId: string,
@@ -216,6 +249,7 @@ export class EvaluationsController {
   }
 
   @Post(':id/freeze')
+  @ApiEnvelopeResponse(FrozenRunResponseDto, { status: HttpStatus.CREATED })
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async freezeRun(
     @CurrentUser('id') userId: string,

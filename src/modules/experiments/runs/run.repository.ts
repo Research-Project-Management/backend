@@ -2,12 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/core';
 import type {
+  KeysetSortField,
   ListLogsQuery,
   ListRunsQuery,
   RunSortField,
   SortDirection,
 } from '../core/types/experiments.type';
 import { DEFAULT_HEARTBEAT_STALE_MS } from '../core/types/experiments.type';
+import {
+  buildKeysetCursorWhere,
+  buildStandardRunOrderBy,
+} from './run-cursor.repository';
 
 export type { ListLogsQuery, ListRunsQuery, RunSortField, SortDirection };
 
@@ -70,6 +75,33 @@ export class RunRepository {
       });
     }
 
+    const sortField: KeysetSortField =
+      query.sortBy === 'updatedAt' ||
+      query.sortBy === 'durationMs' ||
+      query.sortBy === 'name'
+        ? query.sortBy
+        : 'createdAt';
+    const sortDir: SortDirection = query.sortDir === 'asc' ? 'asc' : 'desc';
+    const take = Math.min(500, Math.max(1, query.limit ?? 100));
+
+    const decoded = query.decodedCursor;
+    const skip =
+      decoded?.mode === 'offset'
+        ? decoded.offset
+        : decoded?.mode === 'keyset'
+          ? 0
+          : Math.max(0, query.offset ?? 0);
+    if (decoded?.mode === 'keyset') {
+      andClauses.push(
+        buildKeysetCursorWhere(
+          sortField,
+          sortDir,
+          decoded.sortValue,
+          decoded.id,
+        ),
+      );
+    }
+
     const where: Prisma.ExperimentRunWhereInput = {
       spaceId: query.spaceId,
       deletedAt: query.onlyTrashed ? { not: null } : null,
@@ -85,15 +117,9 @@ export class RunRepository {
       ...(andClauses.length > 0 ? { AND: andClauses } : {}),
     };
 
-    const sortField: RunSortField =
-      query.sortBy === 'updatedAt' ||
-      query.sortBy === 'durationMs' ||
-      query.sortBy === 'name'
-        ? query.sortBy
-        : 'createdAt';
-    const sortDir: SortDirection = query.sortDir === 'asc' ? 'asc' : 'desc';
+    const orderBy = buildStandardRunOrderBy(sortField, sortDir);
 
-    const [items, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       this.prisma.experimentRun.findMany({
         where,
         include: {
@@ -108,14 +134,16 @@ export class RunRepository {
           },
           _count: { select: { artifacts: true, logs: true, metrics: true } },
         },
-        orderBy: { [sortField]: sortDir },
-        take: Math.min(500, Math.max(1, query.limit ?? 100)),
-        skip: Math.max(0, query.offset ?? 0),
+        orderBy,
+        take: take + 1,
+        skip,
       }),
       this.prisma.experimentRun.count({ where }),
     ]);
 
-    return { items, total };
+    const hasNextPage = rows.length > take;
+    const items = hasNextPage ? rows.slice(0, take) : rows;
+    return { items, total, hasNextPage, skip };
   }
 
   async findOrderedWithRelations(

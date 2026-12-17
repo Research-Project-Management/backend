@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -12,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { ArtifactKind, ArtifactRole, ArtifactStage } from '@prisma/client';
+import { ApiEnvelopeResponse } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -30,6 +32,16 @@ import {
   PresignArtifactUploadDto,
 } from './artifact.dto';
 import { ArtifactService } from './artifact.service';
+import {
+  ArtifactBaseResponseDto,
+  ArtifactCompleteUploadResponseDto,
+  ArtifactDownloadInfoResponseDto,
+  ArtifactPresignResponseDto,
+  ArtifactResponseDto,
+  ArtifactRunLinkRowResponseDto,
+  DeleteArtifactResponseDto,
+  UnlinkArtifactResponseDto,
+} from './artifacts-response.dto';
 
 @ApiTags('Experiment Artifacts')
 @ApiBearerAuth('JWT-auth')
@@ -42,6 +54,7 @@ export class ArtifactsController {
   ) {}
 
   @Get()
+  @ApiEnvelopeResponse(ArtifactResponseDto, { isArray: true })
   @RequirePermission(Permission.EXPERIMENT_READ)
   async list(
     @CurrentUser('id') userId: string,
@@ -70,6 +83,7 @@ export class ArtifactsController {
   }
 
   @Get(':id')
+  @ApiEnvelopeResponse(ArtifactResponseDto)
   @RequirePermission(Permission.EXPERIMENT_READ)
   async getById(
     @CurrentUser('id') userId: string,
@@ -85,6 +99,7 @@ export class ArtifactsController {
   }
 
   @Get(':id/download')
+  @ApiEnvelopeResponse(ArtifactDownloadInfoResponseDto)
   @RequirePermission(Permission.EXPERIMENT_READ)
   async getDownloadInfo(
     @CurrentUser('id') userId: string,
@@ -100,6 +115,7 @@ export class ArtifactsController {
   }
 
   @Post()
+  @ApiEnvelopeResponse(ArtifactBaseResponseDto, { status: HttpStatus.CREATED })
   @RequirePermission(Permission.EXPERIMENT_CREATE)
   async create(
     @CurrentUser('id') userId: string,
@@ -115,6 +131,9 @@ export class ArtifactsController {
   }
 
   @Post('presign')
+  @ApiEnvelopeResponse(ArtifactPresignResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_CREATE)
   async presignUpload(
     @CurrentUser('id') userId: string,
@@ -130,6 +149,9 @@ export class ArtifactsController {
   }
 
   @Post('complete')
+  @ApiEnvelopeResponse(ArtifactCompleteUploadResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_CREATE)
   async completeUpload(
     @CurrentUser('id') userId: string,
@@ -145,6 +167,7 @@ export class ArtifactsController {
   }
 
   @Patch(':id/stage')
+  @ApiEnvelopeResponse(ArtifactResponseDto)
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async updateStage(
     @CurrentUser('id') userId: string,
@@ -166,6 +189,7 @@ export class ArtifactsController {
   }
 
   @Delete(':id')
+  @ApiEnvelopeResponse(DeleteArtifactResponseDto)
   @RequirePermission(Permission.EXPERIMENT_DELETE)
   async remove(
     @CurrentUser('id') userId: string,
@@ -181,6 +205,9 @@ export class ArtifactsController {
   }
 
   @Post(':id/links')
+  @ApiEnvelopeResponse(ArtifactRunLinkRowResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async linkToRun(
     @CurrentUser('id') userId: string,
@@ -197,6 +224,7 @@ export class ArtifactsController {
   }
 
   @Delete(':id/links')
+  @ApiEnvelopeResponse(UnlinkArtifactResponseDto)
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
   async unlinkFromRun(
     @CurrentUser('id') userId: string,

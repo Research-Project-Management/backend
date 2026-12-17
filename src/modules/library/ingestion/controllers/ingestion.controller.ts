@@ -18,7 +18,19 @@ import {
   ApiOperation,
   ApiParam,
 } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  IngestionAcceptedResponseDto,
+  IngestionRunSnapshotResponseDto,
+  IngestionRunProgressResponseDto,
+  RetryIngestionRunResponseDto,
+  IngestionResultResponseDto,
+  CapturedUrlResponseDto,
+} from '@/modules/library/ingestion/dto/ingestion-response.dto';
+import { ParsedFeedResponseDto } from '@/modules/library/ingestion/dto/feeds-response.dto';
+import { LibraryItemResponseDto } from '@/modules/library/catalog/dto/library-item-response.dto';
 import { isUUID } from 'class-validator';
+import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -51,11 +63,12 @@ export class IngestionController {
   ) {}
 
   private validateProjectId(projectId?: string): string | undefined {
-    if (!projectId) return undefined;
-    if (!isUUID(projectId)) {
+    const normalized = normalizeProjectSpaceId(projectId);
+    if (!normalized) return undefined;
+    if (!isUUID(normalized)) {
       throw new BadRequestException('Invalid projectId UUID');
     }
-    return projectId;
+    return normalized;
   }
 
   @Post('submit')
@@ -67,6 +80,9 @@ export class IngestionController {
     required: false,
     type: 'string',
     format: 'uuid',
+  })
+  @ApiEnvelopeResponse(IngestionAcceptedResponseDto, {
+    status: HttpStatus.ACCEPTED,
   })
   async submit(
     @CurrentUser('id') userId: string,
@@ -92,6 +108,7 @@ export class IngestionController {
   @Get('runs/:runId')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get ingestion run status' })
+  @ApiEnvelopeResponse(IngestionRunSnapshotResponseDto)
   async getStatus(
     @CurrentUser('id') userId: string,
     @Param('runId') runId: string,
@@ -111,6 +128,7 @@ export class IngestionController {
   @Get('runs/:runId/progress')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get ingestion run real-time progress' })
+  @ApiEnvelopeResponse(IngestionRunProgressResponseDto)
   async getProgress(
     @CurrentUser('id') userId: string,
     @Param('runId') runId: string,
@@ -131,6 +149,9 @@ export class IngestionController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Retry failed ingestion run' })
+  @ApiEnvelopeResponse(RetryIngestionRunResponseDto, {
+    status: HttpStatus.ACCEPTED,
+  })
   async retry(
     @CurrentUser('id') userId: string,
     @Param('runId') runId: string,
@@ -151,6 +172,9 @@ export class IngestionController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Unified multi-source ingest into library' })
+  @ApiEnvelopeResponse(IngestionResultResponseDto, {
+    status: HttpStatus.ACCEPTED,
+  })
   async ingestUnified(
     @CurrentUser('id') userId: string,
     @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
@@ -177,6 +201,7 @@ export class IngestionController {
   @ApiOperation({
     summary: 'Capture and extract metadata from URL for library',
   })
+  @ApiEnvelopeResponse(CapturedUrlResponseDto, { status: HttpStatus.CREATED })
   async captureUrl(
     @CurrentUser('id') userId: string,
     @Body() dto: CaptureUrlDto,
@@ -194,6 +219,7 @@ export class IngestionController {
   @Post('confirm-url')
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({ summary: 'Confirm captured URL into library' })
+  @ApiEnvelopeResponse(LibraryItemResponseDto, { status: HttpStatus.CREATED })
   async confirmUrl(
     @CurrentUser('id') userId: string,
     @Body() dto: ConfirmCapturedUrlDto,
@@ -216,6 +242,7 @@ export class IngestionController {
   @Get('runs/:id/explain')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get ingestion run explain trace' })
+  @ApiEnvelopeResponse(IngestionRunSnapshotResponseDto)
   async getExplain(
     @CurrentUser('id') userId: string,
     @Param('id') runId: string,
@@ -238,6 +265,7 @@ export class IngestionController {
     summary:
       'Fetch and parse an external RSS/Atom journal or arXiv feed with DB caching & ETag support',
   })
+  @ApiEnvelopeResponse(ParsedFeedResponseDto, { status: HttpStatus.CREATED })
   async fetchFeed(
     @Body() dto: FetchAcademicFeedDto,
     @CurrentUser() user?: { id?: string; userId?: string },

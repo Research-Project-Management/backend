@@ -8,10 +8,20 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiOkResponse,
+} from '@nestjs/swagger';
 import { IsBoolean, IsOptional } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { BypassEnvelope } from '@/core';
+import { ApiEnvelopeResponse, BypassEnvelope } from '@/core';
+import {
+  LibraryBootstrapEnvelopeDto,
+  ReaderBootstrapResponseDto,
+} from '@/modules/library/catalog/dto/catalog-meta-response.dto';
+import { LibraryScopeAccessResponseDto } from '@/modules/library/catalog/dto/library-item-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -162,6 +172,7 @@ export class LibraryWorkspaceController {
     summary:
       'Consolidated single-request workspace bootstrap for personal or project library',
   })
+  @ApiOkResponse({ type: LibraryBootstrapEnvelopeDto })
   async getLibraryBootstrap(
     @CurrentUser('id') userId: string,
     @Query() query?: BootstrapQueryDto,
@@ -196,6 +207,7 @@ export class LibraryWorkspaceController {
     summary:
       'Consolidated single-request document reader bootstrap for personal or project library item',
   })
+  @ApiEnvelopeResponse(ReaderBootstrapResponseDto)
   async getReaderBootstrap(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -226,6 +238,7 @@ export class LibraryWorkspaceController {
     summary:
       'Get authoritative library permissions for personal or project scope',
   })
+  @ApiEnvelopeResponse(LibraryScopeAccessResponseDto)
   async getLibraryPermissions(
     @CurrentUser('id') userId: string,
     @Param('spaceId') paramProjectId?: string,

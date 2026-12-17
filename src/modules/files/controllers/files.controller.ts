@@ -20,6 +20,19 @@ import { getErrorMessage } from '@/core/utils/error.util';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { BypassEnvelope, UserRateLimit, UserRateLimitGuard } from '@/core';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  FileCompleteResultResponseDto,
+  FileDownloadUrlResponseDto,
+  FileMultipartAbortResponseDto,
+  FileMultipartInitiateResponseDto,
+  FileMultipartPartUrlResponseDto,
+  FileMultipartPartUrlsResponseDto,
+  FilePresignResponseDto,
+  FileQuotaResponseDto,
+  FileUploadResultResponseDto,
+  PublicAssetUploadResponseDto,
+} from '../dto/files-response.dto';
 import { CurrentUser, JwtAuthGuard, Public } from '@/modules/identity/auth';
 import { DEFAULT_PRESIGN_SIZE_BYTES } from '../files.constant';
 import {
@@ -60,6 +73,9 @@ export class FilesController {
   @ApiOperation({
     summary: 'Upload a platform binary asset directly via multipart/form-data',
   })
+  @ApiEnvelopeResponse(FileUploadResultResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async uploadDirect(
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest,
@@ -98,6 +114,9 @@ export class FilesController {
   @ApiOperation({
     summary: 'Upload a public image asset (avatar, cover, icon)',
   })
+  @ApiEnvelopeResponse(PublicAssetUploadResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async uploadPublicAsset(
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest,
@@ -120,6 +139,7 @@ export class FilesController {
   @UserRateLimit({ bucket: 'files-presign', keyType: 'user' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Generate presigned upload URL for FilesModule' })
+  @ApiEnvelopeResponse(FilePresignResponseDto)
   async presign(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesPresignDto,
@@ -162,6 +182,9 @@ export class FilesController {
   @UserRateLimit({ bucket: 'files-complete', keyType: 'user' })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Complete and finalize a presigned upload' })
+  @ApiEnvelopeResponse(FileCompleteResultResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async completePresigned(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesCompletePresignDto,
@@ -200,6 +223,7 @@ export class FilesController {
   @ApiOperation({
     summary: 'Initiate a resumable multipart upload session for FilesModule',
   })
+  @ApiEnvelopeResponse(FileMultipartInitiateResponseDto)
   async initiateMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesInitiateMultipartDto,
@@ -246,6 +270,7 @@ export class FilesController {
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-parts', keyType: 'user' })
   @ApiOperation({ summary: 'Generate presigned part URL via query parameter' })
+  @ApiEnvelopeResponse(FileMultipartPartUrlResponseDto)
   async getMultipartPartUrl(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
@@ -274,6 +299,7 @@ export class FilesController {
   @ApiOperation({
     summary: 'Batch generate presigned upload URLs for multiple parts',
   })
+  @ApiEnvelopeResponse(FileMultipartPartUrlsResponseDto)
   async batchMultipartPartUrls(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
@@ -295,6 +321,7 @@ export class FilesController {
   @ApiOperation({
     summary: 'Complete a multipart upload session and finalize CAS blob',
   })
+  @ApiEnvelopeResponse(FileCompleteResultResponseDto)
   async completeMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesCompleteMultipartDto,
@@ -321,6 +348,7 @@ export class FilesController {
   @UserRateLimit({ bucket: 'files-complete', keyType: 'user' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Abort an active multipart upload session' })
+  @ApiEnvelopeResponse(FileMultipartAbortResponseDto)
   async abortMultipart(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
@@ -336,6 +364,7 @@ export class FilesController {
   @ApiOperation({
     summary: 'Get storage quota usage metrics for personal or project space',
   })
+  @ApiEnvelopeResponse(FileQuotaResponseDto)
   async getQuota(
     @CurrentUser('id') userId: string,
     @Query('spaceId') spaceId?: string,
@@ -415,6 +444,7 @@ export class FilesController {
   @ApiOperation({
     summary: 'Issue direct signed download URL (R2 Presigned GET) for a blob',
   })
+  @ApiEnvelopeResponse(FileDownloadUrlResponseDto)
   async getDirectDownloadUrl(
     @CurrentUser('id') userId: string,
     @Param('blobId') blobId: string,

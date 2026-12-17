@@ -12,9 +12,17 @@ import {
   UseGuards,
   NotFoundException,
   BadRequestException,
+  HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiOkResponse,
+  ApiResponse,
+} from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
+import { ApiEnvelopeResponse, ApiPaginatedResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -35,6 +43,19 @@ import {
   BulkRestoreItemsDto,
   ImportItemIdsDto,
 } from '@/modules/library/catalog/dto/items.dto';
+import {
+  LibraryBulkPurgeResponseDto,
+  LibraryBulkRestoreResponseDto,
+  LibraryBulkTrashResponseDto,
+  LibraryDeleteItemResponseDto,
+  LibraryImportItemsResponseDto,
+  LibraryItemCollectionsEnvelopeDto,
+  LibraryItemCountsResponseDto,
+  LibraryItemResponseDto,
+  LibraryMetadataSourcesResponseDto,
+  LibraryPurgeItemResponseDto,
+  LibraryRestoreItemEnvelopeDto,
+} from '@/modules/library/catalog/dto/library-item-response.dto';
 import { ItemService } from '@/modules/library/catalog/services/items.service';
 import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';
 import { ItemCurationService } from '@/modules/library/catalog/services/curation.service';
@@ -63,6 +84,7 @@ export class ItemsController {
   @Get()
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List library items' })
+  @ApiPaginatedResponse(LibraryItemResponseDto)
   async listItems(
     @CurrentUser('id') userId: string,
     @Query() query?: ItemsListQuery,
@@ -82,6 +104,7 @@ export class ItemsController {
   @Get('counts')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get summary item counts' })
+  @ApiEnvelopeResponse(LibraryItemCountsResponseDto)
   async getCounts(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -99,6 +122,9 @@ export class ItemsController {
   @Post('import')
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({ summary: 'Import items from user library into project' })
+  @ApiEnvelopeResponse(LibraryImportItemsResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async importItems(
     @CurrentUser('id') userId: string,
     @Param('spaceId') paramProjectId: string,
@@ -130,6 +156,7 @@ export class ItemsController {
   @Get(':id')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get a library item by ID' })
+  @ApiEnvelopeResponse(LibraryItemResponseDto)
   async getItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -150,6 +177,7 @@ export class ItemsController {
   @Get(':id/collections')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get collections containing this item' })
+  @ApiOkResponse({ type: LibraryItemCollectionsEnvelopeDto })
   async getItemCollections(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -179,6 +207,7 @@ export class ItemsController {
   @Get(':id/metadata-sources')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get raw provenance metadata sources for an item' })
+  @ApiEnvelopeResponse(LibraryMetadataSourcesResponseDto)
   async getMetadataSources(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -195,6 +224,7 @@ export class ItemsController {
   @Post()
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({ summary: 'Create a new library item' })
+  @ApiEnvelopeResponse(LibraryItemResponseDto, { status: HttpStatus.CREATED })
   async createItem(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId: string | undefined,
@@ -222,6 +252,7 @@ export class ItemsController {
   @Patch(':id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a library item' })
+  @ApiEnvelopeResponse(LibraryItemResponseDto)
   async updateItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -262,6 +293,7 @@ export class ItemsController {
   @Delete('trash')
   @RequirePermission(Permission.LIBRARY_DELETE)
   @ApiOperation({ summary: 'Permanently empty all trashed items in scope' })
+  @ApiEnvelopeResponse(LibraryBulkPurgeResponseDto)
   async emptyTrash(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -274,6 +306,7 @@ export class ItemsController {
   @Delete(':id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a library item (soft delete)' })
+  @ApiEnvelopeResponse(LibraryDeleteItemResponseDto)
   async deleteItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -308,6 +341,10 @@ export class ItemsController {
   @Post(':id/restore')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Restore a deleted item' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    type: LibraryRestoreItemEnvelopeDto,
+  })
   async restoreItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -345,6 +382,7 @@ export class ItemsController {
   @Delete(':id/purge')
   @RequirePermission(Permission.LIBRARY_DELETE)
   @ApiOperation({ summary: 'Permanently purge a deleted item' })
+  @ApiEnvelopeResponse(LibraryPurgeItemResponseDto)
   async purgeItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -364,6 +402,9 @@ export class ItemsController {
   @ApiOperation({
     summary: 'Permanently purge multiple deleted items in batch',
   })
+  @ApiEnvelopeResponse(LibraryBulkPurgeResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async bulkPurgeItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkPurgeItemsDto,
@@ -377,6 +418,9 @@ export class ItemsController {
   @Post('bulk-trash')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Move multiple library items to trash in batch' })
+  @ApiEnvelopeResponse(LibraryBulkTrashResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async bulkTrashItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkTrashItemsDto,
@@ -391,6 +435,9 @@ export class ItemsController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({
     summary: 'Restore multiple library items from trash in batch',
+  })
+  @ApiEnvelopeResponse(LibraryBulkRestoreResponseDto, {
+    status: HttpStatus.CREATED,
   })
   async bulkRestoreItems(
     @CurrentUser('id') userId: string,

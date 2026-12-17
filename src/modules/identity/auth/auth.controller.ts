@@ -17,7 +17,6 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import {
   ApiTags,
   ApiOperation,
-  ApiResponse,
   ApiBadRequestResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -34,11 +33,13 @@ import {
   AuthnResponseDto,
   TokenRefreshResponseDto,
   MessageResponseDto,
+  SessionSummaryResponseDto,
+  RevokedSessionsResponseDto,
 } from './dto/response.dto';
 import { Public } from './decorators/public.decorator';
 import { CurrentUser } from './decorators/user.decorator';
 import { JwtAuthGuard } from './guards/auth.guard';
-import { BypassEnvelope, UserRateLimit } from '@/core';
+import { ApiEnvelopeResponse, BypassEnvelope, UserRateLimit } from '@/core';
 
 function extractRefreshTokenFromCookie(cookieHeader?: string): string | null {
   if (!cookieHeader) return null;
@@ -72,10 +73,9 @@ export class AuthController {
   @HttpCode(HttpStatus.CREATED)
   @UserRateLimit({ bucket: 'auth-register', keyType: 'ip' })
   @ApiOperation({ summary: 'Register a new user account' })
-  @ApiResponse({
+  @ApiEnvelopeResponse(AuthnResponseDto, {
     status: HttpStatus.CREATED,
     description: 'User registered successfully',
-    type: AuthnResponseDto,
   })
   @ApiBadRequestResponse({
     description: 'Email already exists or invalid data',
@@ -98,10 +98,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Verify user email with cryptographic verification token',
   })
-  @ApiResponse({
+  @ApiEnvelopeResponse(AuthnResponseDto, {
     status: HttpStatus.OK,
     description: 'Email verified successfully, session initiated',
-    type: AuthnResponseDto,
   })
   @ApiBadRequestResponse({
     description: 'Invalid or expired verification token',
@@ -125,10 +124,9 @@ export class AuthController {
     { bucket: 'auth-verify', keyType: 'email' },
   ])
   @ApiOperation({ summary: 'Resend email verification token' })
-  @ApiResponse({
+  @ApiEnvelopeResponse(MessageResponseDto, {
     status: HttpStatus.OK,
     description: 'Verification email resent if account is pending verification',
-    type: MessageResponseDto,
   })
   async resendVerification(
     @Body() dto: ResendVerificationDto,
@@ -144,10 +142,9 @@ export class AuthController {
     { bucket: 'auth-login-target', keyType: 'email' },
   ])
   @ApiOperation({ summary: 'Authenticate user with email and password' })
-  @ApiResponse({
+  @ApiEnvelopeResponse(AuthnResponseDto, {
     status: HttpStatus.OK,
     description: 'Login successful',
-    type: AuthnResponseDto,
   })
   @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
   async login(
@@ -224,10 +221,9 @@ export class AuthController {
     summary:
       'Exchange single-use OAuth ticket for JWT credentials securely in POST body',
   })
-  @ApiResponse({
+  @ApiEnvelopeResponse(AuthnResponseDto, {
     status: HttpStatus.OK,
     description: 'OAuth ticket successfully exchanged',
-    type: AuthnResponseDto,
   })
   @ApiUnauthorizedResponse({ description: 'Invalid or expired ticket' })
   async exchangeOAuthCode(
@@ -250,10 +246,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Refresh access token with refresh token rotation',
   })
-  @ApiResponse({
+  @ApiEnvelopeResponse(TokenRefreshResponseDto, {
     status: HttpStatus.OK,
     description: 'New tokens issued',
-    type: TokenRefreshResponseDto,
   })
   @ApiUnauthorizedResponse({ description: 'Invalid or expired refresh token' })
   async refresh(
@@ -277,10 +272,9 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoke refresh token and terminate session' })
-  @ApiResponse({
+  @ApiEnvelopeResponse(MessageResponseDto, {
     status: HttpStatus.OK,
     description: 'Logged out successfully',
-    type: MessageResponseDto,
   })
   async logout(
     @Req() req: FastifyRequest,
@@ -301,10 +295,9 @@ export class AuthController {
     { bucket: 'auth-forgot-password', keyType: 'email' },
   ])
   @ApiOperation({ summary: 'Request password reset email' })
-  @ApiResponse({
+  @ApiEnvelopeResponse(MessageResponseDto, {
     status: HttpStatus.OK,
     description: 'Password reset request acknowledged',
-    type: MessageResponseDto,
   })
   async forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.authnService.forgotPassword(dto.email);
@@ -315,10 +308,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @UserRateLimit({ bucket: 'auth-login-ip', keyType: 'ip' })
   @ApiOperation({ summary: 'Confirm password reset using token from email' })
-  @ApiResponse({
+  @ApiEnvelopeResponse(MessageResponseDto, {
     status: HttpStatus.OK,
     description: 'Password reset successfully',
-    type: MessageResponseDto,
   })
   async resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authnService.resetPassword(dto.token, dto.newPassword);
@@ -329,6 +321,10 @@ export class AuthController {
   @Get('sessions')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get all active sessions for current user' })
+  @ApiEnvelopeResponse(SessionSummaryResponseDto, {
+    isArray: true,
+    description: 'Active sessions for current user',
+  })
   async getActiveSessions(
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest & { user?: { sid?: string } },
@@ -341,6 +337,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Revoke all other active sessions except current device',
+  })
+  @ApiEnvelopeResponse(RevokedSessionsResponseDto, {
+    description: 'Other sessions revoked',
   })
   async revokeOtherSessions(
     @CurrentUser('id') userId: string,
@@ -358,6 +357,9 @@ export class AuthController {
   @Post('sessions/:id/revoke')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoke a specific active session' })
+  @ApiEnvelopeResponse(MessageResponseDto, {
+    description: 'Session revoked successfully',
+  })
   async revokeSession(
     @CurrentUser('id') userId: string,
     @Param('id') sessionId: string,
@@ -370,6 +372,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Revoke all active sessions (Sign out of all devices)',
+  })
+  @ApiEnvelopeResponse(RevokedSessionsResponseDto, {
+    description: 'All sessions revoked',
   })
   async revokeAllSessions(@CurrentUser('id') userId: string) {
     return this.authnService.revokeAllSessions(userId);

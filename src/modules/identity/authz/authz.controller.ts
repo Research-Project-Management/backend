@@ -1,4 +1,4 @@
-import {
+﻿import {
   Controller,
   Get,
   Post,
@@ -9,18 +9,19 @@ import {
   HttpStatus,
   ForbiddenException,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-} from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { AuthzService } from './authz.service';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { RoleHierarchy, ROLE_DESCRIPTIONS } from './domain/role.enum';
 import { ROLE_PERMISSIONS } from './domain/permission.matrix';
-import { CheckAccessDto, MemberAccessResponseDto } from './dto/authz.dto';
+import {
+  AccessCheckResultDto,
+  CheckAccessDto,
+  MemberAccessResponseDto,
+  PermissionMatrixResponseDto,
+} from './dto/authz.dto';
 
 @ApiTags('Project Access Control')
 @ApiBearerAuth('JWT-auth')
@@ -34,10 +35,8 @@ export class AuthzController {
     summary:
       'Get current user access context, role, overrides, and effective permissions in a project',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(MemberAccessResponseDto, {
     description: 'Active project role, overrides, and effective permissions',
-    type: MemberAccessResponseDto,
   })
   async getMyAccess(
     @Param('projectId') projectId: string,
@@ -51,7 +50,9 @@ export class AuthzController {
   @ApiOperation({
     summary: 'Verify if current user possesses permission or role in a project',
   })
-  @ApiResponse({ status: 200, description: 'Evaluation result' })
+  @ApiEnvelopeResponse(AccessCheckResultDto, {
+    description: 'Evaluation result',
+  })
   async checkAccess(
     @CurrentUser('id') userId: string,
     @Body() dto: CheckAccessDto,
@@ -109,7 +110,9 @@ export class AuthzController {
   @ApiOperation({
     summary: 'Get the 4-role baseline permission definitions and matrix',
   })
-  @ApiResponse({ status: 200, description: 'Full role permission matrix' })
+  @ApiEnvelopeResponse(PermissionMatrixResponseDto, {
+    description: 'Full role permission matrix',
+  })
   getPermissionMatrix() {
     return {
       roles: ROLE_DESCRIPTIONS,

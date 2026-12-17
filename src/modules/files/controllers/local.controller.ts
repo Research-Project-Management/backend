@@ -11,10 +11,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as path from 'path';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiOkResponse } from '@nestjs/swagger';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { Readable } from 'node:stream';
 import { BypassEnvelope } from '@/core';
+import {
+  LocalUploadOkResponseDto,
+  LocalUploadPartResponseDto,
+} from '../dto/files-response.dto';
 import { STORAGE_ADAPTER } from '../files.constant';
 import { ByteRange } from '../domain/storage.vo';
 import { IStorageAdapter } from '../types/adapter.type';
@@ -57,6 +61,7 @@ export class LocalFilesController {
 
   @Put('local-upload')
   @ApiOperation({ summary: 'Signed local disk presigned PUT endpoint' })
+  @ApiOkResponse({ type: LocalUploadOkResponseDto })
   async putLocalObject(
     @Query('key') key: string,
     @Query('expires') expiresStr: string,
@@ -82,6 +87,7 @@ export class LocalFilesController {
   @ApiOperation({
     summary: 'Signed local disk multipart chunk upload endpoint',
   })
+  @ApiOkResponse({ type: LocalUploadPartResponseDto })
   async putLocalMultipartPart(
     @Query('key') key: string,
     @Query('uploadId') uploadId: string,

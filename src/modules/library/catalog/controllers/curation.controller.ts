@@ -12,8 +12,16 @@ import {
   BadRequestException,
   Optional,
   Inject,
+  HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiOkResponse,
+  ApiResponse,
+} from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -33,6 +41,18 @@ import {
   LinkItemsDto,
   MarkMyPublicationDto,
 } from '@/modules/library/catalog/dto/items.dto';
+import { LibraryItemResponseDto } from '@/modules/library/catalog/dto/library-item-response.dto';
+import {
+  ItemEnvelopeMutationResponseDto,
+  ItemFulltextEnvelopeDto,
+  ItemRelationsResponseDto,
+  LinkItemsResponseDto,
+  ParseCitationsResponseDto,
+  ReindexItemResponseDto,
+  TypeConversionPreviewEnvelopeDto,
+  TypeConversionResultEnvelopeDto,
+  UnlinkItemsResponseDto,
+} from '@/modules/library/catalog/dto/saved-search-curation-response.dto';
 import { ItemService } from '@/modules/library/catalog/services/items.service';
 import { ItemCurationService } from '@/modules/library/catalog/services/curation.service';
 import {
@@ -63,6 +83,7 @@ export class ItemCurationController {
     summary:
       'Re-resolve metadata on demand for an item from Open Academic Mirrors',
   })
+  @ApiEnvelopeResponse(LibraryItemResponseDto, { status: HttpStatus.CREATED })
   async reResolveMetadata(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -92,6 +113,9 @@ export class ItemCurationController {
     summary:
       'Parse raw unformatted citation strings via in-process citation parser',
   })
+  @ApiEnvelopeResponse(ParseCitationsResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async parseCitations(@Body() dto: ParseCitationsDto) {
     const rawCitations = dto.citations || dto.rawCitations || '';
     const references = await this.curationService.parseCitations(rawCitations);
@@ -106,6 +130,7 @@ export class ItemCurationController {
   @Get(':id/fulltext')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get fulltext of an item' })
+  @ApiOkResponse({ type: ItemFulltextEnvelopeDto })
   async getFulltext(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -134,6 +159,7 @@ export class ItemCurationController {
   @Post(':id/reindex')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Reindex a library item' })
+  @ApiEnvelopeResponse(ReindexItemResponseDto, { status: HttpStatus.CREATED })
   async reindexItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -147,6 +173,10 @@ export class ItemCurationController {
   @Post(':id/convert-type/preview')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Preview type conversion of an item' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    type: TypeConversionPreviewEnvelopeDto,
+  })
   async previewTypeConversion(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -174,6 +204,10 @@ export class ItemCurationController {
   @Post(':id/convert-type')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Convert item type' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    type: TypeConversionResultEnvelopeDto,
+  })
   async convertItemType(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -223,6 +257,7 @@ export class ItemCurationController {
   @Get(':id/relations')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get related items' })
+  @ApiEnvelopeResponse(ItemRelationsResponseDto)
   async getRelatedItems(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -236,6 +271,7 @@ export class ItemCurationController {
   @Post(':id/relations')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Link items together' })
+  @ApiEnvelopeResponse(LinkItemsResponseDto, { status: HttpStatus.CREATED })
   async linkItems(
     @Param('id') id: string,
     @Body() body: LinkItemsDto,
@@ -250,6 +286,7 @@ export class ItemCurationController {
   @Delete(':id/relations/:targetId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Unlink items' })
+  @ApiEnvelopeResponse(UnlinkItemsResponseDto)
   async unlinkItems(
     @Param('id') id: string,
     @Param('targetId') targetItemId: string,
@@ -269,6 +306,10 @@ export class ItemCurationController {
   @Post(':id/my-publication')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Mark an item as my publication' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    type: ItemEnvelopeMutationResponseDto,
+  })
   async markMyPublication(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -308,6 +349,7 @@ export class ItemCurationController {
   @Delete(':id/my-publication')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Unmark an item as my publication' })
+  @ApiOkResponse({ type: ItemEnvelopeMutationResponseDto })
   async unmarkMyPublication(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,

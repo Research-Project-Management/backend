@@ -1,18 +1,17 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  HttpStatus,
   Param,
   Patch,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import type { RunStatus } from '@prisma/client';
-import { isUUID } from 'class-validator';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -20,36 +19,12 @@ import {
   RequirePermission,
 } from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '../core/access.service';
-
-const INT4_MAX = 2_147_483_647;
-
-function parseOptionalIntQuery(
-  raw: string | undefined,
-  field: string,
-): number | undefined {
-  if (raw === undefined || raw.trim() === '') return undefined;
-  const num = Number(raw);
-  if (!Number.isInteger(num) || num < 0 || num > INT4_MAX) {
-    throw new BadRequestException(
-      `Query param "${field}" must be a non-negative 32-bit integer`,
-    );
-  }
-  return num;
-}
-
-function parseOptionalUuidQuery(
-  raw: string | undefined,
-  field: string,
-): string | undefined {
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  if (!isUUID(trimmed)) {
-    throw new BadRequestException(
-      `Query param "${field}" must be a valid UUID`,
-    );
-  }
-  return trimmed;
-}
+import {
+  buildListRunsQuery,
+  ListRunsQueryDto,
+  parseOptionalIntQuery,
+  parseOptionalUuidQuery,
+} from './runs-query.dto';
 import { AnalyticsService } from './analytics.service';
 import {
   AppendLogsDto,
@@ -65,11 +40,26 @@ import {
   UpdateRunDto,
 } from './run.dto';
 import {
-  RUN_STATUSES,
-  type ListRunsQuery,
-  type RunSortField,
-  type SortDirection,
-} from '../core/types/experiments.type';
+  CompareRunsResponseDto,
+  BatchRunMetricsMatrixResponseDto,
+  ExportRunFigureResponseDto,
+  ExportRunLatexResponseDto,
+  ExperimentPageSyncResponseDto,
+  SyncFigureToPageResponseDto,
+  SyncLatexToPageResponseDto,
+} from './runs-analytics-response.dto';
+import {
+  AppendCountResponseDto,
+  EmptyRunTrashResponseDto,
+  ExperimentRunListResponseDto,
+  ExperimentRunResponseDto,
+  PermanentDeleteRunResponseDto,
+  RunFacetsResponseDto,
+  RunImpactResponseDto,
+  RunLogEntryResponseDto,
+  RunMetricPointResponseDto,
+  SoftDeleteRunResponseDto,
+} from './runs-response.dto';
 import { RunService } from './run.service';
 
 @ApiTags('Experiment Runs')
@@ -83,127 +73,77 @@ export class RunsController {
     private readonly analyticsService: AnalyticsService,
   ) {}
 
+  private resolveSpace(
+    userId: string,
+    spaceId: string,
+    mode: 'read' | 'write',
+  ): Promise<string> {
+    return this.access.resolveSpaceAccess(userId, spaceId, mode);
+  }
+
   @Get()
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'List experiment runs with filters and health' })
+  @ApiEnvelopeResponse(ExperimentRunListResponseDto)
   async list(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
-    @Query('experimentId') experimentId?: string,
-    @Query('sweepId') sweepId?: string,
-    @Query('status') status?: RunStatus,
-    @Query('device') device?: string,
-    @Query('tag') tag?: string,
-    @Query('search') search?: string,
-    @Query('stalled') stalled?: string,
-    @Query('starred') starred?: string,
-    @Query('baseline') baseline?: string,
-    @Query('sota') sota?: string,
-    @Query('benchmarks') benchmarks?: string,
-    @Query('trashed') trashed?: string,
-    @Query('filterExpr') filterExpr?: string,
-    @Query('distributedGroup') distributedGroup?: string,
-    @Query('collapseDdp') collapseDdp?: string,
-    @Query('benchmarkName') benchmarkName?: string,
-    @Query('sortBy') sortBy?: RunSortField,
-    @Query('sortDir') sortDir?: SortDirection,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query() rawQuery: ListRunsQueryDto,
   ) {
-    const cleanStatus = status
-      ? (RUN_STATUSES as readonly string[]).includes(status)
-        ? status
-        : (() => {
-            throw new BadRequestException(`Invalid run status "${status}"`);
-          })()
-      : undefined;
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
-    const query: ListRunsQuery = {
-      spaceId: resolved,
-      experimentId: parseOptionalUuidQuery(experimentId, 'experimentId'),
-      sweepId: parseOptionalUuidQuery(sweepId, 'sweepId'),
-      status: cleanStatus,
-      device: device?.trim() || undefined,
-      tag: tag?.trim() || undefined,
-      search: search?.trim() || undefined,
-      filterExpr: filterExpr?.trim() || undefined,
-      distributedGroup: distributedGroup?.trim() || undefined,
-      collapseDdp: collapseDdp === 'true',
-      benchmarkName: benchmarkName?.trim() || undefined,
-      isStalled: stalled === 'true',
-      onlyStarred: starred === 'true',
-      onlyBaseline: baseline === 'true',
-      onlySota: sota === 'true',
-      onlyBenchmarks: benchmarks === 'true',
-      onlyTrashed: trashed === 'true',
-      sortBy,
-      sortDir,
-      limit: parseOptionalIntQuery(limit, 'limit'),
-      offset: parseOptionalIntQuery(offset, 'offset'),
-    };
+    const query = buildListRunsQuery({ ...rawQuery, spaceId: '' });
+    query.spaceId = await this.resolveSpace(userId, spaceId, 'read');
     return this.runService.list(query);
   }
 
   @Get('facets')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'Get facets and filter counts for experiment runs' })
+  @ApiEnvelopeResponse(RunFacetsResponseDto)
   async getFacets(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Query('experimentId') experimentId?: string,
   ) {
     const cleanExpId = parseOptionalUuidQuery(experimentId, 'experimentId');
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.runService.getFacets(resolved, cleanExpId);
   }
 
   @Post('impact')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'Estimate deletion impact for runs' })
+  @ApiEnvelopeResponse(RunImpactResponseDto, { status: HttpStatus.CREATED })
   async checkImpact(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: RunsImpactDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.runService.getImpact(resolved, dto.runIds);
   }
 
   @Delete('trash')
   @RequirePermission(Permission.EXPERIMENT_DELETE)
+  @ApiOperation({ summary: 'Permanently delete all trashed non-frozen runs' })
+  @ApiEnvelopeResponse(EmptyRunTrashResponseDto)
   async emptyTrash(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.emptyTrash(resolved);
   }
 
   @Post('compare')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'Compare multiple experiment runs' })
+  @ApiEnvelopeResponse(CompareRunsResponseDto, { status: HttpStatus.CREATED })
   async compare(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: CompareRunsDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.analyticsService.compare(resolved, dto.runIds, {
       baselineRunId: dto.baselineRunId,
       metricDirections: dto.metricDirections,
@@ -213,16 +153,16 @@ export class RunsController {
 
   @Post('metrics-matrix')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'Build aligned multi-run metrics matrix' })
+  @ApiEnvelopeResponse(BatchRunMetricsMatrixResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async metricsMatrix(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: BatchMetricsMatrixDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.runService.getMetricsMatrix(
       resolved,
       dto.runIds,
@@ -233,16 +173,16 @@ export class RunsController {
 
   @Post('export-latex')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'Export experiment runs as LaTeX table' })
+  @ApiEnvelopeResponse(ExportRunLatexResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async exportLatex(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: ExportLatexDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.analyticsService.exportLatex(resolved, dto.runIds, {
       style: dto.style ?? 'booktabs',
       metricKeys: dto.metricKeys,
@@ -258,16 +198,16 @@ export class RunsController {
 
   @Post('sync-to-page')
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
+  @ApiOperation({ summary: 'Sync generated LaTeX table to a page document' })
+  @ApiEnvelopeResponse(SyncLatexToPageResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async syncToPage(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: SyncLatexToPageDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.analyticsService.syncLatexToPage(
       resolved,
       userId,
@@ -290,16 +230,16 @@ export class RunsController {
 
   @Post('export-figure')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'Export runs curve as PGFPlots or SVG figure' })
+  @ApiEnvelopeResponse(ExportRunFigureResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async exportFigure(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: ExportFigureDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.analyticsService.exportFigure(resolved, dto.runIds, {
       metricKey: dto.metricKey,
       format: dto.format,
@@ -314,16 +254,18 @@ export class RunsController {
 
   @Post('sync-figure-to-page')
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
+  @ApiOperation({
+    summary: 'Sync generated figure artifact to a page document',
+  })
+  @ApiEnvelopeResponse(SyncFigureToPageResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async syncFigureToPage(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: SyncFigureToPageDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.analyticsService.syncFigureToPage(
       resolved,
       userId,
@@ -345,6 +287,10 @@ export class RunsController {
 
   @Get('page-syncs')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({
+    summary: 'List synced experiment-to-page artifacts with drift check',
+  })
+  @ApiEnvelopeResponse(ExperimentPageSyncResponseDto, { isArray: true })
   async listPageSyncs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -352,11 +298,7 @@ export class RunsController {
     @Query('experimentId') experimentId?: string,
     @Query('runId') runId?: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.analyticsService.listPageSyncs(resolved, {
       pageId: pageId?.trim() || undefined,
       experimentId: experimentId?.trim() || undefined,
@@ -366,112 +308,100 @@ export class RunsController {
 
   @Get(':id')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'Get single experiment run details' })
+  @ApiEnvelopeResponse(ExperimentRunResponseDto)
   async getById(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.runService.getById(resolved, id);
   }
 
   @Post()
   @RequirePermission(Permission.EXPERIMENT_CREATE)
+  @ApiOperation({ summary: 'Create a new experiment run' })
+  @ApiEnvelopeResponse(ExperimentRunResponseDto, { status: HttpStatus.CREATED })
   async create(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Body() dto: CreateRunDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.create({ ...dto, spaceId: resolved, userId });
   }
 
   @Patch(':id')
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
+  @ApiOperation({ summary: 'Update an experiment run' })
+  @ApiEnvelopeResponse(ExperimentRunResponseDto)
   async update(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
     @Body() dto: UpdateRunDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.update(resolved, id, dto);
   }
 
   @Delete(':id')
   @RequirePermission(Permission.EXPERIMENT_DELETE)
+  @ApiOperation({ summary: 'Soft-delete an experiment run' })
+  @ApiEnvelopeResponse(SoftDeleteRunResponseDto)
   async remove(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.softDelete(resolved, id);
   }
 
   @Post(':id/restore')
   @RequirePermission(Permission.EXPERIMENT_UPDATE)
+  @ApiOperation({ summary: 'Restore a soft-deleted experiment run' })
+  @ApiEnvelopeResponse(ExperimentRunResponseDto, { status: HttpStatus.CREATED })
   async restore(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.restore(resolved, id);
   }
 
   @Post(':id/clone')
   @RequirePermission(Permission.EXPERIMENT_CREATE)
+  @ApiOperation({ summary: 'Clone an experiment run' })
+  @ApiEnvelopeResponse(ExperimentRunResponseDto, { status: HttpStatus.CREATED })
   async cloneRun(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.cloneRun(resolved, userId, id);
   }
 
   @Delete(':id/permanent')
   @RequirePermission(Permission.EXPERIMENT_DELETE)
+  @ApiOperation({ summary: 'Permanently delete a trashed experiment run' })
+  @ApiEnvelopeResponse(PermanentDeleteRunResponseDto)
   async hardRemove(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.hardDelete(resolved, id);
   }
 
   @Get(':id/metrics')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'List downsampled time-series metrics for a run' })
+  @ApiEnvelopeResponse(RunMetricPointResponseDto, { isArray: true })
   async listMetrics(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -479,11 +409,7 @@ export class RunsController {
     @Query('key') key?: string,
     @Query('maxPoints') maxPoints?: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     const parsedMax = parseOptionalIntQuery(maxPoints, 'maxPoints');
     return this.runService.listMetrics(
       resolved,
@@ -495,22 +421,22 @@ export class RunsController {
 
   @Post(':id/metrics')
   @RequirePermission(Permission.EXPERIMENT_RUN)
+  @ApiOperation({ summary: 'Append metric points to a run' })
+  @ApiEnvelopeResponse(AppendCountResponseDto, { status: HttpStatus.CREATED })
   async appendMetrics(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
     @Body() dto: AppendMetricsDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.appendMetrics(resolved, id, dto.points);
   }
 
   @Get(':id/logs')
   @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiOperation({ summary: 'List logs for an experiment run' })
+  @ApiEnvelopeResponse(RunLogEntryResponseDto, { isArray: true })
   async listLogs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
@@ -521,11 +447,7 @@ export class RunsController {
     @Query('afterSeq') afterSeq?: string,
     @Query('limit') limit?: string,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'read',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.runService.listLogs(resolved, id, {
       level: level?.trim() || undefined,
       search: search?.trim() || undefined,
@@ -537,17 +459,15 @@ export class RunsController {
 
   @Post(':id/logs')
   @RequirePermission(Permission.EXPERIMENT_RUN)
+  @ApiOperation({ summary: 'Append log entries to an experiment run' })
+  @ApiEnvelopeResponse(AppendCountResponseDto, { status: HttpStatus.CREATED })
   async appendLogs(
     @CurrentUser('id') userId: string,
     @Param('spaceId') spaceId: string,
     @Param('id') id: string,
     @Body() dto: AppendLogsDto,
   ) {
-    const resolved = await this.access.resolveSpaceAccess(
-      userId,
-      spaceId,
-      'write',
-    );
+    const resolved = await this.resolveSpace(userId, spaceId, 'write');
     return this.runService.appendLogs(resolved, id, dto.entries);
   }
 }

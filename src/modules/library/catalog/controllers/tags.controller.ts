@@ -13,6 +13,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -26,6 +27,13 @@ import {
   UpdateTagDto,
   SplitTagDto,
 } from '@/modules/library/catalog/dto/tags.dto';
+import {
+  DeleteAutomaticTagsResponseDto,
+  LibraryTagSuccessResponseDto,
+  SplitTagResponseDto,
+  TagItemResponseDto,
+  TagListResponseDto,
+} from '@/modules/library/catalog/dto/notes-tags-collections-response.dto';
 
 @ApiTags('Library Tags')
 @ApiBearerAuth('JWT-auth')
@@ -37,6 +45,7 @@ export class TagController {
   @Get()
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'List tags in personal or project scope' })
+  @ApiEnvelopeResponse(TagListResponseDto)
   async getTags(
     @CurrentUser('id') userId: string,
     @Query('includeInactive') includeInactive?: string,
@@ -55,6 +64,7 @@ export class TagController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create or get a tag' })
+  @ApiEnvelopeResponse(TagItemResponseDto, { status: HttpStatus.CREATED })
   async createTag(
     @CurrentUser('id') userId: string,
     @Body() dto: CreateTagDto,
@@ -78,6 +88,7 @@ export class TagController {
   @Put(':tagId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Update a tag' })
+  @ApiEnvelopeResponse(TagItemResponseDto)
   async updateTag(
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
@@ -104,6 +115,7 @@ export class TagController {
   @Patch(':tagId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Patch a tag' })
+  @ApiEnvelopeResponse(TagItemResponseDto)
   async patchTag(
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
@@ -121,6 +133,7 @@ export class TagController {
     summary:
       'Atomically split a tag into multiple tags while preserving all item associations',
   })
+  @ApiEnvelopeResponse(SplitTagResponseDto)
   async splitTag(
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
@@ -143,6 +156,7 @@ export class TagController {
   @Delete('automatic')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete all automatic tags' })
+  @ApiEnvelopeResponse(DeleteAutomaticTagsResponseDto)
   async deleteAutomaticTags(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
@@ -156,6 +170,7 @@ export class TagController {
   @Delete(':tagId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete a tag' })
+  @ApiEnvelopeResponse(LibraryTagSuccessResponseDto)
   async deleteTag(
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
@@ -171,6 +186,7 @@ export class TagController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Assign tag to item' })
+  @ApiEnvelopeResponse(LibraryTagSuccessResponseDto)
   async assignTag(
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
@@ -186,6 +202,7 @@ export class TagController {
   @Delete(':tagId/items/:itemId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Remove tag from item' })
+  @ApiEnvelopeResponse(LibraryTagSuccessResponseDto)
   async removeTag(
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,

@@ -1,4 +1,11 @@
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  SyncVersionResponseDto,
+  SyncChangesResponseDto,
+  SyncTombstonesResponseDto,
+  SyncDiagnosticsResponseDto,
+} from '@/modules/library/sync/dto/sync-response.dto';
 import {
   Controller,
   HttpException,
@@ -109,6 +116,7 @@ export class SyncController {
     description:
       'Returns the latest monotonic library version sequence for optimistic concurrency or sync checkpoints.',
   })
+  @ApiEnvelopeResponse(SyncVersionResponseDto)
   async getSyncVersion(
     @CurrentUser('id') userId: string,
     @Param('spaceId') routeProjectId?: string,
@@ -132,6 +140,7 @@ export class SyncController {
     description:
       'Fetches changed entities (Item, Collection, Tag, Attachment, Note) since the specified sequence for client cache reconciliation.',
   })
+  @ApiEnvelopeResponse(SyncChangesResponseDto)
   async getChanges(
     @CurrentUser('id') userId: string,
     @Query() query: SyncQueryDto,
@@ -228,6 +237,7 @@ export class SyncController {
     description:
       'Fetches purged/deleted entity markers so offline-first clients can purge local cache.',
   })
+  @ApiEnvelopeResponse(SyncTombstonesResponseDto)
   async getTombstones(
     @CurrentUser('id') userId: string,
     @Query() query: SyncQueryDto,
@@ -309,6 +319,7 @@ export class SyncController {
     description:
       'Returns real-time telemetry including Circuit Breaker states, Outbox worker status, and metrics.',
   })
+  @ApiEnvelopeResponse(SyncDiagnosticsResponseDto)
   getDiagnostics() {
     return {
       status: 'ok',

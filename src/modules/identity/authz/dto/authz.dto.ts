@@ -64,3 +64,74 @@ export class MemberAccessResponseDto {
   })
   effectivePermissions!: readonly Permission[];
 }
+
+/**
+ * Result of a project access check.
+ */
+export class AccessCheckResultDto {
+  @ApiProperty({ description: 'Whether the requested access is allowed' })
+  allowed!: boolean;
+
+  @ApiProperty({
+    enum: Role,
+    nullable: true,
+    description: 'Role of the user in the project, null when not a member',
+  })
+  role!: Role | null;
+
+  @ApiPropertyOptional({ description: 'Reason the access was denied' })
+  reason?: string;
+
+  @ApiPropertyOptional({
+    enum: Permission,
+    description: 'Permission the member lacks',
+  })
+  missingPermission?: Permission;
+
+  @ApiPropertyOptional({
+    description: 'Configured permission overrides (when allowed)',
+    type: 'object',
+    additionalProperties: { type: 'boolean' },
+  })
+  overrides?: PermissionOverrideMap;
+
+  @ApiPropertyOptional({
+    type: [String],
+    enum: Permission,
+    description: 'Effective permissions (when allowed)',
+  })
+  effectivePermissions?: readonly Permission[];
+}
+
+/**
+ * Baseline role permission matrix.
+ */
+export class PermissionMatrixResponseDto {
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: {
+      type: 'object',
+      required: ['label', 'description'],
+      properties: {
+        label: { type: 'string' },
+        description: { type: 'string' },
+      },
+    },
+    description: 'Role label/description keyed by role',
+  })
+  roles!: Record<Role, { label: string; description: string }>;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'number' },
+    description: 'Hierarchy level keyed by role',
+  })
+  hierarchy!: Record<Role, number>;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'array', items: { type: 'string' } },
+    description: 'Baseline permissions keyed by role',
+  })
+  permissions!: Record<Role, readonly Permission[]>;
+}

@@ -8,8 +8,18 @@ import {
   Body,
   UseGuards,
   Optional,
+  HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  DuplicateClusterResponseDto,
+  MergeDuplicatesResponseDto,
+  BatchMergeDuplicatesResponseDto,
+  DismissDuplicatesResponseDto,
+  QualityAuditResponseDto,
+  IngestionReviewCaseResponseDto,
+} from '@/modules/library/ingestion/dto/curation-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -23,6 +33,7 @@ import {
   UpdateReviewCaseStatusDto,
 } from '@/modules/library/ingestion/dto/curation.dto';
 import { IngestionService } from '@/modules/library/ingestion/services/ingestion.service';
+import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { DuplicateDetectorService } from '@/modules/library/ingestion/services/duplicate-detector.service';
 import { DuplicateMergerService } from '@/modules/library/ingestion/services/duplicate-merger.service';
 import { QualityService } from '@/modules/library/ingestion/services/ingestion-verifier.service';
@@ -41,17 +52,27 @@ export class CurationController {
 
   @Get('duplicates')
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({ summary: 'Detect potential duplicate library items' })
+  @ApiEnvelopeResponse(DuplicateClusterResponseDto, { isArray: true })
   async getDuplicates(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = paramProjectId || queryProjectId;
+    const effectiveProjectId = normalizeProjectSpaceId(
+      paramProjectId || queryProjectId,
+    );
     return this.duplicateDetector.detectDuplicates(userId, effectiveProjectId);
   }
 
   @Post('merge')
   @RequirePermission(Permission.LIBRARY_UPDATE)
+  @ApiOperation({
+    summary: 'Merge duplicate library items into a primary item',
+  })
+  @ApiEnvelopeResponse(MergeDuplicatesResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async mergeDuplicates(
     @CurrentUser('id') userId: string,
     @Body() dto: MergeDuplicatesDto,
@@ -68,6 +89,10 @@ export class CurationController {
 
   @Post('merge-batch')
   @RequirePermission(Permission.LIBRARY_UPDATE)
+  @ApiOperation({ summary: 'Batch merge multiple duplicate clusters' })
+  @ApiEnvelopeResponse(BatchMergeDuplicatesResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async mergeDuplicatesBatch(
     @CurrentUser('id') userId: string,
     @Body() dto: BatchMergeDuplicatesDto,
@@ -84,6 +109,10 @@ export class CurationController {
 
   @Post('duplicates/dismiss')
   @RequirePermission(Permission.LIBRARY_UPDATE)
+  @ApiOperation({ summary: 'Dismiss false-positive duplicate cluster pairs' })
+  @ApiEnvelopeResponse(DismissDuplicatesResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async dismissDuplicates(
     @CurrentUser('id') userId: string,
     @Body() dto: DismissDuplicatesDto,
@@ -100,17 +129,23 @@ export class CurationController {
 
   @Get('quality')
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({ summary: 'Audit library bibliographic metadata quality' })
+  @ApiEnvelopeResponse(QualityAuditResponseDto)
   async getQualityAudit(
     @CurrentUser('id') userId: string,
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = paramProjectId || queryProjectId;
+    const effectiveProjectId = normalizeProjectSpaceId(
+      paramProjectId || queryProjectId,
+    );
     return this.qualityService.getQualityAudit(userId, effectiveProjectId);
   }
 
   @Get('review-cases')
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({ summary: 'List ingestion review cases in space' })
+  @ApiEnvelopeResponse(IngestionReviewCaseResponseDto, { isArray: true })
   async getReviewCases(
     @CurrentUser('id') userId: string,
     @Query('status') status?: string,
@@ -121,7 +156,9 @@ export class CurationController {
     if (!this.ingestionService) {
       return [];
     }
-    const effectiveProjectId = paramProjectId || queryProjectId;
+    const effectiveProjectId = normalizeProjectSpaceId(
+      paramProjectId || queryProjectId,
+    );
     const parsedLimit = limit ? Number(limit) : undefined;
     return this.ingestionService.findReviewCases(
       { userId, projectId: effectiveProjectId },
@@ -134,6 +171,8 @@ export class CurationController {
 
   @Patch('review-cases/:id')
   @RequirePermission(Permission.LIBRARY_UPDATE)
+  @ApiOperation({ summary: 'Update ingestion review case resolution status' })
+  @ApiEnvelopeResponse(IngestionReviewCaseResponseDto)
   async updateReviewCaseStatus(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,

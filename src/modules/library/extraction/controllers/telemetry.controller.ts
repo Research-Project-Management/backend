@@ -15,6 +15,11 @@ import {
 } from '@nestjs/common';
 import { FastifyRequest } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiBody } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  ExtractionTelemetryResponseDto,
+  BenchmarkExtractionResponseDto,
+} from '@/modules/library/extraction/dto/extraction-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -57,6 +62,7 @@ export class ExtractionTelemetryController {
     summary:
       'Get operational telemetry and in-process extraction engine metrics',
   })
+  @ApiEnvelopeResponse(ExtractionTelemetryResponseDto)
   async getTelemetry(
     @CurrentUser('id') userId?: string,
     @Param('spaceId') spaceId?: string,
@@ -111,6 +117,7 @@ export class ExtractionTelemetryController {
     description: 'Multipart file upload or JSON payload containing base64Pdf',
     required: false,
   })
+  @ApiEnvelopeResponse(BenchmarkExtractionResponseDto)
   async benchmarkExtraction(
     @Req() req: FastifyRequest,
     @Body() body?: BenchmarkPayloadDto,

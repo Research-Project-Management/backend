@@ -11,7 +11,12 @@ import {
   type SearchOptions,
   type FacetResult,
 } from '@/modules/library/search/services/search.facade';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  SearchItemsResponseDto,
+  PageAnchorMatchResponseDto,
+} from '@/modules/library/search/dto/search-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -36,6 +41,8 @@ export class SearchController {
 
   @Get()
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({ summary: 'Search library items with filters and facets' })
+  @ApiEnvelopeResponse(SearchItemsResponseDto)
   async searchItems(
     @CurrentUser('id') userId: string,
     @Query() dto: SearchItemsQueryDto,
@@ -49,6 +56,10 @@ export class SearchController {
 
   @Get('attachments/:attachmentId/anchors')
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({
+    summary: 'Search PDF attachment pages for text occurrences and offsets',
+  })
+  @ApiEnvelopeResponse(PageAnchorMatchResponseDto, { isArray: true })
   async searchAnchors(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,

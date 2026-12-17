@@ -17,6 +17,17 @@ import {
 } from '@nestjs/common';
 import { type FastifyReply } from 'fastify';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  AttachmentListResponseDto,
+  SingleAttachmentResponseDto,
+  AttachmentResponseDto,
+  ReExtractAttachmentResponseDto,
+  AttachmentSuccessResponseDto,
+  RenameAttachmentResponseDto,
+  BatchRenameAttachmentsResponseDto,
+  CaptureWebSnapshotResponseDto,
+} from '@/modules/library/extraction/dto/attachments-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -76,6 +87,7 @@ export class AttachmentController {
   @Get('items/:itemId/attachments')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get all attachments for a library item' })
+  @ApiEnvelopeResponse(AttachmentListResponseDto)
   async getItemAttachments(
     @CurrentUser('id') userId: string,
     @Param('itemId', new ParseUUIDPipe()) itemId: string,
@@ -93,6 +105,7 @@ export class AttachmentController {
   @Get('attachments/:attachmentId')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Get attachment details by ID' })
+  @ApiEnvelopeResponse(SingleAttachmentResponseDto)
   async getItemAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
@@ -113,6 +126,7 @@ export class AttachmentController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create and associate a new attachment' })
+  @ApiEnvelopeResponse(AttachmentResponseDto, { status: HttpStatus.CREATED })
   async createAttachment(
     @CurrentUser('id') userId: string,
     @Param('itemId', new ParseUUIDPipe({ optional: true }))
@@ -152,6 +166,9 @@ export class AttachmentController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Trigger re-extraction on an attachment' })
+  @ApiEnvelopeResponse(ReExtractAttachmentResponseDto, {
+    status: HttpStatus.ACCEPTED,
+  })
   async reExtractAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
@@ -169,6 +186,7 @@ export class AttachmentController {
   @Delete('attachments/:attachmentId')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Delete an attachment' })
+  @ApiEnvelopeResponse(AttachmentSuccessResponseDto)
   async deleteAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
@@ -187,6 +205,7 @@ export class AttachmentController {
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set attachment as primary PDF for item' })
+  @ApiEnvelopeResponse(AttachmentSuccessResponseDto)
   async setPrimaryAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
@@ -218,6 +237,7 @@ export class AttachmentController {
   @Patch('attachments/:attachmentId/rename')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Rename attachment file' })
+  @ApiEnvelopeResponse(RenameAttachmentResponseDto)
   async renameAttachment(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
@@ -237,6 +257,9 @@ export class AttachmentController {
   @Post('attachments/batch-rename')
   @RequirePermission(Permission.LIBRARY_UPDATE)
   @ApiOperation({ summary: 'Batch rename attachments' })
+  @ApiEnvelopeResponse(BatchRenameAttachmentsResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async batchRenameAttachments(
     @CurrentUser('id') userId: string,
     @Body() dto: BatchRenameAttachmentsDto,
@@ -255,6 +278,9 @@ export class AttachmentController {
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @ApiOperation({
     summary: 'Capture and archive a web snapshot for an item URL',
+  })
+  @ApiEnvelopeResponse(CaptureWebSnapshotResponseDto, {
+    status: HttpStatus.CREATED,
   })
   async captureWebSnapshot(
     @CurrentUser('id') userId: string,

@@ -6,15 +6,23 @@ import {
   Param,
   Query,
   UseGuards,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   ExportLibraryDto,
   ExportByKeysDto,
 } from '@/modules/library/citation/dto/citation.dto';
+import {
+  ExportAnnotatedPdfResponseDto,
+  ExportLibraryResponseDto,
+  ExportByKeysResponseDto,
+  ExportBundleResponseDto,
+} from '@/modules/library/citation/dto/exports-response.dto';
 import { ExportFormatType } from '@/modules/library/citation/types/citation.types';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   AuthzGuard,
   Permission,
@@ -31,6 +39,8 @@ export class ExportsController {
 
   @Get('items/:itemId/annotated-pdf')
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({ summary: 'Export item PDF with embedded annotations' })
+  @ApiEnvelopeResponse(ExportAnnotatedPdfResponseDto)
   async exportAnnotatedPdf(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -52,6 +62,10 @@ export class ExportsController {
 
   @Post()
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({
+    summary: 'Export library items in requested citation format',
+  })
+  @ApiEnvelopeResponse(ExportLibraryResponseDto, { status: HttpStatus.CREATED })
   async exportLibrary(
     @CurrentUser('id') userId: string,
     @Body() dto: ExportLibraryDto,
@@ -65,6 +79,8 @@ export class ExportsController {
 
   @Post('by-keys')
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({ summary: 'Export citations filtered by citation keys' })
+  @ApiEnvelopeResponse(ExportByKeysResponseDto, { status: HttpStatus.CREATED })
   async exportCitationsBibtex(
     @CurrentUser('id') userId: string,
     @Body() body: ExportByKeysDto,
@@ -90,6 +106,10 @@ export class ExportsController {
 
   @Get()
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({
+    summary: 'Export library items in requested citation format (GET)',
+  })
+  @ApiEnvelopeResponse(ExportLibraryResponseDto)
   async exportLibraryGet(
     @CurrentUser('id') userId: string,
     @Param('spaceId') routeProjectId?: string,
@@ -127,6 +147,10 @@ export class ExportsController {
 
   @Get(':collectionId/export-bundle')
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({
+    summary: 'Export collection bibliography and attachment bundle',
+  })
+  @ApiEnvelopeResponse(ExportBundleResponseDto)
   async getCollectionBundle(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,

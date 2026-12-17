@@ -850,7 +850,7 @@ export class AttachmentsService {
     }
     const thumbBuffer = await this.filesPort.ensurePdfThumbnail({
       fileId: attachment.fileId,
-      spaceId: projectId || userId,
+      spaceId: normalizeProjectSpaceId(projectId) || userId,
       userId,
     });
     if (!thumbBuffer) {

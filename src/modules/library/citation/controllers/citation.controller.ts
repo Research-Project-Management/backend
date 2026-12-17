@@ -9,6 +9,7 @@ import {
   NotFoundException,
   BadRequestException,
   Header,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import { CitationService } from '@/modules/library/citation/services/citation.service';
@@ -16,8 +17,19 @@ import {
   FormatCitationDto,
   FormatBatchCitationDto,
 } from '@/modules/library/citation/dto/citation.dto';
+import {
+  CitationStyleSummaryResponseDto,
+  SearchCitationStylesResponseDto,
+  CslStyleMetadataResponseDto,
+  FormattedCitationResponseDto,
+  FormatCitationBatchResponseDto,
+  ResolveAcademicQueryResponseDto,
+  SearchCrossRefResponseDto,
+  FormatItemBatchResponseDto,
+} from '@/modules/library/citation/dto/citation-response.dto';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   AuthzGuard,
   Permission,
@@ -34,6 +46,8 @@ export class CitationController {
   @Get('styles')
   @RequirePermission(Permission.LIBRARY_READ)
   @Header('Cache-Control', 'private, max-age=3600')
+  @ApiOperation({ summary: 'Get list of supported CSL citation styles' })
+  @ApiEnvelopeResponse(CitationStyleSummaryResponseDto, { isArray: true })
   getStyles() {
     return this.citationService.getAvailableStyles();
   }
@@ -43,6 +57,8 @@ export class CitationController {
    */
   @Get('styles/search')
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({ summary: 'Search available and custom CSL citation styles' })
+  @ApiEnvelopeResponse(SearchCitationStylesResponseDto)
   async searchStyles(
     @CurrentUser('id') userId: string,
     @Query('q') query?: string,
@@ -72,6 +88,10 @@ export class CitationController {
    */
   @Post('styles/custom')
   @RequirePermission(Permission.LIBRARY_UPDATE)
+  @ApiOperation({ summary: 'Upload and register a custom CSL XML stylesheet' })
+  @ApiEnvelopeResponse(CslStyleMetadataResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async uploadCustomStyle(
     @CurrentUser('id') userId: string,
     @Body('xml') xml: string,
@@ -94,6 +114,10 @@ export class CitationController {
    */
   @Post('format')
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({ summary: 'Format a single citation item using a CSL style' })
+  @ApiEnvelopeResponse(FormattedCitationResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   format(
     @CurrentUser('id') userId: string,
     @Body() dto: FormatCitationDto,
@@ -126,6 +150,12 @@ export class CitationController {
 
   @Post('batch')
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({
+    summary: 'Format a batch of citation items into bibliography text and HTML',
+  })
+  @ApiEnvelopeResponse(FormatCitationBatchResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   formatBatch(
     @CurrentUser('id') userId: string,
     @Body() dto: FormatBatchCitationDto,
@@ -145,6 +175,12 @@ export class CitationController {
    */
   @Post('resolve')
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({
+    summary: 'Resolve an academic DOI, arXiv, PMID, ISBN, or query',
+  })
+  @ApiEnvelopeResponse(ResolveAcademicQueryResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async resolve(
     @CurrentUser('id') userId: string,
     @Body('doi') doi?: string,
@@ -170,6 +206,8 @@ export class CitationController {
   @Get('doi/:doi')
   @RequirePermission(Permission.LIBRARY_READ)
   @Header('Cache-Control', 'private, max-age=3600')
+  @ApiOperation({ summary: 'Resolve bibliographic metadata by DOI' })
+  @ApiEnvelopeResponse(ResolveAcademicQueryResponseDto)
   async getDoiReference(
     @CurrentUser('id') userId: string,
     @Param('doi') doi: string,
@@ -197,6 +235,8 @@ export class CitationController {
 
   @Get('crossref/search')
   @RequirePermission(Permission.LIBRARY_READ)
+  @ApiOperation({ summary: 'Search CrossRef works by bibliographic query' })
+  @ApiEnvelopeResponse(SearchCrossRefResponseDto)
   async searchCrossRef(
     @Query('query') query: string,
     @Query('rows') rows?: string,
@@ -216,6 +256,8 @@ export class CitationController {
   @Get('items/:itemId/citation')
   @RequirePermission(Permission.LIBRARY_EXPORT)
   @Header('Cache-Control', 'private, max-age=3600')
+  @ApiOperation({ summary: 'Format citation for a stored library item' })
+  @ApiEnvelopeResponse(FormattedCitationResponseDto)
   async getItemCitation(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
@@ -269,6 +311,12 @@ export class CitationController {
    */
   @Post('batch-items')
   @RequirePermission(Permission.LIBRARY_EXPORT)
+  @ApiOperation({
+    summary: 'Format citations in batch for stored library item IDs',
+  })
+  @ApiEnvelopeResponse(FormatItemBatchResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async getBatchCitations(
     @CurrentUser('id') userId: string,
     @Body('itemIds') itemIds?: string[],

@@ -11,6 +11,7 @@ export class UserSummaryResponseDto {
   @ApiPropertyOptional({
     description: 'User email address',
     example: 'researcher@flux.ac.uk',
+    type: String,
     nullable: true,
   })
   email?: string | null;
@@ -21,6 +22,7 @@ export class UserSummaryResponseDto {
   @ApiPropertyOptional({
     description: 'User avatar URL',
     example: 'https://cdn.flux.ai/avatars/user.png',
+    type: String,
     nullable: true,
   })
   avatar?: string | null;
@@ -91,4 +93,47 @@ export class MessageResponseDto {
     example: 'Operation completed successfully',
   })
   message!: string;
+}
+
+export class SessionSummaryResponseDto {
+  @ApiProperty({ description: 'Session ID' })
+  id!: string;
+
+  @ApiProperty({ description: 'User ID' })
+  userId!: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  familyId!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  parentId!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  userAgent!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  ipAddress!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  deviceType!: string | null;
+
+  @ApiPropertyOptional({ type: Date, nullable: true })
+  lastUsedAt!: Date | null;
+
+  @ApiProperty({ type: Date })
+  expiresAt!: Date;
+
+  @ApiProperty({ type: Date })
+  createdAt!: Date;
+
+  @ApiProperty({ description: 'Whether the session has been revoked' })
+  isRevoked!: boolean;
+}
+
+export class RevokedSessionsResponseDto {
+  @ApiProperty({
+    description: 'Number of sessions revoked',
+    example: 2,
+  })
+  revokedCount!: number;
 }

@@ -25,6 +25,13 @@ import {
 } from '@nestjs/swagger';
 import { AnnotationType } from '@/modules/library/core/types/extraction.types';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  AnnotationResponseDto,
+  DeleteAnnotationResponseDto,
+  BatchAnnotationsResponseDto,
+  ImportAnnotationsResponseDto,
+} from '@/modules/library/extraction/dto/annotations-response.dto';
 import { PdfAnnotationImporterService } from '@/modules/library/extraction/services/pdf-annotations.service';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
@@ -61,6 +68,7 @@ export class AnnotationsController {
   })
   @ApiQuery({ name: 'pageIndex', required: false, type: Number })
   @ApiQuery({ name: 'type', required: false, enum: AnnotationType })
+  @ApiEnvelopeResponse(AnnotationResponseDto, { isArray: true })
   async listAnnotations(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
@@ -116,6 +124,7 @@ export class AnnotationsController {
   @RequirePermission(Permission.LIBRARY_ANNOTATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create an annotation' })
+  @ApiEnvelopeResponse(AnnotationResponseDto, { status: HttpStatus.CREATED })
   async createAnnotation(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
@@ -171,6 +180,7 @@ export class AnnotationsController {
       'Update an annotation (optimistic lock via If-Match or expectedVersion)',
   })
   @ApiParam({ name: 'id', description: 'Annotation UUID' })
+  @ApiEnvelopeResponse(AnnotationResponseDto)
   async updateAnnotation(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
@@ -228,6 +238,7 @@ export class AnnotationsController {
   @RequirePermission(Permission.LIBRARY_ANNOTATE)
   @ApiOperation({ summary: 'Soft-delete an annotation' })
   @ApiParam({ name: 'id', description: 'Annotation UUID' })
+  @ApiEnvelopeResponse(DeleteAnnotationResponseDto)
   async deleteAnnotation(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
@@ -274,6 +285,7 @@ export class AnnotationsController {
     summary:
       'Batch upsert/delete annotations (max 200 items, single transaction)',
   })
+  @ApiEnvelopeResponse(BatchAnnotationsResponseDto)
   async batchUpsertAnnotations(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
@@ -333,6 +345,7 @@ export class AnnotationsController {
   @ApiOperation({
     summary: 'Batch upsert/delete annotations via POST (alias for PUT /batch)',
   })
+  @ApiEnvelopeResponse(BatchAnnotationsResponseDto)
   async batchUpsertAnnotationsPost(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
@@ -357,6 +370,7 @@ export class AnnotationsController {
   @ApiOperation({
     summary: 'Import annotations from underlying PDF (/Annots dictionary)',
   })
+  @ApiEnvelopeResponse(ImportAnnotationsResponseDto)
   async importExternalAnnotations(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,

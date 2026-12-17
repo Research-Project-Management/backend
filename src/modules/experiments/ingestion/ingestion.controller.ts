@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpStatus,
   Headers,
   Optional,
   Param,
@@ -11,9 +12,9 @@ import {
   Res,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { BypassEnvelope } from '@/core';
+import { ApiEnvelopeResponse, BypassEnvelope } from '@/core';
 import { resolvePublicUrl } from '@/core/utils/public-urls';
 import {
   extractMultipartSingleFile,
@@ -29,6 +30,16 @@ import {
   IngestCompleteArtifactDto,
   IngestPresignArtifactDto,
 } from './ingestion.dto';
+import {
+  IngestArtifactResponseDto,
+  IngestBatchResponseDto,
+  IngestCapsuleAttestationResponseDto,
+  IngestCountResponseDto,
+  IngestHeartbeatResponseDto,
+  IngestPresignResponseDto,
+  IngestRunResponseDto,
+  IngestSweepTrialResponseDto,
+} from './ingestion-response.dto';
 import { IngestionService } from './ingestion.service';
 
 @ApiTags('Experiment Ingestion (SDK)')
@@ -41,6 +52,7 @@ export class IngestionController {
 
   @Get('sdk/:filename')
   @BypassEnvelope()
+  @ApiOkResponse({ description: 'SDK source (plain text / zip)' })
   downloadSdkBundle(
     @Param('filename') filename: string,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -61,6 +73,7 @@ export class IngestionController {
   }
 
   @Post('runs')
+  @ApiEnvelopeResponse(IngestRunResponseDto, { status: HttpStatus.CREATED })
   startRun(
     @Headers('x-experiment-token') token: string | undefined,
     @Body() dto: CreateRunDto,
@@ -69,6 +82,9 @@ export class IngestionController {
   }
 
   @Post('runs/:runId/heartbeat')
+  @ApiEnvelopeResponse(IngestHeartbeatResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   heartbeatRun(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('runId') runId: string,
@@ -77,6 +93,7 @@ export class IngestionController {
   }
 
   @Post('runs/:runId/metrics')
+  @ApiEnvelopeResponse(IngestCountResponseDto, { status: HttpStatus.CREATED })
   pushMetrics(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('runId') runId: string,
@@ -86,6 +103,7 @@ export class IngestionController {
   }
 
   @Post('runs/:runId/logs')
+  @ApiEnvelopeResponse(IngestCountResponseDto, { status: HttpStatus.CREATED })
   pushLogs(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('runId') runId: string,
@@ -95,6 +113,7 @@ export class IngestionController {
   }
 
   @Post('runs/:runId/evaluations')
+  @ApiEnvelopeResponse(IngestCountResponseDto, { status: HttpStatus.CREATED })
   pushEvaluations(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('runId') runId: string,
@@ -104,6 +123,7 @@ export class IngestionController {
   }
 
   @Post('runs/:runId/batch')
+  @ApiEnvelopeResponse(IngestBatchResponseDto, { status: HttpStatus.CREATED })
   pushBatch(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('runId') runId: string,
@@ -113,6 +133,7 @@ export class IngestionController {
   }
 
   @Patch('runs/:runId/finish')
+  @ApiEnvelopeResponse(IngestRunResponseDto)
   finishRun(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('runId') runId: string,
@@ -122,6 +143,9 @@ export class IngestionController {
   }
 
   @Post('sweeps/:sweepId/ask')
+  @ApiEnvelopeResponse(IngestSweepTrialResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   askSweepTrial(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('sweepId') sweepId: string,
@@ -131,6 +155,9 @@ export class IngestionController {
   }
 
   @Post('capsules/:capsuleId/attest')
+  @ApiEnvelopeResponse(IngestCapsuleAttestationResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   attestCapsule(
     @Headers('x-experiment-token') token: string | undefined,
     @Param('capsuleId') capsuleId: string,
@@ -140,6 +167,7 @@ export class IngestionController {
   }
 
   @Post('artifacts/presign')
+  @ApiEnvelopeResponse(IngestPresignResponseDto, { status: HttpStatus.CREATED })
   presignArtifact(
     @Headers('x-experiment-token') token: string | undefined,
     @Body() dto: IngestPresignArtifactDto,
@@ -148,6 +176,9 @@ export class IngestionController {
   }
 
   @Post('artifacts/complete')
+  @ApiEnvelopeResponse(IngestArtifactResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   completeArtifact(
     @Headers('x-experiment-token') token: string | undefined,
     @Body() dto: IngestCompleteArtifactDto,
@@ -156,6 +187,9 @@ export class IngestionController {
   }
 
   @Post('artifacts/upload')
+  @ApiEnvelopeResponse(IngestArtifactResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async uploadArtifact(
     @Headers('x-experiment-token') token: string | undefined,
     @Req() req: FastifyRequest,

@@ -97,6 +97,28 @@ export type RunSortField =
   | `param:${string}`;
 export type SortDirection = 'asc' | 'desc';
 
+export type KeysetSortField = 'createdAt' | 'updatedAt' | 'durationMs' | 'name';
+export type CursorSortDirection = SortDirection;
+
+export interface RunKeysetCursorPayload {
+  readonly v: 1;
+  readonly mode: 'keyset';
+  readonly sortBy: KeysetSortField;
+  readonly sortDir: CursorSortDirection;
+  readonly sortValue: string | number;
+  readonly id: string;
+}
+
+export interface RunOffsetCursorPayload {
+  readonly v: 1;
+  readonly mode: 'offset';
+  readonly sortBy: string;
+  readonly sortDir: CursorSortDirection;
+  readonly offset: number;
+}
+
+export type RunCursorPayload = RunKeysetCursorPayload | RunOffsetCursorPayload;
+
 export interface ListRunsQuery {
   spaceId: string;
   experimentId?: string;
@@ -119,6 +141,8 @@ export interface ListRunsQuery {
   sortDir?: SortDirection;
   limit?: number;
   offset?: number;
+  cursor?: string;
+  decodedCursor?: RunCursorPayload;
 }
 
 export interface ListLogsQuery {
