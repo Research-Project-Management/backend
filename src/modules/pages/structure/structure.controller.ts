@@ -22,15 +22,22 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 import { StructureService } from './structure.service';
 import { CreateNodeDto, MoveNodeDto, RenameNodeDto } from './dto/node.dto';
+import {
+  DeleteStructureNodeResponseDto,
+  ProjectOutlineResponseDto,
+  ProjectSymbolsSwaggerResponseDto,
+  SerializedNodeResponseDto,
+} from './dto/structure-response.dto';
 import { NodeNotFoundError, StructureError } from './domain/structure.errors';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 
@@ -38,7 +45,7 @@ import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/structure')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class StructureController {
   constructor(private readonly structureService: StructureService) {}
 
@@ -94,6 +101,7 @@ export class StructureController {
     summary:
       'Get unified project symbol catalog (labels, citations, commands, environments, packages, outline, files)',
   })
+  @ApiEnvelopeResponse(ProjectSymbolsSwaggerResponseDto)
   async getProjectSymbols(
     @Param('spaceId') spaceId?: string,
     @Param('pageId') paramPageId?: string,
@@ -117,6 +125,7 @@ export class StructureController {
     summary:
       'Get structured LaTeX document outline (sections, figures, tables, slides, appendices)',
   })
+  @ApiEnvelopeResponse(ProjectOutlineResponseDto)
   async getProjectOutline(
     @Param('spaceId') spaceId?: string,
     @Param('pageId') paramPageId?: string,
@@ -147,6 +156,7 @@ export class StructureController {
     summary:
       'Extract structured LaTeX document outline from live buffer or project file',
   })
+  @ApiEnvelopeResponse(ProjectOutlineResponseDto)
   async extractOutline(
     @Body()
     body: {
@@ -174,6 +184,7 @@ export class StructureController {
 
   @Get('nodes')
   @ApiOperation({ summary: 'Get flat list of all nodes in project' })
+  @ApiEnvelopeResponse(SerializedNodeResponseDto, { isArray: true })
   async getAllNodes(
     @Param('spaceId') spaceId?: string,
     @Param('pageId') paramPageId?: string,
@@ -203,6 +214,7 @@ export class StructureController {
 
   @Get('nodes/:nodeId')
   @ApiOperation({ summary: 'Get single node metadata by ID' })
+  @ApiEnvelopeResponse(SerializedNodeResponseDto)
   async getNodeById(
     @Param('nodeId') nodeId: string,
     @Param('spaceId') spaceId?: string,
@@ -228,9 +240,12 @@ export class StructureController {
   }
 
   @Post('nodes')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({
     summary: 'Create new file, document, or folder with auto-mkdirp',
+  })
+  @ApiEnvelopeResponse(SerializedNodeResponseDto, {
+    status: HttpStatus.CREATED,
   })
   async createNode(
     @Body() dto: CreateNodeDto,
@@ -259,10 +274,11 @@ export class StructureController {
 
   @Patch('nodes/:nodeId/move')
   @Post('nodes/:nodeId/move')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({
     summary: 'Move node to destination folder or path (with cycle detection)',
   })
+  @ApiEnvelopeResponse(SerializedNodeResponseDto)
   async moveNode(
     @Param('nodeId') nodeId: string,
     @Body() dto: MoveNodeDto,
@@ -291,10 +307,11 @@ export class StructureController {
 
   @Patch('nodes/:nodeId/rename')
   @Post('nodes/:nodeId/rename')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({
     summary: 'Rename node (cascades path updates to all children if folder)',
   })
+  @ApiEnvelopeResponse(SerializedNodeResponseDto)
   async renameNode(
     @Param('nodeId') nodeId: string,
     @Body() dto: RenameNodeDto,
@@ -322,8 +339,9 @@ export class StructureController {
   }
 
   @Delete('nodes/:nodeId')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({ summary: 'Delete node and all nested descendants' })
+  @ApiEnvelopeResponse(DeleteStructureNodeResponseDto)
   async deleteNode(
     @Param('nodeId') nodeId: string,
     @Param('spaceId') spaceId?: string,
@@ -352,8 +370,11 @@ export class StructureController {
   }
 
   @Post('root-doc/:nodeId')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({ summary: 'Explicitly set the master LaTeX entrypoint' })
+  @ApiEnvelopeResponse(SerializedNodeResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async setRootDoc(
     @Param('nodeId') nodeId: string,
     @Param('spaceId') spaceId?: string,

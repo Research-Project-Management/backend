@@ -16,16 +16,16 @@ import {
   BadRequestException,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
-import { PrismaService, isUuid } from '@/core';
+import { ApiEnvelopeResponse, PrismaService, isUuid } from '@/core';
 import {
   LIVE_COLLABORATION_PORT,
   LiveCollaborationPort,
@@ -35,13 +35,17 @@ import {
   resolveProjectIdByEntityId,
 } from '@/modules/pages/core';
 import { DocstoreService } from '../docstore.service';
+import {
+  DocSyncIncrementalResponseDto,
+  SpaceUpdaterFlushResponseDto,
+} from '../dto/doc-sync-response.dto';
 import { ScopeRepository } from '../repositories/scope.repository';
 
 @ApiTags('Pages - Documents')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class DocSyncController {
   private readonly liveCollab: LiveCollaborationPort;
 
@@ -58,8 +62,10 @@ export class DocSyncController {
   }
 
   @Post('docs/:rootPageId/sync-incremental')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Incrementally sync Yjs live sessions to Docstore' })
+  @ApiEnvelopeResponse(DocSyncIncrementalResponseDto)
   async syncIncremental(
     @Param('rootPageId') rootPageId: string,
     @Body() body: { dirtyFileIds?: string[]; forceAll?: boolean },
@@ -130,8 +136,12 @@ export class DocSyncController {
   }
 
   @Post('spaces/:spaceId/updater/flush')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Flush all active live collaboration sessions in space',
+  })
+  @ApiEnvelopeResponse(SpaceUpdaterFlushResponseDto)
   async flushProject(
     @Param('spaceId') routeSpaceId: string,
     @ResolvedSpace() resolvedSpace?: string | { id?: string },

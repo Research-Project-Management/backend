@@ -28,11 +28,12 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
-  Role,
 } from '@/modules/identity/authz';
 import {
+  ApiEnvelopeResponse,
   AuthenticatedRequest,
   UserRateLimit,
   UserRateLimitGuard,
@@ -49,13 +50,17 @@ import {
   RestoreSingleFileDto,
   RestoreSingleFileResponseDto,
 } from './dto/restore.dto';
+import {
+  FlushHistoryResponseDto,
+  RestoreVersionResponseDto,
+} from './dto/history-response.dto';
 import { DiffQueryDto, DiffResponseDto } from './dto/diff.dto';
 
 @ApiTags('Pages - History & Snapshots')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/history')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class HistoryController {
   constructor(
     private readonly snapshots: SnapshotService,
@@ -86,7 +91,7 @@ export class HistoryController {
   @ApiOperation({
     summary: 'List all historical snapshot versions and labels',
   })
-  @ApiResponse({ status: 200, type: [VersionListItemDto] })
+  @ApiEnvelopeResponse(VersionListItemDto, { isArray: true })
   async listVersions(
     @Param('spaceId') routeSpaceId: string,
     @Query('pageId') pageId?: string,
@@ -106,7 +111,7 @@ export class HistoryController {
   @ApiOperation({
     summary: 'Get full file tree and content snapshot for a specific version',
   })
-  @ApiResponse({ status: 200, type: SnapshotDetailDto })
+  @ApiEnvelopeResponse(SnapshotDetailDto)
   async getSnapshot(
     @Param('spaceId') routeSpaceId: string,
     @Param('version', ParseIntPipe) version: number,
@@ -132,7 +137,7 @@ export class HistoryController {
     summary:
       'Compute Myers line diffs and word highlights between two versions',
   })
-  @ApiResponse({ status: 200, type: DiffResponseDto })
+  @ApiEnvelopeResponse(DiffResponseDto)
   async compareVersions(
     @Param('spaceId') routeSpaceId: string,
     @Query() query: DiffQueryDto,
@@ -155,11 +160,11 @@ export class HistoryController {
   }
 
   @Post('versions/:version/labels')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({
     summary: 'Attach or update a named label/milestone tag on a version',
   })
-  @ApiResponse({ status: 201, type: VersionLabelDto })
+  @ApiEnvelopeResponse(VersionLabelDto, { status: HttpStatus.CREATED })
   async labelVersion(
     @Param('spaceId') routeSpaceId: string,
     @Param('version', ParseIntPipe) version: number,
@@ -184,7 +189,7 @@ export class HistoryController {
   }
 
   @Delete('labels/:labelId')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Remove a named label from history' })
   @ApiResponse({ status: 204 })
@@ -205,19 +210,21 @@ export class HistoryController {
   }
 
   @Post('restore')
-  @RequireRole(Role.COORDINATOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({
     summary:
       'Rollback to a historical version (creates version N+1 non-destructively)',
   })
-  @ApiResponse({ status: 200 })
+  @ApiEnvelopeResponse(RestoreVersionResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async restoreVersion(
     @Param('spaceId') routeSpaceId: string,
     @Body() dto: RestoreVersionDto,
     @Query('pageId') pageId?: string,
     @ResolvedSpace() resolvedSpace?: string | { id?: string },
     @Req() req?: AuthenticatedRequest,
-  ) {
+  ): Promise<RestoreVersionResponseDto> {
     const coords = this.resolveCoordinates(
       routeSpaceId,
       resolvedSpace,
@@ -233,13 +240,13 @@ export class HistoryController {
   }
 
   @Post('versions/:version/restore-file')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
       'Atomically restore a single file from a historical version snapshot and record a new snapshot',
   })
-  @ApiResponse({ status: 200, type: RestoreSingleFileResponseDto })
+  @ApiEnvelopeResponse(RestoreSingleFileResponseDto)
   async restoreSingleFile(
     @Param('spaceId') routeSpaceId: string,
     @Param('version', ParseIntPipe) version: number,
@@ -264,7 +271,7 @@ export class HistoryController {
   }
 
   @Post('flush')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit('default')
   @HttpCode(HttpStatus.OK)
@@ -272,6 +279,7 @@ export class HistoryController {
     summary:
       'Flush live Yjs collaboration changes into history if modified since latest snapshot',
   })
+  @ApiEnvelopeResponse(FlushHistoryResponseDto)
   async flushHistory(
     @Param('spaceId') routeSpaceId: string,
     @Query('pageId') pageId?: string,
@@ -292,7 +300,7 @@ export class HistoryController {
   }
 
   @Get('versions/:version/export-zip')
-  @RequireRole(Role.REVIEWER)
+  @RequirePermission(Permission.DOCUMENT_READ)
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit('files-download')
   @ApiOperation({

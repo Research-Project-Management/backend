@@ -24,11 +24,11 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
-import { UserRateLimit, UserRateLimitGuard } from '@/core';
+import { ApiEnvelopeResponse, UserRateLimit, UserRateLimitGuard } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import { SpellingService } from './spelling.service';
 import {
@@ -37,6 +37,10 @@ import {
   LearnWordDto,
   SpellingReportDto,
 } from './dto/spelling.dto';
+import {
+  LearnWordResponseDto,
+  UnlearnWordResponseDto,
+} from './dto/spelling-response.dto';
 
 interface AuthenticatedRequest {
   user?: { id?: string; sub?: string; userId?: string };
@@ -47,7 +51,7 @@ interface AuthenticatedRequest {
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/spelling')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class SpellingController {
   constructor(private readonly spellingService: SpellingService) {}
 
@@ -100,10 +104,12 @@ export class SpellingController {
   }
 
   @Post('dictionary')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Add a custom word to the project dictionary' })
-  @ApiResponse({ status: 200, description: 'Word added to project dictionary' })
+  @ApiEnvelopeResponse(LearnWordResponseDto, {
+    description: 'Word added to project dictionary',
+  })
   async learnWord(
     @Body() body: LearnWordDto,
     @Req() req: AuthenticatedRequest,
@@ -121,9 +127,12 @@ export class SpellingController {
   }
 
   @Delete('dictionary/:word')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remove a custom word from the project dictionary' })
+  @ApiEnvelopeResponse(UnlearnWordResponseDto, {
+    description: 'Word removed from project dictionary',
+  })
   async unlearnWord(
     @Param('word') word: string,
     @Param('spaceId') spaceIdParam?: string,

@@ -137,7 +137,14 @@ export function normalizeTemplatePath(rawPath: string): string {
   }
   const parts = clean.split('/');
   for (const seg of parts) {
-    if (!seg || seg === '.' || seg === '..' || seg.toLowerCase() === '.git') {
+    if (
+      !seg ||
+      seg === '.' ||
+      seg === '..' ||
+      seg.toLowerCase() === '.git' ||
+      seg !== seg.trim() ||
+      seg.endsWith('.')
+    ) {
       throw new InvalidTemplateError(`Unsafe template file path: "${rawPath}"`);
     }
   }

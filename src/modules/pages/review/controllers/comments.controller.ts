@@ -13,12 +13,19 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthenticatedRequest } from '@/core';
+import {
+  CommentDeleteResponseDto,
+  CommentListResponseDto,
+  CommentMutationResponseDto,
+  ReplyDeleteResponseDto,
+} from '../dto/review-response.dto';
+import { ApiEnvelopeResponse, AuthenticatedRequest } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   CurrentRole,
   AuthzGuard,
-  RequireRole,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
   Role,
 } from '@/modules/identity/authz';
@@ -34,11 +41,12 @@ import { CommentsService } from '../services/comments.service';
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/docs/:docId/comments')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.COMMENT_READ)
 export class CommentsController {
   constructor(private readonly commentsService: CommentsService) {}
 
   @Get()
+  @ApiEnvelopeResponse(CommentListResponseDto)
   async list(
     @Param('docId') docId: string,
     @Query('status') status?: string,
@@ -71,7 +79,11 @@ export class CommentsController {
   }
 
   @Post()
+  @RequirePermission(Permission.COMMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
+  @ApiEnvelopeResponse(CommentMutationResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async create(
     @Param('docId') docId: string,
     @Body() body: CreateCommentDto,
@@ -82,6 +94,8 @@ export class CommentsController {
   }
 
   @Patch(':commentId')
+  @RequirePermission(Permission.COMMENT_UPDATE_OWN)
+  @ApiEnvelopeResponse(CommentMutationResponseDto)
   async update(
     @Param('docId') docId: string,
     @Param('commentId') commentId: string,
@@ -102,7 +116,9 @@ export class CommentsController {
   }
 
   @Delete(':commentId')
+  @RequirePermission(Permission.COMMENT_DELETE_OWN)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(CommentDeleteResponseDto)
   async remove(
     @Param('docId') docId: string,
     @Param('commentId') commentId: string,
@@ -121,7 +137,11 @@ export class CommentsController {
   }
 
   @Post(':commentId/replies')
+  @RequirePermission(Permission.COMMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
+  @ApiEnvelopeResponse(CommentMutationResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async addReply(
     @Param('docId') docId: string,
     @Param('commentId') commentId: string,
@@ -140,7 +160,9 @@ export class CommentsController {
   }
 
   @Patch(':commentId/replies/:replyId')
+  @RequirePermission(Permission.COMMENT_UPDATE_OWN)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(CommentMutationResponseDto)
   async updateReply(
     @Param('docId') docId: string,
     @Param('commentId') commentId: string,
@@ -163,7 +185,9 @@ export class CommentsController {
   }
 
   @Delete(':commentId/replies/:replyId')
+  @RequirePermission(Permission.COMMENT_DELETE_OWN)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ReplyDeleteResponseDto)
   async deleteReply(
     @Param('docId') docId: string,
     @Param('commentId') commentId: string,
@@ -184,7 +208,8 @@ export class CommentsController {
   }
 
   @Patch(':commentId/resolve')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
+  @ApiEnvelopeResponse(CommentMutationResponseDto)
   async resolve(
     @Param('docId') docId: string,
     @Param('commentId') commentId: string,

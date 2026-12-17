@@ -11,13 +11,19 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthenticatedRequest } from '@/core';
+import {
+  SuggestionBatchResolveResponseDto,
+  SuggestionCreateResponseDto,
+  SuggestionListResponseDto,
+  SuggestionResolveResponseDto,
+} from '../dto/review-response.dto';
+import { ApiEnvelopeResponse, AuthenticatedRequest } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
-  Role,
 } from '@/modules/identity/authz';
 import { BatchResolveDto, CreateSuggestionDto } from '../dto/review.dto';
 import { SuggestionsService } from '../services/suggestions.service';
@@ -26,11 +32,12 @@ import { SuggestionsService } from '../services/suggestions.service';
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/docs/:docId/suggestions')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_COMMENT)
 export class SuggestionsController {
   constructor(private readonly suggestionsService: SuggestionsService) {}
 
   @Get()
+  @ApiEnvelopeResponse(SuggestionListResponseDto)
   async list(
     @Param('docId') docId: string,
     @Query('status') status?: 'pending' | 'accepted' | 'rejected',
@@ -40,7 +47,11 @@ export class SuggestionsController {
   }
 
   @Post()
+  @RequirePermission(Permission.DOCUMENT_COMMENT)
   @HttpCode(HttpStatus.CREATED)
+  @ApiEnvelopeResponse(SuggestionCreateResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async create(
     @Param('docId') docId: string,
     @Body() body: CreateSuggestionDto,
@@ -57,8 +68,9 @@ export class SuggestionsController {
   }
 
   @Post(':suggestionId/accept')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(SuggestionResolveResponseDto)
   async accept(
     @Param('docId') docId: string,
     @Param('suggestionId') suggestionId: string,
@@ -75,8 +87,9 @@ export class SuggestionsController {
   }
 
   @Post(':suggestionId/reject')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(SuggestionResolveResponseDto)
   async reject(
     @Param('docId') docId: string,
     @Param('suggestionId') suggestionId: string,
@@ -93,8 +106,9 @@ export class SuggestionsController {
   }
 
   @Post('batch-resolve')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(SuggestionBatchResolveResponseDto)
   async batchResolve(
     @Param('docId') docId: string,
     @Body() body: BatchResolveDto,

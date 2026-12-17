@@ -22,15 +22,20 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
-  Role,
 } from '@/modules/identity/authz';
 import {
   resolveActiveProjectId,
   resolvePageControllerCoordinates,
 } from '@/modules/pages/core';
-import { UserRateLimit, UserRateLimitGuard, isUuid } from '@/core';
+import {
+  ApiEnvelopeResponse,
+  UserRateLimit,
+  UserRateLimitGuard,
+  isUuid,
+} from '@/core';
 
 import { ExportService } from './services/export.service';
 import { ImportService } from './services/import.service';
@@ -38,6 +43,10 @@ import { ConvertService } from './services/convert.service';
 
 import { ExportDocumentDto, ExportZipQueryDto } from './dto/export.dto';
 import { ImportSummaryResponseDto, ImportUrlDto } from './dto/import.dto';
+import {
+  ExportedDocumentResponseDto,
+  ImportFromUrlResponseDto,
+} from './dto/export-import-response.dto';
 
 async function readUploadPayload(
   req: FastifyRequest,
@@ -126,7 +135,7 @@ export class ExportImportController {
   ) {}
 
   @Get('spaces/:spaceId/export/zip')
-  @RequireRole(Role.REVIEWER)
+  @RequirePermission(Permission.DOCUMENT_READ)
   @ApiOperation({
     summary: 'Export complete page workspace as a PKZIP archive',
   })
@@ -180,7 +189,7 @@ export class ExportImportController {
 
   @Post('spaces/:spaceId/import/zip')
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')
   @ApiOperation({
     summary: 'Import an existing LaTeX project from an uploaded ZIP archive',
@@ -222,7 +231,7 @@ export class ExportImportController {
 
   @Post('spaces/:spaceId/import/convert')
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')
   @ApiOperation({
     summary:
@@ -262,8 +271,10 @@ export class ExportImportController {
   }
 
   @Post('docs/:pageId/export')
-  @RequireRole(Role.REVIEWER)
+  @RequirePermission(Permission.DOCUMENT_READ)
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Export single page document in requested format' })
+  @ApiEnvelopeResponse(ExportedDocumentResponseDto)
   public async exportDocument(
     @Param('pageId') pageId: string,
     @Body() body?: ExportDocumentDto,
@@ -288,9 +299,11 @@ export class ExportImportController {
 
   @Post('spaces/:spaceId/import/url')
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Import file from remote URL into page workspace' })
+  @ApiEnvelopeResponse(ImportFromUrlResponseDto)
   public async importFromUrl(
     @Param('spaceId') routeSpaceId: string,
     @Body() dto: ImportUrlDto,

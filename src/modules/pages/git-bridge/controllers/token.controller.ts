@@ -19,6 +19,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import type { FastifyRequest } from 'fastify';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
@@ -42,6 +43,11 @@ import {
   MAX_TOKENS,
   parseRepoId,
 } from '../domain/policy';
+import {
+  GitRepoInfoResponseDto,
+  GitTokenCreatedResponseDto,
+  GitTokenRevokeResponseDto,
+} from '../dto/token-response.dto';
 import { CreateTokenDto, RepoQueryDto } from '../dto/token.dto';
 import { GitBridgeRepository } from '../git-bridge.repository';
 import { TokenService } from '../services/token.service';
@@ -69,6 +75,7 @@ export class TokenController {
   }
 
   @Get('spaces/:spaceId/git')
+  @ApiEnvelopeResponse(GitRepoInfoResponseDto)
   @UseGuards(JwtAuthGuard, AuthzGuard)
   @RequirePermission(Permission.GIT_BRIDGE_PULL)
   public async getRepoInfo(
@@ -116,6 +123,9 @@ export class TokenController {
   }
 
   @Post('git/tokens')
+  @ApiEnvelopeResponse(GitTokenCreatedResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @UseGuards(JwtAuthGuard)
   @NoProjectContext()
   @HttpCode(HttpStatus.CREATED)
@@ -134,6 +144,7 @@ export class TokenController {
   }
 
   @Delete('git/tokens/:tokenId')
+  @ApiEnvelopeResponse(GitTokenRevokeResponseDto)
   @UseGuards(JwtAuthGuard)
   @NoProjectContext()
   public async revokeToken(

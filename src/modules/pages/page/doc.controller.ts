@@ -6,15 +6,20 @@
 
 import { Controller, Get, Put, Param, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 import { PageService, type PageDocRanges } from './services/page.service';
 import { UpdatePageContentDto } from './dto/page.dto';
+import {
+  PageDocumentResponseDto,
+  UpdatePageContentResponseDto,
+} from './dto/page-response.dto';
 
 export type { PageDocRanges };
 
@@ -22,7 +27,7 @@ export type { PageDocRanges };
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class DocController {
   constructor(private readonly pageService: PageService) {}
 
@@ -31,6 +36,7 @@ export class DocController {
    */
   @Get('docs/:pageId')
   @ApiOperation({ summary: 'Get document by pageId from database' })
+  @ApiEnvelopeResponse(PageDocumentResponseDto)
   async getPageById(
     @Param('pageId') pageId: string,
     @ResolvedSpace() authorizedProjectId?: string | { id: string } | null,
@@ -42,8 +48,9 @@ export class DocController {
    * PUT /api/v1/pages/docs/:pageId
    */
   @Put('docs/:pageId')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({ summary: 'Update document content by pageId' })
+  @ApiEnvelopeResponse(UpdatePageContentResponseDto)
   async updatePageContent(
     @Param('pageId') pageId: string,
     @Body() body: UpdatePageContentDto,

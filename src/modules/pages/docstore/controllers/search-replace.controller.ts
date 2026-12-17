@@ -16,28 +16,33 @@ import {
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 import {
+  ApiEnvelopeResponse,
   AuthenticatedRequest,
   UserRateLimit,
   UserRateLimitGuard,
 } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
 import { ReplaceDocumentsDto, SearchDocumentsDto } from '../dto/doc.dto';
+import {
+  ReplaceDocumentsResponseDto,
+  SearchDocumentsResponseDto,
+} from '../dto/search-replace-response.dto';
 import { SearchReplaceService } from '../services/search-replace.service';
 
 @ApiTags('Pages - Search & Presence')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class SearchReplaceController {
   constructor(private readonly searchReplaceService: SearchReplaceService) {}
 
@@ -45,6 +50,8 @@ export class SearchReplaceController {
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit('search-replace')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Search across LaTeX/text documents in a space' })
+  @ApiEnvelopeResponse(SearchDocumentsResponseDto)
   async searchDocuments(
     @Param('spaceId') routeSpaceId: string,
     @Body() body: SearchDocumentsDto,
@@ -70,9 +77,11 @@ export class SearchReplaceController {
 
   @Post('spaces/:spaceId/replace')
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @UserRateLimit('search-replace')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Replace text/regex across documents in a space' })
+  @ApiEnvelopeResponse(ReplaceDocumentsResponseDto)
   async replaceDocuments(
     @Param('spaceId') routeSpaceId: string,
     @Body() body: ReplaceDocumentsDto,

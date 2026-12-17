@@ -23,11 +23,11 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
-import { AuthenticatedRequest, isUuid } from '@/core';
+import { ApiEnvelopeResponse, AuthenticatedRequest, isUuid } from '@/core';
 import { PageService } from './services/page.service';
 import {
   AssignPageLabelsDto,
@@ -38,12 +38,28 @@ import {
   UpdatePageMetadataDto,
   UpdatePageThumbnailDto,
 } from './dto/page.dto';
+import {
+  CreatePageFileResponseDto,
+  CreatePageResponseDto,
+  DeletedPageFileListResponseDto,
+  PageFavoriteIdsResponseDto,
+  PageFavoriteResponseDto,
+  PageFileListResponseDto,
+  PageLabelsResponseDto,
+  PageListResponseDto,
+  PageSuccessResponseDto,
+  PurgePageResponseDto,
+  RestorePageResponseDto,
+  TrashPageListResponseDto,
+  UpdatePageMetadataResponseDto,
+  UpdatePageThumbnailResponseDto,
+} from './dto/page-response.dto';
 
 @ApiTags('Pages')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class PageController {
   constructor(private readonly pageService: PageService) {}
 
@@ -51,6 +67,7 @@ export class PageController {
 
   @Get('spaces/:spaceId/docs')
   @ApiOperation({ summary: 'List pages in a project space' })
+  @ApiEnvelopeResponse(PageListResponseDto)
   async getProjectPages(
     @Param('spaceId') spaceId: string,
     @Query('status') status?: string,
@@ -68,9 +85,10 @@ export class PageController {
   }
 
   @Post('spaces/:spaceId/docs')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new page in a project space' })
+  @ApiEnvelopeResponse(CreatePageResponseDto, { status: HttpStatus.CREATED })
   async createProjectPage(
     @Param('spaceId') spaceId: string,
     @Body() body: CreateProjectPageDto,
@@ -87,6 +105,7 @@ export class PageController {
 
   @Get('spaces/:spaceId/favorites')
   @ApiOperation({ summary: 'List current user favorite page IDs in a space' })
+  @ApiEnvelopeResponse(PageFavoriteIdsResponseDto)
   async getFavoritePageIds(
     @Param('spaceId') spaceId: string,
     @Req() req: AuthenticatedRequest,
@@ -107,6 +126,7 @@ export class PageController {
   @Put('spaces/:spaceId/docs/:pageId/favorite')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toggle personal favorite status for a page' })
+  @ApiEnvelopeResponse(PageFavoriteResponseDto)
   async setPageFavorite(
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,
@@ -130,9 +150,10 @@ export class PageController {
   // ── Page Metadata & Thumbnail ───────────────────────────────────────────────
 
   @Patch('docs/:pageId/metadata')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update page title, description, or status' })
+  @ApiEnvelopeResponse(UpdatePageMetadataResponseDto)
   async updateMetadata(
     @Param('pageId') pageId: string,
     @Body() body: UpdatePageMetadataDto,
@@ -146,9 +167,10 @@ export class PageController {
   }
 
   @Put('docs/:pageId/thumbnail')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update rendered PDF thumbnail for a page' })
+  @ApiEnvelopeResponse(UpdatePageThumbnailResponseDto)
   async updateThumbnail(
     @Param('pageId') pageId: string,
     @Body() body: UpdatePageThumbnailDto,
@@ -165,6 +187,7 @@ export class PageController {
 
   @Get('docs/:pageId/files')
   @ApiOperation({ summary: 'List files belonging to a page' })
+  @ApiEnvelopeResponse(PageFileListResponseDto)
   async getPageFiles(
     @Param('pageId') pageId: string,
     @Query('includeContent') includeContent?: string,
@@ -177,9 +200,12 @@ export class PageController {
   }
 
   @Post('docs/:pageId/files')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a child text file inside a page' })
+  @ApiEnvelopeResponse(CreatePageFileResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async createPageFile(
     @Param('pageId') pageId: string,
     @Body() body: CreatePageFileDto,
@@ -189,10 +215,13 @@ export class PageController {
   }
 
   @Post('spaces/:spaceId/files/import-from-project')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Import a document or binary file from another project',
+  })
+  @ApiEnvelopeResponse(CreatePageFileResponseDto, {
+    status: HttpStatus.CREATED,
   })
   async importFileFromProject(
     @Param('spaceId') spaceId: string,
@@ -213,6 +242,7 @@ export class PageController {
 
   @Get('spaces/:spaceId/trash')
   @ApiOperation({ summary: 'List soft-deleted pages in a project space trash' })
+  @ApiEnvelopeResponse(TrashPageListResponseDto)
   async getTrashPages(
     @Param('spaceId') spaceId: string,
     @ResolvedSpace() authorizedSpaceId?: string | null,
@@ -225,9 +255,10 @@ export class PageController {
   }
 
   @Delete('docs/:pageId')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_DELETE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Soft-delete a page or child file (move to trash)' })
+  @ApiEnvelopeResponse(PageSuccessResponseDto)
   async deletePage(
     @Param('pageId') pageId: string,
     @ResolvedSpace() authorizedProjectId?: string | { id: string } | null,
@@ -236,11 +267,12 @@ export class PageController {
   }
 
   @Delete('docs/:pageId/permanent')
-  @RequireRole(Role.COORDINATOR)
+  @RequirePermission(Permission.DOCUMENT_DELETE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Permanently delete a page and reclaim CAS blobs & storage quota',
   })
+  @ApiEnvelopeResponse(PurgePageResponseDto)
   async purgePagePermanently(
     @Param('pageId') pageId: string,
     @ResolvedSpace() authorizedProjectId?: string | { id: string } | null,
@@ -250,6 +282,7 @@ export class PageController {
 
   @Get('docs/:pageId/deleted-files')
   @ApiOperation({ summary: 'List soft-deleted files in a page/project' })
+  @ApiEnvelopeResponse(DeletedPageFileListResponseDto)
   async getDeletedFiles(
     @Param('pageId') pageId: string,
     @ResolvedSpace() authorizedProjectId?: string | { id: string } | null,
@@ -258,9 +291,10 @@ export class PageController {
   }
 
   @Post('docs/:pageId/restore')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Restore a soft-deleted page or file' })
+  @ApiEnvelopeResponse(RestorePageResponseDto)
   async restorePage(
     @Param('pageId') pageId: string,
     @ResolvedSpace() authorizedProjectId?: string | { id: string } | null,
@@ -269,9 +303,10 @@ export class PageController {
   }
 
   @Post('docs/:pageId/duplicate')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Duplicate a page with its content and tree node' })
+  @ApiEnvelopeResponse(CreatePageResponseDto, { status: HttpStatus.CREATED })
   async duplicatePage(
     @Param('pageId') pageId: string,
     @Req() req: AuthenticatedRequest,
@@ -284,8 +319,9 @@ export class PageController {
   // ── Page Labels ─────────────────────────────────────────────────────────────
 
   @Put('spaces/:spaceId/docs/:pageId/labels')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({ summary: 'Replace labels assigned to a page' })
+  @ApiEnvelopeResponse(PageLabelsResponseDto)
   async replacePageLabels(
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,

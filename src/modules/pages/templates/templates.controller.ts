@@ -25,7 +25,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
-import { UserRateLimit, UserRateLimitGuard } from '@/core';
+import { ApiEnvelopeResponse, UserRateLimit, UserRateLimitGuard } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -41,6 +41,12 @@ import {
   QueryTemplatesDto,
   UpdateTemplateDto,
 } from './dto/template.dto';
+import {
+  BrowseTemplatesResponseDto,
+  DeleteTemplateResponseDto,
+  InstantiateTemplateResponseDto,
+  TemplateDetailResponseDto,
+} from './dto/templates-response.dto';
 import { GalleryService } from './services/gallery.service';
 import { InstantiateService } from './services/instantiate.service';
 import { PublishService } from './services/publish.service';
@@ -59,6 +65,7 @@ export class TemplatesController {
   @Get('templates')
   @NoProjectContext()
   @ApiOperation({ summary: 'Browse and search page template summaries' })
+  @ApiEnvelopeResponse(BrowseTemplatesResponseDto)
   public browse(
     @CurrentUser('id') userId: string,
     @Query() query: QueryTemplatesDto,
@@ -69,6 +76,7 @@ export class TemplatesController {
   @Get('templates/:id')
   @NoProjectContext()
   @ApiOperation({ summary: 'Retrieve full template manifest and files' })
+  @ApiEnvelopeResponse(TemplateDetailResponseDto)
   public getDetail(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -83,6 +91,9 @@ export class TemplatesController {
   @UserRateLimit('import')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Publish a page as an immutable template' })
+  @ApiEnvelopeResponse(TemplateDetailResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   public publish(
     @CurrentUser('id') userId: string,
     @Body() dto: PublishTemplateDto,
@@ -95,6 +106,7 @@ export class TemplatesController {
   @NoProjectContext()
   @UserRateLimit('import')
   @ApiOperation({ summary: 'Update custom template catalog metadata' })
+  @ApiEnvelopeResponse(TemplateDetailResponseDto)
   public update(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -106,6 +118,7 @@ export class TemplatesController {
   @Delete('templates/:id')
   @NoProjectContext()
   @ApiOperation({ summary: 'Delete a personal or project template' })
+  @ApiEnvelopeResponse(DeleteTemplateResponseDto)
   public async remove(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
@@ -120,6 +133,9 @@ export class TemplatesController {
   @UserRateLimit('import')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Instantiate a new Page from a template' })
+  @ApiEnvelopeResponse(InstantiateTemplateResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   public instantiate(
     @Param('spaceId') routeSpaceId: string,
     @Param('templateId') templateId: string,

@@ -5,23 +5,24 @@
  */
 
 import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
-import { AuthenticatedRequest } from '@/core';
+import { ApiEnvelopeResponse, AuthenticatedRequest } from '@/core';
 import { resolvePageControllerCoordinates } from '@/modules/pages/core';
+import { PresenceResponseDto } from '../dto/presence-response.dto';
 import { PresenceService } from '../services/presence.service';
 
 @ApiTags('Pages - Search & Presence')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class PresenceController {
   constructor(private readonly presenceService: PresenceService) {}
 
@@ -44,6 +45,8 @@ export class PresenceController {
   }
 
   @Get('docs/:pageId/presence')
+  @ApiOperation({ summary: 'Get active collaborator presence snapshot' })
+  @ApiEnvelopeResponse(PresenceResponseDto)
   async getPresence(
     @Param('pageId') pageId?: string,
     @Query('pageId') queryPageId?: string,

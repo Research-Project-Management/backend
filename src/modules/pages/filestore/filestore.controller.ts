@@ -24,11 +24,11 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
-  Role,
 } from '@/modules/identity/authz';
-import { UserRateLimit, UserRateLimitGuard } from '@/core';
+import { ApiEnvelopeResponse, UserRateLimit, UserRateLimitGuard } from '@/core';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { Readable } from 'node:stream';
 import { PageBinaryAssetResponseDto } from './dto/file-response.dto';
@@ -82,7 +82,7 @@ function resolveSafeDownloadContentType(
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/files')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.FILE_READ)
 export class FilestoreController {
   constructor(private readonly filestoreService: FilestoreService) {}
 
@@ -119,9 +119,12 @@ export class FilestoreController {
 
   @Post()
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.FILE_UPLOAD)
   @UserRateLimit('upload')
   @HttpCode(HttpStatus.CREATED)
+  @ApiEnvelopeResponse(PageBinaryAssetResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   public async uploadFile(
     @Req() req: FastifyRequest,
     @Param('spaceId') routeSpaceId?: string,
@@ -271,7 +274,7 @@ export class FilestoreController {
   }
 
   @Delete(':fileId')
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.FILE_DELETE)
   @HttpCode(HttpStatus.NO_CONTENT)
   public async deleteFile(
     @Param('spaceId') routeSpaceId: string | undefined,

@@ -11,12 +11,17 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthenticatedRequest } from '@/core';
+import {
+  ReviewOverviewResponseDto,
+  ReviewStatusResponseDto,
+} from '../dto/review-response.dto';
+import { ApiEnvelopeResponse, AuthenticatedRequest } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   CurrentRole,
   AuthzGuard,
-  RequireRole,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
   Role,
 } from '@/modules/identity/authz';
@@ -27,11 +32,12 @@ import { ReviewStatusService } from '../services/status.service';
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_COMMENT)
 export class ReviewStatusController {
   constructor(private readonly statusService: ReviewStatusService) {}
 
   @Get('spaces/:spaceId/review-overview')
+  @ApiEnvelopeResponse(ReviewOverviewResponseDto)
   async getOverview(
     @Param('spaceId') spaceId?: string,
     @Param('pageId') pageId?: string,
@@ -49,6 +55,7 @@ export class ReviewStatusController {
   }
 
   @Get('docs/:docId/review-status')
+  @ApiEnvelopeResponse(ReviewStatusResponseDto)
   async getStatus(
     @Param('docId') docId: string,
     @ResolvedSpace() authSpace?: string | { id: string } | null,
@@ -57,7 +64,9 @@ export class ReviewStatusController {
   }
 
   @Post('docs/:docId/review-status')
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ReviewStatusResponseDto)
   async updateStatus(
     @Param('docId') docId: string,
     @Body() body: UpdateReviewStatusDto,

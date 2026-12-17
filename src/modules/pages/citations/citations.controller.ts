@@ -27,8 +27,8 @@ import {
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
-  RequireRole,
-  Role,
+  RequirePermission,
+  Permission,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 import { UserRateLimit, UserRateLimitGuard } from '@/core';
@@ -58,7 +58,7 @@ interface RequestWithUser {
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/pages/spaces/:spaceId/citations')
 @UseGuards(JwtAuthGuard, AuthzGuard)
-@RequireRole(Role.REVIEWER)
+@RequirePermission(Permission.DOCUMENT_READ)
 export class CitationsController {
   constructor(private readonly citationsService: CitationsService) {}
 
@@ -130,7 +130,7 @@ export class CitationsController {
 
   @Post('entries')
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @UserRateLimit('import')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -160,7 +160,7 @@ export class CitationsController {
 
   @Post('resolve')
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.DOCUMENT_UPDATE)
   @UserRateLimit('import')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -198,7 +198,7 @@ export class CitationsController {
 
   @Post('sync-library')
   @UseGuards(UserRateLimitGuard)
-  @RequireRole(Role.CONTRIBUTOR)
+  @RequirePermission(Permission.LIBRARY_SYNC)
   @UserRateLimit('import')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
