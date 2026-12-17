@@ -16,12 +16,29 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { CurrentUser } from '@/modules/identity/auth/decorators/user.decorator';
 import { Public } from '@/modules/identity/auth/decorators/public.decorator';
 import { JwtAuthGuard } from '@/modules/identity/auth/guards/auth.guard';
 import { BypassEnvelope } from '@/core';
+import { ApiEnvelopeResponse } from '@/core';
+import {
+  CollectionBibtexResponseDto,
+  GithubImportResponseDto,
+  GithubPageLinkStatusResponseDto,
+  GithubPageLinkedResponseDto,
+  GithubPullResponseDto,
+  GithubPushResponseDto,
+  GithubRepoCreatedResponseDto,
+  GithubRepoFileContentResponseDto,
+  GithubRepoFilesResponseDto,
+  IntegrationStatusResponseDto,
+  IntegrationSyncResponseDto,
+  OAuthInitiationResponseDto,
+  RemoteCollectionResponseDto,
+  ZoteroConnectResponseDto,
+} from './dto/integrations-response.dto';
 import { IntegrationsService } from './integrations.service';
 import { GithubPageSyncService } from './github-page-sync.service';
 import {
@@ -87,6 +104,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'Get current integration connection statuses for user',
   })
+  @ApiEnvelopeResponse(IntegrationStatusResponseDto, { isArray: true })
   async getStatus(@CurrentUser('id') userId: string) {
     return await this.service.getStatus(userId);
   }
@@ -99,12 +117,26 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'List repositories belonging to connected GitHub account',
   })
+  @ApiEnvelopeResponse(RemoteCollectionResponseDto, { isArray: true })
   async listGithubRepos(@CurrentUser('id') userId: string) {
     return await this.service.listCollections(userId, 'github');
   }
 
   @Get('github/branches')
   @ApiOperation({ summary: 'List branches for a GitHub repository' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'object',
+      required: ['success', 'data', 'timestamp'],
+      properties: {
+        success: { type: 'boolean', enum: [true] },
+        data: { type: 'array', items: { type: 'string' } },
+        timestamp: { type: 'string', format: 'date-time' },
+        requestId: { type: 'string' },
+      },
+    },
+  })
   async listGithubBranches(
     @CurrentUser('id') userId: string,
     @Query('repoFullName') repoFullName: string,
@@ -117,6 +149,9 @@ export class IntegrationsController {
 
   @Post('github/repos')
   @ApiOperation({ summary: 'Create a new GitHub repository' })
+  @ApiEnvelopeResponse(GithubRepoCreatedResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async createGithubRepo(
     @CurrentUser('id') userId: string,
     @Body() dto: CreateGithubRepoDto,
@@ -126,6 +161,7 @@ export class IntegrationsController {
 
   @Get('github/pages/:pageId')
   @ApiOperation({ summary: 'Get GitHub link status for a page' })
+  @ApiEnvelopeResponse(GithubPageLinkStatusResponseDto)
   async getPageGithubLink(
     @CurrentUser('id') userId: string,
     @Param('pageId') pageId: string,
@@ -137,6 +173,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'List files in the GitHub repository linked to a page',
   })
+  @ApiEnvelopeResponse(GithubRepoFilesResponseDto)
   async listPageGithubFiles(
     @CurrentUser('id') userId: string,
     @Param('pageId') pageId: string,
@@ -149,6 +186,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'Read a file from the GitHub repository linked to a page',
   })
+  @ApiEnvelopeResponse(GithubRepoFileContentResponseDto)
   async readPageGithubFile(
     @CurrentUser('id') userId: string,
     @Param('pageId') pageId: string,
@@ -165,6 +203,9 @@ export class IntegrationsController {
 
   @Post('github/pages/link')
   @ApiOperation({ summary: 'Link a page to a GitHub repository' })
+  @ApiEnvelopeResponse(GithubPageLinkedResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async linkPageGithub(
     @CurrentUser('id') userId: string,
     @Body() dto: LinkGithubRepoDto,
@@ -176,6 +217,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'Push page files to linked GitHub repository',
   })
+  @ApiEnvelopeResponse(GithubPushResponseDto, { status: HttpStatus.CREATED })
   async pushPageGithub(
     @CurrentUser('id') userId: string,
     @Body() dto: PushGithubDto,
@@ -187,6 +229,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'Pull latest files from linked GitHub repository into page',
   })
+  @ApiEnvelopeResponse(GithubPullResponseDto, { status: HttpStatus.CREATED })
   async pullPageGithub(
     @CurrentUser('id') userId: string,
     @Body() dto: PullGithubDto,
@@ -198,6 +241,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'Import a GitHub repository into the page and establish a link',
   })
+  @ApiEnvelopeResponse(GithubImportResponseDto, { status: HttpStatus.CREATED })
   async importGithubRepo(
     @CurrentUser('id') userId: string,
     @Body() dto: ImportGithubRepoDto,
@@ -211,6 +255,7 @@ export class IntegrationsController {
 
   @Get(':provider/auth-url')
   @ApiOperation({ summary: 'Generate authorization URL for OAuth popup' })
+  @ApiEnvelopeResponse(OAuthInitiationResponseDto)
   async getAuthUrl(
     @CurrentUser('id') userId: string,
     @Param('provider') provider: string,
@@ -337,6 +382,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'List collections from connected third-party library',
   })
+  @ApiEnvelopeResponse(RemoteCollectionResponseDto, { isArray: true })
   async listCollections(
     @CurrentUser('id') userId: string,
     @Param('provider') provider: string,
@@ -352,6 +398,9 @@ export class IntegrationsController {
   @Post(':provider/sync')
   @ApiOperation({
     summary: 'Sync remote collection to page references.bib file',
+  })
+  @ApiEnvelopeResponse(IntegrationSyncResponseDto, {
+    status: HttpStatus.CREATED,
   })
   async syncPage(
     @CurrentUser('id') userId: string,
@@ -371,6 +420,7 @@ export class IntegrationsController {
   @ApiOperation({
     summary: 'Connect Zotero account directly via personal API key',
   })
+  @ApiEnvelopeResponse(ZoteroConnectResponseDto, { status: HttpStatus.CREATED })
   async connectZoteroApiKey(
     @CurrentUser('id') userId: string,
     @Body() dto: ConnectApiKeyDto,
@@ -383,6 +433,7 @@ export class IntegrationsController {
     summary:
       'Fetch BibTeX entries from a connected Zotero/Mendeley collection for Library ingestion',
   })
+  @ApiEnvelopeResponse(CollectionBibtexResponseDto)
   async getCollectionBibtex(
     @CurrentUser('id') userId: string,
     @Param('provider') provider: string,

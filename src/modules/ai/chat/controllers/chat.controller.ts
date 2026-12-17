@@ -13,9 +13,14 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiTags,
+  ApiProduces,
+} from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
-import { BypassEnvelope } from '@/core';
+import { ApiEnvelopeResponse, BypassEnvelope } from '@/core';
 import {
   CurrentUser,
   JwtAuthGuard,
@@ -36,6 +41,20 @@ import {
   RevertTurnDto,
   RewindThreadDto,
 } from '../dto/query.dto';
+import {
+  AiAgentListResponseDto,
+  AiHealthResponseDto,
+  AiModelListResponseDto,
+  ByokTestResponseDto,
+  CancelThreadResponseDto,
+  ChatExecuteResponseDto,
+  ChatResumeResponseDto,
+  ThreadCheckpointsResponseDto,
+  ThreadRewindResponseDto,
+  ThreadStateResponseDto,
+  TurnRevertResponseDto,
+} from '../dto/chat-response.dto';
+import { ChatSuccessResponseDto } from '../dto/session-response.dto';
 import { ChatService } from '../services/chat.service';
 import { SessionService } from '../services/session.service';
 import { ThreadService } from '../services/thread.service';
@@ -55,6 +74,7 @@ export class ChatController {
 
   @Public()
   @Get('health')
+  @ApiEnvelopeResponse(AiHealthResponseDto)
   @ApiOperation({ summary: 'AI service health check' })
   async health(@Res({ passthrough: true }) reply: FastifyReply) {
     const status = await this.engine.health();
@@ -67,6 +87,7 @@ export class ChatController {
   }
 
   @Get('agents')
+  @ApiEnvelopeResponse(AiAgentListResponseDto)
   @ApiOperation({ summary: 'List registered specialist AI agents' })
   async listAgents() {
     const agents = await this.engine.listAgents();
@@ -74,6 +95,7 @@ export class ChatController {
   }
 
   @Get('models')
+  @ApiEnvelopeResponse(AiModelListResponseDto)
   @ApiOperation({ summary: 'List platform-managed LLM Model Catalog options' })
   async listModels() {
     const models = await this.engine.listModels();
@@ -82,6 +104,7 @@ export class ChatController {
 
   @Post('byok/test')
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ByokTestResponseDto)
   @ApiOperation({
     summary: 'Pre-flight test a personal BYOK API key and model',
   })
@@ -221,6 +244,7 @@ export class ChatController {
   @Post('chat')
   @UseGuards(VerifiedEmailGuard)
   @BypassEnvelope()
+  @ApiProduces('text/event-stream')
   @ApiOperation({ summary: 'Stream unified AI execution via SSE' })
   async stream(
     @CurrentUser('id') userId: string,
@@ -234,6 +258,7 @@ export class ChatController {
   @Post('chat/sync')
   @UseGuards(VerifiedEmailGuard)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ChatExecuteResponseDto)
   @ApiOperation({ summary: 'Synchronous unified AI execution' })
   async execute(
     @CurrentUser('id') userId: string,
@@ -246,6 +271,7 @@ export class ChatController {
   @Post('chat/resume')
   @UseGuards(VerifiedEmailGuard)
   @BypassEnvelope()
+  @ApiProduces('text/event-stream')
   @ApiOperation({ summary: 'Resume interrupted HITL run via SSE' })
   async resumeStream(
     @CurrentUser('id') userId: string,
@@ -259,6 +285,7 @@ export class ChatController {
   @Post('chat/resume/sync')
   @UseGuards(VerifiedEmailGuard)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ChatResumeResponseDto)
   @ApiOperation({ summary: 'Resume interrupted HITL run synchronously' })
   async resumeSync(
     @CurrentUser('id') userId: string,
@@ -269,6 +296,7 @@ export class ChatController {
   }
 
   @Get('chat/:chatId/state')
+  @ApiEnvelopeResponse(ThreadStateResponseDto)
   @ApiOperation({
     summary: 'Get active run state and sequence cursor for an AI chat thread',
   })
@@ -282,6 +310,7 @@ export class ChatController {
 
   @Get('chat/:chatId/events')
   @BypassEnvelope()
+  @ApiProduces('text/event-stream')
   @ApiOperation({
     summary: 'Attach to an active or recently settled AI run stream via SSE',
   })
@@ -304,6 +333,7 @@ export class ChatController {
 
   @Post('chat/:chatId/cancel')
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(CancelThreadResponseDto)
   @ApiOperation({ summary: 'Cancel an active AI generation stream' })
   async cancel(
     @CurrentUser('id') userId: string,
@@ -315,6 +345,7 @@ export class ChatController {
 
   @Post('turns/:traceId/revert')
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(TurnRevertResponseDto)
   @ApiOperation({ summary: 'Revert mutations recorded for an AI turn' })
   async revertTurn(
     @CurrentUser('id') userId: string,
@@ -333,6 +364,7 @@ export class ChatController {
   }
 
   @Get('chat/:chatId/checkpoints')
+  @ApiEnvelopeResponse(ThreadCheckpointsResponseDto)
   @ApiOperation({ summary: 'List LangGraph checkpoints for an AI chat thread' })
   async listCheckpoints(
     @CurrentUser('id') userId: string,
@@ -353,6 +385,7 @@ export class ChatController {
 
   @Post('chat/:chatId/rewind')
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ThreadRewindResponseDto)
   @ApiOperation({
     summary:
       'Rewind AI chat thread to a prior checkpoint and undo turn effects',
@@ -377,6 +410,7 @@ export class ChatController {
   @Delete('memory/:spaceId')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.AI_EXECUTE)
+  @ApiEnvelopeResponse(ChatSuccessResponseDto)
   @ApiOperation({ summary: 'Clear AI chat memory for user in space' })
   async clearMemory(
     @CurrentUser('id') userId: string,

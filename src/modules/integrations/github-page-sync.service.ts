@@ -350,8 +350,7 @@ export class GithubPageSyncService {
     });
 
     const pulledFiles = Array.isArray(pulledResult) ? pulledResult : [];
-    const commitSha =
-      (pulledResult as { commitSha?: string })?.commitSha ?? '';
+    const commitSha = (pulledResult as { commitSha?: string })?.commitSha ?? '';
 
     if (pulledFiles.length === 0) {
       throw new BadRequestException(

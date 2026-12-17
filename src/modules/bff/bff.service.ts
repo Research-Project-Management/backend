@@ -384,7 +384,7 @@ export class BffService {
                 limit: runsLimit,
                 offset: 0,
               }),
-            { items: [], total: 0 },
+            { items: [], total: 0, nextCursor: null, hasNextPage: false },
             {
               timeoutMs: this.sectionTimeoutMs,
               logger: this.logger,

@@ -9,14 +9,20 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiTags,
+  ApiProduces,
+} from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
-import { BypassEnvelope } from '@/core';
+import { ApiEnvelopeResponse, BypassEnvelope } from '@/core';
 import {
   CurrentUser,
   JwtAuthGuard,
   VerifiedEmailGuard,
 } from '@/modules/identity/auth';
+import { ChatExecuteResponseDto } from '../dto/chat-response.dto';
 import { QueryDto } from '../dto/query.dto';
 import { PaperChatService } from '../services/paper.service';
 
@@ -30,6 +36,7 @@ export class PaperController {
   @Post('papers/:paperId/chat')
   @UseGuards(VerifiedEmailGuard)
   @BypassEnvelope()
+  @ApiProduces('text/event-stream')
   @ApiOperation({ summary: 'Stream paper/file-scoped RAG responses via SSE' })
   async streamPaper(
     @CurrentUser('id') userId: string,
@@ -50,6 +57,7 @@ export class PaperController {
   @Post('papers/:paperId/chat/sync')
   @UseGuards(VerifiedEmailGuard)
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ChatExecuteResponseDto)
   @ApiOperation({ summary: 'Synchronous paper/file-scoped RAG query' })
   async executePaper(
     @CurrentUser('id') userId: string,

@@ -1,14 +1,12 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { SpaceAccessService } from '@/modules/ai/access/services/space.service';
 import type { ChatRepository } from '@/modules/ai/chat/chat.repository';
-import { WorkspaceController } from '@/modules/ai/chat/controllers/workspace.controller';
 import {
   isPublicIpAddress,
   isSafeResolvedExternalUrl,
 } from '@/modules/ai/chat/domain/url.validator';
 import { SessionService } from '@/modules/ai/chat/services/session.service';
-import type { IAiEnginePort } from '@/modules/ai/engine/engine.port';
 
 const lookupTo = (...addresses: string[]) =>
   jest.fn().mockResolvedValue(
@@ -75,49 +73,6 @@ describe('AI chat hardening', () => {
       expect(isPublicIpAddress('100.64.0.1')).toBe(false);
       expect(isPublicIpAddress('::ffff:10.0.0.1')).toBe(false);
       expect(isPublicIpAddress('not-an-ip')).toBe(false);
-    });
-  });
-
-  describe('MCP role enforcement', () => {
-    const build = (projectRole: string | null, projectId: string | null) => {
-      const engine = fromPartial<IAiEnginePort>({
-        upsertMcpServer: jest.fn().mockResolvedValue({ ok: true }),
-        deleteMcpServer: jest.fn().mockResolvedValue({ ok: true }),
-      });
-      const spaceAccess = fromPartial<SpaceAccessService>({
-        resolveSpace: jest
-          .fn()
-          .mockResolvedValue({ spaceId: 'space-1', projectId, projectRole }),
-      });
-      const controller = new WorkspaceController(
-        spaceAccess,
-        fromPartial({}),
-        engine,
-      );
-      return { controller, engine };
-    };
-
-    it.each(['contributor', 'reviewer', null])(
-      'rejects delete for project role %s',
-      async (role) => {
-        const { controller, engine } = build(role, 'project-1');
-        await expect(
-          controller.deleteMcpServer('user-1', 'slug', 'space-1'),
-        ).rejects.toThrow(ForbiddenException);
-        expect(engine.deleteMcpServer).not.toHaveBeenCalled();
-      },
-    );
-
-    it.each(['owner', 'coordinator'])('allows delete for %s', async (role) => {
-      const { controller, engine } = build(role, 'project-1');
-      await controller.deleteMcpServer('user-1', 'slug', 'space-1');
-      expect(engine.deleteMcpServer).toHaveBeenCalledWith('space-1', 'slug');
-    });
-
-    it('allows personal-space owner', async () => {
-      const { controller, engine } = build(null, null);
-      await controller.deleteMcpServer('user-1', 'slug');
-      expect(engine.deleteMcpServer).toHaveBeenCalled();
     });
   });
 

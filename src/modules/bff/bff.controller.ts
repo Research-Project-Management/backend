@@ -16,11 +16,13 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { BffEnvelopeResponseDto } from './dto/bff-response.dto';
 import { BypassEnvelope } from '@/core/http/decorators/bypass.decorator';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
@@ -64,6 +66,10 @@ export class BffController {
     summary:
       'Hydrate Web space shell (normalized projects, your-work, chat unread summary)',
   })
+  @ApiOkResponse({
+    type: BffEnvelopeResponseDto,
+    description: 'Hydrated Web space shell payload',
+  })
   @ApiQuery({ name: 'refresh', required: false })
   getSpaceShell(
     @CurrentUser('id') userId: string,
@@ -81,6 +87,10 @@ export class BffController {
     summary:
       'Hydrate Web project screen (project overview + shaped chat channels)',
   })
+  @ApiOkResponse({
+    type: BffEnvelopeResponseDto,
+    description: 'Hydrated Web project bootstrap payload',
+  })
   @ApiParam({ name: 'spaceId', description: 'Project UUID' })
   @ApiQuery({ name: 'refresh', required: false })
   getProjectBootstrap(
@@ -97,6 +107,10 @@ export class BffController {
   @ApiOperation({
     summary:
       'Hydrate Web Experiments screen (groups, default catalog runs page, and facets)',
+  })
+  @ApiOkResponse({
+    type: BffEnvelopeResponseDto,
+    description: 'Hydrated Web experiments bootstrap payload',
   })
   @ApiParam({
     name: 'spaceId',
@@ -122,6 +136,10 @@ export class BffController {
   @ApiOperation({
     summary:
       'Hydrate Web LaTeX/Docs editor (tree, active doc, last build metadata)',
+  })
+  @ApiOkResponse({
+    type: BffEnvelopeResponseDto,
+    description: 'Hydrated Web editor bootstrap payload',
   })
   @ApiQuery({ name: 'pageId', required: false })
   @ApiQuery({ name: 'fileId', required: false })

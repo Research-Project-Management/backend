@@ -509,7 +509,7 @@ export class KnowledgeIngestService {
 
   async removeTimelineDigest(
     spaceId: string,
-    digestSourceId = 'project-status-updates',
+    digestSourceId = 'project-updates',
   ): Promise<void> {
     await this.engine
       .deleteKnowledgeSource(spaceId, 'timeline_digest', digestSourceId)

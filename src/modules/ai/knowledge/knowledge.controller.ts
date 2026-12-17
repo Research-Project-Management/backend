@@ -15,6 +15,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 import '@fastify/multipart';
+import { ApiEnvelopeResponse } from '@/core';
 import {
   CurrentUser,
   JwtAuthGuard,
@@ -22,6 +23,13 @@ import {
 } from '@/modules/identity/auth';
 import { normalizeScopeAlias } from '../access/domain/scope.mapper';
 import { GetKnowledgeBulkDto } from './dto/knowledge.dto';
+import {
+  KnowledgeDeleteResponseDto,
+  KnowledgeDocumentContentResponseDto,
+  KnowledgeDocumentResponseDto,
+  KnowledgeQuotaSummaryResponseDto,
+  KnowledgeUploadResponseDto,
+} from './dto/knowledge-response.dto';
 import { KnowledgeIngestService } from './services/ingest.service';
 import { KnowledgeService } from './services/knowledge.service';
 
@@ -37,6 +45,9 @@ export class KnowledgeController {
 
   @Post('upload')
   @UseGuards(VerifiedEmailGuard)
+  @ApiEnvelopeResponse(KnowledgeUploadResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   @ApiOperation({ summary: 'Upload document to AI knowledge vector store' })
   async uploadDocument(
     @CurrentUser('id') userId: string,
@@ -90,6 +101,7 @@ export class KnowledgeController {
   }
 
   @Get('quota')
+  @ApiEnvelopeResponse(KnowledgeQuotaSummaryResponseDto)
   @ApiOperation({
     summary: 'Get file storage and Knowledge Base vector quota summary',
   })
@@ -102,6 +114,7 @@ export class KnowledgeController {
 
   @Post('bulk')
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(KnowledgeDocumentResponseDto, { isArray: true })
   @ApiOperation({ summary: 'Bulk retrieve indexed knowledge documents by IDs' })
   async getDocumentsBulk(
     @CurrentUser('id') userId: string,
@@ -115,6 +128,7 @@ export class KnowledgeController {
   }
 
   @Get()
+  @ApiEnvelopeResponse(KnowledgeDocumentResponseDto, { isArray: true })
   @ApiOperation({ summary: 'List indexed knowledge documents in space' })
   async getDocuments(
     @CurrentUser('id') userId: string,
@@ -124,6 +138,7 @@ export class KnowledgeController {
   }
 
   @Get(':docId/content')
+  @ApiEnvelopeResponse(KnowledgeDocumentContentResponseDto)
   @ApiOperation({ summary: 'Retrieve knowledge document content/chunks' })
   async getDocument(
     @CurrentUser('id') userId: string,
@@ -135,6 +150,7 @@ export class KnowledgeController {
 
   @Post(':docId/index')
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(KnowledgeDocumentResponseDto)
   @ApiOperation({
     summary: 'Promote uploaded document into persistent Knowledge Base',
   })
@@ -147,6 +163,7 @@ export class KnowledgeController {
   }
 
   @Delete(':docId/index')
+  @ApiEnvelopeResponse(KnowledgeDocumentResponseDto)
   @ApiOperation({
     summary:
       'Remove document vectors from Knowledge Base while keeping physical file',
@@ -160,6 +177,7 @@ export class KnowledgeController {
   }
 
   @Delete(':docId')
+  @ApiEnvelopeResponse(KnowledgeDeleteResponseDto)
   @ApiOperation({
     summary: 'Delete uploaded file from storage and Knowledge Base vectors',
   })

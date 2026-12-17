@@ -23,7 +23,6 @@ import {
 } from '@/modules/ai/chat/domain/context.mapper';
 import { ChatController } from '@/modules/ai/chat/controllers/chat.controller';
 import { SessionController } from '@/modules/ai/chat/controllers/session.controller';
-import { WorkspaceController } from '@/modules/ai/chat/controllers/workspace.controller';
 import { isGenericChatTitle } from '@/modules/ai/chat/domain/title.domain';
 import { AppendMessagesDto } from '@/modules/ai/chat/dto/session.dto';
 import type { ChatService } from '@/modules/ai/chat/services/chat.service';
@@ -89,8 +88,6 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
         model_id: 'forged-model',
         attached_sources: [{ kind: 'paper', source_id: 'unverified-rag-doc' }],
         arbitrary_untyped_flag: 'dropped-by-construction',
-        autonomy_level: 'supervised',
-        plan_mode: true,
       };
       const req = buildEngineChatRequest({
         userId: mockUserId,
@@ -107,8 +104,6 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       expect(req.context).toEqual({
         user_id: mockUserId,
         scope_type: 'personal',
-        autonomy_level: 'supervised',
-        plan_mode: true,
       });
 
       expect(isSafeByokBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
@@ -373,27 +368,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       expect(mockEngine.chatStream).not.toHaveBeenCalled();
     });
 
-    it('rejects unsafe MCP server URLs, fails closed in AiFacade.authorizeScope, and recognizes Vietnamese generic title', async () => {
-      const workspaceController = new WorkspaceController(
-        new SpaceAccessService(
-          new AccessRepository(fromPartial<PrismaService>(mockPrisma)),
-        ),
-        chatService,
-        mockEngine,
-      );
-
-      await expect(
-        workspaceController.upsertMcpServer(mockUserId, 'local-mcp', {
-          url: 'http://[0:0:0:0:0:ffff:127.0.0.1]:8080/mcp',
-        }),
-      ).rejects.toThrow(BadRequestException);
-
-      await expect(
-        workspaceController.upsertMcpServer(mockUserId, 'meta-mcp', {
-          url: 'http://169.254.169.254/latest/meta-data',
-        }),
-      ).rejects.toThrow(BadRequestException);
-
+    it('fails closed in AiFacade.authorizeScope and recognizes Vietnamese generic title', async () => {
       await expect(
         aiFacade.authorizeScope({ userId: '', spaceId: mockUserId }),
       ).rejects.toThrow(ForbiddenException);

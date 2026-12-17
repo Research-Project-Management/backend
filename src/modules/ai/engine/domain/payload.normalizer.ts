@@ -492,14 +492,8 @@ export function normalizeHitlInterrupts(
     const rec = asRecord(entry) ?? {};
     const rawKind = typeof rec.kind === 'string' ? rec.kind : '';
     const kind: HitlInterruptKind =
-      rawKind === 'clarification' || rawKind === 'plan_review'
-        ? rawKind
-        : 'approval';
+      rawKind === 'clarification' ? rawKind : 'approval';
     const questions = normalizeClarificationQuestions(rec.questions);
-    const plan =
-      typeof rec.plan === 'string' && rec.plan.trim()
-        ? rec.plan.trim()
-        : undefined;
     const nestedRequests = Array.isArray(rec.action_requests)
       ? rec.action_requests
       : null;
@@ -546,7 +540,6 @@ export function normalizeHitlInterrupts(
       ...(description ? { description } : {}),
       ...(args ? { args } : {}),
       ...(questions ? { questions } : {}),
-      ...(plan ? { plan } : {}),
       allowedDecisions:
         allowedDecisions.length > 0 ? allowedDecisions : ['approve', 'reject'],
     };

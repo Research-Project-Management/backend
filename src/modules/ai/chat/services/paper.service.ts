@@ -105,7 +105,9 @@ export class PaperChatService {
         rec.sourceId,
         rec.id,
       ]
-        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .filter(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0,
+        )
         .map((v) => v.trim());
       return (
         !entryIds.includes(paperId) &&

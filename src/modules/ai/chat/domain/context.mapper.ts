@@ -105,23 +105,6 @@ export function extractClientTurnOptions(
     return {};
   }
   const out: Record<string, unknown> = {};
-  const autonomy =
-    typeof raw.autonomy_level === 'string'
-      ? raw.autonomy_level.trim().toLowerCase()
-      : '';
-  if (
-    autonomy === 'supervised' ||
-    autonomy === 'balanced' ||
-    autonomy === 'autonomous'
-  ) {
-    out.autonomy_level = autonomy;
-  }
-  if (typeof raw.plan_mode === 'boolean') {
-    out.plan_mode = raw.plan_mode;
-  }
-  if (typeof raw.preset_id === 'string' && raw.preset_id.trim()) {
-    out.preset_id = raw.preset_id.trim();
-  }
   if (typeof raw.search_mode === 'string' && raw.search_mode.trim()) {
     out.search_mode = raw.search_mode.trim();
   }
@@ -431,9 +414,6 @@ export function buildEngineResumeRequest(params: {
 }): EngineResumeRequest {
   const context: Record<string, unknown> = {
     user_id: params.userId,
-    ...(params.dto.autonomyLevel
-      ? { autonomy_level: params.dto.autonomyLevel }
-      : {}),
   };
   if (params.projectId) {
     context.project_id = params.projectId;

@@ -221,6 +221,15 @@ export function translateEngineSseFrame(
           ? payload.advisory.trim()
           : undefined;
       const seq = typeof payload?.seq === 'number' ? payload.seq : undefined;
+      const output =
+        payload?.output &&
+        typeof payload.output === 'object' &&
+        !Array.isArray(payload.output)
+          ? (payload.output as Record<string, unknown>)
+          : undefined;
+      const widgets = Array.isArray(payload?.widgets)
+        ? payload.widgets
+        : undefined;
       return {
         clientFrames: [
           encodeSseEvent({
@@ -230,6 +239,8 @@ export function translateEngineSseFrame(
             ...(agent ? { agent } : {}),
             status: isError ? 'error' : 'done',
             ...(error ? { error } : {}),
+            ...(output !== undefined ? { output } : {}),
+            ...(widgets ? { widgets } : {}),
             ...(spilled ? { spilled } : {}),
             ...(advisory ? { advisory } : {}),
             ...(seq !== undefined ? { seq } : {}),

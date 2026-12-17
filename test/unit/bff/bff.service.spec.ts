@@ -420,6 +420,8 @@ describe('BffService Seam', () => {
       experimentsFacade.listRuns.mockResolvedValue({
         items: [{ id: 'run-1', name: 'Run 1', status: 'completed' }],
         total: 1,
+        nextCursor: null,
+        hasNextPage: false,
       });
       experimentsFacade.getRunFacets.mockResolvedValue({
         counts: { all: 1, starred: 0, benchmarks: 0, trash: 0, stalled: 0 },
@@ -507,7 +509,12 @@ describe('BffService Seam', () => {
         },
       );
       expect(degraded.data.runsLimit).toBe(200);
-      expect(degraded.data.runs).toEqual({ items: [], total: 0 });
+      expect(degraded.data.runs).toEqual({
+        items: [],
+        total: 0,
+        nextCursor: null,
+        hasNextPage: false,
+      });
       expect(degraded.meta.partial).toBe(true);
       expect(degraded.meta.degradedSections).toEqual(['runs']);
       expect(redisCacheMock.set).not.toHaveBeenCalled();

@@ -2,7 +2,6 @@ import type { FastifyReply } from 'fastify';
 import type { AiHealthStatus } from '../ai.type';
 import type {
   EngineAgentInfo,
-  EngineAgentPresetInfo,
   EngineChatRequest,
   EngineChatResponse,
   EngineDeleteResponse,
@@ -10,10 +9,6 @@ import type {
   EngineIngestResponse,
   EngineKnowledgeSearchHit,
   EngineKnowledgeSearchInput,
-  EngineMcpDeleteResponse,
-  EngineMcpServerListResponse,
-  EngineMcpServerStatus,
-  EngineMcpUpsertInput,
   EngineMemoryClearResponse,
   EngineMemoryDeleteResponse,
   EngineMemoryEntry,
@@ -22,7 +17,6 @@ import type {
   EngineModelInfo,
   EngineResumeRequest,
   EngineRunAcceptedResponse,
-  EngineSkillSummaryInfo,
   EngineSlashCommandInfo,
   EngineThreadCheckpointsResponse,
   EngineThreadRewindResponse,
@@ -119,20 +113,4 @@ export interface IAiEnginePort {
     traceId: string,
   ): Promise<EngineModelCallRecord[]>;
   listCommands(): Promise<EngineSlashCommandInfo[]>;
-  listPresets(): Promise<EngineAgentPresetInfo[]>;
-  listSkills(): Promise<{ skills: EngineSkillSummaryInfo[]; digest: string }>;
-  listMcpServers(spaceId: string): Promise<EngineMcpServerListResponse>;
-  upsertMcpServer(
-    spaceId: string,
-    slug: string,
-    input: EngineMcpUpsertInput,
-  ): Promise<EngineMcpServerStatus>;
-  refreshMcpServer(
-    spaceId: string,
-    slug: string,
-  ): Promise<EngineMcpServerStatus>;
-  deleteMcpServer(
-    spaceId: string,
-    slug: string,
-  ): Promise<EngineMcpDeleteResponse>;
 }

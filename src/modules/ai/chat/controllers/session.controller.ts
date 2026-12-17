@@ -13,7 +13,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
+import {
+  ChatMessagesPageResponseDto,
+  ChatSessionListResponseDto,
+  ChatSessionResponseDto,
+  ChatSuccessResponseDto,
+  PageChatResponseDto,
+} from '../dto/session-response.dto';
 import {
   AppendMessagesDto,
   CreateSessionDto,
@@ -29,6 +37,7 @@ export class SessionController {
   constructor(private readonly sessionService: SessionService) {}
 
   @Get()
+  @ApiEnvelopeResponse(ChatSessionListResponseDto)
   @ApiOperation({ summary: 'Get all chat sessions for user' })
   async getChats(
     @CurrentUser('id') userId: string,
@@ -40,6 +49,7 @@ export class SessionController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @ApiEnvelopeResponse(ChatSessionResponseDto, { status: HttpStatus.CREATED })
   @ApiOperation({ summary: 'Create a new AI chat session' })
   async createChat(
     @CurrentUser('id') userId: string,
@@ -49,6 +59,7 @@ export class SessionController {
   }
 
   @Get('page/:pageId')
+  @ApiEnvelopeResponse(PageChatResponseDto)
   @ApiOperation({ summary: 'Get active AI chat session for a page' })
   async getPageChat(
     @Param('pageId') pageId: string,
@@ -58,6 +69,7 @@ export class SessionController {
   }
 
   @Delete('page/:pageId')
+  @ApiEnvelopeResponse(ChatSuccessResponseDto)
   @ApiOperation({ summary: 'Clear AI chat session for a page' })
   async clearPageChat(
     @Param('pageId') pageId: string,
@@ -67,6 +79,7 @@ export class SessionController {
   }
 
   @Get(':chatId')
+  @ApiEnvelopeResponse(ChatSessionResponseDto)
   @ApiOperation({ summary: 'Get details and messages of a chat session' })
   async getChat(
     @Param('chatId') chatId: string,
@@ -76,6 +89,7 @@ export class SessionController {
   }
 
   @Get(':chatId/messages')
+  @ApiEnvelopeResponse(ChatMessagesPageResponseDto)
   @ApiOperation({ summary: 'Get paginated messages of a chat session' })
   async getChatMessages(
     @Param('chatId') chatId: string,
@@ -88,6 +102,7 @@ export class SessionController {
 
   @Post(':chatId/messages')
   @HttpCode(HttpStatus.OK)
+  @ApiEnvelopeResponse(ChatSessionResponseDto)
   @ApiOperation({ summary: 'Append messages to an existing chat session' })
   async appendMessages(
     @Param('chatId') chatId: string,
@@ -106,6 +121,7 @@ export class SessionController {
   }
 
   @Patch(':chatId')
+  @ApiEnvelopeResponse(ChatSessionResponseDto)
   @ApiOperation({ summary: 'Rename an AI chat session' })
   async renameChat(
     @Param('chatId') chatId: string,
@@ -116,6 +132,7 @@ export class SessionController {
   }
 
   @Delete(':chatId')
+  @ApiEnvelopeResponse(ChatSuccessResponseDto)
   @ApiOperation({ summary: 'Delete an AI chat session' })
   async deleteChat(
     @Param('chatId') chatId: string,

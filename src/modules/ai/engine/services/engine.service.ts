@@ -7,7 +7,6 @@ import { normalizeEngineChatResponse } from '../domain/stream.mapper';
 import type { IAiEnginePort } from '../engine.port';
 import type {
   EngineAgentInfo,
-  EngineAgentPresetInfo,
   EngineChatRequest,
   EngineChatResponse,
   EngineDeleteResponse,
@@ -16,10 +15,6 @@ import type {
   EngineIngestResponse,
   EngineKnowledgeSearchHit,
   EngineKnowledgeSearchInput,
-  EngineMcpDeleteResponse,
-  EngineMcpServerListResponse,
-  EngineMcpServerStatus,
-  EngineMcpUpsertInput,
   EngineMemoryClearResponse,
   EngineMemoryDeleteResponse,
   EngineMemoryEntry,
@@ -28,7 +23,6 @@ import type {
   EngineModelInfo,
   EngineResumeRequest,
   EngineRunAcceptedResponse,
-  EngineSkillSummaryInfo,
   EngineSlashCommandInfo,
   EngineThreadCheckpointsResponse,
   EngineThreadRewindResponse,
@@ -264,78 +258,6 @@ export class EngineService implements IAiEnginePort {
       timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
     });
     return Array.isArray(res.commands) ? res.commands : [];
-  }
-
-  async listPresets(): Promise<EngineAgentPresetInfo[]> {
-    const res = await this.http.requestJson<{
-      presets?: EngineAgentPresetInfo[];
-    }>('/presets', {
-      method: 'GET',
-      timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
-    });
-    return Array.isArray(res.presets) ? res.presets : [];
-  }
-
-  async listSkills(): Promise<{
-    skills: EngineSkillSummaryInfo[];
-    digest: string;
-  }> {
-    const res = await this.http.requestJson<{
-      skills?: EngineSkillSummaryInfo[];
-      digest?: string;
-    }>('/skills', {
-      method: 'GET',
-      timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
-    });
-    return {
-      skills: Array.isArray(res.skills) ? res.skills : [],
-      digest: typeof res.digest === 'string' ? res.digest : '',
-    };
-  }
-
-  async listMcpServers(spaceId: string): Promise<EngineMcpServerListResponse> {
-    return this.http.requestJson<EngineMcpServerListResponse>(
-      `/spaces/${encodeURIComponent(spaceId)}/mcp`,
-      { method: 'GET', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
-    );
-  }
-
-  async upsertMcpServer(
-    spaceId: string,
-    slug: string,
-    input: EngineMcpUpsertInput,
-  ): Promise<EngineMcpServerStatus> {
-    return this.http.requestJson<EngineMcpServerStatus>(
-      `/spaces/${encodeURIComponent(spaceId)}/mcp/${encodeURIComponent(slug)}`,
-      {
-        method: 'PUT',
-        body: input,
-        timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
-      },
-    );
-  }
-
-  async refreshMcpServer(
-    spaceId: string,
-    slug: string,
-  ): Promise<EngineMcpServerStatus> {
-    return this.http.requestJson<EngineMcpServerStatus>(
-      `/spaces/${encodeURIComponent(spaceId)}/mcp/${encodeURIComponent(slug)}/refresh`,
-      {
-        method: 'POST',
-        timeoutMs: AI_ENGINE_TIMEOUTS_MS.STANDARD,
-      },
-    );
-  }
-
-  async deleteMcpServer(
-    spaceId: string,
-    slug: string,
-  ): Promise<EngineMcpDeleteResponse> {
-    return this.http.requestJson<EngineMcpDeleteResponse>(
-      `/spaces/${encodeURIComponent(spaceId)}/mcp/${encodeURIComponent(slug)}`,
-      { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
-    );
   }
 
   async resumeSync(request: EngineResumeRequest): Promise<EngineChatResponse> {

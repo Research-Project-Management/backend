@@ -331,48 +331,7 @@ export interface EngineSlashCommandInfo {
   description: string;
 }
 
-export interface EngineAgentPresetInfo {
-  id: string;
-  version: number;
-  name: string;
-  description: string;
-  prompt_addendum?: string;
-  allowed_agents?: string[];
-  preferred_model?: string | null;
-}
-
-export interface EngineSkillSummaryInfo {
-  name: string;
-  description: string;
-  user_invocable: boolean;
-}
-
-export interface EngineMcpServerStatus {
-  slug: string;
-  url: string;
-  tool_loading: 'eager' | 'on_demand';
-  enabled: boolean;
-  tool_count: number;
-}
-
-export interface EngineMcpUpsertInput {
-  url: string;
-  tool_loading?: 'eager' | 'on_demand';
-  enabled?: boolean;
-  headers?: Record<string, string>;
-}
-
-export interface EngineMcpServerListResponse {
-  space_id: string;
-  servers: EngineMcpServerStatus[];
-}
-
-export interface EngineMcpDeleteResponse {
-  deleted: boolean;
-  slug: string;
-}
-
-export type HitlInterruptKind = 'approval' | 'clarification' | 'plan_review';
+export type HitlInterruptKind = 'approval' | 'clarification';
 
 export interface TodoItemDto {
   content: string;
@@ -399,7 +358,6 @@ export interface FrontendHitlInterrupt {
   description?: string;
   args?: Record<string, unknown>;
   questions?: ClarificationQuestionDto[];
-  plan?: string;
   allowedDecisions: Array<'approve' | 'reject' | 'edit'>;
 }
 

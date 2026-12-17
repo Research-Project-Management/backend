@@ -150,8 +150,8 @@ export class KnowledgeEventListener {
 
       const digest: EngineTimelineDigestInput = {
         space_id: projectId,
-        digest_source_id: 'project-status-updates',
-        period_label: 'Project Status Timeline',
+        digest_source_id: 'project-updates',
+        period_label: 'Project Updates Timeline',
         events,
       };
       const enqueued = await this.producer?.enqueueTimelineDigest(digest);

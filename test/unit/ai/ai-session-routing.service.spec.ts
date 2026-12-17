@@ -19,7 +19,6 @@ import {
 } from '@/modules/ai/chat/domain/context.mapper';
 import { ChatController } from '@/modules/ai/chat/controllers/chat.controller';
 import { SessionController } from '@/modules/ai/chat/controllers/session.controller';
-import { WorkspaceController } from '@/modules/ai/chat/controllers/workspace.controller';
 import { SpaceAccessService } from '@/modules/ai/access/services/space.service';
 import { isGenericChatTitle } from '@/modules/ai/chat/domain/title.domain';
 import { AppendMessagesDto } from '@/modules/ai/chat/dto/session.dto';
@@ -409,7 +408,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       expect(typeof streamOpts?.onComplete).toBe('function');
     });
 
-    it('routes experiment hints to experiment_agent, emits traceId on run.started/finished, refreshes MCP, and handles purge/timeline events', async () => {
+    it('routes experiment hints to experiment_agent, emits traceId on run.started/finished, and handles purge/timeline events', async () => {
       expect(normalizeIntentHint('experiment_agent', false, false)).toBe(
         'experiment_agent',
       );
@@ -434,29 +433,6 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       );
       expect(finished.clientFrames[0]).toContain('"traceId":"tr-abc-123"');
 
-      const spaceAccess = fromPartial<SpaceAccessService>({
-        resolveSpace: jest.fn().mockResolvedValue({
-          spaceId: mockProjectId,
-          projectId: mockProjectId,
-          projectRole: 'owner',
-        }),
-      });
-      const workspaceController = new WorkspaceController(
-        spaceAccess,
-        chatService,
-        mockEngine,
-      );
-      const refreshed = await workspaceController.refreshMcpServer(
-        mockUserId,
-        'zotero',
-        mockProjectId,
-      );
-      expect(mockEngine.refreshMcpServer).toHaveBeenCalledWith(
-        mockProjectId,
-        'zotero',
-      );
-      expect(refreshed.tool_count).toBe(3);
-
       const mockIngest = fromPartial<KnowledgeIngestService>({
         purgeDeletedSpace: jest.fn().mockResolvedValue(undefined),
         syncTimelineDigest: jest.fn().mockResolvedValue(undefined),
@@ -478,7 +454,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
           {
             source_id: 'upd-1',
             source_type: 'project_doc',
-            title: 'Project status: on_track',
+            title: 'Project update',
             effective_at: '2026-12-14T00:00:00.000Z',
             summary: 'All milestones moving smoothly',
             lifecycle_status: 'active',
@@ -487,13 +463,13 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       });
       expect(mockProducer.enqueueTimelineDigest).toHaveBeenCalledWith({
         space_id: mockProjectId,
-        digest_source_id: 'project-status-updates',
-        period_label: 'Project Status Timeline',
+        digest_source_id: 'project-updates',
+        period_label: 'Project Updates Timeline',
         events: [
           {
             source_id: 'upd-1',
             source_type: 'project_doc',
-            title: 'Project status: on_track',
+            title: 'Project update',
             effective_at: '2026-12-14T00:00:00.000Z',
             summary: 'All milestones moving smoothly',
             lifecycle_status: 'active',

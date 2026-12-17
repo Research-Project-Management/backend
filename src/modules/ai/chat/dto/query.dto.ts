@@ -42,24 +42,6 @@ export class UpsertMemoryDto {
   value!: string;
 }
 
-export class UpsertMcpServerDto {
-  @IsString()
-  @IsNotEmpty()
-  url!: string;
-
-  @IsOptional()
-  @IsIn(['eager', 'on_demand'])
-  toolLoading?: 'eager' | 'on_demand';
-
-  @IsOptional()
-  @IsBoolean()
-  enabled?: boolean;
-
-  @IsOptional()
-  @Allow()
-  headers?: Record<string, string>;
-}
-
 export class ClientTurnContextDto {
   @NormalizeNull()
   @IsArray()
@@ -70,21 +52,6 @@ export class ClientTurnContextDto {
   @IsArray()
   @IsOptional()
   images?: unknown[];
-
-  @NormalizeNull()
-  @IsIn(['supervised', 'balanced', 'autonomous'])
-  @IsOptional()
-  autonomy_level?: 'supervised' | 'balanced' | 'autonomous';
-
-  @NormalizeNull()
-  @IsBoolean()
-  @IsOptional()
-  plan_mode?: boolean;
-
-  @NormalizeNull()
-  @IsString()
-  @IsOptional()
-  preset_id?: string;
 
   @NormalizeNull()
   @IsString()
@@ -348,11 +315,6 @@ export class ResumeDto {
   @IsString()
   @IsOptional()
   modelId?: string;
-
-  @FromSnake('autonomy_level')
-  @IsIn(['supervised', 'balanced', 'autonomous'])
-  @IsOptional()
-  autonomyLevel?: 'supervised' | 'balanced' | 'autonomous';
 }
 
 export class RevertTurnDto {
