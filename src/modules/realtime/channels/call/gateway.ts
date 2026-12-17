@@ -362,7 +362,7 @@ export class CallGateway
       this.callPort.leaveOrEndCall(callId, userId, reason, forceEnd),
     );
 
-    await this.broadcastLeaveOrEndOutcome(res, reason);
+    await this.broadcastLeaveOrEndOutcome(res, reason, userId);
     return { success: true, ended: res.ended, state: res.state };
   }
 
@@ -407,7 +407,7 @@ export class CallGateway
         'disconnect',
         false,
       );
-      await this.broadcastLeaveOrEndOutcome(res, 'disconnect');
+      await this.broadcastLeaveOrEndOutcome(res, 'disconnect', userId);
     } catch (err: unknown) {
       this.logger.debug(
         `Disconnect cleanup skipped for call ${callId}: ${
@@ -420,6 +420,7 @@ export class CallGateway
   private async broadcastLeaveOrEndOutcome(
     res: Awaited<ReturnType<CallRealtimePort['leaveOrEndCall']>>,
     reason: string,
+    userId: string,
   ): Promise<void> {
     if (res.ended) {
       this.scheduler.clearRingTimeout(res.state.callId);
@@ -439,7 +440,7 @@ export class CallGateway
       this.server,
       CALL_ROOMS.call(res.state.callId),
       CALL_EVENTS.PARTICIPANT_LEFT,
-      { callId: res.state.callId, state: res.state },
+      { userId, callId: res.state.callId, state: res.state },
     );
     this.broadcastHuddleUpdate(res.memberIds, res.state, true);
   }

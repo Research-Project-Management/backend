@@ -9,10 +9,18 @@ import {
   UseGuards,
   BadRequestException,
   ParseUUIDPipe,
+  HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { AuthGuard, CurrentUser } from '@/modules/identity/auth';
 import { FriendshipService } from '../services/friendship.service';
+import {
+  ChatSearchUserResponseDto,
+  FriendEntryResponseDto,
+  FriendshipRecordResponseDto,
+  PendingFriendRequestsResponseDto,
+} from '../dto/friendship-response.dto';
 
 @ApiTags('Chat')
 @ApiBearerAuth('JWT-auth')
@@ -22,16 +30,22 @@ export class FriendshipController {
   constructor(private readonly friendshipService: FriendshipService) {}
 
   @Get()
+  @ApiOperation({ summary: 'List accepted friends' })
+  @ApiEnvelopeResponse(FriendEntryResponseDto, { isArray: true })
   async getFriends(@CurrentUser('id') userId: string) {
     return this.friendshipService.getFriends(userId);
   }
 
   @Get('requests')
+  @ApiOperation({ summary: 'List incoming and outgoing friend requests' })
+  @ApiEnvelopeResponse(PendingFriendRequestsResponseDto)
   async getPendingRequests(@CurrentUser('id') userId: string) {
     return this.friendshipService.getPendingRequests(userId);
   }
 
   @Get('search')
+  @ApiOperation({ summary: 'Search users with friendship context' })
+  @ApiEnvelopeResponse(ChatSearchUserResponseDto, { isArray: true })
   async searchUsers(
     @CurrentUser('id') userId: string,
     @Query('q') query?: string,
@@ -40,6 +54,10 @@ export class FriendshipController {
   }
 
   @Post('request')
+  @ApiOperation({ summary: 'Send friend request (targetUserId in body)' })
+  @ApiEnvelopeResponse(FriendshipRecordResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async sendRequestBody(
     @CurrentUser('id') userId: string,
     @Body('targetUserId') targetUserId: string,
@@ -51,6 +69,10 @@ export class FriendshipController {
   }
 
   @Post('request/:targetUserId')
+  @ApiOperation({ summary: 'Send friend request to target user' })
+  @ApiEnvelopeResponse(FriendshipRecordResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async sendRequest(
     @CurrentUser('id') userId: string,
     @Param('targetUserId', ParseUUIDPipe) targetUserId: string,
@@ -59,6 +81,10 @@ export class FriendshipController {
   }
 
   @Post('requests/:requestId/respond')
+  @ApiOperation({ summary: 'Accept or decline a friend request' })
+  @ApiEnvelopeResponse(FriendshipRecordResponseDto, {
+    status: HttpStatus.CREATED,
+  })
   async respondRequest(
     @CurrentUser('id') userId: string,
     @Param('requestId', ParseUUIDPipe) requestId: string,
@@ -73,6 +99,8 @@ export class FriendshipController {
   }
 
   @Put('requests/:requestId/accept')
+  @ApiOperation({ summary: 'Accept a friend request' })
+  @ApiEnvelopeResponse(FriendshipRecordResponseDto)
   async acceptRequest(
     @CurrentUser('id') userId: string,
     @Param('requestId', ParseUUIDPipe) requestId: string,
@@ -81,6 +109,8 @@ export class FriendshipController {
   }
 
   @Put('requests/:requestId/decline')
+  @ApiOperation({ summary: 'Decline a friend request' })
+  @ApiEnvelopeResponse(FriendshipRecordResponseDto)
   async declineRequest(
     @CurrentUser('id') userId: string,
     @Param('requestId', ParseUUIDPipe) requestId: string,

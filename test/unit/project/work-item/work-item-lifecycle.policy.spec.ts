@@ -1,5 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
 import {
+  InvalidWorkItemLifecycleTransitionError,
   assertWorkItemLifecycleTransition,
   isWorkItemCompletedGroup,
 } from '@/modules/project/work-item/state/domain/work-item-lifecycle.policy';
@@ -23,7 +23,7 @@ describe('Work item lifecycle policy', () => {
   it('rejects reopening a cancelled item directly as completed', () => {
     expect(() =>
       assertWorkItemLifecycleTransition('cancelled', 'completed'),
-    ).toThrow(BadRequestException);
+    ).toThrow(InvalidWorkItemLifecycleTransitionError);
   });
 
   it('uses the completed state group as the lifecycle completion signal', () => {

@@ -10,12 +10,8 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-} from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { AssignmentService } from './assignment.service';
 import {
   AssignWorkItemDto,
@@ -23,6 +19,13 @@ import {
   SetAssigneesDto,
   AddAssigneeDto,
 } from './dto/assignment.dto';
+import {
+  AssignWorkItemResponseDto,
+  BulkAssignResponseDto,
+  EligibleAssigneesResponseDto,
+  WorkItemAssigneeIdsResponseDto,
+  WorkItemAssigneesResponseDto,
+} from './dto/assignment-response.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
@@ -44,8 +47,7 @@ export class AssignmentController {
   @ApiOperation({
     summary: 'Get eligible assignees for work items in a project',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(EligibleAssigneesResponseDto, {
     description:
       'List of active project members with owner or contributor roles',
   })
@@ -60,8 +62,7 @@ export class AssignmentController {
   @ApiOperation({
     summary: 'Assign or unassign a work item to an eligible project member',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(AssignWorkItemResponseDto, {
     description: 'WorkItem assignment updated successfully',
   })
   async assignWorkItem(
@@ -85,7 +86,9 @@ export class AssignmentController {
   @ApiOperation({
     summary: 'Unassign a work item',
   })
-  @ApiResponse({ status: 200, description: 'WorkItem unassigned successfully' })
+  @ApiEnvelopeResponse(AssignWorkItemResponseDto, {
+    description: 'WorkItem unassigned successfully',
+  })
   async unassignWorkItem(
     @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
@@ -101,7 +104,9 @@ export class AssignmentController {
   @ApiOperation({
     summary: 'Bulk assign multiple work items to a member',
   })
-  @ApiResponse({ status: 200, description: 'Work items updated count' })
+  @ApiEnvelopeResponse(BulkAssignResponseDto, {
+    description: 'Work items updated count',
+  })
   async bulkAssign(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
@@ -122,8 +127,7 @@ export class AssignmentController {
   @ApiOperation({
     summary: 'Get all assignees (primary + co-assignees) of a work item',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(WorkItemAssigneesResponseDto, {
     description: 'Ordered list of assignee user objects',
   })
   async getAssignees(
@@ -141,8 +145,7 @@ export class AssignmentController {
     summary:
       'Replace the full assignee list of a work item. First entry becomes primary assignee.',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(WorkItemAssigneeIdsResponseDto, {
     description: 'Updated assignee list and primary assignee ID',
   })
   async setAssignees(
@@ -166,7 +169,9 @@ export class AssignmentController {
   @ApiOperation({
     summary: 'Add a single co-assignee to a work item (idempotent)',
   })
-  @ApiResponse({ status: 200, description: 'Updated assignee list' })
+  @ApiEnvelopeResponse(WorkItemAssigneeIdsResponseDto, {
+    description: 'Updated assignee list',
+  })
   async addAssignee(
     @Param('spaceId') spaceId: string,
     @Param('workItemId') workItemId: string,
@@ -186,8 +191,7 @@ export class AssignmentController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_ASSIGN)
   @ApiOperation({ summary: 'Remove a co-assignee from a work item' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(WorkItemAssigneeIdsResponseDto, {
     description: 'Updated assignee list after removal',
   })
   async removeAssignee(

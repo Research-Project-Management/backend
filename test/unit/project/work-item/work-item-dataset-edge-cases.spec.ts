@@ -653,7 +653,7 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
   });
 
   describe('42-Item Research Dataset Benchmark (FLUX-1..FLUX-42)', () => {
-    it('processes all 42 LaTeX-rich research items through getProjectWorkItems, getWorkItemAnalytics, getViolatedRelations, and HistoryService', async () => {
+    it('processes all 42 LaTeX-rich research items through work-item retrieval, relations, and history', async () => {
       const T0 = new Date('2026-10-04T09:00:00.000Z');
       const dayMs = 24 * 60 * 60 * 1000;
       const d = (daysDelta: number, hour = 9) => {
@@ -800,20 +800,6 @@ describe('Work-Item DAG Cycles, CPM Scheduling, RankHandler, OCC & 42-Item Bench
         await coreService.getProjectWorkItems('proj-flux-research');
       expect(projectItems).toHaveLength(42);
       expect(projectItems[0]?.content).toContain('\\mathbb{E}[v_t]');
-
-      const analytics =
-        await coreService.getWorkItemAnalytics('proj-flux-research');
-      expect(analytics).toMatchObject({
-        total: 42,
-        byStateGroup: {
-          backlog: 8,
-          unstarted: 10,
-          started: 16,
-          completed: 7,
-          cancelled: 1,
-        },
-      });
-      expect(analytics.totalTimeSpent).toBeGreaterThan(250);
 
       const relationService = new RelationService(
         fromPartial<RelationRepository>({

@@ -5,7 +5,7 @@ import {
   type ProjectOverview,
   type RawOverviewLibraryItem,
   type RawOverviewMilestoneFocus,
-  type RawOverviewStatusUpdate,
+  type RawOverviewProjectUpdate,
   type RawOverviewMember,
   type RawOverviewPage,
   type RawOverviewProject,
@@ -32,7 +32,7 @@ export function assembleProjectOverview(input: {
   readonly recentPages: readonly RawOverviewPage[];
   readonly recentLibraryItems: readonly RawOverviewLibraryItem[];
   readonly milestoneFocus: readonly RawOverviewMilestoneFocus[];
-  readonly latestStatusUpdate: RawOverviewStatusUpdate | null;
+  readonly latestProjectUpdate: RawOverviewProjectUpdate | null;
   readonly summary: RawOverviewSummary;
 }): ProjectOverview {
   const { summary } = input;
@@ -75,15 +75,15 @@ export function assembleProjectOverview(input: {
       .length,
   }));
 
-  const latestStatusUpdate = input.latestStatusUpdate
+  const latestProjectUpdate = input.latestProjectUpdate
     ? {
-        id: input.latestStatusUpdate.id,
-        status: input.latestStatusUpdate.status,
-        message: input.latestStatusUpdate.message,
-        createdAt: input.latestStatusUpdate.createdAt.toISOString(),
+        id: input.latestProjectUpdate.id,
+        message: input.latestProjectUpdate.message,
+        createdAt: input.latestProjectUpdate.createdAt.toISOString(),
         author: {
-          name: input.latestStatusUpdate.createdBy.profile?.name ?? 'User',
-          avatarUrl: input.latestStatusUpdate.createdBy.profile?.avatar ?? null,
+          name: input.latestProjectUpdate.createdBy.profile?.name ?? 'User',
+          avatarUrl:
+            input.latestProjectUpdate.createdBy.profile?.avatar ?? null,
         },
       }
     : null;
@@ -107,7 +107,7 @@ export function assembleProjectOverview(input: {
     workItems: summary.workItems,
     milestones: summary.milestones,
     milestoneFocus,
-    latestStatusUpdate,
+    latestProjectUpdate,
     experiments: summary.experiments,
   };
 }

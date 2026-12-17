@@ -17,7 +17,7 @@ import {
 import type { CoreServiceHelperDeps } from './core.helper-types';
 import { assertCanModifyWorkItem } from './work-item-access.policy';
 import { Role } from '@/modules/identity/authz';
-
+import { DomainActivityEvent } from '@/modules/project/insight/activity/events/activity.events';
 export async function executeCreateWorkItem(
   deps: CoreServiceHelperDeps,
   projectId: string,
@@ -152,15 +152,11 @@ export async function executeCreateWorkItem(
       });
       break;
     } catch (err) {
-      const isUniqueErr = Boolean(
-        err &&
-        typeof err === 'object' &&
-        'code' in err &&
-        (err as { code?: unknown }).code === 'P2002',
-      );
-      if (!isUniqueErr || attempt === 2) {
-        throw err;
-      }
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (code !== 'P2002' || attempt === 2) throw err;
       await deps.idHandler.resetSequenceCache?.(rawProject.id);
     }
   }
@@ -261,6 +257,62 @@ export async function executeUpdateWorkItem(
       existingColumnId: existing.columnId,
       existingCompleted: existing.completed,
     });
+
+  if (
+    userId &&
+    targetColumnId &&
+    targetColumnId !== existing.columnId &&
+    typeof deps.coreRepository.findTransitionApprovalRule === 'function'
+  ) {
+    const rule = await deps.coreRepository.findTransitionApprovalRule(
+      existing.spaceId,
+      existing.columnId,
+      targetColumnId,
+    );
+    if (rule?.enabled) {
+      const pending =
+        typeof deps.coreRepository.findPendingApprovalRequest === 'function'
+          ? await deps.coreRepository.findPendingApprovalRequest(
+              existing.id,
+              rule.id,
+            )
+          : null;
+      const approvalRequest =
+        pending ||
+        (typeof deps.coreRepository.createApprovalRequest === 'function'
+          ? await deps.coreRepository.createApprovalRequest({
+              workItemId: existing.id,
+              ruleId: rule.id,
+              fromStateId: existing.columnId,
+              toStateId: targetColumnId,
+              requestedById: userId,
+            })
+          : null);
+
+      if (approvalRequest && !pending) {
+        deps.eventEmitter?.emit(
+          'activity.event',
+          new DomainActivityEvent({
+            entityType: 'work_item',
+            entityId: existing.id,
+            actorId: userId,
+            spaceId: existing.spaceId,
+            projectId: existing.spaceId,
+            verb: 'approval_submitted',
+            field: 'approval',
+            oldValue: existing.columnId,
+            newValue: targetColumnId,
+          }),
+        );
+      }
+
+      return {
+        requiresApproval: true,
+        approvalRequest,
+        workItem: formatWorkItem(existing),
+      };
+    }
+  }
 
   let assigneeUpdate: Prisma.WorkItemUpdateInput['assignee'] | undefined;
   let validAssigneeIds: string[] | undefined;
@@ -519,29 +571,23 @@ export async function executeDuplicateWorkItem(
       cloned = await deps.coreRepository.createWorkItem(built.cloneData);
       break;
     } catch (err) {
-      const isUniqueErr = Boolean(
-        err &&
-        typeof err === 'object' &&
-        'code' in err &&
-        (err as { code?: unknown }).code === 'P2002',
-      );
-      if (!isUniqueErr || attempt === 2) {
-        throw err;
-      }
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (code !== 'P2002' || attempt === 2) throw err;
       await deps.idHandler.resetSequenceCache?.(targetProjectId);
     }
   }
   await deps.invalidateCache(targetProjectId, cloned.id);
-
   deps.eventHandler.emitWorkItemDuplicated({
     workItemId: cloned.id,
     actorId: userId,
     projectId: targetProjectId,
   });
 
-  const formatted = formatWorkItem(cloned);
   return {
-    workItem: formatted,
+    workItem: formatWorkItem(cloned),
     message: 'WorkItem duplicated successfully',
   };
 }

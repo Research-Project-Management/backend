@@ -18,12 +18,19 @@ import {
   ApiResponse,
   ApiQuery,
 } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { StateService } from './state.service';
 import {
   CreateStateDto,
   UpdateStateDto,
   ReorderStatesDto,
 } from './dto/state.dto';
+import {
+  DeleteWorkItemStateResponseDto,
+  WorkItemStateDto,
+  WorkItemStateListResponseDto,
+  WorkItemStateMutationResponseDto,
+} from './dto/state-response.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
@@ -46,8 +53,7 @@ export class StateController {
   @ApiOperation({
     summary: 'List all project work item states with lifecycle groups',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(WorkItemStateListResponseDto, {
     description: 'List of states grouped by sequence and lifecycle group',
   })
   async getStates(
@@ -66,6 +72,19 @@ export class StateController {
   @ApiResponse({
     status: 200,
     description: 'Map of stateId to WorkItem count',
+    schema: {
+      type: 'object',
+      required: ['success', 'data', 'timestamp'],
+      properties: {
+        success: { type: 'boolean', enum: [true] },
+        data: {
+          type: 'object',
+          additionalProperties: { type: 'integer' },
+        },
+        timestamp: { type: 'string', format: 'date-time' },
+        requestId: { type: 'string' },
+      },
+    },
   })
   async getStateWorkItemCounts(
     @ResolvedSpace() spaceId: string,
@@ -78,7 +97,7 @@ export class StateController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get details of a specific state' })
-  @ApiResponse({ status: 200, description: 'State details' })
+  @ApiEnvelopeResponse(WorkItemStateDto, { description: 'State details' })
   async getStateById(
     @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
@@ -95,7 +114,10 @@ export class StateController {
     summary:
       'Create a new work item state with group categorization (Admin only)',
   })
-  @ApiResponse({ status: 201, description: 'Created state object' })
+  @ApiEnvelopeResponse(WorkItemStateMutationResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Created state object',
+  })
   async createState(
     @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
@@ -111,7 +133,9 @@ export class StateController {
     summary:
       'Reorder states sequence and optionally update groups (Admin only)',
   })
-  @ApiResponse({ status: 200, description: 'Updated list of states' })
+  @ApiEnvelopeResponse(WorkItemStateListResponseDto, {
+    description: 'Updated list of states',
+  })
   async reorderStates(
     @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
@@ -126,7 +150,9 @@ export class StateController {
   @ApiOperation({
     summary: 'Reset project states to the 5 default preset states (Admin only)',
   })
-  @ApiResponse({ status: 200, description: 'Standard preset states' })
+  @ApiEnvelopeResponse(WorkItemStateListResponseDto, {
+    description: 'Standard preset states',
+  })
   async resetStates(
     @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
@@ -140,7 +166,9 @@ export class StateController {
   @ApiOperation({
     summary: 'Update state name, color, group, or default flag (Admin only)',
   })
-  @ApiResponse({ status: 200, description: 'Updated state object' })
+  @ApiEnvelopeResponse(WorkItemStateMutationResponseDto, {
+    description: 'Updated state object',
+  })
   async updateState(
     @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
@@ -171,8 +199,7 @@ export class StateController {
     required: false,
     description: 'Backwards-compatibility alias for targetStateId',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(DeleteWorkItemStateResponseDto, {
     description: 'Updated states after deletion and migration',
   })
   async deleteState(

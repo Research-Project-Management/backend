@@ -4,6 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { MilestoneDomain } from './domain/milestone.domain';
 import { MilestoneDomainError } from './domain/milestone.policy';
 import { MilestoneRepository } from './milestone.repository';
@@ -24,7 +25,22 @@ export class MilestoneService {
   constructor(
     private readonly milestoneRepo: MilestoneRepository,
     @Optional() private readonly cache?: RedisCacheService,
+    @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
+
+  private emitLifecycleEvent(
+    event: string,
+    projectId: string,
+    entityId?: string,
+    userId?: string,
+  ): void {
+    this.eventEmitter?.emit(event, {
+      entityId,
+      projectId,
+      spaceId: projectId,
+      userId,
+    });
+  }
 
   private async invalidateOverviewCache(projectId: string): Promise<void> {
     if (!this.cache) return;
@@ -110,6 +126,7 @@ export class MilestoneService {
 
     const created = await this.milestoneRepo.create(entity.toCreateData());
     await this.invalidateOverviewCache(projectId);
+    this.emitLifecycleEvent('milestone.created', projectId, created.id, userId);
     return created;
   }
 
@@ -141,6 +158,7 @@ export class MilestoneService {
 
     const updated = await this.milestoneRepo.update(milestoneId, updateData);
     await this.invalidateOverviewCache(projectId);
+    this.emitLifecycleEvent('milestone.updated', projectId, milestoneId);
     return updated;
   }
 
@@ -151,6 +169,7 @@ export class MilestoneService {
     await this.findById(projectId, milestoneId);
     await this.milestoneRepo.delete(milestoneId);
     await this.invalidateOverviewCache(projectId);
+    this.emitLifecycleEvent('milestone.deleted', projectId, milestoneId);
     return { deleted: true, id: milestoneId };
   }
 
@@ -177,6 +196,7 @@ export class MilestoneService {
     }
     await this.milestoneRepo.linkWorkItems(projectId, milestoneId, uniqueIds);
     await this.invalidateOverviewCache(projectId);
+    this.emitLifecycleEvent('milestone.updated', projectId, milestoneId);
     return this.findById(projectId, milestoneId);
   }
 
@@ -188,6 +208,7 @@ export class MilestoneService {
     await this.findById(projectId, milestoneId);
     await this.milestoneRepo.unlinkWorkItem(projectId, milestoneId, workItemId);
     await this.invalidateOverviewCache(projectId);
+    this.emitLifecycleEvent('milestone.updated', projectId, milestoneId);
     return this.findById(projectId, milestoneId);
   }
 }

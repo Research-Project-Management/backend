@@ -189,6 +189,12 @@ export class ActivityRepository {
             },
           },
         },
+        {
+          space: {
+            type: 'personal',
+            ownerUserId: userId,
+          },
+        },
       ],
     };
     if (options?.entityType) {

@@ -42,9 +42,8 @@ describe('Project Overview Domain Mapper', () => {
           workItems: [{ completed: true }, { completed: false }],
         },
       ],
-      latestStatusUpdate: {
+      latestProjectUpdate: {
         id: 'update-1',
-        status: 'on_track',
         message: 'Baseline evaluation is progressing as planned.',
         createdAt: NOW,
         createdBy: { profile: { name: 'Dr. Nguyen', avatar: null } },
@@ -65,7 +64,9 @@ describe('Project Overview Domain Mapper', () => {
       totalWorkItems: 2,
       completedWorkItems: 1,
     });
-    expect(result.latestStatusUpdate?.status).toBe('on_track');
+    expect(result.latestProjectUpdate?.message).toBe(
+      'Baseline evaluation is progressing as planned.',
+    );
     expect(result.members.map((m) => m.role)).toEqual([
       'owner',
       'coordinator',

@@ -131,9 +131,23 @@ export class CreateProjectDto {
 
   @ApiPropertyOptional({
     description:
-      'List of enabled feature modules in this project (work_items, cycles, views, pages)',
-    example: ['work_items', 'cycles', 'views', 'pages'],
-    default: ['work_items', 'cycles', 'views', 'pages'],
+      'List of enabled project-space modules. Core key `pages` is displayed as Writing.',
+    example: [
+      'overview',
+      'analytics',
+      'work-items',
+      'milestones',
+      'pages',
+      'chat',
+    ],
+    default: [
+      'overview',
+      'analytics',
+      'work-items',
+      'milestones',
+      'pages',
+      'chat',
+    ],
   })
   @IsArray()
   @IsString({ each: true })

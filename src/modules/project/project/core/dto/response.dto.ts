@@ -11,10 +11,18 @@ export class ProjectUserSummaryDto {
   @ApiProperty({ example: 'Marie Curie' })
   name!: string;
 
-  @ApiPropertyOptional({ example: 'marie@curie.org' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'marie@curie.org',
+  })
   email?: string | null;
 
-  @ApiPropertyOptional({ example: 'https://example.com/avatar.png' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'https://example.com/avatar.png',
+  })
   avatar?: string | null;
 }
 
@@ -31,7 +39,11 @@ export class ProjectLabelSummaryDto {
   @ApiProperty({ example: '#3B82F6' })
   color!: string;
 
-  @ApiPropertyOptional({ example: 'Platform infra' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Platform infra',
+  })
   description?: string | null;
 }
 
@@ -51,17 +63,46 @@ export class ProjectMemberSummaryDto {
   })
   role!: string;
 
-  @ApiProperty({ example: '2026-09-12T00:00:00.000Z' })
+  @ApiProperty({ type: String, example: '2026-09-12T00:00:00.000Z' })
   joinedAt!: Date | string;
 
   @ApiProperty({ type: ProjectUserSummaryDto })
   user!: ProjectUserSummaryDto;
 }
 
+export class ProjectStateSummaryDto {
+  @ApiProperty({ example: '01957c91-2345-7890-abcd-ef0123456789' })
+  id!: string;
+
+  @ApiProperty({ example: 'p0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44' })
+  projectId!: string;
+
+  @ApiProperty({ example: 'Ideation' })
+  name!: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  description!: string | null;
+
+  @ApiProperty({ example: '#64748b' })
+  color!: string;
+
+  @ApiProperty({ example: 'conception' })
+  group!: string;
+
+  @ApiProperty({ example: 0 })
+  sequence!: number;
+
+  @ApiProperty({ example: true })
+  isDefault!: boolean;
+}
+
 /**
  * DTO representing server-authoritative granular project permissions.
  */
 export class ProjectPermissionsDto {
+  @ApiProperty({ isArray: true, example: ['project:read', 'work_item:read'] })
+  allowedPermissions!: string[];
+
   @ApiProperty({ example: true })
   canEdit!: boolean;
 
@@ -88,37 +129,58 @@ export class ProjectResponseDto {
   @ApiProperty({ example: 'Deep Learning for Genome Analysis' })
   name!: string;
 
-  @ApiPropertyOptional({ example: 'DLGA' })
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'DLGA' })
   identifier?: string | null;
 
-  @ApiPropertyOptional({ example: '🧬' })
+  @ApiPropertyOptional({ type: String, nullable: true, example: '🧬' })
   avatar?: string | null;
 
-  @ApiPropertyOptional({ example: 'https://example.com/cover.png' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'https://example.com/cover.png',
+  })
   coverImage?: string | null;
 
-  @ApiPropertyOptional({ example: 'Investigating transformer architectures.' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Investigating transformer architectures.',
+  })
   description?: string | null;
 
-  @ApiPropertyOptional({ example: 'HCMUT — AI & Systems Lab' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'HCMUT — AI & Systems Lab',
+  })
   institution?: string | null;
 
   @ApiPropertyOptional({
+    type: String,
     example: '01957c91-2345-7890-abcd-ef0123456789',
     nullable: true,
   })
   stateId?: string | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional({ type: ProjectStateSummaryDto, nullable: true })
   state?: ProjectState | null;
 
   @ApiProperty({ enum: ProjectPriority, example: ProjectPriority.high })
   priority!: ProjectPriority;
 
-  @ApiPropertyOptional({ example: '2026-10-01' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-10-01',
+  })
   startDate?: Date | string | null;
 
-  @ApiPropertyOptional({ example: '2026-12-31' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-12-31',
+  })
   targetDate?: Date | string | null;
 
   @ApiProperty({ example: true })
@@ -127,14 +189,22 @@ export class ProjectResponseDto {
   @ApiProperty({ example: false })
   isArchived!: boolean;
 
-  @ApiPropertyOptional({ example: null })
+  @ApiPropertyOptional({ type: String, nullable: true, example: null })
   archivedAt?: Date | string | null;
 
   @ApiPropertyOptional({ example: false })
   isFavorite?: boolean;
 
   @ApiProperty({
-    example: ['work_items', 'cycles', 'views', 'pages'],
+    type: [String],
+    example: [
+      'overview',
+      'analytics',
+      'work-items',
+      'milestones',
+      'pages',
+      'chat',
+    ],
   })
   modules!: string[];
 
@@ -144,10 +214,17 @@ export class ProjectResponseDto {
   @ApiPropertyOptional({ type: [ProjectMemberSummaryDto] })
   members?: ProjectMemberSummaryDto[];
 
-  @ApiPropertyOptional({ example: {} })
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    nullable: true,
+    example: {},
+  })
   settings?: Record<string, unknown> | null;
 
   @ApiPropertyOptional({
+    type: String,
+    nullable: true,
     example: 'owner',
     enum: ['owner', 'coordinator', 'contributor', 'reviewer'],
   })
@@ -156,10 +233,10 @@ export class ProjectResponseDto {
   @ApiPropertyOptional({ type: ProjectPermissionsDto })
   permissions?: ProjectPermissionsDto;
 
-  @ApiProperty({ example: '2026-09-12T00:00:00.000Z' })
+  @ApiProperty({ type: String, example: '2026-09-12T00:00:00.000Z' })
   createdAt!: Date | string;
 
-  @ApiProperty({ example: '2026-09-12T00:00:00.000Z' })
+  @ApiProperty({ type: String, example: '2026-09-12T00:00:00.000Z' })
   updatedAt!: Date | string;
 }
 
@@ -171,6 +248,8 @@ export class ProjectDetailResponseDto {
   project!: ProjectResponseDto;
 
   @ApiPropertyOptional({
+    type: String,
+    nullable: true,
     example: 'owner',
     enum: ['owner', 'coordinator', 'contributor', 'reviewer'],
   })
@@ -195,4 +274,41 @@ export class ProjectListResponseDto {
 
   @ApiProperty({ example: 1 })
   total!: number;
+}
+
+export class CheckIdentifierResponseDto {
+  @ApiProperty({ example: true })
+  available!: boolean;
+
+  @ApiProperty({ example: 'DLGA' })
+  identifier!: string;
+
+  @ApiProperty({ example: 'DLGA2' })
+  suggested!: string;
+}
+
+export class ProjectMutationMessageResponseDto {
+  @ApiProperty({ example: 'Operation completed successfully' })
+  message!: string;
+}
+
+export class ProjectRestoreResponseDto {
+  @ApiProperty({ example: 'Project restored successfully' })
+  message!: string;
+
+  @ApiProperty({ type: ProjectResponseDto })
+  project!: ProjectResponseDto;
+}
+
+export class ProjectLeadUpdatedResponseDto {
+  @ApiProperty({ type: ProjectResponseDto })
+  project!: ProjectResponseDto;
+}
+
+export class ProjectFavoriteToggleResponseDto {
+  @ApiProperty({ example: 'p0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44' })
+  projectId!: string;
+
+  @ApiProperty({ example: true })
+  isFavorite!: boolean;
 }

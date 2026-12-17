@@ -1,5 +1,9 @@
 ﻿import { Prisma, Role } from '@prisma/client';
 import { ProjectPermissions } from '../types/project.type';
+import {
+  getPermissionsForRole,
+  Role as AuthzRole,
+} from '@/modules/identity/authz';
 
 /**
  * Authoritatively calculates granular project capabilities based on the actor's role
@@ -18,6 +22,7 @@ export function calculateProjectPermissions(
     // In archived/inactive state, project settings are read-only.
     // Only an owner has the authority to permanently delete or restore from archive.
     return {
+      allowedPermissions: [],
       canEdit: false,
       canDelete: isOwner,
       canArchive: false,
@@ -27,6 +32,7 @@ export function calculateProjectPermissions(
   }
 
   return {
+    allowedPermissions: role ? getPermissionsForRole(role as AuthzRole) : [],
     canEdit: isOwner,
     canDelete: isOwner,
     canArchive: isOwner,

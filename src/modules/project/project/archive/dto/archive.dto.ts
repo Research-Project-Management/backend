@@ -11,9 +11,13 @@ import {
 } from 'class-validator';
 import { ProjectResponseDto } from '../../core/dto/response.dto';
 import {
+  ArchiveCountsDto,
+  ArchivedWorkItemSummaryDto,
+  ArchivePaginationPairDto,
+} from './archive-response.dto';
+import {
   ArchiveCursorMeta,
   ArchiveQueryTab,
-  ArchivedPageSummary,
   ArchivedWorkItemSummary,
 } from '../types/archive.types';
 
@@ -21,18 +25,18 @@ export { ProjectResponseDto };
 
 export class QueryProjectArchivesDto {
   @ApiPropertyOptional({
-    description: 'Search filter across archived work items and pages',
+    description: 'Search filter across archived work items',
   })
   @IsOptional()
   @IsString()
   search?: string;
 
   @ApiPropertyOptional({
-    description: 'Optional entity filter (all | work-items | pages)',
-    enum: ['all', 'work-items', 'pages'],
+    description: 'Work Item archive filter',
+    enum: ['all', 'work-items'],
   })
   @IsOptional()
-  @IsIn(['all', 'work-items', 'pages'])
+  @IsIn(['all', 'work-items'])
   type?: ArchiveQueryTab;
 
   @ApiPropertyOptional({
@@ -74,16 +78,6 @@ export class BulkArchiveProjectItemsDto {
   @IsArray()
   @IsString({ each: true })
   ids?: string[];
-
-  @ApiPropertyOptional({
-    description:
-      'Active page document UUIDs to archive within the project (max 200)',
-    type: [String],
-  })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  pageIds?: string[];
 }
 
 export class BulkRestoreProjectArchivesDto {
@@ -104,15 +98,6 @@ export class BulkRestoreProjectArchivesDto {
   @IsArray()
   @IsString({ each: true })
   ids?: string[];
-
-  @ApiPropertyOptional({
-    description: 'Page document UUIDs to restore to published status (max 200)',
-    type: [String],
-  })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  pageIds?: string[];
 }
 
 export class BulkArchiveWorkItemsDto {
@@ -127,44 +112,48 @@ export class BulkArchiveWorkItemsDto {
 
 export class BulkDeleteProjectArchivesDto {
   @ApiPropertyOptional({
-    description: 'Archived work item UUIDs to permanently delete (max 200)',
+    description:
+      'Archived work item UUIDs to move to Work Item Trash (max 200)',
     type: [String],
   })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   workItemIds?: string[];
-
-  @ApiPropertyOptional({
-    description: 'Archived page document UUIDs to permanently delete (max 200)',
-    type: [String],
-  })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  pageIds?: string[];
 }
 
 export class ProjectScopedArchivesResponseDto {
   @ApiProperty()
   projectId!: string;
 
-  @ApiProperty({ type: [Object] })
+  @ApiProperty({ type: [ArchivedWorkItemSummaryDto] })
   workItems!: ArchivedWorkItemSummary[];
 
-  @ApiProperty({ type: [Object] })
-  pages!: ArchivedPageSummary[];
-
-  @ApiProperty()
+  @ApiProperty({ type: ArchiveCountsDto })
   counts!: {
     workItems: number;
-    pages: number;
     total: number;
   };
 
-  @ApiProperty()
+  @ApiProperty({ type: ArchivePaginationPairDto })
   pagination!: {
     workItems: ArchiveCursorMeta;
-    pages: ArchiveCursorMeta;
   };
+}
+
+export class QueryWorkItemTrashDto {
+  @ApiPropertyOptional({ description: 'Search deleted work items' })
+  @IsOptional()
+  @IsString()
+  search?: string;
+}
+
+export class RestoreWorkItemTrashDto {
+  @ApiProperty({
+    type: [String],
+    description: 'Deleted work item UUIDs to restore',
+  })
+  @IsArray()
+  @IsString({ each: true })
+  workItemIds!: string[];
 }

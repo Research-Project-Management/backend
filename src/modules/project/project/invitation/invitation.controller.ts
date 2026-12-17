@@ -9,16 +9,19 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-} from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { InvitationService } from './invitation.service';
 import { CreateProjectInvitationDto } from './dto/create-invitation.dto';
 import { JoinByCodeDto } from './dto/join-by-code.dto';
 import { ToggleLinkSharingDto } from './dto/toggle-link-sharing.dto';
+import {
+  AcceptOrJoinInvitationResponseDto,
+  CreateInvitationResponseDto,
+  InvitationMessageResponseDto,
+  LinkSharingResponseDto,
+  ProjectInvitationItemDto,
+} from './dto/invitation-response.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { VerifiedEmailGuard } from '@/modules/identity/auth';
@@ -44,7 +47,10 @@ export class InvitationController {
     description:
       'Returns list of projects where other users invited the current user to join.',
   })
-  @ApiResponse({ status: 200, description: 'List of received invitations' })
+  @ApiEnvelopeResponse(ProjectInvitationItemDto, {
+    isArray: true,
+    description: 'List of received invitations',
+  })
   async getMyInvitations(@CurrentUser() user: AuthenticatedUser) {
     return this.invitationService.getMyInvitations(user);
   }
@@ -52,8 +58,7 @@ export class InvitationController {
   @Post('invitations/:invitationId/accept')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Accept a project invitation' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(AcceptOrJoinInvitationResponseDto, {
     description: 'Invitation accepted and joined project',
   })
   async acceptInvitation(
@@ -66,7 +71,9 @@ export class InvitationController {
   @Post('invitations/:invitationId/decline')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Decline a project invitation' })
-  @ApiResponse({ status: 200, description: 'Invitation declined' })
+  @ApiEnvelopeResponse(InvitationMessageResponseDto, {
+    description: 'Invitation declined',
+  })
   async declineInvitation(
     @Param('invitationId') invitationId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -79,7 +86,9 @@ export class InvitationController {
   @ApiOperation({
     summary: 'Join a project using an invite code, token, or identifier',
   })
-  @ApiResponse({ status: 200, description: 'Joined project successfully' })
+  @ApiEnvelopeResponse(AcceptOrJoinInvitationResponseDto, {
+    description: 'Joined project successfully',
+  })
   async joinByCode(
     @Body() dto: JoinByCodeDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -93,7 +102,10 @@ export class InvitationController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'List all invitations for a specific project' })
-  @ApiResponse({ status: 200, description: 'Project invitations list' })
+  @ApiEnvelopeResponse(ProjectInvitationItemDto, {
+    isArray: true,
+    description: 'Project invitations list',
+  })
   async getProjectInvitations(@Param('projectId') projectId: string) {
     return this.invitationService.getProjectInvitations(projectId);
   }
@@ -103,7 +115,10 @@ export class InvitationController {
   @UseGuards(AuthzGuard, VerifiedEmailGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Invite a user to a project via email' })
-  @ApiResponse({ status: 201, description: 'Invitation sent successfully' })
+  @ApiEnvelopeResponse(CreateInvitationResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Invitation sent successfully',
+  })
   async createInvitation(
     @Param('projectId') projectId: string,
     @Body() dto: CreateProjectInvitationDto,
@@ -116,7 +131,9 @@ export class InvitationController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Revoke a project invitation' })
-  @ApiResponse({ status: 200, description: 'Invitation revoked' })
+  @ApiEnvelopeResponse(InvitationMessageResponseDto, {
+    description: 'Invitation revoked',
+  })
   async revokeInvitation(
     @Param('projectId') projectId: string,
     @Param('invitationId') invitationId: string,
@@ -130,7 +147,9 @@ export class InvitationController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Get link sharing settings for a project' })
-  @ApiResponse({ status: 200, description: 'Project link sharing settings' })
+  @ApiEnvelopeResponse(LinkSharingResponseDto, {
+    description: 'Project link sharing settings',
+  })
   async getLinkSharing(@Param('projectId') projectId: string) {
     return this.invitationService.getLinkSharing(projectId);
   }
@@ -140,7 +159,9 @@ export class InvitationController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Toggle or regenerate link sharing for a project' })
-  @ApiResponse({ status: 200, description: 'Updated link sharing settings' })
+  @ApiEnvelopeResponse(LinkSharingResponseDto, {
+    description: 'Updated link sharing settings',
+  })
   async toggleLinkSharing(
     @Param('projectId') projectId: string,
     @Body() dto: ToggleLinkSharingDto,

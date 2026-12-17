@@ -12,12 +12,8 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-} from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { CoreService } from './core.service';
 import { CreateProjectDto } from './dto/create.dto';
 import {
@@ -28,8 +24,15 @@ import {
 } from './dto/update.dto';
 import { ProjectQueryDto } from './dto/query.dto';
 import {
+  CheckIdentifierResponseDto,
   ProjectDetailResponseDto,
+  ProjectFavoriteToggleResponseDto,
+  ProjectLabelSummaryDto,
+  ProjectLeadUpdatedResponseDto,
   ProjectListResponseDto,
+  ProjectMutationMessageResponseDto,
+  ProjectResponseDto,
+  ProjectRestoreResponseDto,
 } from './dto/response.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
@@ -58,10 +61,8 @@ export class CoreController {
     summary:
       'List user projects (My Projects & Shared with Me) with multi-dimensional filtering',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectListResponseDto, {
     description: 'List of projects accessible by the current user',
-    type: ProjectListResponseDto,
   })
   async getUserProjects(
     @CurrentUser('id') userId: string,
@@ -73,10 +74,9 @@ export class CoreController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new project for current user' })
-  @ApiResponse({
-    status: 201,
+  @ApiEnvelopeResponse(ProjectDetailResponseDto, {
+    status: HttpStatus.CREATED,
     description: 'Project created successfully',
-    type: ProjectDetailResponseDto,
   })
   async createProject(
     @CurrentUser('id') userId: string,
@@ -90,8 +90,7 @@ export class CoreController {
     summary:
       'Check if a project identifier is available and get a suggested alternative if taken',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(CheckIdentifierResponseDto, {
     description:
       'Identifier availability check and suggested available identifier',
   })
@@ -111,10 +110,9 @@ export class CoreController {
   @ApiOperation({
     summary: 'List all soft-deleted projects in trash for current user',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectResponseDto, {
+    isArray: true,
     description: 'List of trashed projects',
-    type: [ProjectListResponseDto],
   })
   async getTrashedProjects(@CurrentUser('id') userId: string) {
     return this.projectService.findTrashedProjects(userId);
@@ -124,10 +122,8 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project detail by ID' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectDetailResponseDto, {
     description: 'Project details',
-    type: ProjectDetailResponseDto,
   })
   async getProject(
     @Param('projectId') projectId: string,
@@ -140,10 +136,8 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_UPDATE)
   @ApiOperation({ summary: 'Update project settings (Owner only)' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectDetailResponseDto, {
     description: 'Project updated successfully',
-    type: ProjectDetailResponseDto,
   })
   async updateProject(
     @Param('projectId') projectId: string,
@@ -157,6 +151,9 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
   @ApiOperation({ summary: 'Assign the research lead from project members' })
+  @ApiEnvelopeResponse(ProjectLeadUpdatedResponseDto, {
+    description: 'Project lead updated successfully',
+  })
   async setProjectLead(
     @Param('projectId') projectId: string,
     @CurrentUser('id') actorId: string,
@@ -169,8 +166,7 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_DELETE)
   @ApiOperation({ summary: 'Soft-delete a project (moves to trash)' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectMutationMessageResponseDto, {
     description: 'Project moved to trash successfully',
   })
   async deleteProject(
@@ -182,8 +178,7 @@ export class CoreController {
 
   @Post(':projectId/restore')
   @ApiOperation({ summary: 'Restore a soft-deleted project from trash' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectRestoreResponseDto, {
     description: 'Project restored successfully',
   })
   async restoreProject(
@@ -198,6 +193,9 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Toggle favorite status for current user' })
+  @ApiEnvelopeResponse(ProjectFavoriteToggleResponseDto, {
+    description: 'Project favorite status updated',
+  })
   async toggleFavorite(
     @Param('projectId') projectId: string,
     @CurrentUser('id') userId: string,
@@ -214,6 +212,10 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project-level labels assigned to a project' })
+  @ApiEnvelopeResponse(ProjectLabelSummaryDto, {
+    isArray: true,
+    description: 'Assigned project labels',
+  })
   async getProjectLabels(@Param('projectId') projectId: string) {
     return this.projectService.getProjectLabels(projectId);
   }
@@ -223,6 +225,10 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Assign project-level labels to a project' })
+  @ApiEnvelopeResponse(ProjectLabelSummaryDto, {
+    isArray: true,
+    description: 'Updated assigned project labels',
+  })
   async assignProjectLabels(
     @Param('projectId') projectId: string,
     @CurrentUser('id') userId: string,
@@ -239,6 +245,10 @@ export class CoreController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Remove a project-level label from a project' })
+  @ApiEnvelopeResponse(ProjectLabelSummaryDto, {
+    isArray: true,
+    description: 'Remaining assigned project labels',
+  })
   async removeProjectLabel(
     @Param('projectId') projectId: string,
     @Param('labelId') labelId: string,
@@ -250,6 +260,9 @@ export class CoreController {
   @Delete(':projectId/permanent')
   @ApiOperation({
     summary: 'Permanently delete a project (irreversible)',
+  })
+  @ApiEnvelopeResponse(ProjectMutationMessageResponseDto, {
+    description: 'Project permanently deleted',
   })
   async permanentDeleteProject(
     @Param('projectId') projectId: string,

@@ -1,17 +1,7 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { ProjectUpdateStatus } from '@prisma/client';
 
-export class UpdateProjectStatusUpdateDto {
-  @ApiPropertyOptional({
-    enum: ProjectUpdateStatus,
-    description: 'Project health status: on_track, at_risk, off_track',
-    example: 'on_track',
-  })
-  @IsEnum(ProjectUpdateStatus)
-  @IsOptional()
-  status?: ProjectUpdateStatus;
-
+export class UpdateProjectUpdateDto {
   @ApiPropertyOptional({
     description: 'Summary of progress, blockers, or milestone notes',
   })

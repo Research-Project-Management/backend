@@ -9,7 +9,7 @@ import { AssignmentModule } from './assignment/assignment.module';
 import { RelationModule } from './relation/relation.module';
 import { HistoryModule } from './history/history.module';
 import { AttachmentModule } from './attachment/attachment.module';
-import { DraftModule } from './draft/draft.module';
+import { ApprovalModule } from './approval/approval.module';
 
 @Module({
   imports: [
@@ -21,7 +21,7 @@ import { DraftModule } from './draft/draft.module';
     RelationModule,
     HistoryModule,
     AttachmentModule,
-    DraftModule,
+    ApprovalModule,
   ],
   providers: [WorkItemCacheInvalidationListener],
   exports: [
@@ -33,7 +33,7 @@ import { DraftModule } from './draft/draft.module';
     RelationModule,
     HistoryModule,
     AttachmentModule,
-    DraftModule,
+    ApprovalModule,
   ],
 })
 export class WorkItemModule {}

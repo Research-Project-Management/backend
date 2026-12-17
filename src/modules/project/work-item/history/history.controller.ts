@@ -12,8 +12,10 @@ import {
   ApiOperation,
   ApiParam,
 } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { HistoryService } from './history.service';
+import { WorkItemActivityListResponseDto } from './dto/history-response.dto';
 import {
   AuthzGuard,
   Permission,
@@ -34,6 +36,9 @@ export class HistoryController {
     summary: 'Get activity events for work item',
   })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
+  @ApiEnvelopeResponse(WorkItemActivityListResponseDto, {
+    description: 'Work item activity events',
+  })
   async getActivity(
     @Param('workItemId') workItemId: string,
     @Query('sort') sort?: string,

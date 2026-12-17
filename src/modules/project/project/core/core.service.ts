@@ -52,20 +52,19 @@ import {
 import { findUserProjects, resolveUserRoleInProject } from './core-query';
 import { setProjectLead } from './core-lead';
 import { cleanProjectSettings } from './core-settings';
+import {
+  ALLOWED_PROJECT_MODULES,
+  DEFAULT_PROJECT_MODULES,
+} from './core-modules';
 
-export const ALLOWED_PROJECT_MODULES = new Set([
-  'overview',
-  'work-items',
-  'milestones',
-  'experiments',
-  'pages',
-  'analytics',
-  'chat',
-]);
+export {
+  ALLOWED_PROJECT_MODULES,
+  DEFAULT_PROJECT_MODULES,
+} from './core-modules';
 
 export function sanitizeModules(modules?: string[]): string[] {
   if (!modules || !Array.isArray(modules) || modules.length === 0) {
-    return ['overview', 'work-items', 'milestones', 'pages', 'chat'];
+    return [...DEFAULT_PROJECT_MODULES];
   }
   const filtered = Array.from(
     new Set(
@@ -79,9 +78,7 @@ export function sanitizeModules(modules?: string[]): string[] {
         .filter((m) => ALLOWED_PROJECT_MODULES.has(m)),
     ),
   );
-  return filtered.length > 0
-    ? filtered
-    : ['overview', 'work-items', 'milestones', 'pages', 'chat'];
+  return filtered.length > 0 ? filtered : [...DEFAULT_PROJECT_MODULES];
 }
 
 @Injectable()

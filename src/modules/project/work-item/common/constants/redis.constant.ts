@@ -45,10 +45,6 @@ export const WORK_ITEM_REDIS_KEYS = {
   /**
    * Project analytics cache keys
    */
-  analyticsProjectInsights: (projectId: string) =>
-    `flux:analytics:proj:${projectId}:insights`,
-  analyticsProjectOverview: (projectId: string) =>
-    `flux:analytics:proj:${projectId}:overview`,
   analyticsUserOverview: (userId: string) =>
     `flux:analytics:user:${userId}:overview`,
 } as const;
@@ -67,8 +63,6 @@ export async function invalidateWorkItemCache(
   if (options.projectId) {
     keys.add(WORK_ITEM_REDIS_KEYS.projectWorkItems(options.projectId));
     keys.add(WORK_ITEM_REDIS_KEYS.projectOverview(options.projectId));
-    keys.add(WORK_ITEM_REDIS_KEYS.analyticsProjectInsights(options.projectId));
-    keys.add(WORK_ITEM_REDIS_KEYS.analyticsProjectOverview(options.projectId));
   }
   if (options.userId) {
     keys.add(WORK_ITEM_REDIS_KEYS.analyticsUserOverview(options.userId));

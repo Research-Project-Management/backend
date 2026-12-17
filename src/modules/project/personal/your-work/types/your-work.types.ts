@@ -40,6 +40,22 @@ export interface ProjectMinimal {
   states?: unknown;
 }
 
+export interface YourWorkRecentItem {
+  id: string;
+  type?: string;
+  entityType: string;
+  entityId: string;
+  title: string;
+  spaceId?: string | null;
+  project?: {
+    id: string;
+    name?: string | null;
+    identifier?: string | null;
+  } | null;
+  lastInteractedAt: Date;
+  updatedAt?: Date;
+}
+
 export interface UserWorkItem extends WorkItem {
   authorId: string;
   columnId: string;
@@ -71,7 +87,10 @@ export interface ActivityFeedItem {
   createdAt: Date;
   entityId: string;
   actor?: ActivityFeedActor | null;
-  space?: { project?: ActivityFeedProject | null } | null;
+  space?: {
+    type?: 'personal' | 'project';
+    project?: ActivityFeedProject | null;
+  } | null;
 }
 
 export interface YourWorkActivityItem {

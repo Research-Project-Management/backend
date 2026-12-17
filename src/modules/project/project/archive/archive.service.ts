@@ -197,15 +197,14 @@ export class ArchiveService {
     }
 
     const loadPromise = (async (): Promise<ArchiveCounts> => {
-      const [workItemsCount, pagesCount] = await Promise.all([
-        this.strategies!.workItems.count(canonicalId, trimmedSearch),
-        this.strategies!.pages.count(canonicalId, trimmedSearch),
-      ]);
+      const workItemsCount = await this.strategies!.workItems.count(
+        canonicalId,
+        trimmedSearch,
+      );
 
       const counts: ArchiveCounts = {
         workItems: workItemsCount,
-        pages: pagesCount,
-        total: workItemsCount + pagesCount,
+        total: workItemsCount,
       };
 
       if (!trimmedSearch && this.cache) {
@@ -226,44 +225,31 @@ export class ArchiveService {
   }
 
   /**
-   * Get project-scoped archived items (work items + pages) strictly for a single project.
+   * Get project-scoped archived work items strictly for a single project.
    * Uses GoF Strategy Registry with O(log N + K) keyset cursor pagination + Redis-cached counts.
    */
   async getProjectArchives(
     projectId: string,
     query: QueryProjectArchivesDto = {},
   ): Promise<ProjectScopedArchivesResult> {
-    const includeWorkItems =
-      !query.type || query.type === 'all' || query.type === 'work-items';
-    const includePages =
-      !query.type || query.type === 'all' || query.type === 'pages';
+    const includeWorkItems = true;
 
     // Backward-compatible fallback if ArchiveService is instantiated without strategies in legacy tests
     if (!this.strategies) {
-      const [workItems, pages] = await Promise.all([
-        includeWorkItems
-          ? this.archiveRepo.findProjectArchivedWorkItems(
-              projectId,
-              query.search,
-            )
-          : Promise.resolve([]),
-        includePages
-          ? this.archiveRepo.findProjectArchivedPages(projectId, query.search)
-          : Promise.resolve([]),
-      ]);
+      const workItems = await this.archiveRepo.findProjectArchivedWorkItems(
+        projectId,
+        query.search,
+      );
 
       return {
         projectId,
         workItems,
-        pages,
         counts: {
           workItems: workItems.length,
-          pages: pages.length,
-          total: workItems.length + pages.length,
+          total: workItems.length,
         },
         pagination: {
           workItems: { nextCursor: null, hasMore: false },
-          pages: { nextCursor: null, hasMore: false },
         },
       };
     }
@@ -274,11 +260,9 @@ export class ArchiveService {
       return {
         projectId,
         workItems: [],
-        pages: [],
-        counts: { workItems: 0, pages: 0, total: 0 },
+        counts: { workItems: 0, total: 0 },
         pagination: {
           workItems: { nextCursor: null, hasMore: false },
-          pages: { nextCursor: null, hasMore: false },
         },
       };
     }
@@ -289,18 +273,9 @@ export class ArchiveService {
       cursor: query.type === 'work-items' ? query.cursor : undefined,
       limit,
     };
-    const pageParams = {
-      search: query.search,
-      cursor: query.type === 'pages' ? query.cursor : undefined,
-      limit,
-    };
-
-    const [workItemSlice, pageSlice, counts] = await Promise.all([
+    const [workItemSlice, counts] = await Promise.all([
       includeWorkItems
         ? this.strategies.workItems.list(canonicalId, workItemParams)
-        : Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
-      includePages
-        ? this.strategies.pages.list(canonicalId, pageParams)
         : Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
       this.resolveArchiveCounts(canonicalId, query.search),
     ]);
@@ -308,23 +283,18 @@ export class ArchiveService {
     return {
       projectId: canonicalId,
       workItems: workItemSlice.items,
-      pages: pageSlice.items,
       counts,
       pagination: {
         workItems: {
           nextCursor: workItemSlice.nextCursor,
           hasMore: workItemSlice.hasMore,
         },
-        pages: {
-          nextCursor: pageSlice.nextCursor,
-          hasMore: pageSlice.hasMore,
-        },
       },
     };
   }
 
   /**
-   * Archive active work items and/or pages within a single project in bounded atomic batches.
+   * Archive active work items within a single project in bounded atomic batches.
    */
   async archiveProjectItems(
     projectId: string,
@@ -332,9 +302,8 @@ export class ArchiveService {
     userId?: string,
   ): Promise<Extract<ArchiveMutationOutcome, { kind: 'archive' }>> {
     const workItemIds = dto.workItemIds || dto.ids || [];
-    const pageIds = dto.pageIds || [];
 
-    if (workItemIds.length === 0 && pageIds.length === 0) {
+    if (workItemIds.length === 0) {
       throw new BadRequestException('No item IDs provided to archive');
     }
 
@@ -342,16 +311,10 @@ export class ArchiveService {
       (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ??
       projectId;
 
-    const [archivedWorkItems, archivedPages] = this.strategies
-      ? await Promise.all([
-          workItemIds.length > 0
-            ? this.strategies.workItems.archive(canonicalId, workItemIds)
-            : Promise.resolve(0),
-          pageIds.length > 0
-            ? this.strategies.pages.archive(canonicalId, pageIds)
-            : Promise.resolve(0),
-        ])
-      : [0, 0];
+    const archivedWorkItems =
+      this.strategies && workItemIds.length > 0
+        ? await this.strategies.workItems.archive(canonicalId, workItemIds)
+        : 0;
 
     await this.invalidateProjectCache(
       canonicalId,
@@ -371,13 +334,12 @@ export class ArchiveService {
       kind: 'archive',
       success: true,
       archivedWorkItems,
-      archivedPages,
-      message: `Archived ${archivedWorkItems + archivedPages} item(s)`,
+      message: `Archived ${archivedWorkItems} work item(s)`,
     };
   }
 
   /**
-   * Restore archived work items and/or pages within a single project in bounded atomic batches.
+   * Restore archived work items within a single project in bounded atomic batches.
    */
   async restoreProjectItems(
     projectId: string,
@@ -385,9 +347,8 @@ export class ArchiveService {
     userId?: string,
   ): Promise<Extract<ArchiveMutationOutcome, { kind: 'restore' }>> {
     const workItemIds = dto.workItemIds || dto.ids || [];
-    const pageIds = dto.pageIds || [];
 
-    if (workItemIds.length === 0 && pageIds.length === 0) {
+    if (workItemIds.length === 0) {
       throw new BadRequestException('No archived item IDs provided to restore');
     }
 
@@ -395,27 +356,15 @@ export class ArchiveService {
       (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ??
       projectId;
 
-    const [restoredWorkItems, restoredPages] = this.strategies
-      ? await Promise.all([
-          workItemIds.length > 0
-            ? this.strategies.workItems.restore(canonicalId, workItemIds)
-            : Promise.resolve(0),
-          pageIds.length > 0
-            ? this.strategies.pages.restore(canonicalId, pageIds)
-            : Promise.resolve(0),
-        ])
-      : await Promise.all([
-          workItemIds.length > 0
-            ? this.archiveRepo.restoreProjectWorkItems(projectId, workItemIds)
-            : Promise.resolve(0),
-          pageIds.length > 0
-            ? Promise.all(
-                pageIds.map((pid) =>
-                  this.archiveRepo.restoreProjectPage(projectId, pid),
-                ),
-              ).then((res) => res.filter(Boolean).length)
-            : Promise.resolve(0),
-        ]);
+    const restoredWorkItems =
+      this.strategies && workItemIds.length > 0
+        ? await this.strategies.workItems.restore(canonicalId, workItemIds)
+        : workItemIds.length > 0
+          ? await this.archiveRepo.restoreProjectWorkItems(
+              projectId,
+              workItemIds,
+            )
+          : 0;
 
     await this.invalidateProjectCache(
       canonicalId,
@@ -435,13 +384,12 @@ export class ArchiveService {
       kind: 'restore',
       success: true,
       restoredWorkItems,
-      restoredPages,
-      message: `Successfully restored ${restoredWorkItems + restoredPages} item(s)`,
+      message: `Restored ${restoredWorkItems} work item(s)`,
     };
   }
 
   /**
-   * Permanently delete archived work items and/or pages in bounded atomic batches.
+   * Move archived work items to Work Item Trash.
    */
   async deleteProjectArchives(
     projectId: string,
@@ -449,9 +397,8 @@ export class ArchiveService {
     userId?: string,
   ): Promise<Extract<ArchiveMutationOutcome, { kind: 'delete' }>> {
     const workItemIds = dto.workItemIds || [];
-    const pageIds = dto.pageIds || [];
 
-    if (workItemIds.length === 0 && pageIds.length === 0) {
+    if (workItemIds.length === 0) {
       throw new BadRequestException('No archived item IDs provided to delete');
     }
 
@@ -459,19 +406,10 @@ export class ArchiveService {
       (await this.archiveRepo.resolveCanonicalProjectId(projectId)) ??
       projectId;
 
-    const [deletedWorkItems, deletedPages] = this.strategies
-      ? await Promise.all([
-          workItemIds.length > 0
-            ? this.strategies.workItems.deletePermanently(
-                canonicalId,
-                workItemIds,
-              )
-            : Promise.resolve(0),
-          pageIds.length > 0
-            ? this.strategies.pages.deletePermanently(canonicalId, pageIds)
-            : Promise.resolve(0),
-        ])
-      : [0, 0];
+    const deletedWorkItems =
+      this.strategies && workItemIds.length > 0
+        ? await this.strategies.workItems.moveToTrash(canonicalId, workItemIds)
+        : 0;
 
     await this.invalidateProjectCache(
       canonicalId,
@@ -493,8 +431,7 @@ export class ArchiveService {
       kind: 'delete',
       success: true,
       deletedWorkItems,
-      deletedPages,
-      message: `Permanently deleted ${deletedWorkItems + deletedPages} item(s)`,
+      message: `Moved ${deletedWorkItems} work item(s) to trash`,
     };
   }
 

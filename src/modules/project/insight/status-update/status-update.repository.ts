@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
-import { CreateProjectStatusUpdateDto } from './dto/create-status-update.dto';
-import { UpdateProjectStatusUpdateDto } from './dto/update-status-update.dto';
+import { CreateProjectUpdateDto } from './dto/create-status-update.dto';
+import { UpdateProjectUpdateDto } from './dto/update-status-update.dto';
 
 const CREATED_BY_SELECT = {
   select: {
@@ -16,7 +16,7 @@ const CREATED_BY_SELECT = {
 } as const;
 
 @Injectable()
-export class StatusUpdateRepository {
+export class ProjectUpdateRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findManyByProjectId(spaceId: string) {
@@ -48,16 +48,11 @@ export class StatusUpdateRepository {
     });
   }
 
-  async create(
-    spaceId: string,
-    userId: string,
-    dto: CreateProjectStatusUpdateDto,
-  ) {
+  async create(spaceId: string, userId: string, dto: CreateProjectUpdateDto) {
     return this.prisma.projectUpdate.create({
       data: {
         spaceId,
         createdById: userId,
-        status: dto.status,
         message: dto.message,
       },
       include: {
@@ -66,11 +61,10 @@ export class StatusUpdateRepository {
     });
   }
 
-  async update(updateId: string, dto: UpdateProjectStatusUpdateDto) {
+  async update(updateId: string, dto: UpdateProjectUpdateDto) {
     return this.prisma.projectUpdate.update({
       where: { id: updateId },
       data: {
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
         ...(dto.message !== undefined ? { message: dto.message } : {}),
       },
       include: {

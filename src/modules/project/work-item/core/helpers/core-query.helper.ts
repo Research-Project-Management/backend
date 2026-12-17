@@ -2,7 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { isStateCompleted } from '@/modules/project/work-item/state/utils/state.util';
 import { WORK_ITEM_REDIS_KEYS } from '@/modules/project/work-item/common/constants/redis.constant';
 import { QueryWorkItemDto, ReorderWorkItemDto } from '../dto/core.dto';
-import { calculateWorkItemAnalytics, formatWorkItem } from '../utils/core.util';
+import { formatWorkItem } from '../utils/core.util';
 import type { WorkItemResponse } from '../types/core.types';
 import type { CoreServiceHelperDeps } from './core.helper-types';
 
@@ -250,28 +250,4 @@ export async function executeReorderWorkItem(
   });
 
   return { message: 'WorkItem reordered successfully' };
-}
-
-export async function executeGetWorkItemAnalytics(
-  deps: CoreServiceHelperDeps,
-  projectId: string,
-) {
-  const cacheKey = WORK_ITEM_REDIS_KEYS.analyticsProjectInsights(projectId);
-  if (deps.cache) {
-    const cached =
-      await deps.cache.get<ReturnType<typeof calculateWorkItemAnalytics>>(
-        cacheKey,
-      );
-    if (cached) return cached;
-  }
-  const analytics =
-    typeof deps.coreRepository.getWorkItemAnalyticsSummary === 'function'
-      ? await deps.coreRepository.getWorkItemAnalyticsSummary(projectId)
-      : calculateWorkItemAnalytics(
-          await executeGetProjectWorkItems(deps, projectId),
-        );
-  if (deps.cache) {
-    await deps.cache.set(cacheKey, analytics, 60);
-  }
-  return analytics;
 }

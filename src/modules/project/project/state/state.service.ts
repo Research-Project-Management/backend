@@ -48,7 +48,7 @@ export class StateService {
 
   /**
    * Retrieve all states configured for a project (ordered by sequence).
-   * Returns empty array [] if user deleted all states.
+   * An active project must retain at least one lifecycle state.
    */
   async getProjectStates(projectId: string): Promise<ProjectState[]> {
     return this.stateRepo.findProjectStates(projectId);
@@ -56,7 +56,8 @@ export class StateService {
 
   /**
    * Get the current state details for a project.
-   * Gracefully handles NULL state when user has deleted all states or unassigned state.
+   * Legacy projects may still contain a NULL state during migration; new transitions
+   * cannot create additional unassigned projects.
    */
   async getProjectCurrentState(
     projectId: string,
@@ -67,12 +68,9 @@ export class StateService {
     }
 
     if (!project.stateId || !project.state) {
-      return {
-        projectId: project.id,
-        stateId: null,
-        state: null,
-        stateLabel: 'Unassigned',
-      };
+      throw new ConflictException(
+        `Project with ID "${project.id}" has no lifecycle state assigned`,
+      );
     }
 
     return {
@@ -237,8 +235,7 @@ export class StateService {
   }
 
   /**
-   * Delete a state permanently.
-   * If all states deleted, project state becomes null.
+   * Delete a state permanently while preserving at least one lifecycle state.
    */
   async deleteCustomState(
     projectId: string,
@@ -249,6 +246,13 @@ export class StateService {
     const state = await this.stateRepo.findProjectStateById(projectId, stateId);
     if (!state) {
       throw new NotFoundException(`State with ID "${stateId}" not found`);
+    }
+
+    const remainingStates = await this.stateRepo.findProjectStates(projectId);
+    if (remainingStates.length <= 1) {
+      throw new BadRequestException(
+        'A project must retain at least one lifecycle state',
+      );
     }
 
     if (fallbackStateId) {
@@ -299,7 +303,7 @@ export class StateService {
   }
 
   /**
-   * Transition project to a target custom state (or null to unassign).
+   * Transition project to a target lifecycle state.
    */
   async transitionToState(
     projectId: string,
@@ -312,14 +316,9 @@ export class StateService {
     }
 
     if (!targetStateId) {
-      await this.stateRepo.setCurrentProjectState(projectId, null);
-      await this.invalidateProjectCache(projectId);
-      return {
-        projectId: project.id,
-        stateId: null,
-        state: null,
-        stateLabel: 'Unassigned',
-      };
+      throw new BadRequestException(
+        'Project lifecycle state cannot be unassigned',
+      );
     }
 
     const targetState = await this.stateRepo.findProjectStateById(

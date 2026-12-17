@@ -8,8 +8,8 @@ import { CommentRepository } from '@/modules/project/work-item/comment/comment.r
 import { CommentService } from '@/modules/project/work-item/comment/comment.service';
 import { CoreRepository } from '@/modules/project/work-item/core/core.repository';
 import { CoreService } from '@/modules/project/work-item/core/core.service';
-import { DraftRepository } from '@/modules/project/work-item/draft/draft.repository';
-import { DraftService } from '@/modules/project/work-item/draft/draft.service';
+import { DraftRepository } from '@/modules/project/draft/draft.repository';
+import { DraftService } from '@/modules/project/draft/draft.service';
 import { HistoryRepository } from '@/modules/project/work-item/history/history.repository';
 import {
   HistoryService,

@@ -16,7 +16,7 @@ export interface DefaultProjectStateTemplate {
  * - conception: Ideation, Planning
  * - execution: Experimentation, Drafting
  * - review: Review
- * - completed: Published
+ * - completed: Completed
  * - suspended: Paused, Cancelled
  */
 export const DEFAULT_PROJECT_STATES: DefaultProjectStateTemplate[] = [
@@ -66,9 +66,9 @@ export const DEFAULT_PROJECT_STATES: DefaultProjectStateTemplate[] = [
     isDefault: false,
   },
   {
-    name: 'Published',
+    name: 'Completed',
     description:
-      'Research defended, officially accepted/published in journal or conference, and final artifacts archived.',
+      'Research objectives and final project deliverables are complete. Publication is an optional outcome, not a lifecycle requirement.',
     color: '#16a34a',
     group: 'completed',
     sequence: 5,

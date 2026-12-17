@@ -1,10 +1,3 @@
-/**
- * Project Archive Pure Domain Logic
- *
- * Stateless domain validation, permission enrichment, and entity mapping
- * for project archiving and project-scoped archived items (work items & pages).
- */
-
 import {
   DomainBadRequestError,
   DomainNotFoundError,
@@ -15,66 +8,51 @@ import {
   sanitizeProjectSettingsForRole,
 } from '../../core/utils/permission.util';
 import {
-  ArchivedPageSummary,
   ArchivedWorkItemSummary,
   EnrichedProject,
   ProjectLookupSummary,
   ProjectWithMembers,
 } from '../types/archive.types';
 
-/**
- * Validates that a project exists and can transition to the requested archive state.
- */
 export function assertProjectArchiveTransition(
   project: ProjectLookupSummary | null,
   projectId: string,
   targetArchived: boolean,
 ): asserts project is ProjectLookupSummary {
-  if (!project) {
+  if (!project)
     throw new DomainNotFoundError(`Project with ID "${projectId}" not found`);
-  }
-  if (targetArchived && project.isArchived) {
+  if (targetArchived && project.isArchived)
     throw new DomainBadRequestError('Project is already archived');
-  }
-  if (!targetArchived && !project.isArchived) {
+  if (!targetArchived && !project.isArchived)
     throw new DomainBadRequestError('Project is not archived');
-  }
 }
 
-/**
- * Enriches archived projects with the actor's role, calculated permissions, and flat label list.
- */
 export function enrichArchivedProjectsForUser(
   projects: ProjectWithMembers[],
   userId: string,
   membershipMap: ReadonlyMap<string, Role | `${Role}`>,
   favoriteIds: ReadonlySet<string> = new Set(),
 ): EnrichedProject[] {
-  return projects.map((p) => {
+  return projects.map((project) => {
     const yourRole =
-      membershipMap.get(p.id) ||
-      p.members?.find((m) => m.userId === userId)?.role ||
+      membershipMap.get(project.id) ||
+      project.members?.find((member) => member.userId === userId)?.role ||
       'reviewer';
-    const permissions = calculateProjectPermissions(
-      yourRole,
-      p.isActive,
-      p.isArchived,
-    );
-
     return {
-      ...p,
-      settings: sanitizeProjectSettingsForRole(p.settings, yourRole),
+      ...project,
+      settings: sanitizeProjectSettingsForRole(project.settings, yourRole),
       yourRole,
-      permissions,
-      isFavorite: favoriteIds.has(p.id),
-      projectLabelsList: p.labels?.map((l) => l.label) || [],
+      permissions: calculateProjectPermissions(
+        yourRole,
+        project.isActive,
+        project.isArchived,
+      ),
+      isFavorite: favoriteIds.has(project.id),
+      projectLabelsList: project.labels?.map((label) => label.label) || [],
     };
   });
 }
 
-/**
- * Normalizes raw Prisma work item records into ArchivedWorkItemSummary.
- */
 export function mapArchivedWorkItemSummary(raw: {
   id: string;
   identifier: string | null;
@@ -112,77 +90,4 @@ export function mapArchivedWorkItemSummary(raw: {
         }
       : null,
   };
-}
-
-/**
- * Extracts archived root pages from PageNode + PageDoc records and applies optional search filter.
- */
-export function extractArchivedPagesFromNodes(
-  projectId: string,
-  nodes: Array<{
-    id: string;
-    name: string;
-    path: string;
-    docId: string | null;
-    createdAt: Date;
-    updatedAt: Date;
-    doc: {
-      id: string;
-      lastKnownPath?: string;
-      path?: string;
-      ranges: unknown;
-      version: number;
-      rev: number;
-      createdAt: Date;
-      updatedAt: Date;
-    } | null;
-  }>,
-  search?: string,
-): ArchivedPageSummary[] {
-  const query = search?.trim().toLowerCase();
-  const result: ArchivedPageSummary[] = [];
-
-  for (const node of nodes) {
-    const doc = node.doc;
-    if (!doc) continue;
-
-    const docPath = doc.lastKnownPath ?? doc.path ?? node.path ?? '';
-    const ranges =
-      doc.ranges && typeof doc.ranges === 'object'
-        ? (doc.ranges as Record<string, unknown>)
-        : {};
-    const status =
-      typeof ranges.status === 'string' ? ranges.status : 'published';
-    if (status !== 'archived') continue;
-
-    const title =
-      typeof ranges.title === 'string' && ranges.title.trim()
-        ? ranges.title.trim()
-        : node.name || docPath.replace(/^\//, '') || 'Untitled Page';
-    const description =
-      typeof ranges.description === 'string' ? ranges.description : '';
-
-    if (
-      query &&
-      !title.toLowerCase().includes(query) &&
-      !description.toLowerCase().includes(query)
-    ) {
-      continue;
-    }
-
-    result.push({
-      id: doc.id,
-      title,
-      description,
-      status: 'archived',
-      path: node.path || docPath,
-      projectId,
-      version: doc.version ?? 1,
-      rev: doc.rev ?? 1,
-      createdAt: doc.createdAt.toISOString(),
-      updatedAt: doc.updatedAt.toISOString(),
-    });
-  }
-
-  return result;
 }

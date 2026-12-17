@@ -8,13 +8,13 @@ import { RedisCacheService } from '@/core';
 import { YourWorkRepository } from './your-work.repository';
 import { ActivityService } from '@/modules/project/insight/activity/services/activity.service';
 import { YourWorkSummaryDto } from './dto/your-work.dto';
-import { ActivityFeedItem } from './types/your-work.types';
 import { YOUR_WORK_REDIS_KEYS } from './constants/redis-keys.constant';
 import {
   aggregateYourWorkBreakdowns,
   formatYourWorkActivities,
   isUserAssignedToWorkItem,
   normalizeYourWorkScopeProjectId,
+  splitWorkItemDeadlines,
 } from './domain/your-work.domain';
 
 @Injectable()
@@ -73,9 +73,9 @@ export class YourWorkService {
         await Promise.all([
           this.yourWorkRepo.findUserWorkItems(projectId, userId),
           projectId
-            ? this.activityService.getProjectFeed(projectId, { limit: 20 })
-            : this.activityService.getUserFeed(userId, { limit: 20 }),
-          this.activityService.getRecentItems(projectId, userId, 10),
+            ? this.activityService.getProjectFeed(projectId, { limit: 100 })
+            : this.activityService.getUserFeed(userId, { limit: 100 }),
+          this.activityService.getRecentItems(projectId, userId, 50),
           this.yourWorkRepo.findUserProfile(userId),
           this.yourWorkRepo.findUserProjects(projectId, userId),
         ]);
@@ -84,11 +84,24 @@ export class YourWorkService {
         isUserAssignedToWorkItem(item, userId),
       );
       const created = workItems.filter((item) => item.authorId === userId);
+      const activeWorkItemIds = new Set(workItems.map((item) => item.id));
+      const { dueSoon, overdue } = splitWorkItemDeadlines(workItems);
 
       const formattedActivities = formatYourWorkActivities(
-        activityFeed.items,
+        activityFeed.items.filter(
+          (activity) =>
+            activity.entityType === 'work_item' &&
+            activeWorkItemIds.has(activity.entityId),
+        ),
         userId,
       );
+      const recent = recentItems
+        .filter(
+          (item) =>
+            activeWorkItemIds.has(item.entityId) &&
+            (item.entityType === 'work_item' || item.type === 'work-item'),
+        )
+        .slice(0, 10);
 
       const { stateGroupBreakdown, priorityBreakdown, projectBreakdown } =
         aggregateYourWorkBreakdowns({
@@ -107,8 +120,10 @@ export class YourWorkService {
         userId,
         assigned,
         created,
+        dueSoon,
+        overdue,
         activity: formattedActivities,
-        recent: recentItems,
+        recent,
         stateGroupBreakdown,
         priorityBreakdown,
         projectBreakdown,

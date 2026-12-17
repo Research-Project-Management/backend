@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -11,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -25,6 +27,12 @@ import {
   QueryMilestoneDto,
   UpdateMilestoneDto,
 } from './dto/milestone.dto';
+import {
+  DeleteMilestoneResponseDto,
+  MilestoneDetailResponseDto,
+  MilestoneListResponseDto,
+  MilestoneResponseDto,
+} from './dto/milestone-response.dto';
 
 @ApiTags('Project Milestones')
 @ApiBearerAuth()
@@ -36,6 +44,9 @@ export class MilestoneController {
   @Get()
   @RequirePermission(Permission.MILESTONE_READ)
   @ApiOperation({ summary: 'List milestones for a project with progress' })
+  @ApiEnvelopeResponse(MilestoneListResponseDto, {
+    description: 'List milestones for a project with progress',
+  })
   async list(
     @ResolvedSpace() spaceId: string,
     @Query() query: QueryMilestoneDto,
@@ -46,6 +57,9 @@ export class MilestoneController {
   @Get(':milestoneId')
   @RequirePermission(Permission.MILESTONE_READ)
   @ApiOperation({ summary: 'Get milestone details with linked work items' })
+  @ApiEnvelopeResponse(MilestoneDetailResponseDto, {
+    description: 'Milestone details with linked work items',
+  })
   async findOne(
     @ResolvedSpace() spaceId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
@@ -56,6 +70,10 @@ export class MilestoneController {
   @Post()
   @RequirePermission(Permission.MILESTONE_CREATE)
   @ApiOperation({ summary: 'Create a new project milestone' })
+  @ApiEnvelopeResponse(MilestoneResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Milestone created successfully',
+  })
   async create(
     @ResolvedSpace() spaceId: string,
     @CurrentUser('id') userId: string,
@@ -67,6 +85,9 @@ export class MilestoneController {
   @Patch(':milestoneId')
   @RequirePermission(Permission.MILESTONE_UPDATE)
   @ApiOperation({ summary: 'Update an existing project milestone' })
+  @ApiEnvelopeResponse(MilestoneResponseDto, {
+    description: 'Milestone updated successfully',
+  })
   async update(
     @ResolvedSpace() spaceId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
@@ -78,6 +99,9 @@ export class MilestoneController {
   @Delete(':milestoneId')
   @RequirePermission(Permission.MILESTONE_DELETE)
   @ApiOperation({ summary: 'Delete a project milestone (work items remain)' })
+  @ApiEnvelopeResponse(DeleteMilestoneResponseDto, {
+    description: 'Milestone deleted successfully',
+  })
   async remove(
     @ResolvedSpace() spaceId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
@@ -88,6 +112,10 @@ export class MilestoneController {
   @Post(':milestoneId/work-items')
   @RequirePermission(Permission.MILESTONE_UPDATE)
   @ApiOperation({ summary: 'Link work items to a milestone' })
+  @ApiEnvelopeResponse(MilestoneDetailResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Work items linked to milestone',
+  })
   async linkWorkItems(
     @ResolvedSpace() spaceId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,
@@ -103,6 +131,9 @@ export class MilestoneController {
   @Delete(':milestoneId/work-items/:workItemId')
   @RequirePermission(Permission.MILESTONE_UPDATE)
   @ApiOperation({ summary: 'Unlink a work item from a milestone' })
+  @ApiEnvelopeResponse(MilestoneDetailResponseDto, {
+    description: 'Work item unlinked from milestone',
+  })
   async unlinkWorkItem(
     @ResolvedSpace() spaceId: string,
     @Param('milestoneId', ParseUUIDPipe) milestoneId: string,

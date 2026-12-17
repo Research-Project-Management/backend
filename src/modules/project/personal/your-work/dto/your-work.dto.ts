@@ -5,8 +5,8 @@ import type {
   YourWorkActivityItem,
   ProjectWorkloadBreakdown,
   UserProfileData,
+  YourWorkRecentItem,
 } from '../types/your-work.types';
-import type { RecentItemResponse } from '@/modules/project/insight/activity/dto/activity.dto';
 
 export class YourWorkSummaryDto {
   @ApiProperty({ required: false })
@@ -26,6 +26,14 @@ export class YourWorkSummaryDto {
   @IsArray()
   created!: UserWorkItem[];
 
+  @ApiProperty({ description: 'Active work items due within the next 7 days' })
+  @IsArray()
+  dueSoon!: UserWorkItem[];
+
+  @ApiProperty({ description: 'Active work items past their due date' })
+  @IsArray()
+  overdue!: UserWorkItem[];
+
   @ApiProperty({
     description: 'Formatted activity feed items for the project or user',
   })
@@ -34,7 +42,7 @@ export class YourWorkSummaryDto {
 
   @ApiProperty({ description: 'Recently interacted items' })
   @IsArray()
-  recent!: RecentItemResponse[];
+  recent!: YourWorkRecentItem[];
 
   @ApiProperty({
     description:

@@ -11,12 +11,8 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-} from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -30,10 +26,17 @@ import {
   BulkArchiveWorkItemsDto,
   BulkDeleteProjectArchivesDto,
   BulkRestoreProjectArchivesDto,
-  ProjectResponseDto,
   ProjectScopedArchivesResponseDto,
   QueryProjectArchivesDto,
 } from './dto/archive.dto';
+import {
+  ArchiveItemsOutcomeDto,
+  ArchiveProjectMutationResponseDto,
+  ArchiveWorkItemsOutcomeDto,
+  ArchivedProjectsListResponseDto,
+  DeleteArchivesOutcomeDto,
+  RestoreArchivesOutcomeDto,
+} from './dto/archive-response.dto';
 
 @ApiTags('Project Archiving')
 @ApiBearerAuth('JWT-auth')
@@ -44,10 +47,8 @@ export class ArchiveController {
 
   @Get('archived')
   @ApiOperation({ summary: 'List all archived projects for current user' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ArchivedProjectsListResponseDto, {
     description: 'List of archived projects',
-    type: [ProjectResponseDto],
   })
   getArchivedProjects(@CurrentUser('id') userId: string) {
     return this.archiveService.findArchived(userId);
@@ -58,6 +59,9 @@ export class ArchiveController {
   @ProjectRoles('owner')
   @ApiOperation({
     summary: 'Archive a project (freezes data and hides from active lists)',
+  })
+  @ApiEnvelopeResponse(ArchiveProjectMutationResponseDto, {
+    description: 'Project archived successfully',
   })
   archiveProject(
     @Param('projectId') projectId: string,
@@ -70,6 +74,9 @@ export class ArchiveController {
   @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
   @ApiOperation({ summary: 'Unarchive/restore a project to active status' })
+  @ApiEnvelopeResponse(ArchiveProjectMutationResponseDto, {
+    description: 'Project restored from archive successfully',
+  })
   unarchiveProject(
     @Param('projectId') projectId: string,
     @CurrentUser('id') userId: string,
@@ -81,12 +88,10 @@ export class ArchiveController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
-    summary:
-      'Get project-scoped archived items (work items and pages) for a single project',
+    summary: 'Get project-scoped archived work items for a single project',
   })
-  @ApiResponse({
-    status: 200,
-    type: ProjectScopedArchivesResponseDto,
+  @ApiEnvelopeResponse(ProjectScopedArchivesResponseDto, {
+    description: 'Project-scoped archived items and cursor pagination metadata',
   })
   getProjectArchives(
     @Param('projectId') projectId: string,
@@ -100,7 +105,10 @@ export class ArchiveController {
   @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Archive work items and/or pages within a single project',
+    summary: 'Archive work items within a single project',
+  })
+  @ApiEnvelopeResponse(ArchiveItemsOutcomeDto, {
+    description: 'Archived work items count',
   })
   archiveProjectItems(
     @Param('projectId') projectId: string,
@@ -117,6 +125,9 @@ export class ArchiveController {
   @ApiOperation({
     summary: 'Archive one or more work items within a single project',
   })
+  @ApiEnvelopeResponse(ArchiveWorkItemsOutcomeDto, {
+    description: 'Archived work items count',
+  })
   archiveProjectWorkItems(
     @Param('projectId') projectId: string,
     @Body() dto: BulkArchiveWorkItemsDto,
@@ -130,7 +141,10 @@ export class ArchiveController {
   @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Restore archived work items and/or pages within a single project',
+    summary: 'Restore archived work items within a single project',
+  })
+  @ApiEnvelopeResponse(RestoreArchivesOutcomeDto, {
+    description: 'Restored work items count',
   })
   restoreProjectArchives(
     @Param('projectId') projectId: string,
@@ -145,8 +159,10 @@ export class ArchiveController {
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary:
-      'Permanently delete archived work items and/or pages within a single project',
+    summary: 'Move archived work items to Work Item Trash',
+  })
+  @ApiEnvelopeResponse(DeleteArchivesOutcomeDto, {
+    description: 'Moved archived work items to Work Item Trash',
   })
   deleteProjectArchives(
     @Param('projectId') projectId: string,

@@ -9,7 +9,7 @@ import {
 
 export type { EnrichedProject, ProjectWithMembers };
 
-export const ARCHIVE_ENTITY_TYPES = ['work-items', 'pages'] as const;
+export const ARCHIVE_ENTITY_TYPES = ['work-items'] as const;
 export type ArchiveEntityType = (typeof ARCHIVE_ENTITY_TYPES)[number];
 export type ArchiveQueryTab = 'all' | ArchiveEntityType;
 
@@ -40,19 +40,6 @@ export interface ArchivedWorkItemSummary {
   } | null;
 }
 
-export interface ArchivedPageSummary {
-  id: string;
-  title: string;
-  description: string;
-  status: string;
-  path: string;
-  projectId: string;
-  version: number;
-  rev: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface ArchiveCursorMeta {
   nextCursor: string | null;
   hasMore: boolean;
@@ -64,18 +51,15 @@ export interface ArchivePageSlice<T> extends ArchiveCursorMeta {
 
 export interface ArchiveCounts {
   workItems: number;
-  pages: number;
   total: number;
 }
 
 export interface ProjectScopedArchivesResult {
   projectId: string;
   workItems: ArchivedWorkItemSummary[];
-  pages: ArchivedPageSummary[];
   counts: ArchiveCounts;
   pagination: {
     workItems: ArchiveCursorMeta;
-    pages: ArchiveCursorMeta;
   };
 }
 
@@ -84,20 +68,17 @@ export type ArchiveMutationOutcome =
       kind: 'archive';
       success: true;
       archivedWorkItems: number;
-      archivedPages: number;
       message: string;
     }
   | {
       kind: 'restore';
       success: true;
       restoredWorkItems: number;
-      restoredPages: number;
       message: string;
     }
   | {
       kind: 'delete';
       success: true;
       deletedWorkItems: number;
-      deletedPages: number;
       message: string;
     };

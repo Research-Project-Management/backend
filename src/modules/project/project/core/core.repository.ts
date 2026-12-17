@@ -14,6 +14,7 @@ import {
   ProjectMemberWithUser,
 } from './types/project.type';
 import { DEFAULT_WORK_ITEM_STATES } from '@/modules/project/work-item';
+import { DEFAULT_PROJECT_MODULES } from './core-modules';
 import { DEFAULT_PROJECT_STATES } from '../state/state.constants';
 import { deriveProjectPrefix } from './utils/identifier.util';
 import { ProjectQueryDto } from './dto/query.dto';
@@ -266,13 +267,7 @@ export class CoreRepository {
           priority: data.priority || ProjectPriority.none,
           startDate: data.startDate || null,
           targetDate: data.targetDate || null,
-          modules: data.modules || [
-            'overview',
-            'work-items',
-            'milestones',
-            'pages',
-            'chat',
-          ],
+          modules: data.modules || [...DEFAULT_PROJECT_MODULES],
           settings: (data.settings || {}) as Prisma.InputJsonValue,
           createdById: userId,
           leadUserId: userId,

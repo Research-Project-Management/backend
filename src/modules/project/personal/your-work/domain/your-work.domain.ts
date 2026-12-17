@@ -15,6 +15,8 @@ import {
   YourWorkActivityItem,
 } from '../types/your-work.types';
 
+const DUE_SOON_WINDOW_DAYS = 7;
+
 /**
  * Normalizes optional projectId scope, returning undefined when targeting personal space.
  */
@@ -42,6 +44,36 @@ export function isUserAssignedToWorkItem(
     return true;
   }
   return false;
+}
+
+function isClosedWorkItem(item: UserWorkItem): boolean {
+  const group = resolveWorkItemStateGroup(item);
+  return item.completed || group === 'completed' || group === 'cancelled';
+}
+
+export function splitWorkItemDeadlines(
+  items: UserWorkItem[],
+  now = new Date(),
+): { dueSoon: UserWorkItem[]; overdue: UserWorkItem[] } {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const dueSoonEnd = new Date(today);
+  dueSoonEnd.setDate(dueSoonEnd.getDate() + DUE_SOON_WINDOW_DAYS);
+
+  const dueSoon: UserWorkItem[] = [];
+  const overdue: UserWorkItem[] = [];
+
+  for (const item of items) {
+    if (!item.dueDate || isClosedWorkItem(item)) continue;
+    const dueDate = new Date(item.dueDate);
+    if (Number.isNaN(dueDate.getTime())) continue;
+    dueDate.setHours(0, 0, 0, 0);
+
+    if (dueDate < today) overdue.push(item);
+    else if (dueDate <= dueSoonEnd) dueSoon.push(item);
+  }
+
+  return { dueSoon, overdue };
 }
 
 export function resolveWorkItemStateGroup(item: UserWorkItem): StateGroup {
@@ -90,7 +122,7 @@ export function formatYourWorkActivities(
       project: activityEvent.spaceId
         ? {
             id: activityEvent.spaceId,
-            name: activityEvent.space?.project?.name || '',
+            name: activityEvent.space?.project?.name || 'Personal',
           }
         : undefined,
     };

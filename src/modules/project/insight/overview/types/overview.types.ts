@@ -59,9 +59,8 @@ export interface OverviewMilestoneFocus {
   readonly completedWorkItems: number;
 }
 
-export interface OverviewStatusUpdate {
+export interface OverviewProjectUpdate {
   readonly id: string;
-  readonly status: string;
   readonly message: string;
   readonly createdAt: string;
   readonly author: {
@@ -85,7 +84,7 @@ export interface ProjectOverview {
   readonly workItems: OverviewWorkSummary;
   readonly milestones: OverviewMilestoneSummary;
   readonly milestoneFocus: readonly OverviewMilestoneFocus[];
-  readonly latestStatusUpdate: OverviewStatusUpdate | null;
+  readonly latestProjectUpdate: OverviewProjectUpdate | null;
   readonly experiments: OverviewExperimentSummary;
 }
 
@@ -144,9 +143,8 @@ export interface RawOverviewMilestoneFocus {
   readonly workItems: ReadonlyArray<{ completed: boolean }>;
 }
 
-export interface RawOverviewStatusUpdate {
+export interface RawOverviewProjectUpdate {
   readonly id: string;
-  readonly status: string;
   readonly message: string;
   readonly createdAt: Date;
   readonly createdBy: {

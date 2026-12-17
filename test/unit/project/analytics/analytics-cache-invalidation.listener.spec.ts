@@ -74,4 +74,28 @@ describe('AnalyticsCacheInvalidationListener', () => {
       ANALYTICS_REDIS_KEYS.userPattern('user-1'),
     );
   });
+
+  it('invalidates project analytics for milestone and library events', async () => {
+    await listener.handleMilestoneChanged({ projectId: 'proj-7' });
+    await listener.handleLibraryChanged({ spaceId: 'proj-8' });
+
+    expect(delPattern).toHaveBeenCalledWith(
+      ANALYTICS_REDIS_KEYS.projectPattern('proj-7'),
+    );
+    expect(delPattern).toHaveBeenCalledWith(
+      ANALYTICS_REDIS_KEYS.projectPattern('proj-8'),
+    );
+  });
+
+  it('invalidates analytics for state and nested pages events', async () => {
+    await listener.handleStateChanged({ projectId: 'proj-9' });
+    await listener.handlePagesChanged({ projectId: 'proj-10' });
+
+    expect(delPattern).toHaveBeenCalledWith(
+      ANALYTICS_REDIS_KEYS.projectPattern('proj-9'),
+    );
+    expect(delPattern).toHaveBeenCalledWith(
+      ANALYTICS_REDIS_KEYS.projectPattern('proj-10'),
+    );
+  });
 });

@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PartialType } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -20,6 +21,12 @@ import {
 } from '@/modules/identity/authz';
 import { ProjectChannelService } from '../services/project-channel.service';
 import { CreateProjectChannelDto } from '../dto/create-project-channel.dto';
+import {
+  ChatConversationRecordResponseDto,
+  DeleteProjectChannelResponseDto,
+  ProjectChannelSummaryResponseDto,
+  UpdateProjectChannelResponseDto,
+} from '../dto/chat-response.dto';
 
 export class UpdateProjectChannelDto extends PartialType(
   CreateProjectChannelDto,
@@ -39,6 +46,7 @@ export class ProjectChatController {
     summary:
       'Enable project chat for the space (creates default #general channel and auto-enrolls members)',
   })
+  @ApiEnvelopeResponse(ChatConversationRecordResponseDto)
   async enableProjectChat(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
@@ -51,6 +59,7 @@ export class ProjectChatController {
   @ApiOperation({
     summary: 'List all chat channels belonging to the specified space',
   })
+  @ApiEnvelopeResponse(ProjectChannelSummaryResponseDto, { isArray: true })
   async listChannels(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
@@ -63,6 +72,9 @@ export class ProjectChatController {
   @ApiOperation({
     summary:
       'Create a new custom channel in the space (Owner / Coordinator only)',
+  })
+  @ApiEnvelopeResponse(ChatConversationRecordResponseDto, {
+    status: HttpStatus.CREATED,
   })
   async createChannel(
     @Param('spaceId') spaceId: string,
@@ -77,6 +89,7 @@ export class ProjectChatController {
   @ApiOperation({
     summary: 'Update channel name or topic (Owner / Coordinator only)',
   })
+  @ApiEnvelopeResponse(UpdateProjectChannelResponseDto)
   async updateChannel(
     @Param('spaceId') spaceId: string,
     @Param('channelId') channelId: string,
@@ -98,6 +111,7 @@ export class ProjectChatController {
     summary:
       'Delete a custom channel from the space (cannot delete default channel)',
   })
+  @ApiEnvelopeResponse(DeleteProjectChannelResponseDto)
   async deleteChannel(
     @Param('spaceId') spaceId: string,
     @Param('channelId') channelId: string,

@@ -5,17 +5,17 @@ import {
   Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { StatusUpdateRepository } from './status-update.repository';
-import { CreateProjectStatusUpdateDto } from './dto/create-status-update.dto';
-import { UpdateProjectStatusUpdateDto } from './dto/update-status-update.dto';
+import { ProjectUpdateRepository } from './status-update.repository';
+import { CreateProjectUpdateDto } from './dto/create-status-update.dto';
+import { UpdateProjectUpdateDto } from './dto/update-status-update.dto';
 import { RedisCacheService } from '@/core';
 import { Role } from '@/modules/identity/authz';
 import { CACHE_KEYS } from '@/modules/project/project/core/constants/cache.constant';
 
 @Injectable()
-export class StatusUpdateService {
+export class ProjectUpdateService {
   constructor(
-    private readonly repo: StatusUpdateRepository,
+    private readonly repo: ProjectUpdateRepository,
     @Optional() private readonly cache?: RedisCacheService,
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
@@ -35,16 +35,16 @@ export class StatusUpdateService {
   private async emitTimelineUpdated(projectId: string): Promise<void> {
     if (!this.eventEmitter) return;
     let list: Awaited<
-      ReturnType<StatusUpdateRepository['findManyByProjectId']>
+      ReturnType<ProjectUpdateRepository['findManyByProjectId']>
     > = [];
     try {
       list = await this.repo.findManyByProjectId(projectId);
     } catch (_err) {
-      // Best-effort status update read before timeline digest emission
+      // Best-effort project update read before timeline digest emission
       return;
     }
     const events = list.slice(0, 25).map((item) => {
-      const title = `Project status: ${item.status}`;
+      const title = 'Project update';
       const authorName = item.createdBy?.profile?.name?.trim();
       const rawMsg = item.message?.trim() || title;
       const summary = authorName ? `${rawMsg} (by ${authorName})` : rawMsg;
@@ -60,10 +60,9 @@ export class StatusUpdateService {
     this.eventEmitter.emit('project.timeline.updated', { projectId, events });
   }
 
-  private mapStatusUpdate(item: {
+  private mapProjectUpdate(item: {
     id: string;
     spaceId: string;
-    status: string;
     message: string;
     createdById: string;
     createdAt: Date;
@@ -77,7 +76,6 @@ export class StatusUpdateService {
     return {
       id: item.id,
       spaceId: item.spaceId,
-      status: item.status,
       message: item.message,
       createdById: item.createdById,
       createdAt: item.createdAt,
@@ -93,38 +91,38 @@ export class StatusUpdateService {
 
   async getUpdates(projectId: string) {
     const list = await this.repo.findManyByProjectId(projectId);
-    return list.map((item) => this.mapStatusUpdate(item));
+    return list.map((item) => this.mapProjectUpdate(item));
   }
 
   async getLatestUpdate(projectId: string) {
     const item = await this.repo.findLatestByProjectId(projectId);
     if (!item) return null;
 
-    return this.mapStatusUpdate(item);
+    return this.mapProjectUpdate(item);
   }
 
   async createUpdate(
     projectId: string,
     userId: string,
-    dto: CreateProjectStatusUpdateDto,
+    dto: CreateProjectUpdateDto,
   ) {
     const item = await this.repo.create(projectId, userId, dto);
     await this.invalidateOverviewCache(projectId);
     void this.emitTimelineUpdated(projectId);
-    return this.mapStatusUpdate(item);
+    return this.mapProjectUpdate(item);
   }
 
   async updateUpdate(
     spaceId: string,
     updateId: string,
-    dto: UpdateProjectStatusUpdateDto,
+    dto: UpdateProjectUpdateDto,
     actorId?: string,
     actorRole?: string,
   ) {
     const existing = await this.repo.findById(updateId);
     if (!existing || existing.spaceId !== spaceId) {
       throw new NotFoundException(
-        `Status update "${updateId}" not found in space "${spaceId}"`,
+        `Project update "${updateId}" not found in space "${spaceId}"`,
       );
     }
 
@@ -135,14 +133,14 @@ export class StatusUpdateService {
       actorRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
-        'Only the author or project owner can edit this status update',
+        'Only the author or project owner can edit this project update',
       );
     }
 
     const item = await this.repo.update(updateId, dto);
     await this.invalidateOverviewCache(spaceId);
     void this.emitTimelineUpdated(spaceId);
-    return this.mapStatusUpdate(item);
+    return this.mapProjectUpdate(item);
   }
 
   async deleteUpdate(
@@ -154,7 +152,7 @@ export class StatusUpdateService {
     const existing = await this.repo.findById(updateId);
     if (!existing || existing.spaceId !== spaceId) {
       throw new NotFoundException(
-        `Status update "${updateId}" not found in space "${spaceId}"`,
+        `Project update "${updateId}" not found in space "${spaceId}"`,
       );
     }
 
@@ -165,7 +163,7 @@ export class StatusUpdateService {
       actorRole !== Role.OWNER
     ) {
       throw new ForbiddenException(
-        'Only the author or project owner can delete this status update',
+        'Only the author or project owner can delete this project update',
       );
     }
 

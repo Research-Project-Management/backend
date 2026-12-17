@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { EntityType } from '@prisma/client';
+import { ApiEnvelopeResponse } from '@/core';
 import { CurrentUser, JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -20,6 +21,11 @@ import {
   GetProjectActivityQueryDto,
   GetRecentActivityQueryDto,
 } from '../dto/activity-query.dto';
+import {
+  ActivityEventItemResponseDto,
+  ProjectActivityFeedResponseDto,
+  RecentItemResponse,
+} from '../dto/activity-response.dto';
 import { ActivityService } from '../services/activity.service';
 
 @ApiTags('Activity')
@@ -31,6 +37,10 @@ export class ActivityController {
 
   @Get('api/v1/activities/recent')
   @ApiOperation({ summary: 'Get user recent interacted items' })
+  @ApiEnvelopeResponse(RecentItemResponse, {
+    isArray: true,
+    description: 'User recent interacted items',
+  })
   getRecentItems(
     @CurrentUser('id') userId: string,
     @Query() query: GetRecentActivityQueryDto,
@@ -46,6 +56,9 @@ export class ActivityController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project activity feed' })
+  @ApiEnvelopeResponse(ProjectActivityFeedResponseDto, {
+    description: 'Paginated project activity feed',
+  })
   getProjectActivityFeed(
     @Param('spaceId', ParseUUIDPipe) spaceId: string,
     @Query() query: GetProjectActivityQueryDto,
@@ -62,6 +75,10 @@ export class ActivityController {
 
   @Get('api/v1/activities/entity/:entityType/:entityId')
   @ApiOperation({ summary: 'Get append-only activity history for an entity' })
+  @ApiEnvelopeResponse(ActivityEventItemResponseDto, {
+    isArray: true,
+    description: 'Append-only activity history for an entity',
+  })
   getEntityHistory(
     @Param('entityType', new ParseEnumPipe(EntityType)) entityType: EntityType,
     @Param('entityId', ParseUUIDPipe) entityId: string,

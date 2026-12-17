@@ -5,18 +5,15 @@ import {
   ParseUUIDPipe,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
+import { ProjectOverviewSwaggerDto } from '../dto/project-overview-response.dto';
 import { OverviewService } from '../overview.service';
 import type { ProjectOverview } from '../types/overview.types';
 
@@ -33,7 +30,9 @@ export class OverviewController {
     summary:
       'Get project identity, lifecycle state, progress summaries, contributors, and recent assets',
   })
-  @ApiResponse({ status: 200, description: 'Project overview payload' })
+  @ApiEnvelopeResponse(ProjectOverviewSwaggerDto, {
+    description: 'Project overview payload',
+  })
   getProjectOverview(
     @Param('spaceId', ParseUUIDPipe) spaceId: string,
   ): Promise<ProjectOverview> {

@@ -4,7 +4,7 @@ import type {
   RawOverviewLibraryItem,
   RawOverviewMember,
   RawOverviewMilestoneFocus,
-  RawOverviewStatusUpdate,
+  RawOverviewProjectUpdate,
   RawOverviewPage,
   RawOverviewProject,
   RawOverviewSummary,
@@ -122,15 +122,14 @@ export class OverviewRepository {
     return rows;
   }
 
-  async findLatestStatusUpdate(
+  async findLatestProjectUpdate(
     projectId: string,
-  ): Promise<RawOverviewStatusUpdate | null> {
+  ): Promise<RawOverviewProjectUpdate | null> {
     return this.prisma.projectUpdate.findFirst({
       where: { spaceId: projectId },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
-        status: true,
         message: true,
         createdAt: true,
         createdBy: {

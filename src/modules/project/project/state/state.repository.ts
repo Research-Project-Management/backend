@@ -257,7 +257,7 @@ export class StateRepository {
    * If project is currently at this state:
    * - Migrate to fallbackStateId if provided
    * - Otherwise migrate to another remaining state
-   * - If NO remaining states exist (user deleted all states), sets project.stateId = null.
+   * - The service rejects deleting the final lifecycle state.
    */
   async deleteProjectState(
     projectId: string,
@@ -295,11 +295,11 @@ export class StateRepository {
   }
 
   /**
-   * Set project's current state to a specific state record or null.
+   * Set project's current state to a specific state record.
    */
   async setCurrentProjectState(
     projectId: string,
-    stateId: string | null,
+    stateId: string,
   ): Promise<Project> {
     return this.prisma.project.update({
       where: { id: projectId, deletedAt: null },

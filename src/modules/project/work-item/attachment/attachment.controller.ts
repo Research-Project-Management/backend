@@ -17,6 +17,7 @@ import {
   ApiOperation,
   ApiParam,
 } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { AttachmentService } from './attachment.service';
@@ -28,6 +29,15 @@ import {
   AttachLinkDto,
   PresignAttachmentDto,
 } from './dto/attachment.dto';
+import {
+  AttachmentMutationResponseDto,
+  DeleteAttachmentResponseDto,
+  EntityAttachmentRecordDto,
+  LinkedEntityWorkItemItemDto,
+  PresignedAttachmentResponseDto,
+  UploadedAttachmentResponseDto,
+  WorkItemAttachmentsListResponseDto,
+} from './dto/attachment-response.dto';
 import { EntityType } from '@prisma/client';
 import {
   AuthzGuard,
@@ -47,6 +57,9 @@ export class AttachmentController {
   @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get all attachments for a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
+  @ApiEnvelopeResponse(WorkItemAttachmentsListResponseDto, {
+    description: 'Work item attachments list and grouped center payload',
+  })
   async getAttachments(@Param('workItemId') workItemId: string) {
     return this.attachmentService.getAttachments(workItemId);
   }
@@ -57,6 +70,10 @@ export class AttachmentController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add an attachment to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
+  @ApiEnvelopeResponse(UploadedAttachmentResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Attachment added to work item',
+  })
   async addAttachment(
     @Param('workItemId') workItemId: string,
     @Body() dto: AddAttachmentDto,
@@ -77,6 +94,9 @@ export class AttachmentController {
   @ApiOperation({ summary: 'Delete an attachment from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'attachmentId', description: 'Attachment ID' })
+  @ApiEnvelopeResponse(DeleteAttachmentResponseDto, {
+    description: 'Attachment removed from work item',
+  })
   async removeAttachment(
     @Param('workItemId') workItemId: string,
     @Param('attachmentId') attachmentId: string,
@@ -95,6 +115,10 @@ export class AttachmentController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach a page to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Page attached to work item',
+  })
   async attachPage(
     @Param('workItemId') workItemId: string,
     @Body() dto: AttachPageDto,
@@ -109,6 +133,9 @@ export class AttachmentController {
   @ApiOperation({ summary: 'Detach a page from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'pageId', description: 'Page ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    description: 'Page detached from work item',
+  })
   async detachPage(
     @Param('workItemId') workItemId: string,
     @Param('pageId') pageId: string,
@@ -123,6 +150,10 @@ export class AttachmentController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach a research paper to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Paper attached to work item',
+  })
   async attachPaper(
     @Param('workItemId') workItemId: string,
     @Body() dto: AttachPaperDto,
@@ -137,6 +168,9 @@ export class AttachmentController {
   @ApiOperation({ summary: 'Detach a research paper from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'paperId', description: 'Paper ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    description: 'Paper detached from work item',
+  })
   async detachPaper(
     @Param('workItemId') workItemId: string,
     @Param('paperId') paperId: string,
@@ -151,6 +185,10 @@ export class AttachmentController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach a file to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'File attached to work item',
+  })
   async attachFile(
     @Param('workItemId') workItemId: string,
     @Body() dto: AttachFileDto,
@@ -165,6 +203,9 @@ export class AttachmentController {
   @ApiOperation({ summary: 'Detach a file from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'fileId', description: 'File ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    description: 'File detached from work item',
+  })
   async detachFile(
     @Param('workItemId') workItemId: string,
     @Param('fileId') fileId: string,
@@ -179,6 +220,10 @@ export class AttachmentController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Attach an external link to a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Link attached to work item',
+  })
   async attachLink(
     @Param('workItemId') workItemId: string,
     @Body() dto: AttachLinkDto,
@@ -193,6 +238,9 @@ export class AttachmentController {
   @ApiOperation({ summary: 'Detach an external link from a work item' })
   @ApiParam({ name: 'workItemId', description: 'Work item ID' })
   @ApiParam({ name: 'linkIndex', description: 'Link index or ID' })
+  @ApiEnvelopeResponse(AttachmentMutationResponseDto, {
+    description: 'Link detached from work item',
+  })
   async detachLink(
     @Param('workItemId') workItemId: string,
     @Param('linkIndex') linkIndex: string,
@@ -207,6 +255,9 @@ export class AttachmentController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Generate presigned URL for direct attachment upload',
+  })
+  @ApiEnvelopeResponse(PresignedAttachmentResponseDto, {
+    description: 'Presigned attachment upload URLs and storage metadata',
   })
   async presign(
     @Param('workItemId') workItemId: string,
@@ -232,6 +283,10 @@ export class AttachmentController {
   @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Multipart stream upload attachment directly' })
+  @ApiEnvelopeResponse(UploadedAttachmentResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Multipart uploaded attachment record and file metadata',
+  })
   async upload(@Req() req: FastifyRequest, @CurrentUser('id') userId: string) {
     return this.attachmentService.uploadMultipart(req, userId);
   }
@@ -239,6 +294,9 @@ export class AttachmentController {
   @Get('attachments/:id')
   @ApiOperation({ summary: 'Get single attachment metadata by ID' })
   @ApiParam({ name: 'id', description: 'Attachment UUID' })
+  @ApiEnvelopeResponse(EntityAttachmentRecordDto, {
+    description: 'Attachment metadata',
+  })
   async getOne(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.attachmentService.getAttachmentById(id, userId);
   }
@@ -246,6 +304,9 @@ export class AttachmentController {
   @Delete('attachments/:id')
   @ApiOperation({ summary: 'Delete attachment by ID' })
   @ApiParam({ name: 'id', description: 'Attachment UUID' })
+  @ApiEnvelopeResponse(DeleteAttachmentResponseDto, {
+    description: 'Attachment deleted',
+  })
   async deleteOne(@Param('id') id: string, @CurrentUser('id') userId: string) {
     return this.attachmentService.deleteAttachment(id, userId);
   }
@@ -259,6 +320,10 @@ export class AttachmentController {
     description: 'Entity type (page, paper, work_item, etc.)',
   })
   @ApiParam({ name: 'entityId', description: 'Entity ID' })
+  @ApiEnvelopeResponse(LinkedEntityWorkItemItemDto, {
+    isArray: true,
+    description: 'Work items linked to the entity',
+  })
   async getWorkItemsByLinkedEntity(
     @Param('entityType') entityType: EntityType,
     @Param('entityId') entityId: string,

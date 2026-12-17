@@ -1,21 +1,11 @@
-import { IsEnum, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { ProjectUpdateStatus } from '@prisma/client';
 
-export class CreateProjectStatusUpdateDto {
+export class CreateProjectUpdateDto {
   @ApiProperty({
-    enum: ProjectUpdateStatus,
-    description: 'Project health status: on_track, at_risk, off_track',
-    example: 'on_track',
-  })
-  @IsEnum(ProjectUpdateStatus)
-  @IsNotEmpty()
-  status!: ProjectUpdateStatus;
-
-  @ApiProperty({
-    description: 'Summary of progress, blockers, or milestone notes',
+    description: 'Project progress, blockers, or milestone notes',
     example:
-      'Sprint 2 is 80% complete, frontend and backend integration running smoothly.',
+      'The dataset validation protocol is ready for the next experiment run.',
   })
   @IsString()
   @IsNotEmpty()

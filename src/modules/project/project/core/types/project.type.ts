@@ -6,6 +6,8 @@ import {
   SpaceLabel,
 } from '@prisma/client';
 
+import type { Permission } from '@/modules/identity/authz';
+
 import type {
   MinimalUser,
   ProjectMemberWithUser,
@@ -21,6 +23,7 @@ export type {
 };
 
 export interface ProjectPermissions {
+  allowedPermissions: readonly Permission[];
   canEdit: boolean;
   canDelete: boolean;
   canArchive: boolean;

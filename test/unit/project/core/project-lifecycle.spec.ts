@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { DomainBadRequestError } from '@/core/errors/domain-error';
-import { ProjectPriority, ProjectUpdateStatus } from '@prisma/client';
+import { ProjectPriority } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { ArchiveRepository } from '@/modules/project/project/archive/archive.repository';
 import { ArchiveService } from '@/modules/project/project/archive/archive.service';
@@ -9,8 +9,8 @@ import { OverviewRepository } from '@/modules/project/insight/overview/repositor
 import { OverviewService } from '@/modules/project/insight/overview/overview.service';
 import { StateRepository } from '@/modules/project/project/state/state.repository';
 import { StateService } from '@/modules/project/project/state/state.service';
-import { StatusUpdateRepository } from '@/modules/project/insight/status-update/status-update.repository';
-import { StatusUpdateService } from '@/modules/project/insight/status-update/status-update.service';
+import { ProjectUpdateRepository } from '@/modules/project/insight/status-update/status-update.repository';
+import { ProjectUpdateService } from '@/modules/project/insight/status-update/status-update.service';
 import { LabelRepository } from '@/modules/project/work-item/label/label.repository';
 import { LabelService } from '@/modules/project/work-item/label/label.service';
 
@@ -43,7 +43,7 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         'Experimentation',
         'Drafting',
         'Review',
-        'Published',
+        'Completed',
         'Paused',
         'Cancelled',
       ]);
@@ -60,7 +60,7 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         'execution',
       );
       expect(template.find((s) => s.name === 'Review')?.group).toBe('review');
-      expect(template.find((s) => s.name === 'Published')?.group).toBe(
+      expect(template.find((s) => s.name === 'Completed')?.group).toBe(
         'completed',
       );
       expect(template.find((s) => s.name === 'Cancelled')?.group).toBe(
@@ -68,7 +68,7 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
       );
     });
 
-    it('retrieves current state, transitions to target or null unassigned state, and handles custom state CRUD + reorder', async () => {
+    it('retrieves current state, transitions to target state, and handles custom state CRUD + reorder', async () => {
       mockStateRepo.findProjectState.mockResolvedValueOnce(
         fromPartial({
           id: projectId,
@@ -98,12 +98,9 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
           state: null,
         }),
       );
-      await expect(
-        service.getProjectCurrentState(projectId),
-      ).resolves.toMatchObject({
-        stateId: null,
-        stateLabel: 'Unassigned',
-      });
+      await expect(service.getProjectCurrentState(projectId)).rejects.toThrow(
+        'has no lifecycle state assigned',
+      );
 
       mockStateRepo.findProjectState.mockResolvedValueOnce(null);
       await expect(service.getProjectCurrentState('missing')).rejects.toThrow(
@@ -128,12 +125,9 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         stateLabel: 'Active Experimentation',
       });
 
-      await expect(
-        service.transitionToState(projectId, null),
-      ).resolves.toMatchObject({
-        stateId: null,
-        stateLabel: 'Unassigned',
-      });
+      await expect(service.transitionToState(projectId, null)).rejects.toThrow(
+        'Project lifecycle state cannot be unassigned',
+      );
 
       mockStateRepo.findProjectStateById.mockResolvedValueOnce(null);
       await expect(
@@ -167,6 +161,10 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
       mockStateRepo.findProjectStateById.mockResolvedValueOnce(
         fromPartial({ id: 's1', name: 'Proposal', projectId }),
       );
+      mockStateRepo.findProjectStates.mockResolvedValueOnce([
+        fromPartial({ id: 's1', name: 'Proposal', projectId }),
+        fromPartial({ id: 's2', name: 'Execution', projectId }),
+      ]);
       await expect(
         service.deleteCustomState(projectId, 's1'),
       ).resolves.toMatchObject({
@@ -175,14 +173,13 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
     });
   });
 
-  describe('StatusUpdateService & OverviewService', () => {
-    it('manages project status updates and enforces project ownership on update/delete', async () => {
-      const repo = fromPartial<jest.Mocked<StatusUpdateRepository>>({
+  describe('ProjectUpdateService & OverviewService', () => {
+    it('manages project updates and enforces project ownership on update/delete', async () => {
+      const repo = fromPartial<jest.Mocked<ProjectUpdateRepository>>({
         findManyByProjectId: jest.fn().mockResolvedValue([
           {
             id: 'u-1',
             projectId: 'p-1',
-            status: ProjectUpdateStatus.on_track,
             message: 'On track',
             createdById: 'user-1',
             createdAt: new Date(),
@@ -196,7 +193,6 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         findLatestByProjectId: jest.fn().mockResolvedValue({
           id: 'u-1',
           projectId: 'p-1',
-          status: ProjectUpdateStatus.off_track,
           message: 'Critical blocker',
           createdById: 'user-1',
           createdAt: new Date(),
@@ -206,7 +202,6 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         create: jest.fn(async (projectId, userId, dto) => ({
           id: 'u-3',
           projectId,
-          status: dto.status,
           message: dto.message,
           createdById: userId,
           createdAt: new Date(),
@@ -217,7 +212,6 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         update: jest.fn(async (_id, dto) => ({
           id: 'u-1',
           projectId: 'p-1',
-          status: dto.status ?? ProjectUpdateStatus.at_risk,
           message: dto.message ?? 'Updated',
           createdById: 'user-1',
           createdAt: new Date(),
@@ -226,16 +220,13 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         })),
         delete: jest.fn().mockResolvedValue({}),
       });
-      const service = new StatusUpdateService(repo);
+      const service = new ProjectUpdateService(repo);
 
       const list = await service.getUpdates('p-1');
       expect(list[0].author.name).toBe('Alice');
 
       const latest = await service.getLatestUpdate('p-1');
-      expect(latest?.status).toBe(ProjectUpdateStatus.off_track);
-
       const created = await service.createUpdate('p-1', 'user-1', {
-        status: ProjectUpdateStatus.on_track,
         message: 'Phase 1 done',
       });
       expect(created.id).toBe('u-3');
@@ -249,10 +240,8 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
         fromPartial({ id: 'u-1', spaceId: 'p-1' }),
       );
       const updated = await service.updateUpdate('p-1', 'u-1', {
-        status: ProjectUpdateStatus.at_risk,
         message: 'Updated message',
       });
-      expect(updated.status).toBe(ProjectUpdateStatus.at_risk);
 
       await expect(service.deleteUpdate('p-1', 'u-1')).resolves.toEqual({
         success: true,
@@ -273,14 +262,16 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
           updatedAt: new Date('2026-06-01'),
         }),
         resolveSpaceIds: jest.fn().mockResolvedValue(['proj-1', 'space-1']),
-        findLatestStatusUpdate: jest.fn().mockResolvedValue({
+        findLatestProjectUpdate: jest.fn().mockResolvedValue({
           id: 'update-1',
-          status: 'on_track',
           message: 'On track',
           createdAt: new Date('2026-06-01'),
-          authorId: 'u-1',
-          authorName: 'Dr. John',
-          authorAvatar: null,
+          createdBy: {
+            profile: {
+              name: 'Dr. John',
+              avatar: null,
+            },
+          },
         }),
         findProjectMembers: jest.fn().mockResolvedValue([
           {
@@ -307,6 +298,7 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
             createdAt: new Date('2026-06-01'),
           },
         ]),
+        findMilestoneFocus: jest.fn().mockResolvedValue([]),
         findSummary: jest.fn().mockResolvedValue({
           workItems: { total: 4, completed: 2, overdue: 1 },
           milestones: { total: 2, active: 1, completed: 1, overdue: 0 },
@@ -360,13 +352,6 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
             projectId: 'proj-1',
           }),
         ]),
-        findProjectArchivedPages: jest.fn().mockResolvedValue([
-          fromPartial({
-            id: 'page-arch-1',
-            title: 'Draft',
-            projectId: 'proj-1',
-          }),
-        ]),
       });
       const archiveService = new ArchiveService(
         archiveRepo,
@@ -387,8 +372,7 @@ describe('Project Lifecycle, Overview, States, Status Updates, Favorites & Archi
       );
       expect(scopedArchives.counts).toEqual({
         workItems: 1,
-        pages: 1,
-        total: 2,
+        total: 1,
       });
 
       const labelService = new LabelService(

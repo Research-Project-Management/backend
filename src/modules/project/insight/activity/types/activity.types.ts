@@ -8,6 +8,10 @@ export type WorkItemVerb =
   | 'unassigned'
   | 'deleted'
   | 'transitioned'
+  | 'approval_submitted'
+  | 'approval_approved'
+  | 'approval_changes_requested'
+  | 'approval_rejected'
   | 'archived'
   | 'restored';
 

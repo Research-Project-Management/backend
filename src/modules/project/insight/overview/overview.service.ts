@@ -46,14 +46,14 @@ export class OverviewService {
         recentPages,
         recentLibraryItems,
         milestoneFocus,
-        latestStatusUpdate,
+        latestProjectUpdate,
         summary,
       ] = await Promise.all([
         this.overviewRepo.findProjectMembers(projectId),
         this.overviewRepo.findRecentPages(spaceIds),
         this.overviewRepo.findRecentLibraryItems(spaceIds),
         this.overviewRepo.findMilestoneFocus(projectId),
-        this.overviewRepo.findLatestStatusUpdate(projectId),
+        this.overviewRepo.findLatestProjectUpdate(projectId),
         this.overviewRepo.findSummary(projectId, spaceIds),
       ]);
 
@@ -63,7 +63,7 @@ export class OverviewService {
         recentPages,
         recentLibraryItems,
         milestoneFocus,
-        latestStatusUpdate,
+        latestProjectUpdate,
         summary,
       });
 

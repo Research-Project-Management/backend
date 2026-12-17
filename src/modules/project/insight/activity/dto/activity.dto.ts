@@ -1,11 +1,22 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { EntityType } from '@prisma/client';
 
+export class RecentItemProjectDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  name?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  identifier?: string | null;
+}
+
 export class RecentItemResponse {
   @ApiProperty()
   id!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String })
   type?: string;
 
   @ApiProperty({ enum: EntityType })
@@ -17,21 +28,39 @@ export class RecentItemResponse {
   @ApiProperty()
   title!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   spaceId?: string | null;
 
-  @ApiPropertyOptional()
-  project?: {
-    id: string;
-    name?: string | null;
-    identifier?: string | null;
-  } | null;
+  @ApiPropertyOptional({ type: RecentItemProjectDto, nullable: true })
+  project?: RecentItemProjectDto | null;
 
-  @ApiProperty()
+  @ApiProperty({ type: Date })
   lastInteractedAt!: Date;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: Date })
   updatedAt?: Date;
+}
+
+export class ActivityFeedActorDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty()
+  email!: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  avatar?: string | null;
+}
+
+export class ActivityFeedProjectDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
 }
 
 export class ActivityFeedItemResponse {
@@ -47,35 +76,27 @@ export class ActivityFeedItemResponse {
   @ApiProperty()
   verb!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   field?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   oldValue?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   newValue?: string | null;
 
   @ApiProperty()
   actorId!: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   spaceId?: string | null;
 
-  @ApiProperty()
+  @ApiProperty({ type: Date })
   createdAt!: Date;
 
-  @ApiPropertyOptional()
-  actor?: {
-    id: string;
-    name: string;
-    email: string;
-    avatar?: string | null;
-  } | null;
+  @ApiPropertyOptional({ type: ActivityFeedActorDto, nullable: true })
+  actor?: ActivityFeedActorDto | null;
 
-  @ApiPropertyOptional()
-  project?: {
-    id: string;
-    name: string;
-  } | null;
+  @ApiPropertyOptional({ type: ActivityFeedProjectDto, nullable: true })
+  project?: ActivityFeedProjectDto | null;
 }

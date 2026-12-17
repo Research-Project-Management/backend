@@ -11,13 +11,8 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-} from '@nestjs/swagger';
-import { isPersonalSpaceAlias } from '@/core';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse, isPersonalSpaceAlias } from '@/core';
 import { LabelService } from './label.service';
 import {
   CreateProjectLabelDto,
@@ -26,6 +21,13 @@ import {
   QueryLabelDto,
   ImportLabelsDto,
 } from './dto/label.dto';
+import {
+  DeleteLabelResponseDto,
+  ImportLabelsResponseDto,
+  LabelDetailResponseDto,
+  LabelListResponseDto,
+  LabelMessageResponseDto,
+} from './dto/label-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -63,7 +65,9 @@ export class LabelController {
   @ApiOperation({
     summary: 'List all project or personal labels with hierarchical sub-labels',
   })
-  @ApiResponse({ status: 200, description: 'Space labels tree' })
+  @ApiEnvelopeResponse(LabelListResponseDto, {
+    description: 'Space labels tree',
+  })
   async getProjectLabels(
     @Param('spaceId') spaceId: string,
     @Query() query?: QueryLabelDto,
@@ -85,7 +89,10 @@ export class LabelController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Create a new project or personal label' })
-  @ApiResponse({ status: 201, description: 'Label created successfully' })
+  @ApiEnvelopeResponse(LabelDetailResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Label created successfully',
+  })
   async createProjectLabel(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
@@ -110,6 +117,9 @@ export class LabelController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get details of a specific label' })
+  @ApiEnvelopeResponse(LabelDetailResponseDto, {
+    description: 'Label details',
+  })
   async getProjectLabelById(
     @Param('spaceId') spaceId: string,
     @Param('labelId') labelId: string,
@@ -127,6 +137,9 @@ export class LabelController {
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({
     summary: 'Update label attributes or parent',
+  })
+  @ApiEnvelopeResponse(LabelDetailResponseDto, {
+    description: 'Updated label',
   })
   async updateProjectLabel(
     @Param('spaceId') spaceId: string,
@@ -152,6 +165,9 @@ export class LabelController {
   @ApiOperation({
     summary: 'Delete label and detach from work items',
   })
+  @ApiEnvelopeResponse(DeleteLabelResponseDto, {
+    description: 'Deleted label confirmation',
+  })
   async deleteProjectLabel(
     @Param('spaceId') spaceId: string,
     @Param('labelId') labelId: string,
@@ -173,6 +189,9 @@ export class LabelController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Reorder space labels sequence' })
+  @ApiEnvelopeResponse(LabelMessageResponseDto, {
+    description: 'Labels reordered successfully',
+  })
   async reorderProjectLabels(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
@@ -190,7 +209,10 @@ export class LabelController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Bulk import project labels' })
-  @ApiResponse({ status: 201, description: 'Labels imported successfully' })
+  @ApiEnvelopeResponse(ImportLabelsResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Labels imported successfully',
+  })
   async importProjectLabels(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,

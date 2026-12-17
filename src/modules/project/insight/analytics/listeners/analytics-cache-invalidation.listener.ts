@@ -67,13 +67,28 @@ export class AnalyticsCacheInvalidationListener {
     await this.invalidateByEvent(event);
   }
 
-  @OnEvent('pages.*', { async: true })
+  @OnEvent('pages.**', { async: true })
   async handlePagesChanged(event: AnalyticsCacheEvent) {
+    await this.invalidateByEvent(event);
+  }
+
+  @OnEvent('state.*', { async: true })
+  async handleStateChanged(event: AnalyticsCacheEvent) {
     await this.invalidateByEvent(event);
   }
 
   @OnEvent('experiment.*', { async: true })
   async handleExperimentChanged(event: AnalyticsCacheEvent) {
+    await this.invalidateByEvent(event);
+  }
+
+  @OnEvent('milestone.*', { async: true })
+  async handleMilestoneChanged(event: AnalyticsCacheEvent) {
+    await this.invalidateByEvent(event);
+  }
+
+  @OnEvent('library.**', { async: true })
+  async handleLibraryChanged(event: AnalyticsCacheEvent) {
     await this.invalidateByEvent(event);
   }
 }

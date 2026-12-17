@@ -16,13 +16,18 @@ import {
   ApiTags,
   ApiBearerAuth,
   ApiOperation,
-  ApiResponse,
   ApiQuery,
 } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import { StateService } from './state.service';
 import { UpdateProjectStateDto } from './dto/update-project-state.dto';
-import { ProjectCurrentStateResponseDto } from './dto/project-state-response.dto';
+import {
+  DefaultProjectStateTemplateDto,
+  DeleteProjectStateResponseDto,
+  ProjectCurrentStateResponseDto,
+  ProjectStateItemResponseDto,
+} from './dto/project-state-response.dto';
 import {
   CreateProjectStateDto,
   UpdateProjectStateItemDto,
@@ -47,6 +52,10 @@ export class StateController {
   @ApiOperation({
     summary: 'List default research project state templates',
   })
+  @ApiEnvelopeResponse(DefaultProjectStateTemplateDto, {
+    isArray: true,
+    description: 'Default research project state templates',
+  })
   getDefaultStatesTemplate() {
     return this.stateService.getDefaultStatesTemplate();
   }
@@ -60,8 +69,8 @@ export class StateController {
     summary:
       'List all states configured for a project, sorted by sequence for drag & drop UI',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectStateItemResponseDto, {
+    isArray: true,
     description: 'Array of project states ordered by sequence ASC',
   })
   getProjectStates(@Param('projectId') projectId: string) {
@@ -74,6 +83,10 @@ export class StateController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Create a new custom state for the project (Owner only)',
+  })
+  @ApiEnvelopeResponse(ProjectStateItemResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Created project state',
   })
   createProjectState(
     @Param('projectId') projectId: string,
@@ -89,6 +102,9 @@ export class StateController {
   @ApiOperation({
     summary:
       'Update a project state name, color, description, or sequence (Owner only)',
+  })
+  @ApiEnvelopeResponse(ProjectStateItemResponseDto, {
+    description: 'Updated project state',
   })
   updateProjectStateItem(
     @Param('projectId') projectId: string,
@@ -111,6 +127,10 @@ export class StateController {
     summary:
       'Reset project states to the 8 standard default research states (Owner only)',
   })
+  @ApiEnvelopeResponse(ProjectStateItemResponseDto, {
+    isArray: true,
+    description: 'Reset project states',
+  })
   resetProjectStates(
     @Param('projectId') projectId: string,
     @CurrentUser('id') actorId: string,
@@ -123,6 +143,10 @@ export class StateController {
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
     summary: 'Reorder project states sequence after drag & drop (Owner only)',
+  })
+  @ApiEnvelopeResponse(ProjectStateItemResponseDto, {
+    isArray: true,
+    description: 'Reordered project states',
   })
   reorderProjectStates(
     @Param('projectId') projectId: string,
@@ -138,6 +162,9 @@ export class StateController {
   @ApiOperation({
     summary:
       'Permanently delete a custom state with optional fallback state migration (Owner only)',
+  })
+  @ApiEnvelopeResponse(DeleteProjectStateResponseDto, {
+    description: 'Deleted state confirmation',
   })
   @ApiQuery({
     name: 'fallbackStateId',
@@ -159,7 +186,7 @@ export class StateController {
     );
   }
 
-  // ── Project State Status & Transitions ──────────────────────────────────────
+  // ── Project State & Transitions ─────────────────────────────────────────────
 
   @Get(':projectId/settings/state')
   @UseGuards(AuthzGuard)
@@ -167,10 +194,8 @@ export class StateController {
   @ApiOperation({
     summary: 'Get current state of a research project',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectCurrentStateResponseDto, {
     description: 'Current project state details',
-    type: ProjectCurrentStateResponseDto,
   })
   getProjectState(@Param('projectId') projectId: string) {
     return this.stateService.getProjectCurrentState(projectId);
@@ -182,20 +207,14 @@ export class StateController {
   @ApiOperation({
     summary: 'Update research project state by stateId (Owner only)',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectCurrentStateResponseDto, {
     description: 'Updated project state',
-    type: ProjectCurrentStateResponseDto,
   })
   updateProjectState(
     @Param('projectId') projectId: string,
     @Body() dto: UpdateProjectStateDto,
     @CurrentUser('id') actorId: string,
   ) {
-    return this.stateService.transitionToState(
-      projectId,
-      dto.stateId ?? null,
-      actorId,
-    );
+    return this.stateService.transitionToState(projectId, dto.stateId, actorId);
   }
 }

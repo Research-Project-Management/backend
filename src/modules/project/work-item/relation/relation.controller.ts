@@ -9,16 +9,17 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-} from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import { RelationService } from './relation.service';
 import { AddRelationDto, RelationResponseDto } from './dto/relation.dto';
+import {
+  CpmAnalysisSwaggerResponseDto,
+  WorkItemRelationsListResponseDto,
+  WorkItemViolationsResponseDto,
+} from './dto/relation-response.dto';
 import {
   AuthzGuard,
   Permission,
@@ -40,8 +41,7 @@ export class RelationController {
     summary:
       'Compute server-side Critical Path Method (CPM), DAG topological sort, cycle detection, and schedule violations for a project',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(CpmAnalysisSwaggerResponseDto, {
     description: 'Project CPM analysis and dependency violations',
   })
   async getProjectCpm(@ResolvedSpace() spaceId: string) {
@@ -52,7 +52,9 @@ export class RelationController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_READ)
   @ApiOperation({ summary: 'Get all relations and blockers for a work item' })
-  @ApiResponse({ status: 200, description: 'List of enriched relations' })
+  @ApiEnvelopeResponse(WorkItemRelationsListResponseDto, {
+    description: 'List of enriched relations',
+  })
   async getRelations(@Param('workItemId') workItemId: string) {
     return this.relationService.getWorkItemRelations(workItemId);
   }
@@ -62,10 +64,9 @@ export class RelationController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Add a bidirectional relation to a work item' })
-  @ApiResponse({
-    status: 201,
+  @ApiEnvelopeResponse(RelationResponseDto, {
+    status: HttpStatus.CREATED,
     description: 'Relation added',
-    type: RelationResponseDto,
   })
   async addRelation(
     @Param('workItemId') workItemId: string,
@@ -79,10 +80,8 @@ export class RelationController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_UPDATE)
   @ApiOperation({ summary: 'Remove a bidirectional relation from a work item' })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(RelationResponseDto, {
     description: 'Relation removed',
-    type: RelationResponseDto,
   })
   async removeRelation(
     @Param('workItemId') workItemId: string,
@@ -102,8 +101,7 @@ export class RelationController {
   @ApiOperation({
     summary: 'Get violated timeline-dependency relations for a work item',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(WorkItemViolationsResponseDto, {
     description: 'List of relations with violation status and reason',
   })
   async getViolations(@Param('workItemId') workItemId: string) {

@@ -7,8 +7,10 @@ import {
   Param,
   Body,
   UseGuards,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { CommentService } from './comment.service';
 import {
   CreateCommentDto,
@@ -16,6 +18,11 @@ import {
   AddReplyDto,
   ReactCommentDto,
 } from './dto/comment.dto';
+import {
+  CommentDetailResponseDto,
+  CommentListResponseDto,
+  DeleteCommentResponseDto,
+} from './dto/comment-response.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
 import {
@@ -34,6 +41,9 @@ export class CommentController {
   @Get('work-items/:workItemId/comments')
   @RequirePermission(Permission.COMMENT_READ)
   @ApiOperation({ summary: 'Get all comments for a work item' })
+  @ApiEnvelopeResponse(CommentListResponseDto, {
+    description: 'Work item comments list',
+  })
   async getComments(@Param('workItemId') workItemId: string) {
     return this.commentService.getComments(workItemId);
   }
@@ -41,6 +51,10 @@ export class CommentController {
   @Post('work-items/:workItemId/comments')
   @RequirePermission(Permission.COMMENT_CREATE)
   @ApiOperation({ summary: 'Add a comment to a work item' })
+  @ApiEnvelopeResponse(CommentDetailResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Comment created',
+  })
   async createComment(
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
@@ -56,6 +70,9 @@ export class CommentController {
   @Put('work-items/comments/:commentId')
   @RequirePermission(Permission.COMMENT_UPDATE_OWN)
   @ApiOperation({ summary: 'Update a WorkItem comment' })
+  @ApiEnvelopeResponse(CommentDetailResponseDto, {
+    description: 'Comment updated',
+  })
   async updateComment(
     @Param('commentId') commentId: string,
     @CurrentUser('id') userId: string,
@@ -71,6 +88,9 @@ export class CommentController {
   @Delete('work-items/comments/:commentId')
   @RequirePermission(Permission.COMMENT_DELETE_OWN)
   @ApiOperation({ summary: 'Delete a WorkItem comment' })
+  @ApiEnvelopeResponse(DeleteCommentResponseDto, {
+    description: 'Comment deleted',
+  })
   async deleteComment(
     @Param('commentId') commentId: string,
     @CurrentUser('id') userId: string,
@@ -81,6 +101,10 @@ export class CommentController {
   @Post('work-items/comments/:commentId/replies')
   @RequirePermission(Permission.COMMENT_CREATE)
   @ApiOperation({ summary: 'Reply to a WorkItem comment' })
+  @ApiEnvelopeResponse(CommentDetailResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Reply added to comment',
+  })
   async addReply(
     @Param('commentId') commentId: string,
     @CurrentUser('id') userId: string,
@@ -92,6 +116,10 @@ export class CommentController {
   @Post('work-items/comments/:commentId/reactions')
   @RequirePermission(Permission.COMMENT_CREATE)
   @ApiOperation({ summary: 'React to a WorkItem comment with emoji' })
+  @ApiEnvelopeResponse(CommentDetailResponseDto, {
+    status: HttpStatus.CREATED,
+    description: 'Reaction toggled on comment',
+  })
   async reactToComment(
     @Param('commentId') commentId: string,
     @CurrentUser('id') userId: string,

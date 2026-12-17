@@ -38,7 +38,6 @@ import {
 import {
   executeGetProjectWorkItems,
   executeGetUserWorkItems,
-  executeGetWorkItemAnalytics,
   executeGetWorkItemById,
   executeReorderWorkItem,
 } from './helpers/core-query.helper';
@@ -280,6 +279,39 @@ export class CoreService {
     bulkUpdateWorkItemDto: BulkUpdateWorkItemDto,
     userId?: string,
   ) {
+    const targetStateId = bulkUpdateWorkItemDto.data.columnId;
+    const requestedIds =
+      bulkUpdateWorkItemDto.workItemIds || bulkUpdateWorkItemDto.ids || [];
+    if (userId && targetStateId && requestedIds.length > 0) {
+      const items = await this.coreRepository.findWorkItemsByIds(requestedIds);
+      const approvalRequests = [];
+      for (const item of items) {
+        if (item.columnId === targetStateId) continue;
+        const rule = await this.coreRepository.findTransitionApprovalRule(
+          item.spaceId,
+          item.columnId,
+          targetStateId,
+        );
+        if (!rule?.enabled) continue;
+        const pending = await this.coreRepository.findPendingApprovalRequest(
+          item.id,
+          rule.id,
+        );
+        const request =
+          pending ||
+          (await this.coreRepository.createApprovalRequest({
+            workItemId: item.id,
+            ruleId: rule.id,
+            fromStateId: item.columnId,
+            toStateId: targetStateId,
+            requestedById: userId,
+          }));
+        approvalRequests.push(request);
+      }
+      if (approvalRequests.length > 0) {
+        return { requiresApproval: true, approvalRequests, count: 0 };
+      }
+    }
     return this.bulkHandler.bulkUpdate(
       projectId,
       bulkUpdateWorkItemDto,
@@ -329,9 +361,5 @@ export class CoreService {
       message: 'WorkItem converted to root work item successfully',
       workItem: formatted,
     };
-  }
-
-  async getWorkItemAnalytics(projectId: string) {
-    return executeGetWorkItemAnalytics(this.buildDeps(), projectId);
   }
 }

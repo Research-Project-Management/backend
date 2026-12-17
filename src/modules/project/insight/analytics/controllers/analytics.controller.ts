@@ -1,10 +1,6 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -16,6 +12,12 @@ import {
   GetReportQueryDto,
   GetThroughputQueryDto,
 } from '../dto/analytics.dto';
+import {
+  ProjectAnalyticsBreakdownResponseDto,
+  ProjectAnalyticsSummaryResponseDto,
+  ProjectThroughputSeriesResponseDto,
+  WeeklyProgressReportResponseDto,
+} from '../dto/analytics-response.dto';
 import { AnalyticsService } from '../services/analytics.service';
 import type {
   ProjectAnalyticsBreakdown,
@@ -37,8 +39,7 @@ export class AnalyticsController {
     summary:
       'Get cross-entity research project health, assets, milestones, and attention items',
   })
-  @ApiResponse({
-    status: 200,
+  @ApiEnvelopeResponse(ProjectAnalyticsSummaryResponseDto, {
     description: 'Project research analytics summary',
   })
   getSummary(
@@ -51,7 +52,9 @@ export class AnalyticsController {
   @ApiOperation({
     summary: 'Get created vs completed work item throughput time-series',
   })
-  @ApiResponse({ status: 200, description: 'Throughput time-series data' })
+  @ApiEnvelopeResponse(ProjectThroughputSeriesResponseDto, {
+    description: 'Throughput time-series data',
+  })
   getThroughput(
     @Param('spaceId') spaceId: string,
     @Query() query: GetThroughputQueryDto,
@@ -68,7 +71,9 @@ export class AnalyticsController {
     summary:
       'Get researcher contribution matrix (tasks, pages, library notes) and distribution',
   })
-  @ApiResponse({ status: 200, description: 'Project analytics breakdown' })
+  @ApiEnvelopeResponse(ProjectAnalyticsBreakdownResponseDto, {
+    description: 'Project analytics breakdown',
+  })
   getBreakdown(
     @Param('spaceId') spaceId: string,
     @Query() query: GetBreakdownQueryDto,
@@ -80,7 +85,9 @@ export class AnalyticsController {
   @ApiOperation({
     summary: 'Generate Markdown weekly progress report for lab meetings',
   })
-  @ApiResponse({ status: 200, description: 'Markdown weekly progress report' })
+  @ApiEnvelopeResponse(WeeklyProgressReportResponseDto, {
+    description: 'Markdown weekly progress report',
+  })
   getWeeklyReport(
     @Param('spaceId') spaceId: string,
     @Query() query: GetReportQueryDto,

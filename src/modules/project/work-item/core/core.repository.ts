@@ -35,7 +35,6 @@ import {
   findWorkItemsByIdsQuery,
   queryOverdueCount,
   queryStateGroupCounts,
-  queryWorkItemAnalyticsSummary,
   updateWorkItemsRankTx,
 } from './repositories/core-bulk.helper';
 import {
@@ -228,10 +227,6 @@ export class CoreRepository {
       ...item,
       columnId: item.stateId,
     }));
-  }
-
-  async getWorkItemAnalyticsSummary(projectId: string) {
-    return queryWorkItemAnalyticsSummary(this.prismaService, projectId);
   }
 
   async bulkAssignLabel(
@@ -437,5 +432,40 @@ export class CoreRepository {
 
   async seedDefaultStates(projectId: string) {
     return seedProjectDefaultStatesTx(this.prismaService, projectId);
+  }
+
+  async findTransitionApprovalRule(
+    spaceId: string,
+    fromStateId: string,
+    toStateId: string,
+  ) {
+    return this.prismaService.transitionApprovalRule.findUnique({
+      where: {
+        spaceId_fromStateId_toStateId: { spaceId, fromStateId, toStateId },
+      },
+    });
+  }
+
+  async findPendingApprovalRequest(workItemId: string, ruleId: string) {
+    return this.prismaService.workItemApprovalRequest.findFirst({
+      where: { workItemId, ruleId, status: 'pending' },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async createApprovalRequest(data: {
+    workItemId: string;
+    ruleId: string;
+    fromStateId: string;
+    toStateId: string;
+    requestedById: string;
+  }) {
+    return this.prismaService.workItemApprovalRequest.create({
+      data,
+      include: {
+        fromState: { select: { id: true, name: true } },
+        toState: { select: { id: true, name: true } },
+      },
+    });
   }
 }

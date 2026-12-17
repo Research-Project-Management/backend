@@ -8,6 +8,7 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -19,6 +20,10 @@ export class ConversationRoomWsDto {
 }
 
 export class ChatMessageContentWsDto {
+  @ValidateIf(
+    (o: ChatMessageContentWsDto) =>
+      !o.attachments || o.attachments.length === 0,
+  )
   @IsString()
   @IsNotEmpty({ message: 'Message content cannot be empty' })
   content!: string;

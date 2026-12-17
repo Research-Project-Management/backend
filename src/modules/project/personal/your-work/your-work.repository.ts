@@ -51,7 +51,16 @@ export class YourWorkRepository {
 
     const items = await this.prisma.workItem.findMany({
       where: {
-        space: { project: projectFilter },
+        // Your Work is user-scoped. Without a project filter, include the
+        // user's personal space and every active project they can access.
+        space: projectId
+          ? { project: projectFilter }
+          : {
+              OR: [
+                { type: 'personal', ownerUserId: userId },
+                { project: projectFilter },
+              ],
+            },
         deletedAt: null,
         archivedAt: null,
         OR: [
@@ -69,6 +78,7 @@ export class YourWorkRepository {
         space: {
           select: {
             id: true,
+            type: true,
             workItemStates: true,
             project: {
               select: {
@@ -145,25 +155,52 @@ export class YourWorkRepository {
       OR: [{ createdById: userId }, { members: { some: { userId } } }],
     };
 
-    const projects = await this.prisma.project.findMany({
-      where: whereClause,
-      select: {
-        id: true,
-        name: true,
-        identifier: true,
-        avatar: true,
-        space: { select: { workItemStates: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [personalSpace, projects] = await Promise.all([
+      projectId
+        ? null
+        : this.prisma.space.findFirst({
+            where: { type: 'personal', ownerUserId: userId },
+            select: {
+              id: true,
+              ownerUser: { select: { profile: { select: { avatar: true } } } },
+              workItemStates: true,
+            },
+          }),
+      this.prisma.project.findMany({
+        where: whereClause,
+        select: {
+          id: true,
+          name: true,
+          identifier: true,
+          avatar: true,
+          space: { select: { workItemStates: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
 
-    return projects.map((p) => ({
-      id: p.id,
-      name: p.name,
-      identifier: p.identifier,
-      avatar: p.avatar,
-      states: p.space?.workItemStates ?? [],
-    }));
+    const personalProject: ProjectMinimal[] = personalSpace
+      ? [
+          {
+            id: personalSpace.id,
+            name: 'Personal',
+            identifier: null,
+            avatar: personalSpace.ownerUser?.profile?.avatar ?? null,
+            states: personalSpace.workItemStates,
+          },
+        ]
+      : [];
+
+    return [
+      ...personalProject,
+      ...projects.map((p) => ({
+        id: p.id,
+        name: p.name,
+        identifier: p.identifier,
+        avatar: p.avatar,
+        states: p.space?.workItemStates ?? [],
+      })),
+    ];
   }
 
   async checkProjectAccess(
