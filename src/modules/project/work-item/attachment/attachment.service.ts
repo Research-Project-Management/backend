@@ -320,7 +320,7 @@ export class AttachmentService {
         entityType: EntityType.work_item,
         entityId: workItem.id,
         filename: title,
-        url: `/pages/${pageId}`,
+        url: `/writing/${pageId}`,
         mimeType: 'application/x-page',
         size: 0,
         spaceId: workItem.spaceId ?? undefined,

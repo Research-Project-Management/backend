@@ -20,8 +20,14 @@ export class CloseoutRepository {
     });
   }
 
-  save(projectId: string, actorId: string, input: UpdateProjectCloseoutDto) {
+  async save(
+    projectId: string,
+    actorId: string,
+    input: UpdateProjectCloseoutDto,
+  ) {
     const deliverables = input.deliverables ?? [];
+    const existing = await this.find(projectId);
+    const reopening = input.complete === false && Boolean(existing?.closedAt);
     return this.prisma.projectClosure.upsert({
       where: { projectId },
       create: {
@@ -38,7 +44,13 @@ export class CloseoutRepository {
         deliverables,
         ...(input.complete === true
           ? { closedAt: new Date(), closedById: actorId, reopenedAt: null }
-          : {}),
+          : input.complete === false
+            ? {
+                closedAt: null,
+                closedById: null,
+                ...(reopening && { reopenedAt: new Date() }),
+              }
+            : {}),
       },
     });
   }

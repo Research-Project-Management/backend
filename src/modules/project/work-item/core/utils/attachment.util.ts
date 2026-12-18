@@ -202,7 +202,7 @@ export function buildAttachmentRecords(
           spaceId: projectId,
           createdById: authorId,
           filename: p.title || 'Untitled Page',
-          url: `/pages/${pageId}`,
+          url: `/writing/${pageId}`,
           mimeType: 'application/x-page',
           size: 0,
           metadata: {

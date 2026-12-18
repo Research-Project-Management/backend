@@ -37,6 +37,8 @@ export class CloseoutService {
         'Project must be in the Completed state before closeout',
       );
     }
+    const existing = await this.repository.find(projectId);
+    const reopening = input.complete === false && Boolean(existing?.closedAt);
     const closeout = await this.repository.save(projectId, actorId, input);
     this.eventEmitter.emit(
       'activity.event',
@@ -45,7 +47,11 @@ export class CloseoutService {
         entityId: projectId,
         actorId,
         projectId,
-        verb: input.complete ? 'closed_out' : 'closeout_updated',
+        verb: input.complete
+          ? 'closed_out'
+          : reopening
+            ? 'reopened'
+            : 'closeout_updated',
         field: 'closeout',
       }),
     );

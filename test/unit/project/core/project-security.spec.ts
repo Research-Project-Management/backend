@@ -224,12 +224,16 @@ describe('Project Security: Invitations, Atomic Identifiers & Owner Governance',
 
       expect([...ALLOWED_PROJECT_MODULES]).toEqual([
         'overview',
+        'analytics',
         'work-items',
         'milestones',
-        'experiments',
         'pages',
-        'analytics',
         'chat',
+        'experiments',
+        'review',
+        'closeout',
+        'archives',
+        'trash',
       ]);
       expect(
         sanitizeModules([
@@ -243,6 +247,7 @@ describe('Project Security: Invitations, Atomic Identifiers & Owner Governance',
       ).toEqual(['overview', 'work-items']);
       expect(sanitizeModules([])).toEqual([
         'overview',
+        'analytics',
         'work-items',
         'milestones',
         'pages',
