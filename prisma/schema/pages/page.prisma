@@ -5,8 +5,17 @@
 
 enum PageStatus {
   draft
-  published
+  ready
   archived
+}
+
+enum WritingDocumentType {
+  manuscript
+  thesis
+  report
+  research_note
+  project_document
+  other
 }
 
 model Page {
@@ -18,6 +27,7 @@ model Page {
   title       String     @default("Untitled") @db.VarChar(500)
   description String?    @db.Text
   status      PageStatus @default(draft)
+  documentType WritingDocumentType? @map("document_type")
 
   compiler  String  @default("pdflatex") @db.VarChar(32)
   texlive   String  @default("2025") @db.VarChar(16)
@@ -36,6 +46,7 @@ model Page {
   files              PageFile[]
   labels             PageLabel[]
   favorites          PageFavorite[]
+  pins               PagePin[]
   snapshots          PageSnapshot[]
   referenceLinks     PageReferenceLink[]
   githubLink         PageGithubLink?
@@ -77,4 +88,18 @@ model PageFavorite {
   @@id([pageId, userId], map: "pk_page_favorites")
   @@index([userId, spaceId], map: "idx_page_favorites_user_space")
   @@map("page_favorites")
+}
+
+model PagePin {
+  pageId    String   @map("page_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  spaceId   String   @map("space_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_pins_page_id")
+  user User @relation("UserPagePins", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_pins_user_id")
+
+  @@id([pageId, userId], map: "pk_page_pins")
+  @@index([userId, spaceId], map: "idx_page_pins_user_space")
+  @@map("page_pins")
 }

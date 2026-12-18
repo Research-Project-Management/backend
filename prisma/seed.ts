@@ -1796,7 +1796,7 @@ async function main() {
       id: project.id,
       spaceId: project.id,
       title: 'flux',
-      status: 'published',
+      status: 'ready',
     },
     update: {},
   });

@@ -60,6 +60,7 @@ model User {
   gitPushEvents      GitPushEvent[]      @relation("UserGitPushEvents")
   pageTemplates      PageTemplate[]      @relation("UserPageTemplates")
   pageFavorites      PageFavorite[]      @relation("UserPageFavorites")
+  pagePins           PagePin[]           @relation("UserPagePins")
   refreshTokens      RefreshToken[]
   verificationTokens VerificationToken[]
   auditLogs          AuditLog[]          @relation("AuditActor")
