@@ -9,10 +9,6 @@ import type {
   EngineIngestResponse,
   EngineKnowledgeSearchHit,
   EngineKnowledgeSearchInput,
-  EngineMemoryClearResponse,
-  EngineMemoryDeleteResponse,
-  EngineMemoryEntry,
-  EngineMemoryListResponse,
   EngineModelCallRecord,
   EngineModelInfo,
   EngineResumeRequest,
@@ -97,17 +93,6 @@ export interface IAiEnginePort {
     request: EngineResumeRequest,
     idempotencyKey?: string,
   ): Promise<EngineRunAcceptedResponse>;
-  listSpaceMemory(spaceId: string): Promise<EngineMemoryListResponse>;
-  upsertSpaceMemory(
-    spaceId: string,
-    key: string,
-    value: string,
-  ): Promise<EngineMemoryEntry>;
-  deleteSpaceMemory(
-    spaceId: string,
-    key: string,
-  ): Promise<EngineMemoryDeleteResponse>;
-  clearSpaceMemory(spaceId: string): Promise<EngineMemoryClearResponse>;
   getTraceAudit(
     spaceId: string,
     traceId: string,

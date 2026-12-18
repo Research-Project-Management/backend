@@ -15,10 +15,6 @@ import type {
   EngineIngestResponse,
   EngineKnowledgeSearchHit,
   EngineKnowledgeSearchInput,
-  EngineMemoryClearResponse,
-  EngineMemoryDeleteResponse,
-  EngineMemoryEntry,
-  EngineMemoryListResponse,
   EngineModelCallRecord,
   EngineModelInfo,
   EngineResumeRequest,
@@ -198,45 +194,6 @@ export class EngineService implements IAiEnginePort {
           ? { extraHeaders: { 'Idempotency-Key': idempotencyKey } }
           : {}),
       },
-    );
-  }
-
-  async listSpaceMemory(spaceId: string): Promise<EngineMemoryListResponse> {
-    return this.http.requestJson<EngineMemoryListResponse>(
-      `/spaces/${encodeURIComponent(spaceId)}/memory`,
-      { method: 'GET', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
-    );
-  }
-
-  async upsertSpaceMemory(
-    spaceId: string,
-    key: string,
-    value: string,
-  ): Promise<EngineMemoryEntry> {
-    return this.http.requestJson<EngineMemoryEntry>(
-      `/spaces/${encodeURIComponent(spaceId)}/memory/${encodeURIComponent(key)}`,
-      {
-        method: 'PUT',
-        body: { value },
-        timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA,
-      },
-    );
-  }
-
-  async deleteSpaceMemory(
-    spaceId: string,
-    key: string,
-  ): Promise<EngineMemoryDeleteResponse> {
-    return this.http.requestJson<EngineMemoryDeleteResponse>(
-      `/spaces/${encodeURIComponent(spaceId)}/memory/${encodeURIComponent(key)}`,
-      { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
-    );
-  }
-
-  async clearSpaceMemory(spaceId: string): Promise<EngineMemoryClearResponse> {
-    return this.http.requestJson<EngineMemoryClearResponse>(
-      `/spaces/${encodeURIComponent(spaceId)}/memory`,
-      { method: 'DELETE', timeoutMs: AI_ENGINE_TIMEOUTS_MS.METADATA },
     );
   }
 

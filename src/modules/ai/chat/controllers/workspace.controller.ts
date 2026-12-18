@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
   Headers,
   HttpCode,
@@ -9,7 +8,6 @@ import {
   Inject,
   Param,
   Post,
-  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -23,12 +21,8 @@ import {
 import { SpaceAccessService } from '../../access/services/space.service';
 import { AI_ENGINE_PORT } from '../../ai.constant';
 import type { IAiEnginePort } from '../../engine/engine.port';
-import { QueryDto, ResumeDto, UpsertMemoryDto } from '../dto/query.dto';
+import { QueryDto, ResumeDto } from '../dto/query.dto';
 import {
-  MemoryClearResponseDto,
-  MemoryDeleteResponseDto,
-  MemoryEntryResponseDto,
-  MemoryListResponseDto,
   ModelCallRecordResponseDto,
   RunAcceptedResponseDto,
   SlashCommandListResponseDto,
@@ -53,58 +47,6 @@ export class WorkspaceController {
   async listCommands() {
     const commands = await this.engine.listCommands();
     return { commands };
-  }
-
-  @Get('memory')
-  @ApiEnvelopeResponse(MemoryListResponseDto)
-  @ApiOperation({ summary: 'List workspace memory preferences for a space' })
-  async listMemory(
-    @CurrentUser('id') userId: string,
-    @Query('spaceId') spaceId?: string,
-  ) {
-    const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
-    return this.engine.listSpaceMemory(scope.spaceId);
-  }
-
-  @Put('memory/:key')
-  @UseGuards(VerifiedEmailGuard)
-  @ApiEnvelopeResponse(MemoryEntryResponseDto)
-  @ApiOperation({ summary: 'Upsert one workspace memory preference' })
-  async upsertMemory(
-    @CurrentUser('id') userId: string,
-    @Param('key') key: string,
-    @Body() dto: UpsertMemoryDto,
-    @Query('spaceId') spaceId?: string,
-  ) {
-    const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
-    return this.engine.upsertSpaceMemory(scope.spaceId, key, dto.value);
-  }
-
-  @Delete('memory/keys/:key')
-  @UseGuards(VerifiedEmailGuard)
-  @ApiEnvelopeResponse(MemoryDeleteResponseDto)
-  @ApiOperation({ summary: 'Delete one workspace memory preference by key' })
-  async deleteMemoryKey(
-    @CurrentUser('id') userId: string,
-    @Param('key') key: string,
-    @Query('spaceId') spaceId?: string,
-  ) {
-    const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
-    return this.engine.deleteSpaceMemory(scope.spaceId, key);
-  }
-
-  @Delete('memory/keys')
-  @UseGuards(VerifiedEmailGuard)
-  @ApiEnvelopeResponse(MemoryClearResponseDto)
-  @ApiOperation({
-    summary: 'Clear all workspace memory preferences in a space',
-  })
-  async clearMemoryKeys(
-    @CurrentUser('id') userId: string,
-    @Query('spaceId') spaceId?: string,
-  ) {
-    const scope = await this.spaceAccess.resolveSpace(userId, spaceId);
-    return this.engine.clearSpaceMemory(scope.spaceId);
   }
 
   @Get('traces/:traceId/audit')

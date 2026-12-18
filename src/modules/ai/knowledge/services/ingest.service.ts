@@ -499,7 +499,6 @@ export class KnowledgeIngestService {
     await Promise.allSettled([
       this.engine.deleteSpaceKnowledge(cleanSpaceId),
       this.engine.deleteSpaceThreads(cleanSpaceId),
-      this.engine.clearSpaceMemory(cleanSpaceId),
     ]);
   }
 
