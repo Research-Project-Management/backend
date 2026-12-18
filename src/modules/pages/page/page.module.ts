@@ -17,6 +17,7 @@ import { PageDuplicateService } from './services/duplicate.service';
 import { PageFileService } from './services/file.service';
 import { PageLabelsService } from './services/labels.service';
 import { PageFavoritesService } from './services/page-favorites.service';
+import { PagePinsService } from './services/page-pins.service';
 import { PageService } from './services/page.service';
 import { PageQueryService } from './services/query.service';
 import { PageScaffoldService } from './services/scaffold.service';
@@ -35,6 +36,7 @@ import { CleanupListener } from './listeners/cleanup.listener';
     PageDuplicateService,
     PageLabelsService,
     PageFavoritesService,
+    PagePinsService,
     PageScaffoldService,
     PageService,
     CleanupListener,

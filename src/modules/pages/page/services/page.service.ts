@@ -43,6 +43,7 @@ import { PageTrashService } from './trash.service';
 import { PageDuplicateService } from './duplicate.service';
 import { PageLabelsService } from './labels.service';
 import { PageFavoritesService } from './page-favorites.service';
+import { PagePinsService } from './page-pins.service';
 
 export type {
   CreatePageFileParams,
@@ -63,6 +64,7 @@ export class PageService {
   private readonly duplicateService: PageDuplicateService;
   private readonly labelsService: PageLabelsService;
   private readonly favoritesService: PageFavoritesService;
+  private readonly pinsService: PagePinsService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -85,6 +87,7 @@ export class PageService {
     @Optional() duplicateService?: PageDuplicateService,
     @Optional() labelsService?: PageLabelsService,
     @Optional() favoritesService?: PageFavoritesService,
+    @Optional() pinsService?: PagePinsService,
   ) {
     const resolvedScopeRepo = pageScopeRepo ?? new ScopeRepository(prisma);
     const resolvedPageRepo = pageRepo ?? new PageRepository(prisma);
@@ -95,6 +98,7 @@ export class PageService {
     this.liveCollab = resolvedLiveCollab;
     this.favoritesService =
       favoritesService ?? new PageFavoritesService(prisma);
+    this.pinsService = pinsService ?? new PagePinsService(prisma);
     this.queryService =
       queryService ??
       new PageQueryService(prisma, docstoreService, resolvedLiveCollab);
@@ -334,5 +338,18 @@ export class PageService {
       userId,
       isFavorite,
     );
+  }
+
+  public getPinnedPageIds(spaceId: string, userId: string) {
+    return this.pinsService.getPinnedPageIds(spaceId, userId);
+  }
+
+  public setPagePin(
+    spaceId: string,
+    pageId: string,
+    userId: string,
+    isPinned: boolean,
+  ) {
+    return this.pinsService.setPagePin(spaceId, pageId, userId, isPinned);
   }
 }

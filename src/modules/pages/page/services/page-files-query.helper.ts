@@ -255,7 +255,7 @@ export async function formatRootNodesAsProjectPages(
         : [];
       const content = docLines.join('\n');
       const pageLabels = Array.isArray(ranges.labels) ? ranges.labels : [];
-      const pageStatus = ranges.status || 'published';
+      const pageStatus = ranges.status || 'ready';
       const pageDescription = ranges.description || '';
       const resolvedId = d?.id || node.docId || node.id;
 

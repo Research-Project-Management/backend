@@ -96,6 +96,7 @@ export class PageContentService {
       title: string;
       description: string | null;
       status: string;
+      documentType: string | null;
       compiler: string;
       texlive: string;
       spellLang: string;
@@ -117,6 +118,7 @@ export class PageContentService {
             title: true,
             description: true,
             status: true,
+            documentType: true,
             compiler: true,
             texlive: true,
             spellLang: true,
@@ -143,6 +145,8 @@ export class PageContentService {
           description:
             (found as { description?: string | null }).description ?? null,
           status: (found as { status?: string }).status || 'draft',
+          documentType:
+            (found as { documentType?: string | null }).documentType ?? null,
           compiler: (found as { compiler?: string }).compiler || 'pdflatex',
           texlive: (found as { texlive?: string }).texlive || '2025',
           spellLang: (found as { spellLang?: string }).spellLang || 'en_US',
@@ -183,6 +187,7 @@ export class PageContentService {
             title: owningPage.title,
             description: owningPage.description,
             status: owningPage.status,
+            documentType: owningPage.documentType,
             compiler: owningPage.compiler,
             texlive: owningPage.texlive,
             spellLang: owningPage.spellLang,
@@ -232,6 +237,9 @@ export class PageContentService {
         ? { description: body.description }
         : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
+      ...(body.documentType !== undefined
+        ? { documentType: body.documentType }
+        : {}),
       ...(body.compiler !== undefined ? { compiler: body.compiler } : {}),
       ...(body.texlive !== undefined ? { texlive: body.texlive } : {}),
       ...(body.spellLang !== undefined ? { spellLang: body.spellLang } : {}),
@@ -259,6 +267,10 @@ export class PageContentService {
     const nextTitle = cleanTitle ?? pageRow?.title ?? 'Untitled';
     const nextDescription = body.description ?? pageRow?.description ?? '';
     const nextStatus = body.status ?? pageRow?.status ?? 'draft';
+    const nextDocumentType =
+      body.documentType !== undefined
+        ? body.documentType
+        : (pageRow?.documentType ?? null);
     const nextCompiler = body.compiler ?? pageRow?.compiler ?? 'pdflatex';
     const nextTexlive = body.texlive ?? pageRow?.texlive ?? '2025';
     const nextSpellLang = body.spellLang ?? pageRow?.spellLang ?? 'en_US';
@@ -270,6 +282,7 @@ export class PageContentService {
         title: nextTitle,
         description: nextDescription,
         status: nextStatus,
+        documentType: nextDocumentType,
         compiler: nextCompiler,
         texlive: nextTexlive,
         spellLang: nextSpellLang,
@@ -456,7 +469,7 @@ export class PageContentService {
         title: cleanTitle || result.doc.path?.replace(/^\//, '') || 'main.tex',
         description: body.description ?? existingRanges.description ?? '',
         content,
-        status: body.status || existingRanges.status || 'published',
+        status: body.status || existingRanges.status || 'ready',
         projectId: recordProjectId,
         version: result.doc.version,
         rev: result.doc.rev,

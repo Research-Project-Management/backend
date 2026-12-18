@@ -11,10 +11,19 @@ export interface PageDocRanges {
   [key: string]: unknown;
 }
 
+export type WritingDocumentType =
+  | 'manuscript'
+  | 'thesis'
+  | 'report'
+  | 'research_note'
+  | 'project_document'
+  | 'other';
+
 export interface UpdatePageMetadataParams {
   title?: string;
   description?: string;
-  status?: 'draft' | 'published' | 'archived';
+  status?: 'draft' | 'ready' | 'archived';
+  documentType?: WritingDocumentType | null;
   compiler?: string;
   texlive?: string;
   spellLang?: string;

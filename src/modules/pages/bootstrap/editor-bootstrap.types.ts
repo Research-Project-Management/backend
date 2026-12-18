@@ -74,7 +74,6 @@ export interface EditorBootstrapActiveDocDto {
     status: string;
     spaceId?: string;
     pageId?: string;
-    projectId: string;
     mainFile: { id: string; title: string };
     mainFileId: string;
     rootPageId: string;

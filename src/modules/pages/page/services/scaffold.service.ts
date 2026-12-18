@@ -14,12 +14,14 @@ import {
 } from '@/modules/pages/core';
 import { DocstoreService } from '@/modules/pages/docstore';
 import { resolveProjectLabels } from './labels.service';
+import type { WritingDocumentType } from '../types/page.types';
 
 export interface CreateProjectPageParams {
   title?: string;
   description?: string;
   content?: string;
   status?: string;
+  documentType?: WritingDocumentType | null;
   labels?: string[];
   labelIds?: string[];
 }
@@ -226,10 +228,11 @@ export class PageScaffoldService {
     const isRootDoc = !hasExistingRoot;
 
     const newPageId = crypto.randomUUID();
-    const normalizedStatus: 'draft' | 'published' | 'archived' =
-      body?.status === 'published' || body?.status === 'archived'
+    const normalizedStatus: 'draft' | 'ready' | 'archived' =
+      body?.status === 'ready' || body?.status === 'archived'
         ? body.status
         : 'draft';
+    const documentType: WritingDocumentType | null = body?.documentType ?? null;
 
     const executeScaffoldInTx = async (tx?: Prisma.TransactionClient) => {
       const db = tx ?? this.prisma;
@@ -243,6 +246,7 @@ export class PageScaffoldService {
           title: pageTitle,
           description: body?.description ?? null,
           status: normalizedStatus,
+          documentType,
           compiler: 'pdflatex',
           texlive: '2025',
           spellLang: 'en_US',
@@ -331,7 +335,7 @@ export class PageScaffoldService {
         title: pageTitle,
         content,
         status: body?.status || 'draft',
-        projectId,
+        documentType,
         labels: attachedLabels,
         mainFile: { id: doc._id, title: targetName },
         mainFileId: doc._id,

@@ -13,7 +13,10 @@ import {
   getRecordSpaceId,
   isPrismaUniqueConstraintError,
 } from '@/modules/pages/core';
-import type { PageDocRanges, UpdatePageMetadataParams } from '../types/page.types';
+import type {
+  PageDocRanges,
+  UpdatePageMetadataParams,
+} from '../types/page.types';
 
 const KNOWN_DOC_FILE_EXT_RE =
   /\.(tex|rtex|rnw|bib|bst|sty|cls|tikz|pgf|ltx|def|cfg|clo|txt|md)$/i;
@@ -156,12 +159,19 @@ export async function applyPageMetadataAndTitleUpdates(
   const updatedRanges = {
     ...existingRanges,
     ...(body.status ? { status: body.status } : {}),
+    ...(body.documentType !== undefined
+      ? { documentType: body.documentType }
+      : {}),
     ...(body.description !== undefined
       ? { description: body.description }
       : {}),
   };
 
-  if (body.status || body.description !== undefined) {
+  if (
+    body.status ||
+    body.documentType !== undefined ||
+    body.description !== undefined
+  ) {
     await prisma.pageDoc
       .update({
         where: { id: pageId },
@@ -173,6 +183,9 @@ export async function applyPageMetadataAndTitleUpdates(
   const pageDataToUpdate: Prisma.PageUncheckedUpdateManyInput = {
     ...(cleanTitle ? { title: cleanTitle } : {}),
     ...(body.status ? { status: body.status } : {}),
+    ...(body.documentType !== undefined
+      ? { documentType: body.documentType }
+      : {}),
     ...(body.description !== undefined
       ? { description: body.description }
       : {}),

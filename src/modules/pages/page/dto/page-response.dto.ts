@@ -43,6 +43,9 @@ export class PageSummaryResponseDto {
   @ApiProperty({ example: 'draft' })
   status!: string;
 
+  @ApiProperty({ example: 'manuscript' })
+  documentType?: string | null;
+
   @ApiPropertyOptional({ type: String })
   compiler?: string;
 
@@ -60,9 +63,6 @@ export class PageSummaryResponseDto {
 
   @ApiPropertyOptional({ type: String })
   pdfThumbnail?: string;
-
-  @ApiProperty()
-  projectId!: string;
 
   @ApiPropertyOptional({ type: String })
   spaceId?: string;
@@ -119,6 +119,19 @@ export class PageFavoriteResponseDto {
   isFavorite!: boolean;
 }
 
+export class PagePinIdsResponseDto {
+  @ApiProperty({ type: [String] })
+  pageIds!: string[];
+}
+
+export class PagePinResponseDto {
+  @ApiProperty()
+  pageId!: string;
+
+  @ApiProperty()
+  isPinned!: boolean;
+}
+
 export class PageMetadataDto {
   @ApiProperty()
   id!: string;
@@ -144,8 +157,8 @@ export class PageMetadataDto {
   @ApiProperty({ type: String, nullable: true })
   rootDocId!: string | null;
 
-  @ApiProperty()
-  projectId!: string;
+  @ApiProperty({ example: 'manuscript' })
+  documentType?: string | null;
 
   @ApiProperty()
   spaceId!: string;
@@ -273,14 +286,14 @@ export class TrashPageResponseDto {
   @ApiProperty({ example: 'draft' })
   status!: string;
 
+  @ApiProperty({ example: 'manuscript' })
+  documentType?: string | null;
+
   @ApiPropertyOptional({ type: String })
   thumbnail?: string;
 
   @ApiPropertyOptional({ type: String })
   pdfThumbnail?: string;
-
-  @ApiProperty()
-  projectId!: string;
 
   @ApiProperty()
   spaceId!: string;
@@ -327,10 +340,10 @@ export class RestoredPageDto {
   title?: string | null;
 
   @ApiPropertyOptional({ type: String })
-  content?: string;
+  documentType?: string;
 
-  @ApiProperty()
-  projectId!: string;
+  @ApiPropertyOptional({ type: String })
+  content?: string;
 }
 
 export class RestorePageResponseDto extends PageSuccessResponseDto {
@@ -354,8 +367,8 @@ export class CreatedPageDto {
   @ApiProperty({ example: 'draft' })
   status!: string;
 
-  @ApiProperty()
-  projectId!: string;
+  @ApiProperty({ example: 'manuscript' })
+  documentType?: string | null;
 
   @ApiPropertyOptional({ type: [PageLabelResponseDto] })
   labels?: PageLabelResponseDto[];
@@ -412,14 +425,14 @@ export class PageDocumentViewDto {
   @ApiProperty()
   content!: string;
 
-  @ApiProperty({ example: 'published' })
+  @ApiProperty({ example: 'ready' })
   status!: string;
+
+  @ApiProperty({ example: 'manuscript' })
+  documentType?: string | null;
 
   @ApiProperty()
   spaceId!: string;
-
-  @ApiProperty()
-  projectId!: string;
 
   @ApiProperty()
   pageId!: string;
@@ -461,9 +474,6 @@ export class PageDocumentResponseDto {
 
   @ApiProperty()
   spaceId!: string;
-
-  @ApiPropertyOptional({ type: String })
-  projectId?: string;
 
   @ApiProperty()
   pageId!: string;
@@ -507,11 +517,11 @@ export class UpdatedPageContentDto {
   @ApiPropertyOptional()
   content?: string;
 
-  @ApiProperty({ example: 'published' })
+  @ApiProperty({ example: 'ready' })
   status!: string;
 
-  @ApiPropertyOptional({ type: String })
-  projectId?: string;
+  @ApiProperty({ example: 'manuscript' })
+  documentType?: string | null;
 
   @ApiPropertyOptional({ type: String })
   spaceId?: string;

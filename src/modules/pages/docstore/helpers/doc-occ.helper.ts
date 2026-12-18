@@ -184,17 +184,23 @@ export async function formatPageByIdResponse(
   const pageId = (record as { pageId?: string | null }).pageId ?? record.id;
   const recordPath =
     record.node?.path || record.lastKnownPath || record.path || 'document.tex';
-  const doc = record.inStorage
-    ? {
-        ...(await docstoreService.getDoc(projectId, record.id)),
-        spaceId: projectId,
-        pageId,
-      }
+  const storedDoc = record.inStorage
+    ? await docstoreService.getDoc(projectId, record.id)
+    : null;
+  const doc = storedDoc
+    ? (() => {
+        const { projectId: _legacyProjectId, ...withoutLegacyProjectId } =
+          storedDoc;
+        return {
+          ...withoutLegacyProjectId,
+          spaceId: projectId,
+          pageId,
+        };
+      })()
     : {
         _id: record.id,
         id: record.id,
         spaceId: projectId,
-        projectId,
         pageId,
         path: recordPath,
         lines: await hydratePageDocLines(docstoreService, record),
@@ -222,9 +228,8 @@ export async function formatPageByIdResponse(
       id: doc._id,
       title,
       content,
-      status: 'published',
+      status: 'ready',
       spaceId: projectId,
-      projectId,
       pageId,
       mainFile: { id: doc._id, title },
       mainFileId: doc._id,
@@ -335,7 +340,10 @@ export async function executeDocstoreUpdateWithOcc(
       expectedRev,
     });
   } catch (err) {
-    if (err instanceof PagesDomainError && err.code === 'DOC_VERSION_CONFLICT') {
+    if (
+      err instanceof PagesDomainError &&
+      err.code === 'DOC_VERSION_CONFLICT'
+    ) {
       const latest = await docstoreService
         .getDoc(spaceId, record.id)
         .catch(() => null);

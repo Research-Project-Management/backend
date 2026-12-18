@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -67,6 +68,19 @@ export class ReviewStatusService {
     };
   }
 
+  private async assertProjectReviewScope(spaceId: string): Promise<void> {
+    const prisma = this.repo.getPrisma();
+    const space = await prisma.space?.findUnique?.({
+      where: { id: spaceId },
+      select: { type: true },
+    });
+    if (space?.type === 'personal') {
+      throw new ForbiddenException(
+        'Personal Writing does not support project review workflow',
+      );
+    }
+  }
+
   private toReviewInfo(row: DocReviewWithRound): ReviewRoundInfo {
     const round = row.rounds?.[0];
     return {
@@ -94,6 +108,7 @@ export class ReviewStatusService {
     if (!docId || !spaceId || crossSpaceMismatch) {
       throw new NotFoundException(`Document ${targetId} not found`);
     }
+    await this.assertProjectReviewScope(spaceId);
 
     const row = await this.repo.findDocReview(docId);
     const rowSpaceId = row?.doc?.spaceId ?? row?.spaceId;
@@ -126,6 +141,7 @@ export class ReviewStatusService {
     if (!docId || !spaceId || crossSpaceMismatch) {
       throw new NotFoundException(`Document ${targetId} not found`);
     }
+    await this.assertProjectReviewScope(spaceId);
 
     const docRecord = await this.scopeRepo.findDocInProject(spaceId, docId);
     if (!docRecord) {
@@ -254,6 +270,8 @@ export class ReviewStatusService {
         },
       };
     }
+
+    await this.assertProjectReviewScope(spaceId);
 
     const explicitPageId =
       explicitReqPageId ??

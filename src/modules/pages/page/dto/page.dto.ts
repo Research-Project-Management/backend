@@ -15,6 +15,7 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import type { WritingDocumentType } from '../types/page.types';
 
 export class UpdatePageThumbnailDto {
   @ApiPropertyOptional({
@@ -90,10 +91,32 @@ export class CreateProjectPageDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ enum: ['draft', 'published', 'archived'] })
+  @ApiPropertyOptional({ enum: ['draft', 'ready', 'archived'] })
   @IsOptional()
-  @IsIn(['draft', 'published', 'archived'])
-  status?: 'draft' | 'published' | 'archived';
+  @IsIn(['draft', 'ready', 'archived'])
+  status?: 'draft' | 'ready' | 'archived';
+
+  @ApiPropertyOptional({
+    enum: [
+      'manuscript',
+      'thesis',
+      'report',
+      'research_note',
+      'project_document',
+      'other',
+    ],
+    default: 'manuscript',
+  })
+  @IsOptional()
+  @IsIn([
+    'manuscript',
+    'thesis',
+    'report',
+    'research_note',
+    'project_document',
+    'other',
+  ])
+  documentType?: WritingDocumentType | null;
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
@@ -124,10 +147,31 @@ export class UpdatePageMetadataDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ enum: ['draft', 'published', 'archived'] })
+  @ApiPropertyOptional({ enum: ['draft', 'ready', 'archived'] })
   @IsOptional()
-  @IsIn(['draft', 'published', 'archived'])
-  status?: 'draft' | 'published' | 'archived';
+  @IsIn(['draft', 'ready', 'archived'])
+  status?: 'draft' | 'ready' | 'archived';
+
+  @ApiPropertyOptional({
+    enum: [
+      'manuscript',
+      'thesis',
+      'report',
+      'research_note',
+      'project_document',
+      'other',
+    ],
+  })
+  @IsOptional()
+  @IsIn([
+    'manuscript',
+    'thesis',
+    'report',
+    'research_note',
+    'project_document',
+    'other',
+  ])
+  documentType?: WritingDocumentType | null;
 
   @ApiPropertyOptional({
     enum: ['pdflatex', 'xelatex', 'lualatex', 'latex'],
@@ -203,4 +247,13 @@ export class SetPageFavoriteDto {
   @IsOptional()
   @IsBoolean()
   isFavorite?: boolean;
+}
+
+export class SetPagePinDto {
+  @ApiPropertyOptional({
+    description: 'Whether the page is pinned to the current user sidebar',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isPinned?: boolean;
 }

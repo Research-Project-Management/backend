@@ -35,7 +35,7 @@ describe('Pages Docstore, OCC & Metadata Seam', () => {
       const now = new Date('2026-07-01T00:00:00Z');
       const existingRanges = {
         labels: [{ id: 'lbl-1', name: 'Final', color: '#22c55e' }],
-        status: 'published',
+        status: 'ready',
       };
       const updateManyMock = jest.fn().mockResolvedValue({ count: 1 });
       const mockPrisma = {
@@ -348,7 +348,7 @@ describe('Pages Docstore, OCC & Metadata Seam', () => {
               spaceId: SPACE_ID,
               title: 'Draft v1.2',
               description: 'Updated',
-              status: 'published',
+              status: 'ready',
               compiler: 'xelatex',
               texlive: '2025',
               spellLang: 'fr_FR',

@@ -1,4 +1,4 @@
-export type PageStatusMock = 'draft' | 'published' | 'archived';
+export type PageStatusMock = 'draft' | 'ready' | 'archived';
 export type PageNodeTypeMock = 'FOLDER' | 'DOC' | 'FILE';
 
 export interface MockPage {

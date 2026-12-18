@@ -61,35 +61,32 @@ export class PageQueryService {
       targetProjectId,
     );
 
-      if (!record || isRecordDeleted(record)) {
-        throw new NotFoundException({
-          statusCode: 404,
-          code: 'RESOURCE_NOT_FOUND',
-          message: `Document ${pageId} not found`,
-        });
-      }
+    if (!record || isRecordDeleted(record)) {
+      throw new NotFoundException({
+        statusCode: 404,
+        code: 'RESOURCE_NOT_FOUND',
+        message: `Document ${pageId} not found`,
+      });
+    }
 
-      const recordProjectId = getRecordSpaceId(record);
-      if (recordProjectId) {
-        const flushed = await this.liveCollab
-          .flushDocs(recordProjectId, [pageId])
-          .catch(() => []);
-        if (flushed.length > 0) {
-          const refreshed = await findPageRecordWithNode(
-            this.prisma,
-            pageId,
-            recordProjectId,
-          );
-          if (refreshed && !isRecordDeleted(refreshed)) {
-            return await formatPageByIdResponse(
-              this.docstoreService,
-              refreshed,
-            );
-          }
+    const recordProjectId = getRecordSpaceId(record);
+    if (recordProjectId) {
+      const flushed = await this.liveCollab
+        .flushDocs(recordProjectId, [pageId])
+        .catch(() => []);
+      if (flushed.length > 0) {
+        const refreshed = await findPageRecordWithNode(
+          this.prisma,
+          pageId,
+          recordProjectId,
+        );
+        if (refreshed && !isRecordDeleted(refreshed)) {
+          return await formatPageByIdResponse(this.docstoreService, refreshed);
         }
       }
+    }
 
-      return await formatPageByIdResponse(this.docstoreService, record);
+    return await formatPageByIdResponse(this.docstoreService, record);
   }
 
   public async getProjectPages(
@@ -102,7 +99,7 @@ export class PageQueryService {
     try {
       const normalizedStatus =
         query?.status === 'draft' ||
-        query?.status === 'published' ||
+        query?.status === 'ready' ||
         query?.status === 'archived'
           ? query.status
           : undefined;
@@ -192,13 +189,13 @@ export class PageQueryService {
             description: page.description ?? '',
             content: '',
             status: page.status,
+            documentType: page.documentType,
             compiler: page.compiler || 'pdflatex',
             texlive: page.texlive || '2025',
             spellLang: page.spellLang || 'en_US',
             rootDocId: page.rootDocId ?? null,
             thumbnail: page.thumbnail ?? undefined,
             pdfThumbnail: page.thumbnail ?? undefined,
-            projectId,
             spaceId: projectId,
             author: {
               id: creator?.id ?? page.createdById ?? undefined,

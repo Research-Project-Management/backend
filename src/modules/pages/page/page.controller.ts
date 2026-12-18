@@ -35,6 +35,7 @@ import {
   CreateProjectPageDto,
   ImportFileFromProjectDto,
   SetPageFavoriteDto,
+  SetPagePinDto,
   UpdatePageMetadataDto,
   UpdatePageThumbnailDto,
 } from './dto/page.dto';
@@ -44,6 +45,8 @@ import {
   DeletedPageFileListResponseDto,
   PageFavoriteIdsResponseDto,
   PageFavoriteResponseDto,
+  PagePinIdsResponseDto,
+  PagePinResponseDto,
   PageFileListResponseDto,
   PageLabelsResponseDto,
   PageListResponseDto,
@@ -144,6 +147,50 @@ export class PageController {
       pageId,
       userId,
       Boolean(body?.isFavorite),
+    );
+  }
+
+  @Get('spaces/:spaceId/pins')
+  @ApiOperation({ summary: 'List current user pinned page IDs in a space' })
+  @ApiEnvelopeResponse(PagePinIdsResponseDto)
+  async getPinnedPageIds(
+    @Param('spaceId') spaceId: string,
+    @Req() req: AuthenticatedRequest,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
+  ) {
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    const userId = req?.user?.id || req?.user?.sub || '';
+    const pageIds = await this.pageService.getPinnedPageIds(
+      effectiveSpaceId,
+      userId,
+    );
+    return { pageIds };
+  }
+
+  @Put('spaces/:spaceId/docs/:pageId/pin')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Toggle sidebar pin status for a page' })
+  @ApiEnvelopeResponse(PagePinResponseDto)
+  async setPagePin(
+    @Param('spaceId') spaceId: string,
+    @Param('pageId') pageId: string,
+    @Body() body: SetPagePinDto,
+    @Req() req: AuthenticatedRequest,
+    @ResolvedSpace() authorizedSpaceId?: string | null,
+  ) {
+    const effectiveSpaceId =
+      authorizedSpaceId && isUuid(authorizedSpaceId)
+        ? authorizedSpaceId
+        : spaceId;
+    const userId = req?.user?.id || req?.user?.sub || '';
+    return this.pageService.setPagePin(
+      effectiveSpaceId,
+      pageId,
+      userId,
+      Boolean(body?.isPinned),
     );
   }
 
