@@ -85,7 +85,7 @@ async function seedSingleSpace(
     return null;
   }
 
-  await cleanSpaceExperiments(prisma, target.spaceId, target.projectId);
+  await cleanSpaceExperiments(prisma, target.spaceId);
 
   const papersInSpace = await prisma.libraryItem.findMany({
     where: { spaceId: target.spaceId, deletedAt: null },
@@ -93,7 +93,7 @@ async function seedSingleSpace(
   });
   const workItemsInProject = target.projectId
     ? await prisma.workItem.findMany({
-        where: { projectId: target.projectId, deletedAt: null },
+        where: { spaceId: target.spaceId, deletedAt: null },
         select: { id: true, title: true, identifier: true },
       })
     : [];

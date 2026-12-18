@@ -5985,9 +5985,23 @@
             "type": "array"
           },
           "modules": {
-            "default": ["work_items", "cycles", "views", "pages"],
-            "description": "List of enabled feature modules in this project (work_items, cycles, views, pages)",
-            "example": ["work_items", "cycles", "views", "pages"],
+            "default": [
+              "overview",
+              "analytics",
+              "work-items",
+              "milestones",
+              "pages",
+              "chat"
+            ],
+            "description": "List of enabled project-space modules. Core key `pages` is displayed as Writing.",
+            "example": [
+              "overview",
+              "analytics",
+              "work-items",
+              "milestones",
+              "pages",
+              "chat"
+            ],
             "items": {
               "type": "string"
             },
@@ -6093,7 +6107,7 @@
             "type": "array"
           },
           "status": {
-            "enum": ["draft", "published", "archived"],
+            "enum": ["draft", "ready", "archived"],
             "type": "string"
           },
           "title": {
@@ -6490,9 +6504,6 @@
           "mainFileId": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rev": {
             "example": 1,
             "type": "number"
@@ -6521,7 +6532,6 @@
           "title",
           "content",
           "status",
-          "projectId",
           "mainFile",
           "mainFileId",
           "rootPageId",
@@ -13078,57 +13088,6 @@
         ],
         "type": "object"
       },
-      "MemoryClearResponseDto": {
-        "properties": {
-          "deleted_count": {
-            "type": "number"
-          }
-        },
-        "required": ["deleted_count"],
-        "type": "object"
-      },
-      "MemoryDeleteResponseDto": {
-        "properties": {
-          "deleted": {
-            "type": "boolean"
-          },
-          "key": {
-            "type": "string"
-          }
-        },
-        "required": ["deleted", "key"],
-        "type": "object"
-      },
-      "MemoryEntryResponseDto": {
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          }
-        },
-        "required": ["key", "value"],
-        "type": "object"
-      },
-      "MemoryListResponseDto": {
-        "properties": {
-          "entries": {
-            "items": {
-              "$ref": "#/components/schemas/MemoryEntryResponseDto"
-            },
-            "type": "array"
-          },
-          "space_id": {
-            "type": "string"
-          }
-        },
-        "required": ["space_id", "entries"],
-        "type": "object"
-      },
       "MergeAuditTrailResponseDto": {
         "properties": {
           "backfilledFields": {
@@ -14233,9 +14192,6 @@
           "path": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "ranges": {
             "additionalProperties": true,
             "description": "Free-form ranges (comments, tracked changes, metadata).",
@@ -14289,9 +14245,6 @@
           "pageId": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rev": {
             "example": 1,
             "type": "number"
@@ -14307,7 +14260,7 @@
             "type": "string"
           },
           "status": {
-            "example": "published",
+            "example": "ready",
             "type": "string"
           },
           "title": {
@@ -14328,7 +14281,6 @@
           "content",
           "status",
           "spaceId",
-          "projectId",
           "pageId",
           "mainFile",
           "mainFileId",
@@ -14339,30 +14291,6 @@
           "createdAt",
           "updatedAt"
         ],
-        "type": "object"
-      },
-      "PageFavoriteIdsResponseDto": {
-        "properties": {
-          "pageIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": ["pageIds"],
-        "type": "object"
-      },
-      "PageFavoriteResponseDto": {
-        "properties": {
-          "isFavorite": {
-            "type": "boolean"
-          },
-          "pageId": {
-            "type": "string"
-          }
-        },
-        "required": ["pageId", "isFavorite"],
         "type": "object"
       },
       "PageFileListResponseDto": {
@@ -14513,9 +14441,6 @@
           "id": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rootDocId": {
             "nullable": true,
             "type": "string"
@@ -14552,10 +14477,57 @@
           "texlive",
           "spellLang",
           "rootDocId",
-          "projectId",
           "spaceId",
           "updatedAt"
         ],
+        "type": "object"
+      },
+      "PagePinIdsResponseDto": {
+        "properties": {
+          "pageIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["pageIds"],
+        "type": "object"
+      },
+      "PagePinResponseDto": {
+        "properties": {
+          "isPinned": {
+            "type": "boolean"
+          },
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": ["pageId", "isPinned"],
+        "type": "object"
+      },
+      "PageStarIdsResponseDto": {
+        "properties": {
+          "pageIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["pageIds"],
+        "type": "object"
+      },
+      "PageStarResponseDto": {
+        "properties": {
+          "isStarred": {
+            "type": "boolean"
+          },
+          "pageId": {
+            "type": "string"
+          }
+        },
+        "required": ["pageId", "isStarred"],
         "type": "object"
       },
       "PageSuccessResponseDto": {
@@ -14604,9 +14576,6 @@
           "pdfThumbnail": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rev": {
             "example": 1,
             "type": "number"
@@ -14652,7 +14621,6 @@
           "description",
           "content",
           "status",
-          "projectId",
           "author",
           "labels",
           "mainFile",
@@ -16092,7 +16060,14 @@
             "type": "array"
           },
           "modules": {
-            "example": ["work_items", "cycles", "views", "pages"],
+            "example": [
+              "overview",
+              "analytics",
+              "work-items",
+              "milestones",
+              "pages",
+              "chat"
+            ],
             "items": {
               "type": "string"
             },
@@ -18030,15 +18005,12 @@
           "id": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "title": {
             "nullable": true,
             "type": "string"
           }
         },
-        "required": ["id", "projectId"],
+        "required": ["id"],
         "type": "object"
       },
       "ResumeDto": {
@@ -18414,6 +18386,17 @@
           "path": {
             "type": "string"
           },
+          "reviewStatus": {
+            "enum": [
+              "draft",
+              "in_review",
+              "changes_requested",
+              "approved",
+              "submitted",
+              "locked"
+            ],
+            "type": "string"
+          },
           "suggestions": {
             "items": {
               "$ref": "#/components/schemas/SuggestionResponseDto"
@@ -18430,6 +18413,7 @@
           "title",
           "path",
           "isRootDoc",
+          "reviewStatus",
           "comments",
           "suggestions",
           "counts"
@@ -19525,10 +19509,19 @@
         "required": ["assigneeIds"],
         "type": "object"
       },
-      "SetPageFavoriteDto": {
+      "SetPagePinDto": {
         "properties": {
-          "isFavorite": {
-            "description": "Whether the page is marked as a personal favorite",
+          "isPinned": {
+            "description": "Whether the page is pinned to the current user sidebar",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SetPageStarDto": {
+        "properties": {
+          "isStarred": {
+            "description": "Whether the page is starred by the current user",
             "type": "boolean"
           }
         },
@@ -21682,9 +21675,6 @@
           "pdfThumbnail": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "spaceId": {
             "type": "string"
           },
@@ -21708,7 +21698,6 @@
           "title",
           "description",
           "status",
-          "projectId",
           "spaceId",
           "author",
           "labels",
@@ -22022,7 +22011,7 @@
             "type": "string"
           },
           "status": {
-            "enum": ["draft", "published", "archived"],
+            "enum": ["draft", "ready", "archived"],
             "type": "string"
           },
           "texlive": {
@@ -22085,7 +22074,7 @@
             "type": "string"
           },
           "status": {
-            "enum": ["draft", "published", "archived"],
+            "enum": ["draft", "ready", "archived"],
             "type": "string"
           },
           "texlive": {
@@ -22285,9 +22274,23 @@
             "type": "array"
           },
           "modules": {
-            "default": ["work_items", "cycles", "views", "pages"],
-            "description": "List of enabled feature modules in this project (work_items, cycles, views, pages)",
-            "example": ["work_items", "cycles", "views", "pages"],
+            "default": [
+              "overview",
+              "analytics",
+              "work-items",
+              "milestones",
+              "pages",
+              "chat"
+            ],
+            "description": "List of enabled project-space modules. Core key `pages` is displayed as Writing.",
+            "example": [
+              "overview",
+              "analytics",
+              "work-items",
+              "milestones",
+              "pages",
+              "chat"
+            ],
             "items": {
               "type": "string"
             },
@@ -22722,9 +22725,6 @@
           "id": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rev": {
             "example": 1,
             "type": "number"
@@ -22740,7 +22740,7 @@
             "type": "string"
           },
           "status": {
-            "example": "published",
+            "example": "ready",
             "type": "string"
           },
           "texlive": {
@@ -22913,10 +22913,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "UpsertMemoryDto": {
-        "properties": {},
         "type": "object"
       },
       "UserConnectionContextDto": {
@@ -26744,236 +26740,6 @@
         ],
         "summary": "AI service health check",
         "tags": ["AI - Chat"]
-      }
-    },
-    "/api/v1/ai/memory": {
-      "get": {
-        "operationId": "WorkspaceController_listMemory",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/MemoryListResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "List workspace memory preferences for a space",
-        "tags": ["AI - Workspace"]
-      }
-    },
-    "/api/v1/ai/memory/keys": {
-      "delete": {
-        "operationId": "WorkspaceController_clearMemoryKeys",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/MemoryClearResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Clear all workspace memory preferences in a space",
-        "tags": ["AI - Workspace"]
-      }
-    },
-    "/api/v1/ai/memory/keys/{key}": {
-      "delete": {
-        "operationId": "WorkspaceController_deleteMemoryKey",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/MemoryDeleteResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Delete one workspace memory preference by key",
-        "tags": ["AI - Workspace"]
-      }
-    },
-    "/api/v1/ai/memory/{key}": {
-      "put": {
-        "operationId": "WorkspaceController_upsertMemory",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpsertMemoryDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/MemoryEntryResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Upsert one workspace memory preference",
-        "tags": ["AI - Workspace"]
       }
     },
     "/api/v1/ai/memory/{spaceId}": {
@@ -34536,75 +34302,6 @@
         "tags": ["Pages"]
       }
     },
-    "/api/v1/pages/spaces/{spaceId}/docs/{pageId}/favorite": {
-      "put": {
-        "operationId": "PageController_setPageFavorite",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "pageId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetPageFavoriteDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PageFavoriteResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Toggle personal favorite status for a page",
-        "tags": ["Pages"]
-      }
-    },
     "/api/v1/pages/spaces/{spaceId}/docs/{pageId}/labels": {
       "put": {
         "operationId": "PageController_replacePageLabels",
@@ -34671,6 +34368,144 @@
           }
         ],
         "summary": "Replace labels assigned to a page",
+        "tags": ["Pages"]
+      }
+    },
+    "/api/v1/pages/spaces/{spaceId}/docs/{pageId}/pin": {
+      "put": {
+        "operationId": "PageController_setPagePin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPagePinDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PagePinResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Toggle sidebar pin status for a page",
+        "tags": ["Pages"]
+      }
+    },
+    "/api/v1/pages/spaces/{spaceId}/docs/{pageId}/star": {
+      "put": {
+        "operationId": "PageController_setPageStar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPageStarDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PageStarResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Toggle personal star status for a page",
         "tags": ["Pages"]
       }
     },
@@ -34755,57 +34590,6 @@
         ],
         "summary": "Export complete page workspace as a PKZIP archive",
         "tags": ["Pages - Export & Import"]
-      }
-    },
-    "/api/v1/pages/spaces/{spaceId}/favorites": {
-      "get": {
-        "operationId": "PageController_getFavoritePageIds",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PageFavoriteIdsResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "List current user favorite page IDs in a space",
-        "tags": ["Pages"]
       }
     },
     "/api/v1/pages/spaces/{spaceId}/files": {
@@ -35850,6 +35634,57 @@
         "tags": ["Pages - Export & Import"]
       }
     },
+    "/api/v1/pages/spaces/{spaceId}/pins": {
+      "get": {
+        "operationId": "PageController_getPinnedPageIds",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PagePinIdsResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "List current user pinned page IDs in a space",
+        "tags": ["Pages"]
+      }
+    },
     "/api/v1/pages/spaces/{spaceId}/replace": {
       "post": {
         "operationId": "SearchReplaceController_replaceDocuments",
@@ -36251,6 +36086,57 @@
         ],
         "summary": "Remove a custom word from the project dictionary",
         "tags": ["Pages - Spelling & Dictionary"]
+      }
+    },
+    "/api/v1/pages/spaces/{spaceId}/stars": {
+      "get": {
+        "operationId": "PageController_getStarredPageIds",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PageStarIdsResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "List current user starred page IDs in a space",
+        "tags": ["Pages"]
       }
     },
     "/api/v1/pages/spaces/{spaceId}/structure/nodes": {

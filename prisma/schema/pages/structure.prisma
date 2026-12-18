@@ -40,5 +40,6 @@ model PageNode {
   @@index([pageId, type], map: "idx_page_nodes_page_type")
   @@index([parentId], map: "idx_page_nodes_parent_id")
   @@index([spaceId], map: "idx_page_nodes_space_id")
+  @@index([pageId, path], map: "idx_page_nodes_page_path_pattern")
   @@map("page_nodes")
 }

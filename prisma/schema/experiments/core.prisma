@@ -124,6 +124,9 @@ model ExperimentRun {
   @@index([experimentId, status], map: "idx_experiment_runs_exp_status")
   @@index([experimentId, distributedGroup], map: "idx_experiment_runs_ddp_group")
   @@index([sweepId], map: "idx_experiment_runs_sweep_id")
+  @@index([tags], type: Gin, map: "idx_experiment_runs_tags_gin")
+  @@index([summaryMetrics], type: Gin, map: "idx_experiment_runs_summary_metrics_gin")
+  @@index([hyperparameters], type: Gin, map: "idx_experiment_runs_hyperparameters_gin")
   @@map("experiment_runs")
 }
 

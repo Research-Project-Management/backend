@@ -130,6 +130,7 @@ model Annotation {
   @@index([itemId, deletedAt, pageIndex, annotationSortIndex])
   @@index([createdById, deletedAt])
   @@index([tags], type: Gin)
+  @@index([itemId, pageIndex, annotationSortIndex], map: "annotations_active_item_sort_idx")
   @@map("annotations")
 }
 

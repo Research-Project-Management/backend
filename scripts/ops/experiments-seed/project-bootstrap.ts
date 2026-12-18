@@ -225,14 +225,14 @@ async function ensureNewProject(
   for (const s of stateDefs) {
     const state = await prisma.workItemState.upsert({
       where: {
-        projectId_name: {
-          projectId: project.id,
+        spaceId_name: {
+          spaceId: project.id,
           name: s.name,
         },
       },
       update: {},
       create: {
-        projectId: project.id,
+        spaceId: project.id,
         name: s.name,
         color: s.color,
         group: s.group,
@@ -289,14 +289,14 @@ async function ensureNewProject(
   for (const item of spec.workItems) {
     const identifier = `${spec.identifier}-${item.seq}`;
     const existingWi = await prisma.workItem.findFirst({
-      where: { projectId: project.id, identifier, deletedAt: null },
+      where: { spaceId: project.id, identifier, deletedAt: null },
     });
     const stateId =
       stateByGroup.get(item.stateGroup) ?? stateByGroup.get('backlog');
     if (!existingWi && stateId) {
       await prisma.workItem.create({
         data: {
-          projectId: project.id,
+          spaceId: project.id,
           stateId,
           identifier,
           sequenceNumber: item.seq,
@@ -490,13 +490,10 @@ export async function seedPageSyncs(
 export async function cleanSpaceExperiments(
   prisma: PrismaClient,
   spaceId: string,
-  projectId: string | null,
 ): Promise<void> {
-  if (projectId) {
-    await prisma.workItemEntityLink.deleteMany({
-      where: { entityType: EntityType.experiment, workItem: { projectId } },
-    });
-  }
+  await prisma.workItemEntityLink.deleteMany({
+    where: { entityType: EntityType.experiment, workItem: { spaceId } },
+  });
   await prisma.experimentPageSync.deleteMany({ where: { spaceId } });
   await prisma.experiment.deleteMany({ where: { spaceId } });
   await prisma.experimentArtifact.deleteMany({ where: { spaceId } });

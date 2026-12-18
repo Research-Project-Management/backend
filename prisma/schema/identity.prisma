@@ -59,7 +59,7 @@ model User {
   gitAccessTokens    GitAccessToken[]    @relation("UserGitAccessTokens")
   gitPushEvents      GitPushEvent[]      @relation("UserGitPushEvents")
   pageTemplates      PageTemplate[]      @relation("UserPageTemplates")
-  pageFavorites      PageFavorite[]      @relation("UserPageFavorites")
+  pageStars          PageStar[]          @relation("UserPageStars")
   pagePins           PagePin[]           @relation("UserPagePins")
   refreshTokens      RefreshToken[]
   verificationTokens VerificationToken[]
@@ -180,6 +180,7 @@ model RefreshToken {
   @@index([parentId])
   @@index([familyId])
   @@index([userId, isRevoked, expiresAt])
+  @@index([userId, expiresAt], map: "idx_refresh_tokens_active")
   @@map("refresh_tokens")
 }
 

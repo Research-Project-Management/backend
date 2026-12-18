@@ -9,15 +9,6 @@ enum PageStatus {
   archived
 }
 
-enum WritingDocumentType {
-  manuscript
-  thesis
-  report
-  research_note
-  project_document
-  other
-}
-
 model Page {
   id          String     @id @default(uuid(7)) @db.Uuid
   spaceId     String     @map("space_id") @db.Uuid
@@ -27,13 +18,11 @@ model Page {
   title       String     @default("Untitled") @db.VarChar(500)
   description String?    @db.Text
   status      PageStatus @default(draft)
-  documentType WritingDocumentType? @map("document_type")
-
-  compiler  String  @default("pdflatex") @db.VarChar(32)
-  texlive   String  @default("2025") @db.VarChar(16)
-  spellLang String  @default("en_US") @map("spell_lang") @db.VarChar(16)
-  thumbnail String? @db.Text
-  settings  Json    @default("{}") @db.JsonB
+  compiler    String     @default("pdflatex") @db.VarChar(32)
+  texlive     String     @default("2025") @db.VarChar(16)
+  spellLang   String     @default("en_US") @map("spell_lang") @db.VarChar(16)
+  thumbnail   String?    @db.Text
+  settings    Json       @default("{}") @db.JsonB
 
   deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
   createdById String?   @map("created_by_id") @db.Uuid
@@ -45,7 +34,7 @@ model Page {
   nodes              PageNode[]
   files              PageFile[]
   labels             PageLabel[]
-  favorites          PageFavorite[]
+  stars              PageStar[]
   pins               PagePin[]
   snapshots          PageSnapshot[]
   referenceLinks     PageReferenceLink[]
@@ -76,18 +65,18 @@ model PageLabel {
   @@map("page_labels")
 }
 
-model PageFavorite {
+model PageStar {
   pageId    String   @map("page_id") @db.Uuid
   userId    String   @map("user_id") @db.Uuid
   spaceId   String   @map("space_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_favorites_page_id")
-  user User @relation("UserPageFavorites", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_favorites_user_id")
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_stars_page_id")
+  user User @relation("UserPageStars", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_page_stars_user_id")
 
-  @@id([pageId, userId], map: "pk_page_favorites")
-  @@index([userId, spaceId], map: "idx_page_favorites_user_space")
-  @@map("page_favorites")
+  @@id([pageId, userId], map: "pk_page_stars")
+  @@index([userId, spaceId], map: "idx_page_stars_user_space")
+  @@map("page_stars")
 }
 
 model PagePin {

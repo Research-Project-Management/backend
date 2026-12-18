@@ -125,6 +125,7 @@ model FileBlob {
   @@index([refCount, tombstoneAt], map: "idx_file_blobs_orphan_gc")
   @@index([refCount, claimedAt], map: "idx_file_blobs_gc_claim_lease")
   @@index([status], map: "idx_file_blobs_status")
+  @@index([tombstoneAt, claimedAt], map: "idx_file_blobs_gc_ready")
   @@map("file_blobs")
 }
 

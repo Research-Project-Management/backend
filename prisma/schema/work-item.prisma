@@ -96,6 +96,7 @@ model WorkItem {
   @@index([spaceId, sequenceNumber(sort: Desc)])
   @@index([assigneeId, deletedAt, archivedAt, updatedAt(sort: Desc)])
   @@index([createdById, deletedAt, updatedAt(sort: Desc)])
+  @@index([milestoneId], map: "idx_work_items_milestone_id")
   @@map("work_items")
 }
 
