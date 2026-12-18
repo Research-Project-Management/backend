@@ -159,19 +159,12 @@ export async function applyPageMetadataAndTitleUpdates(
   const updatedRanges = {
     ...existingRanges,
     ...(body.status ? { status: body.status } : {}),
-    ...(body.documentType !== undefined
-      ? { documentType: body.documentType }
-      : {}),
     ...(body.description !== undefined
       ? { description: body.description }
       : {}),
   };
 
-  if (
-    body.status ||
-    body.documentType !== undefined ||
-    body.description !== undefined
-  ) {
+  if (body.status || body.description !== undefined) {
     await prisma.pageDoc
       .update({
         where: { id: pageId },
@@ -183,9 +176,6 @@ export async function applyPageMetadataAndTitleUpdates(
   const pageDataToUpdate: Prisma.PageUncheckedUpdateManyInput = {
     ...(cleanTitle ? { title: cleanTitle } : {}),
     ...(body.status ? { status: body.status } : {}),
-    ...(body.documentType !== undefined
-      ? { documentType: body.documentType }
-      : {}),
     ...(body.description !== undefined
       ? { description: body.description }
       : {}),

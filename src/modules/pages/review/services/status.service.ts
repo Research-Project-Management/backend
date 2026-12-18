@@ -281,8 +281,11 @@ export class ReviewStatusService {
         ? routeTargetId
         : undefined);
 
-    const { docs, nodes, allThreads, allChanges } =
+    const { docs, nodes, allThreads, allChanges, reviews } =
       await this.repo.getOverviewData(spaceId, explicitPageId);
+    const reviewStatusByDoc = new Map(
+      reviews.map((review) => [review.docId, review.status]),
+    );
 
     const userIds: (string | null | undefined)[] = [];
     for (const t of allThreads) {
@@ -296,7 +299,13 @@ export class ReviewStatusService {
 
     const docMetaMap = new Map<
       string,
-      { docId: string; title: string; path: string; isRootDoc: boolean }
+      {
+        docId: string;
+        pageId?: string;
+        title: string;
+        path: string;
+        isRootDoc: boolean;
+      }
     >();
     for (const node of nodes) {
       const dId = node.docId || node.id;
@@ -315,6 +324,7 @@ export class ReviewStatusService {
       );
       docMetaMap.set(dId, {
         docId: dId,
+        pageId: node.pageId,
         title: cleanTitle,
         path: node.path || `/${cleanTitle}`,
         isRootDoc,
@@ -326,6 +336,7 @@ export class ReviewStatusService {
         const cleanTitle = docPath.replace(/^\/+/, '');
         docMetaMap.set(doc.id, {
           docId: doc.id,
+          pageId: doc.pageId,
           title: cleanTitle,
           path: docPath.startsWith('/') ? docPath : `/${cleanTitle}`,
           isRootDoc: cleanTitle === 'main.tex',
@@ -395,9 +406,11 @@ export class ReviewStatusService {
       return {
         docId: meta.docId,
         fileId: meta.docId,
+        pageId: meta.pageId,
         title: meta.title,
         path: meta.path,
         isRootDoc: meta.isRootDoc,
+        reviewStatus: reviewStatusByDoc.get(meta.docId) ?? 'draft',
         comments,
         suggestions,
         counts: {

@@ -55,16 +55,17 @@ export async function getOverviewDataHelper(
     deletedAt: null,
   };
 
-  const [docs, nodes, allThreads, allChanges] = await Promise.all([
+  const [docs, nodes, allThreads, allChanges, reviews] = await Promise.all([
     prisma.pageDoc.findMany({
       where: docScopeWhere,
-      select: { id: true, lastKnownPath: true },
+      select: { id: true, pageId: true, lastKnownPath: true },
       orderBy: { createdAt: 'asc' },
     }),
     prisma.pageNode.findMany({
       where: { spaceId: targetSpaceId, ...pageFilter, type: 'DOC' },
       select: {
         id: true,
+        pageId: true,
         docId: true,
         name: true,
         path: true,
@@ -91,9 +92,13 @@ export async function getOverviewDataHelper(
         { createdAt: 'asc' },
       ],
     }),
+    prisma.docReview.findMany({
+      where: { doc: docScopeWhere },
+      select: { docId: true, status: true },
+    }),
   ]);
 
-  return { docs, nodes, allThreads, allChanges };
+  return { docs, nodes, allThreads, allChanges, reviews };
 }
 
 export async function findDocReviewHelper(

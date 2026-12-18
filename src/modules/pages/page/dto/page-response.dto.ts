@@ -43,9 +43,6 @@ export class PageSummaryResponseDto {
   @ApiProperty({ example: 'draft' })
   status!: string;
 
-  @ApiProperty({ example: 'manuscript' })
-  documentType?: string | null;
-
   @ApiPropertyOptional({ type: String })
   compiler?: string;
 
@@ -106,17 +103,17 @@ export class PageListResponseDto {
   isEmpty!: boolean;
 }
 
-export class PageFavoriteIdsResponseDto {
+export class PageStarIdsResponseDto {
   @ApiProperty({ type: [String] })
   pageIds!: string[];
 }
 
-export class PageFavoriteResponseDto {
+export class PageStarResponseDto {
   @ApiProperty()
   pageId!: string;
 
   @ApiProperty()
-  isFavorite!: boolean;
+  isStarred!: boolean;
 }
 
 export class PagePinIdsResponseDto {
@@ -156,9 +153,6 @@ export class PageMetadataDto {
 
   @ApiProperty({ type: String, nullable: true })
   rootDocId!: string | null;
-
-  @ApiProperty({ example: 'manuscript' })
-  documentType?: string | null;
 
   @ApiProperty()
   spaceId!: string;
@@ -286,9 +280,6 @@ export class TrashPageResponseDto {
   @ApiProperty({ example: 'draft' })
   status!: string;
 
-  @ApiProperty({ example: 'manuscript' })
-  documentType?: string | null;
-
   @ApiPropertyOptional({ type: String })
   thumbnail?: string;
 
@@ -340,9 +331,6 @@ export class RestoredPageDto {
   title?: string | null;
 
   @ApiPropertyOptional({ type: String })
-  documentType?: string;
-
-  @ApiPropertyOptional({ type: String })
   content?: string;
 }
 
@@ -366,9 +354,6 @@ export class CreatedPageDto {
 
   @ApiProperty({ example: 'draft' })
   status!: string;
-
-  @ApiProperty({ example: 'manuscript' })
-  documentType?: string | null;
 
   @ApiPropertyOptional({ type: [PageLabelResponseDto] })
   labels?: PageLabelResponseDto[];
@@ -427,9 +412,6 @@ export class PageDocumentViewDto {
 
   @ApiProperty({ example: 'ready' })
   status!: string;
-
-  @ApiProperty({ example: 'manuscript' })
-  documentType?: string | null;
 
   @ApiProperty()
   spaceId!: string;
@@ -519,9 +501,6 @@ export class UpdatedPageContentDto {
 
   @ApiProperty({ example: 'ready' })
   status!: string;
-
-  @ApiProperty({ example: 'manuscript' })
-  documentType?: string | null;
 
   @ApiPropertyOptional({ type: String })
   spaceId?: string;

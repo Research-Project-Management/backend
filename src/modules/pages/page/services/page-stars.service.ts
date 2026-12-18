@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 
 @Injectable()
-export class PageFavoritesService {
+export class PageStarsService {
   constructor(private readonly prisma: PrismaService) {}
 
   private resolveTargetSpaceId(spaceId: string, userId: string): string {
@@ -11,36 +11,34 @@ export class PageFavoritesService {
       : userId;
   }
 
-  async getFavoritePageIds(spaceId: string, userId: string): Promise<string[]> {
+  async getStarredPageIds(spaceId: string, userId: string): Promise<string[]> {
     if (!userId) return [];
     const targetSpaceId = this.resolveTargetSpaceId(spaceId, userId);
-    const rows = await this.prisma.pageFavorite.findMany({
+    const rows = await this.prisma.pageStar.findMany({
       where: { userId, spaceId: targetSpaceId },
       select: { pageId: true },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => r.pageId);
+    return rows.map((row) => row.pageId);
   }
 
-  async setPageFavorite(
+  async setPageStar(
     spaceId: string,
     pageId: string,
     userId: string,
-    isFavorite: boolean,
-  ): Promise<{ pageId: string; isFavorite: boolean }> {
-    if (!userId) return { pageId, isFavorite: false };
+    isStarred: boolean,
+  ): Promise<{ pageId: string; isStarred: boolean }> {
+    if (!userId) return { pageId, isStarred: false };
     const targetSpaceId = this.resolveTargetSpaceId(spaceId, userId);
-    if (isFavorite) {
-      await this.prisma.pageFavorite.upsert({
+    if (isStarred) {
+      await this.prisma.pageStar.upsert({
         where: { pageId_userId: { pageId, userId } },
         create: { pageId, userId, spaceId: targetSpaceId },
         update: { spaceId: targetSpaceId },
       });
     } else {
-      await this.prisma.pageFavorite.deleteMany({
-        where: { pageId, userId },
-      });
+      await this.prisma.pageStar.deleteMany({ where: { pageId, userId } });
     }
-    return { pageId, isFavorite };
+    return { pageId, isStarred };
   }
 }

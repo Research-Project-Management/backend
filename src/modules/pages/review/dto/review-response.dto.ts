@@ -334,6 +334,9 @@ export class ReviewOverviewFileResponseDto {
   @ApiProperty()
   isRootDoc!: boolean;
 
+  @ApiProperty({ enum: REVIEW_STATUSES })
+  reviewStatus!: string;
+
   @ApiProperty({ type: [CommentResponseDto] })
   comments!: CommentResponseDto[];
 

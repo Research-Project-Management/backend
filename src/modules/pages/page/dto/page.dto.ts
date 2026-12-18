@@ -15,7 +15,6 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
-import type { WritingDocumentType } from '../types/page.types';
 
 export class UpdatePageThumbnailDto {
   @ApiPropertyOptional({
@@ -96,28 +95,6 @@ export class CreateProjectPageDto {
   @IsIn(['draft', 'ready', 'archived'])
   status?: 'draft' | 'ready' | 'archived';
 
-  @ApiPropertyOptional({
-    enum: [
-      'manuscript',
-      'thesis',
-      'report',
-      'research_note',
-      'project_document',
-      'other',
-    ],
-    default: 'manuscript',
-  })
-  @IsOptional()
-  @IsIn([
-    'manuscript',
-    'thesis',
-    'report',
-    'research_note',
-    'project_document',
-    'other',
-  ])
-  documentType?: WritingDocumentType | null;
-
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
   @IsArray()
@@ -151,27 +128,6 @@ export class UpdatePageMetadataDto {
   @IsOptional()
   @IsIn(['draft', 'ready', 'archived'])
   status?: 'draft' | 'ready' | 'archived';
-
-  @ApiPropertyOptional({
-    enum: [
-      'manuscript',
-      'thesis',
-      'report',
-      'research_note',
-      'project_document',
-      'other',
-    ],
-  })
-  @IsOptional()
-  @IsIn([
-    'manuscript',
-    'thesis',
-    'report',
-    'research_note',
-    'project_document',
-    'other',
-  ])
-  documentType?: WritingDocumentType | null;
 
   @ApiPropertyOptional({
     enum: ['pdflatex', 'xelatex', 'lualatex', 'latex'],
@@ -240,13 +196,13 @@ export class UpdatePageContentDto extends UpdatePageMetadataDto {
   expectedVersion?: number;
 }
 
-export class SetPageFavoriteDto {
+export class SetPageStarDto {
   @ApiPropertyOptional({
-    description: 'Whether the page is marked as a personal favorite',
+    description: 'Whether the page is starred by the current user',
   })
   @IsOptional()
   @IsBoolean()
-  isFavorite?: boolean;
+  isStarred?: boolean;
 }
 
 export class SetPagePinDto {

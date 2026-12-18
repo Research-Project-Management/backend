@@ -189,7 +189,6 @@ export class PageQueryService {
             description: page.description ?? '',
             content: '',
             status: page.status,
-            documentType: page.documentType,
             compiler: page.compiler || 'pdflatex',
             texlive: page.texlive || '2025',
             spellLang: page.spellLang || 'en_US',

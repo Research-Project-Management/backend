@@ -34,8 +34,8 @@ import {
   CreatePageFileDto,
   CreateProjectPageDto,
   ImportFileFromProjectDto,
-  SetPageFavoriteDto,
   SetPagePinDto,
+  SetPageStarDto,
   UpdatePageMetadataDto,
   UpdatePageThumbnailDto,
 } from './dto/page.dto';
@@ -43,10 +43,10 @@ import {
   CreatePageFileResponseDto,
   CreatePageResponseDto,
   DeletedPageFileListResponseDto,
-  PageFavoriteIdsResponseDto,
-  PageFavoriteResponseDto,
   PagePinIdsResponseDto,
   PagePinResponseDto,
+  PageStarIdsResponseDto,
+  PageStarResponseDto,
   PageFileListResponseDto,
   PageLabelsResponseDto,
   PageListResponseDto,
@@ -106,10 +106,10 @@ export class PageController {
     return this.pageService.createProjectPage(effectiveSpaceId, body, userId);
   }
 
-  @Get('spaces/:spaceId/favorites')
-  @ApiOperation({ summary: 'List current user favorite page IDs in a space' })
-  @ApiEnvelopeResponse(PageFavoriteIdsResponseDto)
-  async getFavoritePageIds(
+  @Get('spaces/:spaceId/stars')
+  @ApiOperation({ summary: 'List current user starred page IDs in a space' })
+  @ApiEnvelopeResponse(PageStarIdsResponseDto)
+  async getStarredPageIds(
     @Param('spaceId') spaceId: string,
     @Req() req: AuthenticatedRequest,
     @ResolvedSpace() authorizedSpaceId?: string | null,
@@ -119,21 +119,21 @@ export class PageController {
         ? authorizedSpaceId
         : spaceId;
     const userId = req?.user?.id || req?.user?.sub || '';
-    const pageIds = await this.pageService.getFavoritePageIds(
+    const pageIds = await this.pageService.getStarredPageIds(
       effectiveSpaceId,
       userId,
     );
     return { pageIds };
   }
 
-  @Put('spaces/:spaceId/docs/:pageId/favorite')
+  @Put('spaces/:spaceId/docs/:pageId/star')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Toggle personal favorite status for a page' })
-  @ApiEnvelopeResponse(PageFavoriteResponseDto)
-  async setPageFavorite(
+  @ApiOperation({ summary: 'Toggle personal star status for a page' })
+  @ApiEnvelopeResponse(PageStarResponseDto)
+  async setPageStar(
     @Param('spaceId') spaceId: string,
     @Param('pageId') pageId: string,
-    @Body() body: SetPageFavoriteDto,
+    @Body() body: SetPageStarDto,
     @Req() req: AuthenticatedRequest,
     @ResolvedSpace() authorizedSpaceId?: string | null,
   ) {
@@ -142,11 +142,11 @@ export class PageController {
         ? authorizedSpaceId
         : spaceId;
     const userId = req?.user?.id || req?.user?.sub || '';
-    return this.pageService.setPageFavorite(
+    return this.pageService.setPageStar(
       effectiveSpaceId,
       pageId,
       userId,
-      Boolean(body?.isFavorite),
+      Boolean(body?.isStarred),
     );
   }
 

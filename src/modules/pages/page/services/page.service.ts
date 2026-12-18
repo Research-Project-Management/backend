@@ -42,8 +42,8 @@ import {
 import { PageTrashService } from './trash.service';
 import { PageDuplicateService } from './duplicate.service';
 import { PageLabelsService } from './labels.service';
-import { PageFavoritesService } from './page-favorites.service';
 import { PagePinsService } from './page-pins.service';
+import { PageStarsService } from './page-stars.service';
 
 export type {
   CreatePageFileParams,
@@ -63,8 +63,8 @@ export class PageService {
   private readonly trashService: PageTrashService;
   private readonly duplicateService: PageDuplicateService;
   private readonly labelsService: PageLabelsService;
-  private readonly favoritesService: PageFavoritesService;
   private readonly pinsService: PagePinsService;
+  private readonly starsService: PageStarsService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -86,8 +86,8 @@ export class PageService {
     @Optional() trashService?: PageTrashService,
     @Optional() duplicateService?: PageDuplicateService,
     @Optional() labelsService?: PageLabelsService,
-    @Optional() favoritesService?: PageFavoritesService,
     @Optional() pinsService?: PagePinsService,
+    @Optional() starsService?: PageStarsService,
   ) {
     const resolvedScopeRepo = pageScopeRepo ?? new ScopeRepository(prisma);
     const resolvedPageRepo = pageRepo ?? new PageRepository(prisma);
@@ -96,9 +96,8 @@ export class PageService {
       domainEventBus ?? new PageDomainEventBus(resolvedLiveCollab);
 
     this.liveCollab = resolvedLiveCollab;
-    this.favoritesService =
-      favoritesService ?? new PageFavoritesService(prisma);
     this.pinsService = pinsService ?? new PagePinsService(prisma);
+    this.starsService = starsService ?? new PageStarsService(prisma);
     this.queryService =
       queryService ??
       new PageQueryService(prisma, docstoreService, resolvedLiveCollab);
@@ -322,22 +321,17 @@ export class PageService {
     return this.labelsService.removePageLabel(projectId, pageId, labelId);
   }
 
-  public getFavoritePageIds(spaceId: string, userId: string) {
-    return this.favoritesService.getFavoritePageIds(spaceId, userId);
+  public getStarredPageIds(spaceId: string, userId: string) {
+    return this.starsService.getStarredPageIds(spaceId, userId);
   }
 
-  public setPageFavorite(
+  public setPageStar(
     spaceId: string,
     pageId: string,
     userId: string,
-    isFavorite: boolean,
+    isStarred: boolean,
   ) {
-    return this.favoritesService.setPageFavorite(
-      spaceId,
-      pageId,
-      userId,
-      isFavorite,
-    );
+    return this.starsService.setPageStar(spaceId, pageId, userId, isStarred);
   }
 
   public getPinnedPageIds(spaceId: string, userId: string) {
