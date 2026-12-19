@@ -81,7 +81,7 @@ function resolveOAuthCallbackUrl(
     'API_URL',
     deps.configService.get<string>('API_URL'),
   );
-  return `${apiUrl}/auth/${provider}/callback`;
+  return `${apiUrl}/api/v1/auth/${provider}/callback`;
 }
 
 export async function buildGoogleAuthUrl(

@@ -6892,53 +6892,6 @@
         "required": ["success", "deletedId", "states", "columns"],
         "type": "object"
       },
-      "DeletedPageFileListResponseDto": {
-        "properties": {
-          "files": {
-            "items": {
-              "$ref": "#/components/schemas/DeletedPageFileResponseDto"
-            },
-            "type": "array"
-          }
-        },
-        "required": ["files"],
-        "type": "object"
-      },
-      "DeletedPageFileResponseDto": {
-        "properties": {
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "pageId": {
-            "type": "string"
-          },
-          "path": {
-            "nullable": true,
-            "type": "string"
-          },
-          "size": {
-            "type": "number"
-          },
-          "title": {
-            "nullable": true,
-            "type": "string"
-          },
-          "type": {
-            "enum": ["DOC", "FILE"],
-            "type": "string"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": ["id", "pageId", "type", "createdAt", "updatedAt"],
-        "type": "object"
-      },
       "DeletedResponseDto": {
         "properties": {
           "deleted": {
@@ -33211,57 +33164,6 @@
         ],
         "summary": "Update document content by pageId",
         "tags": ["Pages - Documents"]
-      }
-    },
-    "/api/v1/pages/docs/{pageId}/deleted-files": {
-      "get": {
-        "operationId": "PageController_getDeletedFiles",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pageId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/DeletedPageFileListResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "List soft-deleted files in a page/project",
-        "tags": ["Pages"]
       }
     },
     "/api/v1/pages/docs/{pageId}/duplicate": {

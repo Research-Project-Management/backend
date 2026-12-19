@@ -132,20 +132,6 @@ async function bootstrap() {
   process.once('SIGTERM', () => handleShutdown('SIGTERM'));
   process.once('SIGINT', () => handleShutdown('SIGINT'));
 
-  // Forward legacy OAuth callback URLs (/auth/{google,github}/callback) to canonical /api/v1/auth/:provider/callback
-  const fastify = app.getHttpAdapter().getInstance();
-  fastify.get('/auth/:provider/callback', (req, reply) => {
-    const params = req.params as { provider?: string };
-    if (params.provider !== 'google' && params.provider !== 'github') {
-      return reply.code(404).send({ message: 'Not Found' });
-    }
-    const queryIndex = req.url.indexOf('?');
-    const queryString = queryIndex >= 0 ? req.url.slice(queryIndex) : '';
-    return reply.redirect(
-      `/api/v1/auth/${params.provider}/callback${queryString}`,
-    );
-  });
-
   // Start HTTP Listener with Port Resilience
   await startServer(app, logger);
 }
