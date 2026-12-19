@@ -268,13 +268,6 @@ export class PageService {
     return this.trashService.deletePage(pageId, authorizedProjectId);
   }
 
-  public getDeletedFiles(
-    pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
-  ) {
-    return this.trashService.getDeletedFiles(pageId, authorizedProjectId);
-  }
-
   public getTrashPages(spaceId: string) {
     return this.trashService.getTrashPages(spaceId);
   }

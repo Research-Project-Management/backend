@@ -236,37 +236,6 @@ export class CreatePageFileResponseDto {
   file!: PageFileResponseDto;
 }
 
-export class DeletedPageFileResponseDto {
-  @ApiProperty()
-  id!: string;
-
-  @ApiProperty()
-  pageId!: string;
-
-  @ApiPropertyOptional({ type: String, nullable: true })
-  title?: string | null;
-
-  @ApiPropertyOptional({ type: String, nullable: true })
-  path?: string | null;
-
-  @ApiProperty({ enum: ['DOC', 'FILE'] })
-  type!: string;
-
-  @ApiPropertyOptional({ type: Number })
-  size?: number;
-
-  @ApiProperty({ type: Date })
-  createdAt!: Date;
-
-  @ApiProperty({ type: Date })
-  updatedAt!: Date;
-}
-
-export class DeletedPageFileListResponseDto {
-  @ApiProperty({ type: [DeletedPageFileResponseDto] })
-  files!: DeletedPageFileResponseDto[];
-}
-
 export class TrashPageResponseDto {
   @ApiProperty()
   id!: string;

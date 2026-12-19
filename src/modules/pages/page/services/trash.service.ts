@@ -21,7 +21,6 @@ import {
 } from '@/modules/pages/core';
 import { DocstoreService, ScopeRepository } from '@/modules/pages/docstore';
 import {
-  getDeletedFilesInSpace,
   getTrashPagesInSpace,
   purgePagePermanentlyInSpace,
   restoreDeletedDocOrFile,
@@ -326,13 +325,6 @@ export class PageTrashService {
       });
     }
     return { success: true };
-  }
-
-  public async getDeletedFiles(
-    pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
-  ) {
-    return getDeletedFilesInSpace(this.prisma, pageId, authorizedProjectId);
   }
 
   public async getTrashPages(spaceId: string) {

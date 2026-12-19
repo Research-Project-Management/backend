@@ -14,8 +14,6 @@ import {
   ensurePrismaFolderChain,
   getRecordSpaceId,
   resolveActiveProjectId,
-  resolveCanonicalPageId,
-  resolveProjectIdByEntityId,
 } from '@/modules/pages/core';
 import { DocstoreService, hydratePageDocLines } from '@/modules/pages/docstore';
 import {
@@ -25,79 +23,6 @@ import {
 } from '../domain/restored-path.policy';
 
 const RESTORE_CONCURRENCY = 8;
-
-export async function getDeletedFilesInSpace(
-  prisma: PrismaService,
-  pageId: string,
-  authorizedProjectId?: string | { id: string } | null,
-) {
-  const projectId =
-    resolveActiveProjectId(authorizedProjectId) ||
-    (await resolveProjectIdByEntityId(prisma, pageId));
-  if (!projectId) return { files: [] };
-
-  const canonicalPageId = await resolveCanonicalPageId(
-    prisma,
-    projectId,
-    pageId,
-  );
-  const [deletedDocs, deletedFiles] = await Promise.all([
-    prisma.pageDoc.findMany({
-      where: {
-        spaceId: projectId,
-        ...(canonicalPageId ? { pageId: canonicalPageId } : {}),
-        deletedAt: { not: null },
-      },
-      select: {
-        id: true,
-        lastKnownPath: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: 200,
-    }),
-    prisma.pageFile.findMany({
-      where: {
-        spaceId: projectId,
-        ...(canonicalPageId ? { pageId: canonicalPageId } : {}),
-        deletedAt: { not: null },
-      },
-      select: {
-        id: true,
-        lastKnownPath: true,
-        sizeBytes: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: 200,
-    }),
-  ]);
-
-  const files = [
-    ...deletedDocs.map((d) => ({
-      id: d.id,
-      pageId,
-      title: d.lastKnownPath?.replace(/^\//, '') || 'document.tex',
-      path: d.lastKnownPath,
-      type: 'DOC',
-      createdAt: d.createdAt,
-      updatedAt: d.updatedAt,
-    })),
-    ...deletedFiles.map((f) => ({
-      id: f.id,
-      pageId,
-      title: f.lastKnownPath,
-      path: `/${f.lastKnownPath}`,
-      type: 'FILE',
-      size: Number(f.sizeBytes || 0),
-      createdAt: f.createdAt,
-      updatedAt: f.updatedAt,
-    })),
-  ];
-  return { files };
-}
 
 async function ensureRestoredAssetNode(
   prisma: PrismaService,

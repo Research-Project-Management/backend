@@ -42,7 +42,6 @@ import {
 import {
   CreatePageFileResponseDto,
   CreatePageResponseDto,
-  DeletedPageFileListResponseDto,
   PagePinIdsResponseDto,
   PagePinResponseDto,
   PageStarIdsResponseDto,
@@ -325,16 +324,6 @@ export class PageController {
     @ResolvedSpace() authorizedProjectId?: string | { id: string } | null,
   ) {
     return this.pageService.purgePagePermanently(pageId, authorizedProjectId);
-  }
-
-  @Get('docs/:pageId/deleted-files')
-  @ApiOperation({ summary: 'List soft-deleted files in a page/project' })
-  @ApiEnvelopeResponse(DeletedPageFileListResponseDto)
-  async getDeletedFiles(
-    @Param('pageId') pageId: string,
-    @ResolvedSpace() authorizedProjectId?: string | { id: string } | null,
-  ) {
-    return this.pageService.getDeletedFiles(pageId, authorizedProjectId);
   }
 
   @Post('docs/:pageId/restore')
