@@ -11,9 +11,7 @@ import { PYTHON_SPOOL_AND_TRANSPORT_SOURCE } from './sdk-python-core.domain';
 
 export { buildTypeScriptFluxSdkSource };
 
-export function buildPythonFluxSdkSource(
-  defaultApiBaseUrl = 'http://localhost:3001',
-): string {
+export function buildPythonFluxSdkSource(defaultApiBaseUrl: string): string {
   return `"""Flux Experiments Zero-Dependency Resilient Python SDK (flux_exp.py).
 
 Features:

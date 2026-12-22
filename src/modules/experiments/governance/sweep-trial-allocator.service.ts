@@ -122,129 +122,77 @@ function computeSuggestionForSweep(
 export async function executeAskSweepTrial(
   deps: {
     repo: GovernanceRepository;
-    runRepo: RunRepository;
-    runService?: RunService;
   },
   input: AllocateSweepTrialInput,
 ) {
-  if (typeof deps.repo.allocateSweepTrialAtomically === 'function') {
-    const allocated = await deps.repo.allocateSweepTrialAtomically(
-      input.spaceId,
-      input.sweepId,
-      async (sweep, tx) => {
-        if (
-          typeof sweep.maxTrials === 'number' &&
-          sweep.runs.length >= sweep.maxTrials
-        ) {
-          return {
-            limitReached: true as const,
-            maxTrials: sweep.maxTrials,
-            sweepId: sweep.id,
-          };
-        }
-        const plan = computeSuggestionForSweep(sweep, input);
-        const now = new Date();
-        const createdRun = await tx.experimentRun.create({
-          data: {
-            spaceId: input.spaceId,
-            createdById: input.userId,
-            experimentId: sweep.experimentId,
-            sweepId: sweep.id,
-            name: plan.runName,
-            status: 'running',
-            device: input.device ?? null,
-            gitBranch: input.gitBranch ?? null,
-            gitCommit: input.gitCommit ?? null,
-            startedAt: now,
-            lastHeartbeatAt: now,
-            hyperparameters: { ...plan.suggested } as Prisma.InputJsonObject,
-            tags: normalizeRunTags(input.tags),
-          },
-        });
+  const allocated = await deps.repo.allocateSweepTrialAtomically(
+    input.spaceId,
+    input.sweepId,
+    async (sweep, tx) => {
+      if (
+        typeof sweep.maxTrials === 'number' &&
+        sweep.runs.length >= sweep.maxTrials
+      ) {
         return {
-          limitReached: false as const,
-          trialNumber: plan.trialNumber,
+          limitReached: true as const,
+          maxTrials: sweep.maxTrials,
           sweepId: sweep.id,
-          experimentId: sweep.experimentId,
-          runId: createdRun.id,
-          runName: createdRun.name,
-          objectiveKey: sweep.objectiveKey,
-          objectiveDirection: sweep.objectiveDirection,
-          hyperparameters: plan.suggested,
-          prunerConfig: plan.prunerConfig,
         };
-      },
-    );
-    if (!allocated) {
-      throw new NotFoundException(`Sweep ${input.sweepId} not found`);
-    }
-    if (allocated.limitReached) {
-      await deps.repo.updateSweep(input.spaceId, allocated.sweepId, {
-        status: 'completed',
+      }
+      const plan = computeSuggestionForSweep(sweep, input);
+      const now = new Date();
+      const createdRun = await tx.experimentRun.create({
+        data: {
+          spaceId: input.spaceId,
+          createdById: input.userId,
+          experimentId: sweep.experimentId,
+          sweepId: sweep.id,
+          name: plan.runName,
+          status: 'running',
+          device: input.device ?? null,
+          gitBranch: input.gitBranch ?? null,
+          gitCommit: input.gitCommit ?? null,
+          startedAt: now,
+          lastHeartbeatAt: now,
+          hyperparameters: { ...plan.suggested } as Prisma.InputJsonObject,
+          tags: normalizeRunTags(input.tags),
+        },
       });
-      throw new BadRequestException(
-        `Sweep reached maxTrials limit (${allocated.maxTrials})`,
-      );
-    }
-    return {
-      trialNumber: allocated.trialNumber,
-      sweepId: allocated.sweepId,
-      experimentId: allocated.experimentId,
-      runId: allocated.runId,
-      runName: allocated.runName,
-      objectiveKey: allocated.objectiveKey,
-      objectiveDirection: allocated.objectiveDirection,
-      hyperparameters: allocated.hyperparameters,
-      prunerConfig: allocated.prunerConfig,
-    };
+      return {
+        limitReached: false as const,
+        trialNumber: plan.trialNumber,
+        sweepId: sweep.id,
+        experimentId: sweep.experimentId,
+        runId: createdRun.id,
+        runName: createdRun.name,
+        objectiveKey: sweep.objectiveKey,
+        objectiveDirection: sweep.objectiveDirection,
+        hyperparameters: plan.suggested,
+        prunerConfig: plan.prunerConfig,
+      };
+    },
+  );
+  if (!allocated) {
+    throw new NotFoundException(`Sweep ${input.sweepId} not found`);
   }
-
-  // Fallback for lightweight unit-test mocks without Prisma $transaction
-  const sweep = await deps.repo.findSweepById(input.spaceId, input.sweepId);
-  if (!sweep) throw new NotFoundException(`Sweep ${input.sweepId} not found`);
-  if (
-    typeof sweep.maxTrials === 'number' &&
-    sweep.runs.length >= sweep.maxTrials
-  ) {
-    await deps.repo.updateSweep(input.spaceId, sweep.id, {
+  if (allocated.limitReached) {
+    await deps.repo.updateSweep(input.spaceId, allocated.sweepId, {
       status: 'completed',
     });
+    throw new BadRequestException(
+      `Sweep reached maxTrials limit (${allocated.maxTrials})`,
+    );
   }
-  const plan = computeSuggestionForSweep(sweep, input);
-  const createdRun = deps.runService
-    ? await deps.runService.create({
-        spaceId: input.spaceId,
-        userId: input.userId,
-        experimentId: sweep.experimentId,
-        sweepId: sweep.id,
-        name: plan.runName,
-        status: 'running',
-        device: input.device,
-        gitBranch: input.gitBranch,
-        gitCommit: input.gitCommit,
-        hyperparameters: plan.suggested,
-        tags: input.tags,
-      })
-    : await deps.runRepo.create({
-        spaceId: input.spaceId,
-        createdById: input.userId,
-        experimentId: sweep.experimentId,
-        sweepId: sweep.id,
-        name: plan.runName,
-        status: 'running',
-        hyperparameters: { ...plan.suggested },
-      });
-
   return {
-    trialNumber: plan.trialNumber,
-    sweepId: sweep.id,
-    experimentId: sweep.experimentId,
-    runId: createdRun.id,
-    runName: createdRun.name,
-    objectiveKey: sweep.objectiveKey,
-    objectiveDirection: sweep.objectiveDirection,
-    hyperparameters: plan.suggested,
-    prunerConfig: plan.prunerConfig,
+    trialNumber: allocated.trialNumber,
+    sweepId: allocated.sweepId,
+    experimentId: allocated.experimentId,
+    runId: allocated.runId,
+    runName: allocated.runName,
+    objectiveKey: allocated.objectiveKey,
+    objectiveDirection: allocated.objectiveDirection,
+    hyperparameters: allocated.hyperparameters,
+    prunerConfig: allocated.prunerConfig,
   };
 }
 

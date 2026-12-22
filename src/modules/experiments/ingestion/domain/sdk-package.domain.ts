@@ -1,14 +1,14 @@
 // ============================================================================
 // Pure Domain: Installable PEP 621 Python Package Archive (`flux-exp-pkg.zip`)
-// Includes `pyproject.toml`, `flux_exp/__init__.py`, `flux_exp/__init__.pyi`,
-// `flux_exp/py.typed`, & `flux_exp/cli.py` (`flux-exp sync` offline HPC drainer).
+// Includes `pyproject.toml`, `flux_exp/__init__.py`, `flux_exp/py.typed`,
+// & `flux_exp/cli.py` (`flux-exp sync` offline HPC drainer).
 // ============================================================================
 
 import { strToU8, zipSync } from 'fflate';
 import { buildPythonFluxSdkSource } from './sdk-bundle.domain';
 
 export function buildInstallablePythonSdkPackageFiles(
-  defaultApiBaseUrl = 'http://localhost:3001',
+  defaultApiBaseUrl: string,
 ): Readonly<Record<string, string>> {
   const pyprojectToml = [
     '[build-system]',
@@ -32,58 +32,7 @@ export function buildInstallablePythonSdkPackageFiles(
     'include = ["flux_exp*"]',
     '',
     '[tool.setuptools.package-data]',
-    'flux_exp = ["py.typed", "*.pyi"]',
-    '',
-  ].join('\n');
-
-  const typeStubsPyi = [
-    'from os import PathLike',
-    'from typing import Any',
-    '',
-    'class FluxRun:',
-    '    is_noop: bool',
-    '    id: str',
-    '    name: str',
-    '    hyperparameters: dict[str, Any]',
-    '    should_prune: bool',
-    '    summary_metrics: dict[str, float]',
-    '    def log(self, metrics: dict[str, float], step: int) -> bool: ...',
-    '    def log_text(self, message: str, level: str = "info") -> None: ...',
-    '    def log_confusion_matrix(self, key: str, labels: list[str], matrix: list[list[float]], step: int = 0) -> None: ...',
-    '    def log_curve(self, key: str, points: list[dict[str, float]], kind: str = "pr_curve", step: int = 0) -> None: ...',
-    '    def log_histogram(self, key: str, bin_edges: list[float], counts: list[int], step: int = 0, mean: float | None = None, std: float | None = None) -> None: ...',
-    '    def log_eval_samples(self, key: str, rows: list[dict[str, Any]], step: int = 0, slice_name: str | None = None) -> None: ...',
-    '    def flush(self, max_retries: int = 4) -> dict[str, Any] | None: ...',
-    '    def log_artifact(self, file_path: str | PathLike[str], *, kind: str = "checkpoint", name: str | None = None, version: str = "v1", role: str = "output", mime_type: str = "application/octet-stream", concurrency: int = 3) -> dict[str, Any]: ...',
-    '    def finish(self, status: str = "completed", summary_metrics: dict[str, float] | None = None, exit_reason: str | None = None) -> dict[str, Any]: ...',
-    '    def __enter__(self) -> FluxRun: ...',
-    '    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool: ...',
-    '',
-    'def init(',
-    '    experiment_id: str,',
-    '    name: str,',
-    '    *,',
-    '    token: str | None = None,',
-    '    base_url: str | None = None,',
-    '    hyperparameters: dict[str, Any] | None = None,',
-    '    tags: list[str] | None = None,',
-    '    benchmark_name: str | None = None,',
-    '    distributed_group: str | None = None,',
-    '    rank_zero_only: bool = True,',
-    '    spool_dir: str | PathLike[str] = ".flux_spool",',
-    '    auto_provenance: bool = True,',
-    '    flush_interval: float = 1.5,',
-    ') -> FluxRun: ...',
-    '',
-    'def ask_sweep(',
-    '    sweep_id: str,',
-    '    *,',
-    '    token: str | None = None,',
-    '    base_url: str | None = None,',
-    '    tags: list[str] | None = None,',
-    '    spool_dir: str | PathLike[str] = ".flux_spool",',
-    '    flush_interval: float = 1.5,',
-    ') -> FluxRun: ...',
+    'flux_exp = ["py.typed"]',
     '',
   ].join('\n');
 
@@ -177,14 +126,13 @@ export function buildInstallablePythonSdkPackageFiles(
     'flux-exp/README.md': readmeMd,
     'flux-exp/flux_exp/__init__.py':
       buildPythonFluxSdkSource(defaultApiBaseUrl),
-    'flux-exp/flux_exp/__init__.pyi': typeStubsPyi,
     'flux-exp/flux_exp/py.typed': '',
     'flux-exp/flux_exp/cli.py': cliPy,
   };
 }
 
 export function buildInstallablePythonSdkZipBuffer(
-  defaultApiBaseUrl = 'http://localhost:3001',
+  defaultApiBaseUrl: string,
 ): Buffer {
   const files = buildInstallablePythonSdkPackageFiles(defaultApiBaseUrl);
   const zipEntries: Record<string, Uint8Array> = {};

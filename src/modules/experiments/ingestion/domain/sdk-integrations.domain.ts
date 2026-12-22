@@ -118,7 +118,7 @@ def log_matplotlib_figure(
 `;
 
 export function buildTypeScriptFluxSdkSource(
-  defaultApiBaseUrl = 'http://localhost:3001',
+  defaultApiBaseUrl: string,
 ): string {
   return `// Flux Experiments Zero-Dependency Resilient TypeScript SDK (flux_exp.ts)
 // Supports Node.js 20+, Bun, Deno & Edge runtimes with retry queue, pre-flight CAS SHA-256,

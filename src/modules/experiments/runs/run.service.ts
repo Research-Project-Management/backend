@@ -416,14 +416,7 @@ export class RunService {
         keys,
         maxPoints,
       );
-      const missingIds = runIds.filter((id) => !chunkRes.coveredRunIds.has(id));
-      const legacyPoints =
-        missingIds.length > 0
-          ? typeof this.repo.listMetricsForRunsM4 === 'function'
-            ? await this.repo.listMetricsForRunsM4(missingIds, keys, maxPoints)
-            : await this.repo.listMetricsForRuns(missingIds, keys)
-          : [];
-      return [...chunkRes.points, ...legacyPoints];
+      return chunkRes.points;
     }
 
     return typeof this.repo.listMetricsForRunsM4 === 'function'

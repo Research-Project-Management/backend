@@ -1,13 +1,6 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { DistributedLockService } from '@/core';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
-import { EXPERIMENTS_REDIS_KEYS } from '../core/types/redis-keys.type';
 import {
   type MetricDirection,
   parseMetricMap,
@@ -58,8 +51,6 @@ export class GovernanceService {
     private readonly auditRepo?: ExperimentAuditRepository,
     @Optional()
     private readonly events?: EventEmitter2,
-    @Optional()
-    private readonly lockService?: DistributedLockService,
   ) {}
 
   listProtocols(spaceId: string) {
@@ -207,24 +198,17 @@ export class GovernanceService {
       executeAskSweepTrial(
         {
           repo: this.repo,
-          runRepo: this.runRepo,
-          runService: this.runService,
         },
         input,
       );
 
-    const allocated = this.lockService
-      ? await this.lockService.withLock(
-          EXPERIMENTS_REDIS_KEYS.sweepLock(input.sweepId),
-          EXPERIMENTS_REDIS_KEYS.sweepLockTtlMs,
-          () => runAllocation(),
-        )
-      : await runAllocation();
+    // PostgreSQL's row lock inside allocateSweepTrialAtomically is the sole
+    // concurrency boundary. A second Redis mutex created false 409 conflicts
+    // when Redis was unavailable or a transaction held the row briefly.
+    const allocated = await runAllocation();
 
     if (!allocated) {
-      throw new ConflictException(
-        `Sweep ${input.sweepId} trial allocation is already in progress; please retry`,
-      );
+      throw new NotFoundException(`Sweep ${input.sweepId} not found`);
     }
     this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.SWEEP_CHANGED, {
       spaceId: input.spaceId,

@@ -222,9 +222,9 @@ export class MetricChunksRepository {
     runIds: readonly string[],
     keys?: readonly string[],
     maxPoints = 400,
-  ): Promise<{ points: RawRunMetricPoint[]; coveredRunIds: Set<string> }> {
+  ): Promise<{ points: RawRunMetricPoint[] }> {
     if (runIds.length === 0) {
-      return { points: [], coveredRunIds: new Set() };
+      return { points: [] };
     }
 
     const headers = await this.prisma.experimentMetricChunk.findMany({
@@ -252,15 +252,13 @@ export class MetricChunksRepository {
     });
 
     if (headers.length === 0) {
-      return { points: [], coveredRunIds: new Set() };
+      return { points: [] };
     }
 
     const threshold = Math.max(40, Math.floor(maxPoints) * 4);
-    const coveredRunIds = new Set<string>();
     const byPair = new Map<string, typeof headers>();
 
     for (const h of headers) {
-      coveredRunIds.add(h.runId);
       const pairKey = `${h.runId}::${h.key}`;
       const list = byPair.get(pairKey) ?? [];
       list.push(h);
@@ -320,7 +318,7 @@ export class MetricChunksRepository {
       }
     }
 
-    return { points: out, coveredRunIds };
+    return { points: out };
   }
 
   async countTotalPointsForRun(runId: string): Promise<number> {

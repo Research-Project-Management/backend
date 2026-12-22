@@ -147,11 +147,16 @@ export class AnalyticsService {
     const cleanRelPath = sanitizeSafeTargetRelPath(rawPath, 'tex');
     const normalizedPath = `/${cleanRelPath}`;
 
-    const existingNode = await this.structureService.getNodeByPath(
-      spaceId,
-      normalizedPath,
-      pageId,
-    );
+    const existingNode =
+      (await this.structureService.getNodeByPath(
+        spaceId,
+        normalizedPath,
+        pageId,
+      )) ??
+      // createPageFile resolves a canonical page id; the caller may provide a
+      // document id alias. Fall back to the space-scoped path before creating
+      // a duplicate node during a resync.
+      (await this.structureService.getNodeByPath(spaceId, normalizedPath));
 
     let docId: string | null = null;
     let created = false;
@@ -317,11 +322,13 @@ export class AnalyticsService {
       label: options.label ?? `fig:${labelSlug}`,
     });
 
-    const existingNode = await this.structureService.getNodeByPath(
-      spaceId,
-      normalizedPath,
-      pageId,
-    );
+    const existingNode =
+      (await this.structureService.getNodeByPath(
+        spaceId,
+        normalizedPath,
+        pageId,
+      )) ??
+      (await this.structureService.getNodeByPath(spaceId, normalizedPath));
 
     let docId: string | null = null;
     let action: 'created' | 'updated' = 'updated';

@@ -45,7 +45,6 @@ export function parseDynamicSortBy(raw?: string): DynamicRunSortSpec {
   }
   return { kind: 'column', field: 'createdAt' };
 }
-
 export function isValidJsonFieldKey(key: string): boolean {
   return SAFE_JSON_KEY_RE.test(key);
 }
@@ -283,6 +282,3 @@ export function clusterDistributedRuns<T extends DistributedRunNode>(
 
   return clustered;
 }
-
-export type LegacyOrDynamicSortField =
-  RunSortField | `metric:${string}` | `param:${string}`;

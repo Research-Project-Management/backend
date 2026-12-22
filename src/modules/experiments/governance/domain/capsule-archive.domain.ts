@@ -165,7 +165,7 @@ export function buildCapsuleArchiveFileMap(
     '#!/usr/bin/env bash',
     'set -euo pipefail',
     `echo ${posixSingleQuote(`==> Reproducing Flux Capsule: ${capsuleName}`)}`,
-    ...(gitCommit ? [`git checkout -- ${posixSingleQuote(gitCommit)}`] : []),
+    ...(gitCommit ? [`git checkout ${gitCommit}`] : []),
     ...(input.gitDiffPatch?.trim()
       ? [
           'if [ -f git.patch ]; then git apply --check git.patch && git apply git.patch; fi',
