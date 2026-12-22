@@ -42,8 +42,13 @@ export class SessionController {
   async getChats(
     @CurrentUser('id') userId: string,
     @Query('spaceId') spaceId?: string,
+    @Query('scope') scope?: string,
   ) {
-    const chats = await this.sessionService.getChats(userId, spaceId);
+    const chats = await this.sessionService.getChats(
+      userId,
+      spaceId,
+      scope === 'all',
+    );
     return { chats };
   }
 

@@ -32,6 +32,13 @@ export class ChatMessageResponseDto {
   })
   widgets?: unknown;
 
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    description: 'Canonical response v3 (assistant messages)',
+  })
+  response?: unknown;
+
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: string;
 }

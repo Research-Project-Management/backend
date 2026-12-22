@@ -384,7 +384,7 @@ export function translateEngineSseFrame(
       const sources = citations.map(mapCitationToSourceItem);
       const rawArtifacts = asRecord(payload?.artifacts) ?? undefined;
       const widgets = mapArtifactsToWidgets(rawArtifacts);
-      const answer = asRecord(payload?.answer) ?? undefined;
+      const response = asRecord(payload?.response) ?? undefined;
       return {
         clientFrames: [
           encodeSseEvent({
@@ -392,7 +392,7 @@ export function translateEngineSseFrame(
             agent: route,
             ...(traceId ? { traceId } : {}),
             sources,
-            ...(answer ? { answer } : {}),
+            ...(response ? { response } : {}),
             ...(widgets.length > 0 ? { widgets } : {}),
           }),
           encodeSseEvent({ type: 'done', ...seqField }),
@@ -400,7 +400,7 @@ export function translateEngineSseFrame(
         route,
         citations,
         ...(rawArtifacts ? { artifacts: rawArtifacts } : {}),
-        ...(answer ? { answer } : {}),
+        ...(response ? { response } : {}),
         ...(widgets.length > 0 ? { widgets } : {}),
         finished: true,
       };
@@ -460,29 +460,44 @@ export function translateEngineSseFrame(
 export function normalizeEngineChatResponse(
   raw: Record<string, unknown>,
 ): EngineChatResponse {
-  const citations = normalizeRawCitations(raw.citations);
+  const response = asRecord(raw.response) ?? {};
+  const rawBlocks = Array.isArray(response.blocks) ? response.blocks : [];
+  const content = rawBlocks
+    .map((block) => {
+      if (!block || typeof block !== 'object' || Array.isArray(block))
+        return '';
+      const value = (block as Record<string, unknown>).content;
+      return typeof value === 'string' ? value : '';
+    })
+    .filter(Boolean)
+    .join('\n\n');
+  const citations = normalizeRawCitations(response.citations);
   const sources = citations.map(mapCitationToSourceItem);
   const artifacts =
-    raw.artifacts &&
-    typeof raw.artifacts === 'object' &&
-    !Array.isArray(raw.artifacts)
-      ? (raw.artifacts as Record<string, unknown>)
+    response.artifacts &&
+    typeof response.artifacts === 'object' &&
+    !Array.isArray(response.artifacts)
+      ? (response.artifacts as Record<string, unknown>)
       : undefined;
   const widgets = mapArtifactsToWidgets(artifacts);
+  const provenance = asRecord(response.provenance);
   return {
-    content: typeof raw.content === 'string' ? raw.content : '',
-    route: typeof raw.route === 'string' ? raw.route : 'direct',
-    status: raw.status === 'interrupted' ? 'interrupted' : 'completed',
+    content,
+    route: typeof response.route === 'string' ? response.route : 'direct',
+    status: response.status === 'interrupted' ? 'interrupted' : 'completed',
     citations,
+    response,
     sources,
     ...(artifacts ? { artifacts } : {}),
     ...(widgets.length > 0 ? { widgets } : {}),
-    interrupts: Array.isArray(raw.interrupts) ? raw.interrupts : [],
+    interrupts: Array.isArray(response.interrupts) ? response.interrupts : [],
     usage:
-      raw.usage && typeof raw.usage === 'object'
-        ? (raw.usage as Record<string, unknown>)
+      response.usage && typeof response.usage === 'object'
+        ? (response.usage as Record<string, unknown>)
         : {},
-    stateless: typeof raw.stateless === 'boolean' ? raw.stateless : undefined,
-    trace_id: typeof raw.trace_id === 'string' ? raw.trace_id : '',
+    stateless:
+      typeof response.stateless === 'boolean' ? response.stateless : undefined,
+    trace_id:
+      typeof provenance?.trace_id === 'string' ? provenance.trace_id : '',
   };
 }

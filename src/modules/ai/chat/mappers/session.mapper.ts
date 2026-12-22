@@ -52,6 +52,7 @@ export function formatChatMessage(m: AiMessage): FormattedChatMessage {
         ? m.sources
         : undefined,
     widgets: m.widgets,
+    response: m.role === 'assistant' ? m.response : undefined,
     createdAt:
       m.createdAt instanceof Date
         ? m.createdAt.toISOString()

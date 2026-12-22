@@ -1,9 +1,5 @@
 import type { AiChat, AiMessage, MessageRole } from '@prisma/client';
-import type {
-  EngineCitation,
-  FrontendResponseWidget,
-  FrontendSourceItem,
-} from '../../engine/types/engine.type';
+import type { AIResponse } from '../../engine/types/engine.type';
 
 export type ChatWithMessages = AiChat & {
   messages: AiMessage[];
@@ -18,6 +14,7 @@ export interface FormattedChatMessage {
   sources?: unknown;
   attachments?: unknown;
   widgets?: unknown;
+  response?: unknown;
   createdAt: string;
 }
 
@@ -37,15 +34,13 @@ export interface FormattedChatSession {
 
 export interface ExecuteChatResult {
   role: 'assistant';
-  content: string;
-  route: string;
-  status: 'completed' | 'interrupted';
-  sources: FrontendSourceItem[];
-  citations: EngineCitation[];
-  widgets?: FrontendResponseWidget[];
-  interrupts: unknown[];
-  usage: Record<string, unknown>;
+  response?: AIResponse;
   chatId: string;
   title: string;
+  trace_id: string;
+}
+
+export interface ResumeChatResult {
+  response: AIResponse;
   trace_id: string;
 }

@@ -16,6 +16,7 @@ export class StreamResultAccumulator {
   private citations: EngineCitation[] = [];
   private artifacts: Record<string, unknown> = {};
   private widgets: FrontendResponseWidget[] = [];
+  private aiResponse: StreamCompletionResult['response'];
   private interrupts: unknown[] = [];
   private sawTerminalFrame = false;
   private cancelled = false;
@@ -35,6 +36,9 @@ export class StreamResultAccumulator {
     }
     if (frame.widgets) {
       this.widgets = frame.widgets;
+    }
+    if (frame.response) {
+      this.aiResponse = frame.response;
     }
     if (frame.interrupts) {
       this.interrupts = frame.interrupts;
@@ -59,6 +63,7 @@ export class StreamResultAccumulator {
       sources: this.citations.map(mapCitationToSourceItem),
       artifacts: this.artifacts,
       widgets: this.widgets,
+      ...(this.aiResponse ? { response: this.aiResponse } : {}),
       interrupts: this.interrupts,
       cancelled: this.cancelled,
     };

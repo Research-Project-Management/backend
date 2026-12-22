@@ -11,6 +11,7 @@ export const AI_JOB_TIMELINE_DIGEST = 'ai.knowledge.timeline-digest';
 export const AI_REDIS_KEYS = {
   userChats: (userId: string, spaceId?: string | null) =>
     `ai:chats:${userId}:${spaceId || 'personal'}`,
+  userChatsAll: (userId: string) => `ai:chats:${userId}:all`,
   chatSession: (chatId: string) => `ai:chat:${chatId}`,
 } as const;
 

@@ -33,6 +33,7 @@ export interface InternalSessionMessageInput {
   attachments?: unknown;
   sources?: unknown;
   widgets?: unknown;
+  response?: unknown;
   selectionContext?: unknown;
 }
 

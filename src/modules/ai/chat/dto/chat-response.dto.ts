@@ -145,29 +145,8 @@ export class ChatExecuteResponseDto {
   @ApiProperty({ enum: ['assistant'] })
   role!: 'assistant';
 
-  @ApiProperty()
-  content!: string;
-
-  @ApiProperty()
-  route!: string;
-
-  @ApiProperty({ enum: ['completed', 'interrupted'] })
-  status!: 'completed' | 'interrupted';
-
-  @ApiProperty({ type: [ChatSourceResponseDto] })
-  sources!: ChatSourceResponseDto[];
-
-  @ApiProperty({ type: [ChatCitationResponseDto] })
-  citations!: ChatCitationResponseDto[];
-
-  @ApiPropertyOptional({ ...OBJECT_ARRAY })
-  widgets?: Record<string, unknown>[];
-
-  @ApiProperty({ ...OBJECT_ARRAY })
-  interrupts!: unknown[];
-
   @ApiProperty({ type: 'object', additionalProperties: true })
-  usage!: Record<string, unknown>;
+  response!: Record<string, unknown>;
 
   @ApiProperty()
   chatId!: string;
@@ -179,37 +158,10 @@ export class ChatExecuteResponseDto {
   trace_id!: string;
 }
 
-/** Raw engine response returned by `POST /ai/chat/resume/sync`. */
+/** Canonical response returned by `POST /ai/chat/resume/sync`. */
 export class ChatResumeResponseDto {
-  @ApiProperty()
-  content!: string;
-
-  @ApiProperty()
-  route!: string;
-
-  @ApiProperty({ enum: ['completed', 'interrupted'] })
-  status!: 'completed' | 'interrupted';
-
-  @ApiProperty({ type: [ChatCitationResponseDto] })
-  citations!: ChatCitationResponseDto[];
-
-  @ApiProperty({ type: [ChatSourceResponseDto] })
-  sources!: ChatSourceResponseDto[];
-
-  @ApiPropertyOptional({ type: 'object', additionalProperties: true })
-  artifacts?: Record<string, unknown>;
-
-  @ApiPropertyOptional({ ...OBJECT_ARRAY })
-  widgets?: Record<string, unknown>[];
-
-  @ApiProperty({ ...OBJECT_ARRAY })
-  interrupts!: unknown[];
-
   @ApiProperty({ type: 'object', additionalProperties: true })
-  usage!: Record<string, unknown>;
-
-  @ApiPropertyOptional()
-  stateless?: boolean;
+  response!: Record<string, unknown>;
 
   @ApiProperty()
   trace_id!: string;

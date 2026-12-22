@@ -16,6 +16,7 @@ import type {
   EngineChatRequest,
   EngineChatResponse,
   EngineResumeRequest,
+  AIResponse,
   StreamCompletionResult,
 } from '../../engine/types/engine.type';
 import {
@@ -25,7 +26,7 @@ import {
 } from '../domain/context.mapper';
 import { deriveInitialChatTitle } from '../domain/title.domain';
 import type { QueryDto, ResumeDto } from '../dto/query.dto';
-import type { ExecuteChatResult } from '../types/chat.type';
+import type { ExecuteChatResult, ResumeChatResult } from '../types/chat.type';
 import { SessionService } from './session.service';
 import { TitleService } from './title.service';
 
@@ -96,6 +97,7 @@ export class ChatService {
           result.widgets,
         ),
         sources: result.sources,
+        response: result.response,
         widgets: result.widgets,
         currentTitle: turn.title,
         documentIds: turn.resolvedDocumentIds,
@@ -124,21 +126,19 @@ export class ChatService {
 
     const response = await this.engine.chatSync(turn.engineRequest);
 
-    if (
-      !turn.ephemeral &&
-      (response.content.trim() ||
-        (response.widgets && response.widgets.length > 0))
-    ) {
+    const responseText = this.extractResponseText(response.response);
+    if (!turn.ephemeral && (responseText.trim() || response.widgets?.length)) {
       await this.persistAssistantResponse({
         chatId: turn.chatId,
         userId,
         spaceId: turn.spaceId,
         userText: turn.userQuery,
         assistantText: this.resolveFallbackAssistantText(
-          response.content,
+          responseText,
           response.widgets,
         ),
         sources: response.sources,
+        response: response.response,
         widgets: response.widgets,
         currentTitle: turn.title,
         documentIds: turn.resolvedDocumentIds,
@@ -147,16 +147,7 @@ export class ChatService {
 
     return {
       role: 'assistant',
-      content: response.content,
-      route: response.route,
-      status: response.status,
-      sources: response.sources,
-      citations: response.citations,
-      ...(response.widgets && response.widgets.length > 0
-        ? { widgets: response.widgets }
-        : {}),
-      interrupts: response.interrupts,
-      usage: response.usage,
+      response: response.response,
       chatId: turn.chatId,
       title: turn.title,
       trace_id: response.trace_id,
@@ -185,6 +176,7 @@ export class ChatService {
           spaceId: engineRequest.space_id,
           content: result.content,
           sources: result.sources,
+          response: result.response,
           widgets: result.widgets,
           mode: 'stream',
         });
@@ -196,7 +188,7 @@ export class ChatService {
     userId: string,
     dto: ResumeDto,
     delegationToken?: string,
-  ): Promise<EngineChatResponse> {
+  ): Promise<ResumeChatResult> {
     const engineRequest = await this.prepareResumeTurn(
       userId,
       dto,
@@ -204,17 +196,27 @@ export class ChatService {
     );
 
     const response = await this.engine.resumeSync(engineRequest);
+    if (!response.response) {
+      throw new UnprocessableEntityException(
+        'AI response envelope is missing from resume result.',
+      );
+    }
 
+    const responseText = this.extractResponseText(response.response);
     await this.persistResumedAssistantMessage({
       chatId: dto.chatId,
       userId,
       spaceId: engineRequest.space_id,
-      content: response.content,
+      content: responseText,
       sources: response.sources,
+      response: response.response,
       widgets: response.widgets,
       mode: 'sync',
     });
-    return response;
+    return {
+      response: response.response,
+      trace_id: response.trace_id,
+    };
   }
 
   private async assertThreadNotBusy(
@@ -413,6 +415,7 @@ export class ChatService {
     spaceId: string;
     content: string;
     sources: unknown[];
+    response?: unknown;
     widgets?: unknown[];
     mode: 'stream' | 'sync';
   }): Promise<void> {
@@ -429,6 +432,7 @@ export class ChatService {
               params.widgets,
             ),
             ...(params.sources.length > 0 ? { sources: params.sources } : {}),
+            ...(params.response ? { response: params.response } : {}),
             ...(hasWidgets ? { widgets: params.widgets } : {}),
           },
         ],
@@ -447,6 +451,7 @@ export class ChatService {
     userText: string;
     assistantText: string;
     sources: unknown[];
+    response?: unknown;
     widgets?: unknown[];
     currentTitle: string;
     documentIds: string[];
@@ -462,6 +467,7 @@ export class ChatService {
               role: 'assistant',
               content: params.assistantText,
               ...(params.sources.length > 0 ? { sources: params.sources } : {}),
+              ...(params.response ? { response: params.response } : {}),
               ...(params.widgets && params.widgets.length > 0
                 ? { widgets: params.widgets }
                 : {}),
@@ -503,6 +509,23 @@ export class ChatService {
     return hasEditorPatches
       ? 'Proposed page edits ready for review.'
       : 'Space summary ready.';
+  }
+
+  private extractResponseText(response?: AIResponse): string {
+    if (!response) return '';
+    const blocks = Array.isArray(response.blocks)
+      ? response.blocks
+          .map((block) => {
+            if (!block || typeof block !== 'object') return '';
+            const value = (block as Record<string, unknown>).content;
+            return typeof value === 'string' ? value : '';
+          })
+          .filter(Boolean)
+      : [];
+    return (
+      blocks.join('\n\n') ||
+      (typeof response.summary === 'string' ? response.summary : '')
+    );
   }
 
   private async resolveOrEstablishChat(params: {

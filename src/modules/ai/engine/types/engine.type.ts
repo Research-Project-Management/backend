@@ -92,12 +92,15 @@ export interface FrontendEditorPatchesWidget extends Record<string, unknown> {
 export type FrontendResponseWidget =
   FrontendEditorPatchesWidget | Record<string, unknown>;
 
+/** Canonical transport envelope; kept opaque at this adapter boundary. */
+export type AIResponse = Record<string, unknown>;
+
 export interface EngineChatResponse {
   content: string;
   route: string;
   status: 'completed' | 'interrupted';
   citations: EngineCitation[];
-  answer?: Record<string, unknown>;
+  response?: AIResponse;
   sources: FrontendSourceItem[];
   artifacts?: Record<string, unknown>;
   widgets?: FrontendResponseWidget[];
@@ -118,6 +121,7 @@ export interface StreamCompletionResult {
   content: string;
   route: string;
   citations: EngineCitation[];
+  response?: AIResponse;
   sources: FrontendSourceItem[];
   artifacts?: Record<string, unknown>;
   widgets?: FrontendResponseWidget[];
@@ -389,7 +393,7 @@ type FluxClientSseEventPayload =
       intent?: string;
       sources?: FrontendSourceItem[];
       widgets?: FrontendResponseWidget[];
-      answer?: Record<string, unknown>;
+      response?: AIResponse;
     }
   | {
       type: 'block-start';
@@ -484,6 +488,7 @@ export interface TranslatedSseFrame {
   citations?: EngineCitation[];
   artifacts?: Record<string, unknown>;
   widgets?: FrontendResponseWidget[];
+  response?: AIResponse;
   interrupts?: unknown[];
   finished?: boolean;
   cancelled?: boolean;

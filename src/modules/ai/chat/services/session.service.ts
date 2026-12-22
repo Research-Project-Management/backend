@@ -131,7 +131,21 @@ export class SessionService {
   async getChats(
     userId: string,
     rawSpaceId?: string | null,
+    allScopes = false,
   ): Promise<FormattedChatSession[]> {
+    if (allScopes) {
+      const cacheKey = AI_REDIS_KEYS.userChatsAll(userId);
+      if (this.cache) {
+        const cached = await this.cache.get<FormattedChatSession[]>(cacheKey);
+        if (cached) return cached;
+      }
+
+      const rows = await this.chatRepo.findAllUserChats(userId);
+      const result = rows.map(formatChatSession);
+      if (this.cache) await this.cache.set(cacheKey, result, 1800);
+      return result;
+    }
+
     const scope = await this.spaceAccess.resolveSpace(userId, rawSpaceId);
     const cacheKey = AI_REDIS_KEYS.userChats(userId, scope.spaceId);
 
@@ -412,6 +426,7 @@ export class SessionService {
       sources: sanitizePersistedAttachments(m.attachments || m.sources) as
         Prisma.InputJsonValue | undefined,
       widgets: m.widgets as Prisma.InputJsonValue | undefined,
+      response: m.response as Prisma.InputJsonValue | undefined,
       selectionContext: m.selectionContext as Prisma.InputJsonValue | undefined,
     }));
   }

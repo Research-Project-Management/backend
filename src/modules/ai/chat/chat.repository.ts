@@ -58,6 +58,14 @@ export class ChatRepository {
     });
   }
 
+  async findAllUserChats(userId: string): Promise<ChatWithMessages[]> {
+    return this.prisma.aiChat.findMany({
+      where: { createdById: userId },
+      include: CHAT_SUMMARY_INCLUDE,
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
   async findChatById(chatId: string): Promise<ChatWithMessages | null> {
     return this.prisma.aiChat.findUnique({
       where: { id: chatId },
@@ -194,6 +202,7 @@ export class ChatRepository {
       content: string;
       sources?: Prisma.InputJsonValue;
       widgets?: Prisma.InputJsonValue;
+      response?: Prisma.InputJsonValue;
       selectionContext?: Prisma.InputJsonValue;
     }>,
     documentIds?: string[],
@@ -206,6 +215,7 @@ export class ChatRepository {
           content: m.content || '',
           sources: m.sources ?? [],
           widgets: m.widgets ?? [],
+          response: m.response,
           selectionContext: m.selectionContext,
         })),
       });
@@ -227,6 +237,7 @@ export class ChatRepository {
       content: string;
       sources?: Prisma.InputJsonValue;
       widgets?: Prisma.InputJsonValue;
+      response?: Prisma.InputJsonValue;
       selectionContext?: Prisma.InputJsonValue;
     }>,
     documentIds?: string[],
