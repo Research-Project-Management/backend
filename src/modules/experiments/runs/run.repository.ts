@@ -15,7 +15,6 @@ import {
 } from './run-cursor.repository';
 
 export type { ListLogsQuery, ListRunsQuery, RunSortField, SortDirection };
-
 const RUN_DETAIL_INCLUDE = {
   experiment: { select: { id: true, code: true, name: true } },
   artifacts: { include: { artifact: true } },
@@ -35,7 +34,6 @@ export interface RawMetricRow {
   value: number;
   recordedAt: Date;
 }
-
 export interface RawRunMetricPoint {
   runId: string;
   key: string;
@@ -540,7 +538,6 @@ export class RunRepository {
       take,
     });
   }
-
   async getNextLogSeq(runId: string): Promise<number> {
     const last = await this.prisma.experimentLog.findFirst({
       where: { runId },

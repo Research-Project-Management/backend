@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -8,8 +9,15 @@ export const API_BASE = (
 
 export const TEPO_SPACE_ID =
   process.env.FLUX_SIM_SPACE_ID || 'c3ab53e1-8bda-4e2a-86fc-10ed8c3f77cc';
-export const FLUX_SPACE_ID = '01a2163a-4d65-713f-a51f-c7747f42bb6f';
-export const TEPO_SYNC_PAGE_ID = '01a23cfc-f12f-766f-a1e8-59fa1c6f2564';
+export const FLUX_SPACE_ID = process.env.FLUX_SPACE_ID || '';
+export const TEPO_SYNC_PAGE_ID = process.env.FLUX_SYNC_PAGE_ID || randomUUID();
+
+export function requireHealthcheckEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value)
+    throw new Error(`${name} is required for the live use-case verifier`);
+  return value;
+}
 
 export interface UsecaseResult {
   readonly story: string;

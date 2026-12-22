@@ -95,7 +95,7 @@ export class ApprovalController {
 
   @Post('spaces/:spaceId/approval-requests/:requestId/decision')
   @UseGuards(AuthzGuard)
-  @RequirePermission(Permission.WORK_ITEM_UPDATE)
+  @RequirePermission(Permission.WORK_ITEM_APPROVE)
   @ApiOperation({ summary: 'Decide a Work Item approval request' })
   @ApiEnvelopeResponse(Object, { description: 'Approval request decision' })
   decideRequest(

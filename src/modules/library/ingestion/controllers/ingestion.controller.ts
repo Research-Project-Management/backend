@@ -28,7 +28,7 @@ import {
   CapturedUrlResponseDto,
 } from '@/modules/library/ingestion/dto/ingestion-response.dto';
 import { ParsedFeedResponseDto } from '@/modules/library/ingestion/dto/feeds-response.dto';
-import { LibraryItemResponseDto } from '@/modules/library/catalog/dto/library-item-response.dto';
+import { LibraryItemResponseDto } from '@/modules/library/core/dto/library-item-response.dto';
 import { isUUID } from 'class-validator';
 import { normalizeProjectSpaceId } from '@/modules/library/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';

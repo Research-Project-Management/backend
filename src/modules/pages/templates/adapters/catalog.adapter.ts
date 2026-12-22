@@ -23,6 +23,8 @@ interface TemplatePackMetadata {
   readonly author: string;
   readonly thumbnail?: string | null;
   readonly tags: readonly string[];
+  /** Required provenance for built-in templates; prevents unverified demo packs from entering the catalog. */
+  readonly sourceUrl?: string;
 }
 
 const FIXED_EPOCH = new Date('2026-01-01T00:00:00.000Z');
@@ -91,6 +93,10 @@ export function loadTemplatePacksFromDisk(
     const meta = JSON.parse(
       fs.readFileSync(metaPath, 'utf8'),
     ) as TemplatePackMetadata;
+    // Built-in catalog entries must have a verifiable public source. Legacy
+    // packs without provenance remain on disk for reference but are not shown
+    // as system templates.
+    if (!meta.sourceUrl) continue;
     const files: TemplateFileVo[] = [];
     collectPackFiles(packDir, packDir, files);
     if (files.length === 0) continue;

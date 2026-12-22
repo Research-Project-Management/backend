@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { LibraryItemResponseDto } from '@/modules/library/catalog/dto/library-item-response.dto';
+import { LibraryItemResponseDto } from '@/modules/library/core/dto/library-item-response.dto';
 
 export class SearchFacetsResponseDto {
   @ApiProperty({

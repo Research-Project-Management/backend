@@ -12,6 +12,7 @@ import { SessionService } from '@/modules/ai/chat/services/session.service';
 import { ThreadService } from '@/modules/ai/chat/services/thread.service';
 import { TitleService } from '@/modules/ai/chat/services/title.service';
 import type { IAiEnginePort } from '@/modules/ai/engine/engine.port';
+import type { ResolvedAddress } from '@/modules/ai/chat/domain/url.validator';
 
 export interface MockChatRecord {
   id: string;
@@ -229,6 +230,7 @@ export function createAiServiceHarness() {
     spaceAccess,
     documentAccess,
     accessRepo,
+    async (): Promise<ResolvedAddress[]> => [{ address: '8.8.8.8', family: 4 }],
   );
   const chatRepo = new ChatRepository(prismaService);
   const sessionService = new SessionService(

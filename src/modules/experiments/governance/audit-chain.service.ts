@@ -19,8 +19,10 @@ export class ExperimentAuditRepository {
     details?: Record<string, unknown>;
   }) {
     return this.prisma.$transaction(async (tx) => {
-      if (typeof tx.$queryRaw === 'function') {
-        await tx.$queryRaw`
+      if (typeof tx.$executeRaw === 'function') {
+        // pg_advisory_xact_lock returns PostgreSQL's `void` type. Use
+        // executeRaw so Prisma does not try to deserialize that result.
+        await tx.$executeRaw`
           SELECT pg_advisory_xact_lock(hashtext(${params.spaceId}))
         `;
       }

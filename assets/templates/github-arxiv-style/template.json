@@ -1,0 +1,15 @@
+{
+  "id": "10000000-0000-0000-0000-000000000101",
+  "slug": "github-arxiv-style",
+  "name": "arXiv Style Preprint (GitHub)",
+  "category": "journal",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "template.tex",
+  "author": "George Kour",
+  "description": "Public arXiv-style manuscript template from the kourgeorge/arxiv-style repository.",
+  "tags": ["arxiv", "preprint", "research", "github"],
+  "sourceUrl": "https://github.com/kourgeorge/arxiv-style",
+  "sourceCommit": "master",
+  "license": "See repository License.txt"
+}

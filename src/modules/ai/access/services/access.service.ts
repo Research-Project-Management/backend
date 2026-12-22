@@ -10,7 +10,10 @@ import type {
 } from '../types/access.type';
 import { DocumentAccessService } from './document.service';
 import { SpaceAccessService } from './space.service';
-import { isSafeResolvedExternalUrl } from '../../chat/domain/url.validator';
+import {
+  isSafeResolvedExternalUrl,
+  type HostLookup,
+} from '../../chat/domain/url.validator';
 
 @Injectable()
 export class AccessService {
@@ -18,6 +21,7 @@ export class AccessService {
     private readonly spaceAccess: SpaceAccessService,
     private readonly documentAccess: DocumentAccessService,
     @Optional() private readonly repo?: AccessRepository,
+    @Optional() private readonly hostLookup?: HostLookup,
   ) {}
 
   resolveSpace(
@@ -102,7 +106,10 @@ export class AccessService {
     const llmOverride =
       rawLlmOverride &&
       baseUrl &&
-      !(await isSafeResolvedExternalUrl(baseUrl, { httpsOnly: true }))
+      !(await isSafeResolvedExternalUrl(baseUrl, {
+        httpsOnly: true,
+        lookup: this.hostLookup,
+      }))
         ? null
         : rawLlmOverride;
 

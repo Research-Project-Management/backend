@@ -82,10 +82,10 @@ describe('Pages Templates Seam', () => {
       expect(plan.nodeBatchesByDepth.get(3)).toHaveLength(1);
     });
 
-    it('loads 24 file-backed academic template packs from assets/templates', () => {
+    it('loads only file-backed template packs with verified provenance', () => {
       expect(TEMPLATE_CATEGORIES).toHaveLength(11);
       expect(TEMPLATE_SCOPES).toEqual(['personal', 'project']);
-      expect(BUILTIN_TEMPLATES).toHaveLength(24);
+      expect(BUILTIN_TEMPLATES).toHaveLength(9);
       for (const tmpl of BUILTIN_TEMPLATES) {
         expect(tmpl.isCustom).toBe(false);
         expect(tmpl.scope).toBeNull();

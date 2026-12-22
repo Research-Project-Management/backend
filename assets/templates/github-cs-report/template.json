@@ -1,0 +1,15 @@
+{
+  "id": "10000000-0000-0000-0000-000000000104",
+  "slug": "github-cs-report",
+  "name": "Computer Science Report (GitHub)",
+  "category": "report",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "template_final_report.tex",
+  "author": "Christopher Dedman Rollet",
+  "description": "Public computer science academic report template from GitHub.",
+  "tags": ["report", "computer-science", "academic", "github"],
+  "sourceUrl": "https://github.com/chrisdedman/project-report-latex",
+  "sourceCommit": "main",
+  "license": "MIT"
+}

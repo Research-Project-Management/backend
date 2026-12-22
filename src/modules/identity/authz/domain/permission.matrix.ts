@@ -3,7 +3,7 @@ import { Role } from './role.enum';
 
 /**
  * Canonical Role-to-Permission Baseline Matrix (Single Source of Truth)
- * Mapped across 4 canonical project-level roles and 11 functional domains:
+ * Mapped across 4 canonical project-level roles and 12 functional domains:
  * - OWNER: Project Leader / Principal Investigator (exclusive delete & project creation authority)
  * - COORDINATOR: Project Admin (member/settings/milestone/moderation/template/experiment management)
  * - CONTRIBUTOR: Research Member (active research, work items, pages, git push, library uploads, experiments)
@@ -28,6 +28,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WORK_ITEM_ASSIGN,
     Permission.WORK_ITEM_CHANGE_STATE,
     Permission.WORK_ITEM_MANAGE_LABELS,
+    Permission.WORK_ITEM_APPROVE,
 
     // Milestones
     Permission.MILESTONE_READ,
@@ -109,6 +110,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.WORK_ITEM_ASSIGN,
     Permission.WORK_ITEM_CHANGE_STATE,
     Permission.WORK_ITEM_MANAGE_LABELS,
+    Permission.WORK_ITEM_APPROVE,
 
     // Milestones
     Permission.MILESTONE_READ,
@@ -246,6 +248,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     // Project & Work Items (Read-only)
     Permission.PROJECT_READ,
     Permission.WORK_ITEM_READ,
+    Permission.WORK_ITEM_APPROVE,
     Permission.MILESTONE_READ,
 
     // Pages & Documents (Read & Comment)

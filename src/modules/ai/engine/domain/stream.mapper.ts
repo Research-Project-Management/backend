@@ -384,6 +384,7 @@ export function translateEngineSseFrame(
       const sources = citations.map(mapCitationToSourceItem);
       const rawArtifacts = asRecord(payload?.artifacts) ?? undefined;
       const widgets = mapArtifactsToWidgets(rawArtifacts);
+      const answer = asRecord(payload?.answer) ?? undefined;
       return {
         clientFrames: [
           encodeSseEvent({
@@ -391,6 +392,7 @@ export function translateEngineSseFrame(
             agent: route,
             ...(traceId ? { traceId } : {}),
             sources,
+            ...(answer ? { answer } : {}),
             ...(widgets.length > 0 ? { widgets } : {}),
           }),
           encodeSseEvent({ type: 'done', ...seqField }),
@@ -398,6 +400,7 @@ export function translateEngineSseFrame(
         route,
         citations,
         ...(rawArtifacts ? { artifacts: rawArtifacts } : {}),
+        ...(answer ? { answer } : {}),
         ...(widgets.length > 0 ? { widgets } : {}),
         finished: true,
       };

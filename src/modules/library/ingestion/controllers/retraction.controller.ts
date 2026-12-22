@@ -19,7 +19,7 @@ import {
   RetractionSyncResultResponseDto,
   RetractionCheckResultResponseDto,
 } from '@/modules/library/ingestion/dto/retraction-response.dto';
-import { LibraryItemResponseDto } from '@/modules/library/catalog/dto/library-item-response.dto';
+import { LibraryItemResponseDto } from '@/modules/library/core/dto/library-item-response.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,

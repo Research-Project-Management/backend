@@ -1,0 +1,15 @@
+{
+  "id": "10000000-0000-0000-0000-000000000105",
+  "slug": "github-vn-hcmus",
+  "name": "HCMUS Graduation Thesis (GitHub)",
+  "category": "thesis",
+  "compiler": "xelatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "toduckhanh",
+  "description": "Community HCMUS-targeted Vietnamese graduation thesis template sourced from GitHub.",
+  "tags": ["vietnam", "hcmus", "thesis", "graduation", "github"],
+  "sourceUrl": "https://github.com/toduckhanh/HCMUS_Thesis_Template",
+  "sourceCommit": "main",
+  "license": "MIT"
+}

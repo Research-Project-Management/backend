@@ -8,11 +8,8 @@
   "mainFile": "bare_jrnl.tex",
   "author": "IEEE",
   "description": "Two-column IEEE Transactions journal article with tables, equations, and BibTeX.",
-  "tags": [
-    "ieee",
-    "journal",
-    "two-column",
-    "engineering",
-    "bibtex"
-  ]
+  "tags": ["ieee", "journal", "two-column", "engineering", "bibtex", "github"],
+  "sourceUrl": "https://github.com/antsfamily/LatexTemplates/tree/master/ieee/IEEE-Transactions-LaTeX2e-templates-and-instructions",
+  "sourceCommit": "master",
+  "license": "See repository LICENSE"
 }

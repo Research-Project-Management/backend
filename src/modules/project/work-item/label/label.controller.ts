@@ -161,7 +161,7 @@ export class LabelController {
 
   @Delete('spaces/:spaceId/labels/:labelId')
   @UseGuards(AuthzGuard)
-  @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
+  @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({
     summary: 'Delete label and detach from work items',
   })

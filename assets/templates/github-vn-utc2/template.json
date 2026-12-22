@@ -1,0 +1,15 @@
+{
+  "id": "10000000-0000-0000-0000-000000000106",
+  "slug": "github-vn-utc2",
+  "name": "UTC2 Computer Science Report (GitHub)",
+  "category": "report",
+  "compiler": "xelatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Trần Trọng Nguyên",
+  "description": "Community Vietnamese report template for Information Technology projects at UTC2, sourced from GitHub.",
+  "tags": ["vietnam", "utc2", "computer-science", "report", "github"],
+  "sourceUrl": "https://github.com/TTNguyen2505/utc2-report",
+  "sourceCommit": "main",
+  "license": "MIT"
+}

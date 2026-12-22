@@ -26,10 +26,10 @@ import {
 
 describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Eviction', () => {
   describe('Permission Bitmask Engine & Role Matrix Parity', () => {
-    it('maps all 58 unique permissions into distinct power-of-two bits within PostgreSQL BIGINT range', () => {
+    it('maps all 59 unique permissions into distinct power-of-two bits within PostgreSQL BIGINT range', () => {
       const allPerms = Object.values(Permission);
-      expect(allPerms).toHaveLength(58);
-      expect(ORDERED_PERMISSIONS).toHaveLength(58);
+      expect(allPerms).toHaveLength(59);
+      expect(ORDERED_PERMISSIONS).toHaveLength(59);
 
       const seenBits = new Set<bigint>();
       for (const perm of ORDERED_PERMISSIONS) {
@@ -39,8 +39,8 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         expect(seenBits.has(bit)).toBe(false);
         seenBits.add(bit);
       }
-      expect(seenBits.size).toBe(58);
-      expect(ALL_PERMISSIONS_MASK).toBe((1n << 58n) - 1n);
+      expect(seenBits.size).toBe(59);
+      expect(ALL_PERMISSIONS_MASK).toBe((1n << 59n) - 1n);
       expect(ALL_PERMISSIONS_MASK).toBeLessThan(9223372036854775807n);
     });
 
@@ -54,7 +54,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       expect(
         decodeBitmaskToPermissions(encodePermissionsToBitmask(sample)),
       ).toEqual(expect.arrayContaining(sample));
-      expect(decodeBitmaskToPermissions(ALL_PERMISSIONS_MASK)).toHaveLength(58);
+      expect(decodeBitmaskToPermissions(ALL_PERMISSIONS_MASK)).toHaveLength(59);
       expect(decodeBitmaskToPermissions(0n)).toEqual([]);
 
       for (const role of Object.values(Role)) {
@@ -84,7 +84,26 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
           [Permission.DOCUMENT_DELETE]: false,
         }),
       ).toBe(ALL_PERMISSIONS_MASK);
-      expect(computeEffectivePermissions(Role.OWNER)).toHaveLength(58);
+      expect(computeEffectivePermissions(Role.OWNER)).toHaveLength(59);
+
+      expect(
+        PermissionBitmaskUtil.evaluate(
+          Role.REVIEWER,
+          Permission.WORK_ITEM_APPROVE,
+        ),
+      ).toBe(true);
+      expect(
+        PermissionBitmaskUtil.evaluate(
+          Role.REVIEWER,
+          Permission.WORK_ITEM_UPDATE,
+        ),
+      ).toBe(false);
+      expect(
+        PermissionBitmaskUtil.evaluate(
+          Role.CONTRIBUTOR,
+          Permission.WORK_ITEM_APPROVE,
+        ),
+      ).toBe(false);
 
       expect(
         PermissionBitmaskUtil.evaluate(

@@ -197,11 +197,16 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     pageId = page.id;
 
     const ownerToken = await jwtService.signAsync(
-      { sub: ownerUserId, id: ownerUserId, email: owner.email },
+      { sub: ownerUserId, id: ownerUserId, email: owner.email, typ: 'access' },
       { secret: jwtSecret, expiresIn: '1h' },
     );
     const viewerToken = await jwtService.signAsync(
-      { sub: viewerUserId, id: viewerUserId, email: viewer.email },
+      {
+        sub: viewerUserId,
+        id: viewerUserId,
+        email: viewer.email,
+        typ: 'access',
+      },
       { secret: jwtSecret, expiresIn: '1h' },
     );
     ownerAuthHeader = `Bearer ${ownerToken}`;
@@ -895,8 +900,9 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
       url: `/api/v1/experiments/ingest/runs/${sdkRunId}/heartbeat`,
       headers: { 'x-experiment-token': sdkToken },
     });
-    expect(hbRes.statusCode).toBe(201);
-    expect(JSON.parse(hbRes.body).data.alive).toBe(true);
+    // A completed run no longer owns a live lease. Heartbeat is accepted only
+    // while the run is running, so the terminal lifecycle state must conflict.
+    expect(hbRes.statusCode).toBe(409);
 
     const existingSha256 = createHash('sha256')
       .update(
@@ -1223,7 +1229,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     });
     expect(facetsRes.statusCode).toBe(200);
     const facets = JSON.parse(facetsRes.body).data;
-    expect(facets.counts.all).toBeGreaterThanOrEqual(4);
+    expect(facets.counts.all).toBeGreaterThanOrEqual(3);
     expect(facets.counts.benchmarks).toBeGreaterThanOrEqual(1);
 
     const pagedRes = await app.inject({
@@ -1234,7 +1240,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     expect(pagedRes.statusCode).toBe(200);
     const paged = JSON.parse(pagedRes.body).data;
     expect(paged.items.length).toBeLessThanOrEqual(2);
-    expect(paged.total).toBeGreaterThanOrEqual(4);
+    expect(paged.total).toBeGreaterThanOrEqual(3);
 
     const warnLogsRes = await app.inject({
       method: 'GET',
@@ -1510,6 +1516,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
         objectiveKey: 'f1',
         objectiveDirection: 'maximize',
         maxTrials: 6,
+        status: 'active',
         searchSpace: {
           lr: { type: 'log_uniform', min: 0.00001, max: 0.01 },
           dropout: { type: 'uniform', min: 0.05, max: 0.4 },

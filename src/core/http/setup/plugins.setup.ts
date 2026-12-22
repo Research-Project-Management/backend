@@ -98,6 +98,8 @@ export async function setupFastifyPlugins(
   const isProd = process.env.NODE_ENV === 'production';
   const isHeavyWorkItemRoute = (url: string) =>
     /\/work-items\/(bulk|bulk-delete|analytics)\b/.test(url);
+  const isSyncTexRoute = (url: string) =>
+    /\/pages\/clsi\/synctex\/(forward|reverse)\b/.test(url);
 
   await pluginRegistrar.register(rateLimit, {
     timeWindow: '1 minute',
@@ -112,6 +114,9 @@ export async function setupFastifyPlugins(
       if (isHeavyWorkItemRoute(url)) {
         return isProd ? 30 : 120;
       }
+      if (isSyncTexRoute(url)) {
+        return isProd ? 600 : 1200;
+      }
       return isProd ? 150 : 600;
     },
     keyGenerator: (req: FastifyRequest) => {
@@ -124,6 +129,9 @@ export async function setupFastifyPlugins(
       }
       if (isHeavyWorkItemRoute(url)) {
         return `wi-heavy:${req.ip}`;
+      }
+      if (isSyncTexRoute(url)) {
+        return `synctex:${req.ip}`;
       }
       return req.ip;
     },

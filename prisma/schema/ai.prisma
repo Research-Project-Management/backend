@@ -35,6 +35,7 @@ model AiMessage {
   content          String      @default("")
   sources          Json?       @default("[]") @db.JsonB
   widgets          Json?       @default("[]") @db.JsonB
+  response         Json?       @db.JsonB
   selectionContext Json?       @map("selection_context") @db.JsonB
   createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
 

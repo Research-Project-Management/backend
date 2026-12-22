@@ -15,7 +15,9 @@ describe('Library Core Resilience & Safe Stream Buffering', () => {
       const breaker = new CircuitBreaker({
         name: 'test-api',
         failureThreshold: 2,
-        resetTimeoutMs: 15,
+        // Keep the cooldown comfortably above scheduler/timer jitter so the
+        // CLOSED -> OPEN assertion is deterministic on Windows CI.
+        resetTimeoutMs: 100,
         halfOpenMaxAttempts: 1,
       });
 
@@ -42,7 +44,7 @@ describe('Library Core Resilience & Safe Stream Buffering', () => {
         ),
       ).toBe('fallback');
 
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise((r) => setTimeout(r, 125));
       expect(breaker.getState()).toBe('HALF_OPEN');
       expect(await breaker.execute(async () => 'recovered')).toBe('recovered');
       expect(breaker.getState()).toBe('CLOSED');

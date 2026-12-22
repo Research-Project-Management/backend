@@ -97,6 +97,7 @@ export interface EngineChatResponse {
   route: string;
   status: 'completed' | 'interrupted';
   citations: EngineCitation[];
+  answer?: Record<string, unknown>;
   sources: FrontendSourceItem[];
   artifacts?: Record<string, unknown>;
   widgets?: FrontendResponseWidget[];
@@ -388,6 +389,7 @@ type FluxClientSseEventPayload =
       intent?: string;
       sources?: FrontendSourceItem[];
       widgets?: FrontendResponseWidget[];
+      answer?: Record<string, unknown>;
     }
   | {
       type: 'block-start';

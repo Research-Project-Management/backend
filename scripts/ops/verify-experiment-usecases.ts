@@ -6,9 +6,11 @@ import {
   API_BASE,
   apiOk,
   assertCond,
+  FLUX_SPACE_ID,
   loginAs,
   rawRequest,
   recordResult,
+  requireHealthcheckEnv,
   runPythonJson,
   type SharedCtx,
   TEPO_SYNC_PAGE_ID,
@@ -198,7 +200,8 @@ async function runUserStory4CompareAndDrift(
   );
 
   // UC-4.2: Page Sync Drift State Machine + Pre-Delete Impact Check
-  const targetPath = 'tables/uc_edge_drift.tex';
+  // Keep repeated local healthcheck runs isolated from an earlier sync node.
+  const targetPath = `tables/uc_edge_drift_${Date.now()}.tex`;
   const sync1 = await apiOk<{ syncId: string; path: string }>(
     `/api/v1/spaces/${ctx.spaceId}/experiment-runs/sync-to-page`,
     {
@@ -541,8 +544,17 @@ async function main() {
   console.log(
     `🔎 Running Live Experiment User Stories & Edge-Case Matrix at ${API_BASE}...`,
   );
-  const owner = await loginAs('ngotanthanh92.26@gmail.com', 'Password123!');
-  const reviewer = await loginAs('reviewer@rpm.local', 'Password123!');
+  const owner = await loginAs(
+    requireHealthcheckEnv('FLUX_HEALTHCHECK_OWNER_EMAIL'),
+    requireHealthcheckEnv('FLUX_HEALTHCHECK_OWNER_PASSWORD'),
+  );
+  const reviewer = await loginAs(
+    requireHealthcheckEnv('FLUX_HEALTHCHECK_REVIEWER_EMAIL'),
+    requireHealthcheckEnv('FLUX_HEALTHCHECK_REVIEWER_PASSWORD'),
+  );
+  if (!FLUX_SPACE_ID) {
+    throw new Error('FLUX_SPACE_ID is required for the live use-case verifier');
+  }
 
   const existingGroups = await apiOk<Array<{ id: string; code: string }>>(
     `/api/v1/spaces/${TEPO_SPACE_ID}/experiments`,

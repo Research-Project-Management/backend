@@ -4,8 +4,8 @@ import { ROLE_PERMISSIONS } from './permission.matrix';
 import { PermissionOverrideMap } from '../types/authz.types';
 
 /**
- * Ordered list of all 58 canonical granular permissions across 11 domains.
- * Index in this array corresponds to the bit shift position (0 to 57).
+ * Ordered list of all 59 canonical granular permissions across 12 domains.
+ * Index in this array corresponds to the bit shift position (0 to 58).
  */
 export const ORDERED_PERMISSIONS: readonly Permission[] = [
   // 1. Project Management (bits 0-5)
@@ -87,6 +87,9 @@ export const ORDERED_PERMISSIONS: readonly Permission[] = [
   Permission.AI_EXECUTE,
   Permission.AI_RAG_SEARCH,
   Permission.AI_MANAGE_PROMPTS,
+
+  // 12. Work Item Approval (appended to preserve existing bit assignments)
+  Permission.WORK_ITEM_APPROVE,
 ] as const;
 
 /**
@@ -109,7 +112,7 @@ ORDERED_PERMISSIONS.forEach((perm, idx) => {
 });
 
 /**
- * Full mask covering all 58 permissions (2^58 - 1 = 0x3ffffffffffffff).
+ * Full mask covering all 59 permissions (2^59 - 1 = 0x7ffffffffffffff).
  * Fits safely within signed 64-bit integer (max 2^63 - 1).
  */
 export const ALL_PERMISSIONS_MASK: bigint =

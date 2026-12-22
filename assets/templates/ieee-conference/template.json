@@ -7,11 +7,9 @@
   "texlive": "2025",
   "mainFile": "main.tex",
   "author": "IEEE",
-  "description": "Two-column IEEE conference paper using IEEEtran with BibTeX references.",
-  "tags": [
-    "ieee",
-    "conference",
-    "two-column",
-    "proceedings"
-  ]
+  "description": "Official IEEE conference paper format using IEEEtran with BibTeX references.",
+  "tags": ["ieee", "conference", "two-column", "proceedings"],
+  "sourceUrl": "https://www.ieee.org/conferences/publishing/templates.html",
+  "sourceCommit": "official-template-page",
+  "license": "IEEE author template terms"
 }

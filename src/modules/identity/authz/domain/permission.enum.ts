@@ -82,4 +82,7 @@ export enum Permission {
   AI_EXECUTE = 'ai:execute',
   AI_RAG_SEARCH = 'ai:rag_search',
   AI_MANAGE_PROMPTS = 'ai:manage_prompts',
+
+  // Approval is a review decision, not direct Work Item mutation.
+  WORK_ITEM_APPROVE = 'work_item:approve',
 }

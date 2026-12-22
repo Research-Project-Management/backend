@@ -34,7 +34,6 @@ import {
 } from './run.repository';
 
 export type { CreateRunInput, UpdateRunInput };
-
 @Injectable()
 export class RunService {
   constructor(
@@ -45,7 +44,6 @@ export class RunService {
     @Optional() private readonly events?: EventEmitter2,
     @Optional() private readonly expCache?: ExperimentsCacheService,
   ) {}
-
   async list(query: ListRunsQuery) {
     if (
       this.runQueryRepo &&
@@ -87,7 +85,6 @@ export class RunService {
       hasNextPage: res.hasNextPage,
     };
   }
-
   async getFacets(spaceId: string, experimentId?: string) {
     if (!this.facetsRepo) {
       return {
@@ -107,7 +104,6 @@ export class RunService {
       () => facetsRepo.getFacets(spaceId, experimentId),
     );
   }
-
   async getImpact(spaceId: string, runIds: readonly string[]) {
     if (!this.facetsRepo) {
       return {
@@ -119,7 +115,6 @@ export class RunService {
     }
     return this.facetsRepo.getRunsImpact(spaceId, runIds);
   }
-
   async emptyTrash(spaceId: string) {
     if (!this.facetsRepo) {
       return { deletedRuns: 0, deletedGroups: 0 };
@@ -143,13 +138,11 @@ export class RunService {
     }
     return res;
   }
-
   async getById(spaceId: string, id: string) {
     const run = await this.repo.findById(spaceId, id);
     if (!run) throw new NotFoundException(`Run ${id} not found`);
     return enrichRunHealth(run);
   }
-
   private async assertRunRelationsInSpace(
     spaceId: string,
     experimentId: string,
@@ -174,7 +167,6 @@ export class RunService {
         );
     }
   }
-
   async create(input: CreateRunInput) {
     if (typeof this.repo.findExperimentInSpace === 'function') {
       const exp = await this.repo.findExperimentInSpace(
@@ -213,12 +205,10 @@ export class RunService {
     });
     return enriched;
   }
-
   async cloneRun(spaceId: string, userId: string, sourceRunId: string) {
     const source = await this.getById(spaceId, sourceRunId);
     return this.create(buildCloneRunInput(spaceId, userId, source));
   }
-
   async heartbeat(spaceId: string, id: string) {
     await this.getById(spaceId, id);
     if (typeof this.repo.touchHeartbeat === 'function') {
