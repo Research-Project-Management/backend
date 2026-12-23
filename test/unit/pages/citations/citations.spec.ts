@@ -416,7 +416,15 @@ describe('Pages Citations Seam', () => {
             err.status = 409;
             throw err;
           }
-          return { ok: true };
+          return {
+            doc: {
+              lines: ['@article{existing, title={Old}}', '@article{new2026}'],
+              version: 2,
+              rev: 2,
+            },
+            rev: 2,
+            modified: true,
+          };
         }),
       };
       const mockLock = {

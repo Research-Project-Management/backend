@@ -352,7 +352,6 @@ export class SearchReplaceService {
             doc.id,
             {
               lines,
-              version: doc.version + 1,
               expectedRev: doc.rev,
             },
           );
@@ -363,7 +362,7 @@ export class SearchReplaceService {
               docId: doc.id,
               lines,
               policy: { mode: 'rebase', baseText: rawContent },
-              version: result.doc?.version ?? doc.version + 1,
+              version: result.doc?.version ?? doc.version,
               source: 'search-replace',
               occurredAt: Date.now(),
             });

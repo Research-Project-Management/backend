@@ -90,6 +90,13 @@ export class PageScaffoldService {
       // Metadata is cosmetic; never block page creation
     }
 
+    const stripDiacritics = (value: string): string =>
+      value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D');
+
     const fileBase = title.replace(/^\//, '').replace(/\.tex$/i, '');
     const docTitle =
       fileBase && fileBase !== 'main' ? fileBase : projectName || 'Untitled';
@@ -97,8 +104,8 @@ export class PageScaffoldService {
     const month = now.toLocaleString('en-US', { month: 'long' });
 
     return {
-      docTitle: escapeLatex(docTitle),
-      authorName: escapeLatex(authorName),
+      docTitle: escapeLatex(stripDiacritics(docTitle)),
+      authorName: escapeLatex(stripDiacritics(authorName)),
       dateStr: `${month} ${now.getFullYear()}`,
     };
   }

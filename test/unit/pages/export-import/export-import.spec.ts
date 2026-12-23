@@ -322,12 +322,16 @@ describe('Pages Export & Import Seam', () => {
           headers: { location: 'http://127.0.0.1:6379/secret' },
         }),
       );
-
-      await expect(
-        importSvc.importFromUrl('space-1', 'https://example.com/public.tex'),
-      ).rejects.toThrow('Private or loopback URLs are not permitted.');
-
-      fetchSpy.mockRestore();
+      try {
+        await expect(
+          importSvc.importFromUrl(
+            'space-1',
+            'https://93.184.216.34/public.tex',
+          ),
+        ).rejects.toThrow('Private or loopback URLs are not permitted.');
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
 
     it('creates a new Page aggregate on ZIP/convert import when pageId is omitted and honors req.resolvedPageId on routes', async () => {

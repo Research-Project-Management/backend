@@ -336,7 +336,7 @@ export async function executeDocstoreUpdateWithOcc(
   try {
     return await docstoreService.updateDoc(spaceId, record.id, {
       lines,
-      version: (version ?? record.version) + 1,
+      ...(version !== undefined ? { version } : {}),
       expectedRev,
     });
   } catch (err) {

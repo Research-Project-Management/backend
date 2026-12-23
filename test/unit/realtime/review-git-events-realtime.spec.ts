@@ -449,7 +449,8 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
             }),
           );
         },
-        updateDoc: async () => fromPartial({ _id: 'doc-0', version: 2 }),
+        updateDoc: async () =>
+          fromPartial({ doc: { _id: 'doc-0', version: 2 }, rev: 2 }),
       });
 
       let updatedBinaryVersion = 1;

@@ -55,10 +55,24 @@ export interface PushApplierContext {
   readonly filestore: FilestoreService;
   readonly structure: StructureService;
   readonly snapshots?: SnapshotService;
-  readonly createStrategies: Record<'doc' | 'file', (ctx: UpsertCtx) => Promise<void>>;
-  readonly flushLiveDocs: (spaceId: string, nodes: ReadonlyArray<{ docId?: string | null }>) => Promise<string[]>;
-  readonly prefetchDocs: (spaceId: string, pageId?: string) => Promise<Map<string, DocSnapshot>>;
-  readonly publishDocChange: (spaceId: string, docId: string, lines: string[], version: number) => Promise<void>;
+  readonly createStrategies: Record<
+    'doc' | 'file',
+    (ctx: UpsertCtx) => Promise<void>
+  >;
+  readonly flushLiveDocs: (
+    spaceId: string,
+    nodes: ReadonlyArray<{ docId?: string | null }>,
+  ) => Promise<string[]>;
+  readonly prefetchDocs: (
+    spaceId: string,
+    pageId?: string,
+  ) => Promise<Map<string, DocSnapshot>>;
+  readonly publishDocChange: (
+    spaceId: string,
+    docId: string,
+    lines: string[],
+    version: number,
+  ) => Promise<void>;
 }
 
 export class EntryMemento {
@@ -128,7 +142,10 @@ async function deleteEntry(
     const status =
       (err as { status?: number; statusCode?: number })?.status ??
       (err as { status?: number; statusCode?: number })?.statusCode;
-    if (status !== 404 && !(err instanceof Error && err.name === 'NodeNotFoundError')) {
+    if (
+      status !== 404 &&
+      !(err instanceof Error && err.name === 'NodeNotFoundError')
+    ) {
       throw err;
     }
   }
@@ -143,7 +160,6 @@ async function upsertEntry(
   path: RepoPathVo,
   content: Buffer,
   dirIds: Map<string, string | null>,
-  docs: Map<string, DocSnapshot>,
   nodesByPath: Map<string, IndexedTreeNode>,
 ): Promise<'created' | 'updated'> {
   const isText = isTextPath(path.project, content);
@@ -151,9 +167,15 @@ async function upsertEntry(
 
   if (existing?.docId && isText) {
     const lines = splitLines(content.toString('utf8'));
-    const nextRev = (docs.get(existing.docId)?.version ?? 0) + 1;
-    await ctx.docstore.updateDoc(spaceId, existing.docId, { lines, version: nextRev });
-    await ctx.publishDocChange(spaceId, existing.docId, lines, nextRev);
+    const update = await ctx.docstore.updateDoc(spaceId, existing.docId, {
+      lines,
+    });
+    await ctx.publishDocChange(
+      spaceId,
+      existing.docId,
+      lines,
+      update.doc.version,
+    );
     return 'updated';
   }
 
@@ -163,7 +185,13 @@ async function upsertEntry(
     kind = 'updated';
   }
 
-  const parentId = await ensureDir(ctx.structure, spaceId, pageId, path.dir, dirIds);
+  const parentId = await ensureDir(
+    ctx.structure,
+    spaceId,
+    pageId,
+    path.dir,
+    dirIds,
+  );
   await ctx.createStrategies[isText ? 'doc' : 'file']({
     spaceId,
     pageId,
@@ -185,13 +213,17 @@ async function restoreMemento(
   let cur: IndexedTreeNode | null =
     nodesByPath.get(snap.path.project) ??
     (typeof ctx.structure.getNodeByPath === 'function'
-      ? await ctx.structure.getNodeByPath(spaceId, snap.path.project, pageId).catch(() => null)
+      ? await ctx.structure
+          .getNodeByPath(spaceId, snap.path.project, pageId)
+          .catch(() => null)
       : null);
 
   if (!snap.existed) {
     if (cur) {
       nodesByPath.set(snap.path.project, cur);
-      await deleteEntry(ctx, spaceId, snap.path, nodesByPath).catch(() => false);
+      await deleteEntry(ctx, spaceId, snap.path, nodesByPath).catch(
+        () => false,
+      );
     }
     return;
   }
@@ -207,18 +239,34 @@ async function restoreMemento(
     cur = null;
   }
 
-  if (snap.fileId) await ctx.filestore.restoreFile(spaceId, snap.fileId).catch(() => false);
+  if (snap.fileId)
+    await ctx.filestore.restoreFile(spaceId, snap.fileId).catch(() => false);
 
   if (snap.docId) {
-    await ctx.docstore.patchDoc(spaceId, snap.docId, { deleted: false }).catch(() => undefined);
+    await ctx.docstore
+      .patchDoc(spaceId, snap.docId, { deleted: false })
+      .catch(() => undefined);
     if (snap.lines) {
-      const rev = (snap.version ?? 0) + 1;
-      await ctx.docstore.updateDoc(spaceId, snap.docId, { lines: snap.lines, version: rev }).catch(() => undefined);
-      await ctx.publishDocChange(spaceId, snap.docId, snap.lines, rev);
+      const update = await ctx.docstore.updateDoc(spaceId, snap.docId, {
+        lines: snap.lines,
+      });
+      await ctx.publishDocChange(
+        spaceId,
+        snap.docId,
+        snap.lines,
+        update.doc.version,
+      );
     } else if (typeof ctx.docstore.getDoc === 'function') {
-      const restored = await ctx.docstore.getDoc(spaceId, snap.docId).catch(() => null);
+      const restored = await ctx.docstore
+        .getDoc(spaceId, snap.docId)
+        .catch(() => null);
       if (restored && Array.isArray(restored.lines)) {
-        await ctx.publishDocChange(spaceId, snap.docId, restored.lines, restored.version ?? snap.version ?? 1);
+        await ctx.publishDocChange(
+          spaceId,
+          snap.docId,
+          restored.lines,
+          restored.version ?? snap.version ?? 1,
+        );
       }
     }
   }
@@ -243,7 +291,10 @@ async function restoreMemento(
 
     if (recreated) {
       nodesByPath.set(snap.path.project, recreated);
-      if (snap.isRoot) await ctx.structure.setRootDoc(spaceId, recreated.id).catch(() => undefined);
+      if (snap.isRoot)
+        await ctx.structure
+          .setRootDoc(spaceId, recreated.id)
+          .catch(() => undefined);
     }
   }
 }
@@ -262,7 +313,9 @@ export async function executeApplyPushHelper(
   }
 
   const { spaceId, pageId } = await ctx.repo.resolveTarget(repoId);
-  const nodes = await ctx.structure.getAllNodes(spaceId, undefined, pageId).catch(() => []);
+  const nodes = await ctx.structure
+    .getAllNodes(spaceId, undefined, pageId)
+    .catch(() => []);
   await ctx.flushLiveDocs(spaceId, nodes);
   const docs = await ctx.prefetchDocs(spaceId, pageId);
 
@@ -280,12 +333,17 @@ export async function executeApplyPushHelper(
     const doc = node?.docId ? (docs.get(node.docId) ?? null) : null;
     mementos.set(
       e.path.project,
-      node ? EntryMemento.capture(e.path, node, doc) : EntryMemento.empty(e.path),
+      node
+        ? EntryMemento.capture(e.path, node, doc)
+        : EntryMemento.empty(e.path),
     );
   }
 
   const summary: PushSummary = { created: [], updated: [], deleted: [] };
-  const saga = new SagaRunner({ logger: ctx.logger, contextName: `SyncService.applyPush(${repoId})` });
+  const saga = new SagaRunner({
+    logger: ctx.logger,
+    contextName: `SyncService.applyPush(${repoId})`,
+  });
 
   try {
     for (const item of diff.entries) {
@@ -299,7 +357,15 @@ export async function executeApplyPushHelper(
             }
             return;
           }
-          const kind = await upsertEntry(ctx, spaceId, pageId, item.path, item.content!, dirIds, docs, nodesByPath);
+          const kind = await upsertEntry(
+            ctx,
+            spaceId,
+            pageId,
+            item.path,
+            item.content!,
+            dirIds,
+            nodesByPath,
+          );
           summary[kind].push(item.path.project);
         },
         async () => {
@@ -317,9 +383,16 @@ export async function executeApplyPushHelper(
   if (ctx.snapshots) {
     const short = newSha.slice(0, 7);
     const title = diff.message.split('\n')[0]?.trim();
-    const summaryText = title ? `Git push (${short}): ${title}`.slice(0, 500) : `Pushed via Git (${short})`;
+    const summaryText = title
+      ? `Git push (${short}): ${title}`.slice(0, 500)
+      : `Pushed via Git (${short})`;
     const created = await ctx.snapshots
-      .createSnapshot(spaceId, { summary: summaryText, isAutomatic: false, pageId }, userId ?? null, pageId)
+      .createSnapshot(
+        spaceId,
+        { summary: summaryText, isAutomatic: false, pageId },
+        userId ?? null,
+        pageId,
+      )
       .catch(() => null);
     snapshotId = created?.id ?? null;
   }

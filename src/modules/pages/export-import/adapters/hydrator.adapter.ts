@@ -370,21 +370,20 @@ export class PageArchiveHydratorAdapter {
       const current = await this.docstoreService
         .getDoc(session.projectId, existingNode.docId)
         .catch(() => null);
-      const nextVersion = (current?.version ?? 0) + 1;
       const ranges: DocRanges | undefined = initialTitle
         ? { ...(current?.ranges ?? {}), title: initialTitle }
         : undefined;
-      await this.docstoreService.updateDoc(
+      const update = await this.docstoreService.updateDoc(
         session.projectId,
         existingNode.docId,
-        { lines, version: nextVersion, ...(ranges ? { ranges } : {}) },
+        { lines, ...(ranges ? { ranges } : {}) },
       );
       if (initialTitle) session.titledDocIds.add(existingNode.docId);
       await this.publishDocMutation(
         session.projectId,
         existingNode.docId,
         lines,
-        nextVersion,
+        update.doc.version,
         true,
       );
       session.docContents.set(existingNode.docId, lines);
@@ -576,19 +575,19 @@ export class PageArchiveHydratorAdapter {
         .getDoc(session.projectId, rootDocId)
         .catch(() => null);
       if (current) {
-        const nextVersion = (current.version ?? 0) + 1;
-        await this.docstoreService
-          .updateDoc(session.projectId, rootDocId, {
+        const update = await this.docstoreService.updateDoc(
+          session.projectId,
+          rootDocId,
+          {
             lines: rootLines,
-            version: nextVersion,
             ranges: { ...(current.ranges ?? {}), title: extractedTitle },
-          })
-          .catch(() => undefined);
+          },
+        );
         await this.publishDocMutation(
           session.projectId,
           rootDocId,
           rootLines,
-          nextVersion,
+          update.doc.version,
         );
       }
     }

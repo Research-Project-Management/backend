@@ -231,11 +231,10 @@ export class DocPatcher {
           loaded.targetDocId,
           {
             lines: nextLines,
-            version: loaded.version + 1,
             expectedRev: loaded.rev,
           },
         );
-        const finalVersion = updateRes?.doc?.version ?? loaded.version + 1;
+        const finalVersion = updateRes?.doc?.version ?? loaded.version;
         const finalRev =
           updateRes?.rev ?? updateRes?.doc?.rev ?? loaded.rev + 1;
         const persistedLines = updateRes?.doc?.lines ?? nextLines;

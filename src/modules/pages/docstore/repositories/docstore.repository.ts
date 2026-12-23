@@ -14,7 +14,7 @@ import {
   filterRecordsByPageScope,
   ensurePrismaFolderChain,
 } from '@/modules/pages/core';
-import { TextDoc } from '../domain/text-doc.entity';
+import { NoopDiffChecker, TextDoc } from '../domain/text-doc.entity';
 import { DocModifiedError, DocNotFoundError } from '../domain/doc.errors';
 import { DocRanges } from '../domain/doc-range';
 import {
@@ -110,7 +110,10 @@ export class DocstoreRepository {
     });
   }
 
-  public async getDoc(projectId: string, docId: string): Promise<TextDoc | null> {
+  public async getDoc(
+    projectId: string,
+    docId: string,
+  ): Promise<TextDoc | null> {
     if (!isUuid(projectId) || !isUuid(docId)) return null;
     const record = await this.prisma.pageDoc.findFirst({
       where: { id: docId, spaceId: projectId },
@@ -121,12 +124,17 @@ export class DocstoreRepository {
 
   public async getDocById(docId: string): Promise<TextDoc | null> {
     if (!isUuid(docId)) return null;
-    const record = await this.prisma.pageDoc.findUnique({ where: { id: docId } });
+    const record = await this.prisma.pageDoc.findUnique({
+      where: { id: docId },
+    });
     DocstoreMetrics.recordRead();
     return record ? this.mapToEntity(record) : null;
   }
 
-  public async getDocsByIds(projectId: string, docIds: string[]): Promise<TextDoc[]> {
+  public async getDocsByIds(
+    projectId: string,
+    docIds: string[],
+  ): Promise<TextDoc[]> {
     const validIds = Array.from(new Set(docIds.filter((id) => isUuid(id))));
     if (validIds.length === 0) return [];
     const records = await this.prisma.pageDoc.findMany({
@@ -140,7 +148,10 @@ export class DocstoreRepository {
     return records.map((r) => this.mapToEntity(r));
   }
 
-  public async getAllDocs(projectId: string, pageId?: string): Promise<TextDoc[]> {
+  public async getAllDocs(
+    projectId: string,
+    pageId?: string,
+  ): Promise<TextDoc[]> {
     const hasPageScope = Boolean(pageId && isUuid(pageId));
     const rawRecords = await this.prisma.pageDoc.findMany({
       where: {
@@ -157,8 +168,12 @@ export class DocstoreRepository {
     return records.map((r) => this.mapToEntity(r));
   }
 
-  public async getAllDeletedDocs(projectId: string, pageId?: string): Promise<TextDoc[]> {
-    const hasScopedPage = typeof pageId === 'string' && pageId !== projectId && isUuid(pageId);
+  public async getAllDeletedDocs(
+    projectId: string,
+    pageId?: string,
+  ): Promise<TextDoc[]> {
+    const hasScopedPage =
+      typeof pageId === 'string' && pageId !== projectId && isUuid(pageId);
     const records = await this.prisma.pageDoc.findMany({
       where: {
         spaceId: projectId,
@@ -214,6 +229,24 @@ export class DocstoreRepository {
   ): Promise<{ doc: TextDoc; modified: boolean }> {
     const sizeBytes = computeLinesByteSize(data.lines);
 
+    const resolvedRangesFor = (baseDoc: TextDoc): DocRanges =>
+      data.ranges
+        ? {
+            ...data.ranges,
+            ...(data.ranges.review === undefined && baseDoc.ranges?.review
+              ? { review: baseDoc.ranges.review }
+              : {}),
+          }
+        : baseDoc.ranges;
+
+    const resolveNextVersion = (baseDoc: TextDoc): number => {
+      const textChanged = !NoopDiffChecker.areLinesEqual(
+        baseDoc.getLinesReadonly(),
+        data.lines,
+      );
+      return baseDoc.version + (textChanged ? 1 : 0);
+    };
+
     // 1. Optimistic Concurrency Control (OCC) check if expectedRev specified
     if (data.expectedRev !== undefined) {
       let baseDoc = data.currentDoc;
@@ -242,14 +275,8 @@ export class DocstoreRepository {
         );
       }
 
-      const resolvedRanges: DocRanges = data.ranges
-        ? {
-            ...data.ranges,
-            ...(data.ranges.review === undefined && baseDoc.ranges?.review
-              ? { review: baseDoc.ranges.review }
-              : {}),
-          }
-        : baseDoc.ranges;
+      const resolvedRanges = resolvedRangesFor(baseDoc);
+      const nextVersion = resolveNextVersion(baseDoc);
       const resolvedHash = data.hash || baseDoc.hash;
 
       // Atomic compare-and-swap (CAS) via updateMany to guarantee zero TOCTOU race condition
@@ -262,7 +289,7 @@ export class DocstoreRepository {
         },
         data: {
           lines: data.lines,
-          version: data.version,
+          version: nextVersion,
           ranges: toInputJson(resolvedRanges),
           hash: resolvedHash,
           sizeBytes,
@@ -295,7 +322,7 @@ export class DocstoreRepository {
         path: baseDoc.path,
         lines: data.lines,
         rev: data.expectedRev + 1,
-        version: data.version,
+        version: nextVersion,
         ranges: resolvedRanges,
         hash: resolvedHash,
         sizeBytes,
@@ -311,16 +338,29 @@ export class DocstoreRepository {
       return { doc: updatedDoc, modified: true };
     }
 
-    // 2. Direct tenant-scoped atomic update when OCC revision check is not requested
+    // 2. Resolve the logical version from the latest row, then use CAS for the
+    // actual write so concurrent REST/Yjs writers cannot assign duplicate versions.
+    const baseRecord = await this.prisma.pageDoc.findFirst({
+      where: { id: docId, spaceId: projectId, deletedAt: null },
+    });
+    if (!baseRecord) {
+      throw new DocNotFoundError(
+        `Document ${docId} not found in space ${projectId}`,
+      );
+    }
+    const baseDoc = this.mapToEntity(baseRecord);
+    const nextVersion = resolveNextVersion(baseDoc);
+
     const directResult = await this.prisma.pageDoc.updateMany({
       where: {
         id: docId,
         spaceId: projectId,
+        rev: baseRecord.rev,
         deletedAt: null,
       },
       data: {
         lines: data.lines,
-        version: data.version,
+        version: nextVersion,
         ...(data.ranges !== undefined
           ? {
               ranges: toInputJson(data.ranges),
@@ -335,8 +375,18 @@ export class DocstoreRepository {
     });
 
     if (directResult.count === 0) {
-      throw new DocNotFoundError(
-        `Document ${docId} not found in space ${projectId}`,
+      const latest = await this.prisma.pageDoc.findFirst({
+        where: { id: docId, spaceId: projectId, deletedAt: null },
+        select: { rev: true },
+      });
+      DocstoreMetrics.recordOccConflict();
+      throw new DocModifiedError(
+        `Optimistic concurrency conflict on doc ${docId}: expected rev ${baseRecord.rev} but current is ${latest?.rev ?? 'unknown'}`,
+        {
+          docId,
+          rev: baseRecord.rev,
+          currentRev: latest?.rev ?? baseRecord.rev + 1,
+        },
       );
     }
 

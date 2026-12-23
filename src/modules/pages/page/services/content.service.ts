@@ -390,7 +390,7 @@ export class PageContentService {
       this.docstoreService,
       record,
       lines,
-      body.version,
+      undefined,
       body.expectedRev,
     );
 

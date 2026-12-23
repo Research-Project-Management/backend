@@ -67,7 +67,9 @@ export class UpdateDocDto {
   lines!: string[];
 
   @ApiPropertyOptional({
-    description: 'Version sequence number (auto-incremented if omitted)',
+    description:
+      'Deprecated compatibility field. The server assigns the document content version.',
+    deprecated: true,
   })
   @IsOptional()
   @IsNumber()

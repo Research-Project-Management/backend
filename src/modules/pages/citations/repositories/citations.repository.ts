@@ -418,18 +418,20 @@ export class CitationsRepository {
       }
 
       const nextLines = updatedText.split('\n');
-      const nextVersion = (doc.version ?? 0) + 1;
-      await this.docstoreService!.updateDoc(spaceId, docId, {
-        lines: nextLines,
-        version: nextVersion,
-        expectedRev: doc.rev,
-      });
+      const updateResult = await this.docstoreService!.updateDoc(
+        spaceId,
+        docId,
+        {
+          lines: nextLines,
+          expectedRev: doc.rev,
+        },
+      );
 
       await this.notifyDocMutated(
         spaceId,
         docId,
         nextLines,
-        nextVersion,
+        updateResult.doc.version,
         currentText,
       );
 

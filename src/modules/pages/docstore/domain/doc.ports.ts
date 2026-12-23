@@ -20,7 +20,6 @@ export interface CreateDocData {
 
 export interface UpdateDocData {
   lines: string[];
-  version: number;
   ranges?: DocRanges;
   hash?: string;
   expectedRev?: number;

@@ -133,7 +133,10 @@ export class DocstoreService {
     return doc;
   }
 
-  public async getDocsByIds(projectId: string, docIds: string[]): Promise<DocResponseDto[]> {
+  public async getDocsByIds(
+    projectId: string,
+    docIds: string[],
+  ): Promise<DocResponseDto[]> {
     const docs = await this.docRepository.getDocsByIds(projectId, docIds);
     const hydrated = await Promise.all(
       docs.map((doc) =>
@@ -231,7 +234,7 @@ export class DocstoreService {
     docId: string,
     dto: UpdateDocDto,
   ): Promise<UpdateDocResult> {
-    const { lines, version, ranges } = dto;
+    const { lines, ranges } = dto;
     const expectedRev = dto.expectedRev ?? dto.rev;
     LineArray.validateLinesSize(lines);
 
@@ -256,12 +259,10 @@ export class DocstoreService {
       );
     }
 
-    const resolvedVersion =
-      version !== undefined ? version : (currentDoc.version ?? 0) + 1;
     const diff = NoopDiffChecker.checkDiff(
       currentDoc,
       lines,
-      resolvedVersion,
+      currentDoc.version,
       ranges,
     );
     if (!diff.shouldUpdate) {
@@ -278,7 +279,6 @@ export class DocstoreService {
       docId,
       {
         lines,
-        version: resolvedVersion,
         ranges,
         hash,
         expectedRev,

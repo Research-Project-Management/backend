@@ -412,8 +412,11 @@ describe('Pages Git Smart-HTTP Bridge Seam', () => {
         ]),
         updateDoc: jest.fn(async (_sid, _did, dto) => {
           mainLines = dto.lines ?? [];
-          mainRev = dto.version ?? mainRev + 1;
-          return fromPartial({ _id: 'doc-main', version: mainRev });
+          mainRev += 1;
+          return fromPartial({
+            doc: { _id: 'doc-main', version: mainRev, lines: mainLines },
+            rev: mainRev,
+          });
         }),
         patchDoc: jest.fn(async () => fromPartial({})),
       });
