@@ -109,5 +109,7 @@ export function assembleProjectOverview(input: {
     milestoneFocus,
     latestProjectUpdate,
     experiments: summary.experiments,
+    library: summary.library,
+    pages: summary.pages,
   };
 }

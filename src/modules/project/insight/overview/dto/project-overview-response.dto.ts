@@ -171,6 +171,11 @@ export class OverviewExperimentSummaryDto {
   failedRuns!: number;
 }
 
+export class OverviewCountSummaryDto {
+  @ApiProperty()
+  total!: number;
+}
+
 export class ProjectOverviewSwaggerDto {
   @ApiProperty({ type: OverviewProjectInfoDto })
   project!: OverviewProjectInfoDto;
@@ -198,4 +203,10 @@ export class ProjectOverviewSwaggerDto {
 
   @ApiProperty({ type: OverviewExperimentSummaryDto })
   experiments!: OverviewExperimentSummaryDto;
+
+  @ApiProperty({ type: OverviewCountSummaryDto })
+  library!: OverviewCountSummaryDto;
+
+  @ApiProperty({ type: OverviewCountSummaryDto })
+  pages!: OverviewCountSummaryDto;
 }

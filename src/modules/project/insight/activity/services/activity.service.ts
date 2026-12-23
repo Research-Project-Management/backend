@@ -83,7 +83,9 @@ export class ActivityService {
     projectId: string,
     options?: {
       entityType?: EntityType;
+      entityTypes?: EntityType[];
       actorId?: string;
+      actorIds?: string[];
       from?: string;
       to?: string;
       page?: number;
@@ -98,7 +100,9 @@ export class ActivityService {
       page === 1 &&
       limit === 25 &&
       !options?.entityType &&
+      !options?.entityTypes?.length &&
       !options?.actorId &&
+      !options?.actorIds?.length &&
       !options?.from &&
       !options?.to;
     const cacheKey = ACTIVITY_REDIS_KEYS.projectFeed(projectId);
@@ -112,7 +116,9 @@ export class ActivityService {
       projectId,
       {
         entityType: options?.entityType,
+        entityTypes: options?.entityTypes,
         actorId: options?.actorId,
+        actorIds: options?.actorIds,
         from: options?.from,
         to: options?.to,
         limit,

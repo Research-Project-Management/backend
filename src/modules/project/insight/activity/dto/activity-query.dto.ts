@@ -1,7 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { EntityType } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsArray,
   IsDateString,
   IsEnum,
   IsInt,
@@ -47,10 +48,38 @@ export class GetProjectActivityQueryDto {
   @IsEnum(EntityType)
   entityType?: EntityType;
 
+  @ApiPropertyOptional({ enum: EntityType, isArray: true })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value
+          .split(',')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : value,
+  )
+  @IsArray()
+  @IsEnum(EntityType, { each: true })
+  entityTypes?: EntityType[];
+
   @ApiPropertyOptional({ description: 'Filter by actor UUID' })
   @IsOptional()
   @IsUUID()
   actorId?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Filter by actor UUIDs' })
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value
+          .split(',')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : value,
+  )
+  @IsArray()
+  @IsUUID('4', { each: true })
+  actorIds?: string[];
 
   @ApiPropertyOptional({ description: 'Inclusive start ISO date/timestamp' })
   @IsOptional()

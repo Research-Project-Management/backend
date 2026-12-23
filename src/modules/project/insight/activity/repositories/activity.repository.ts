@@ -97,7 +97,9 @@ export class ActivityRepository {
     spaceId: string,
     options?: {
       entityType?: EntityType;
+      entityTypes?: EntityType[];
       actorId?: string;
+      actorIds?: string[];
       from?: string;
       to?: string;
       limit?: number;
@@ -110,10 +112,17 @@ export class ActivityRepository {
     const offset = Math.max(0, options?.offset ?? 0);
 
     const where: Prisma.ActivityEventWhereInput = { spaceId };
-    if (options?.entityType) {
+    if (options?.entityTypes?.length) {
+      where.entityType = { in: options.entityTypes };
+    } else if (options?.entityType) {
       where.entityType = options.entityType;
     }
-    if (options?.actorId && isUUID(options.actorId)) {
+    if (options?.actorIds?.length) {
+      const validActorIds = options.actorIds.filter((id) => isUUID(id));
+      if (validActorIds.length > 0) {
+        where.actorId = { in: validActorIds };
+      }
+    } else if (options?.actorId && isUUID(options.actorId)) {
       where.actorId = options.actorId;
     }
     if (options?.from || options?.to) {

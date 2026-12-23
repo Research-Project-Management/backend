@@ -76,6 +76,10 @@ export interface OverviewExperimentSummary {
   readonly failedRuns: number;
 }
 
+export interface OverviewCountSummary {
+  readonly total: number;
+}
+
 export interface ProjectOverview {
   readonly project: OverviewProjectInfo;
   readonly members: readonly OverviewMember[];
@@ -86,6 +90,8 @@ export interface ProjectOverview {
   readonly milestoneFocus: readonly OverviewMilestoneFocus[];
   readonly latestProjectUpdate: OverviewProjectUpdate | null;
   readonly experiments: OverviewExperimentSummary;
+  readonly library: OverviewCountSummary;
+  readonly pages: OverviewCountSummary;
 }
 
 // ── Raw Repository Projection Rows (DB-agnostic for Pure Domain) ──────────────
@@ -133,6 +139,8 @@ export interface RawOverviewSummary {
   readonly workItems: OverviewWorkSummary;
   readonly milestones: OverviewMilestoneSummary;
   readonly experiments: OverviewExperimentSummary;
+  readonly library: OverviewCountSummary;
+  readonly pages: OverviewCountSummary;
 }
 
 export interface RawOverviewMilestoneFocus {

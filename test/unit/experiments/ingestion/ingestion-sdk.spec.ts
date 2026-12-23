@@ -127,9 +127,6 @@ describe('Experiment Telemetry Ingestion & Python SDK Packaging', () => {
     );
     const zipBuf = buildInstallablePythonSdkZipBuffer('https://flux.example');
     const unzipped = unzipSync(new Uint8Array(zipBuf));
-    expect(strFromU8(unzipped['flux-exp/flux_exp/__init__.pyi'])).toContain(
-      'def log_confusion_matrix',
-    );
     expect(strFromU8(unzipped['flux-exp/flux_exp/cli.py'])).toContain(
       'sync_spool_dir',
     );

@@ -214,7 +214,9 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
       );
       expect(previewTranslated.clientFrames).toHaveLength(1);
       expect(
-        JSON.parse(previewTranslated.clientFrames[0].replace(/^data: /, '').trim()),
+        JSON.parse(
+          previewTranslated.clientFrames[0].replace(/^data: /, '').trim(),
+        ),
       ).toMatchObject({
         type: 'editor-patch-preview',
         agent: 'editor_agent',
@@ -228,7 +230,11 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
           agent: 'editor_agent',
           status: 'error',
           error: 'patch mismatch',
-          spilled: { spill_id: 'sp_1', total_chars: 12000, omitted_chars: 6800 },
+          spilled: {
+            spill_id: 'sp_1',
+            total_chars: 12000,
+            omitted_chars: 6800,
+          },
           advisory: 'Advisory: repeated call',
         }),
       );
@@ -304,11 +310,22 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
 
       const finished = translateEngineSseFrame(
         'run.finished',
-        JSON.stringify({ route: 'direct', seq: 13 }),
+        JSON.stringify({
+          route: 'direct',
+          seq: 13,
+          response: {
+            schema_version: 'chat.response.v2',
+            status: 'completed',
+          },
+        }),
       );
       expect(finished.clientFrames).toHaveLength(2);
       expect(finished.clientFrames[0].startsWith('id:')).toBe(false);
       expect(finished.clientFrames[1].startsWith('id: 13\n')).toBe(true);
+      expect(finished.response).toEqual({
+        schema_version: 'chat.response.v2',
+        status: 'completed',
+      });
 
       const runErr = translateEngineSseFrame(
         'run.error',
@@ -691,7 +708,9 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
       jest
         .spyOn(global, 'fetch')
         .mockRejectedValue(
-          new Error('connect ECONNREFUSED 10.0.1.9:18420 at http://10.0.1.9:18420/chat'),
+          new Error(
+            'connect ECONNREFUSED 10.0.1.9:18420 at http://10.0.1.9:18420/chat',
+          ),
         );
 
       const rawRes = createMockRawResponse();

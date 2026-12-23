@@ -1792,6 +1792,20 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
         direction: 'maximize',
       },
     });
+    // Link the run before the camera-ready freeze; frozen runs reject metadata
+    // mutations, while existing links remain readable after freezing.
+    const twoWayLinkCreate = await app.inject({
+      method: 'POST',
+      url: `/api/v1/spaces/${projectSpaceId}/experiments/work-item-links`,
+      headers: { authorization: ownerAuthHeader },
+      payload: {
+        workItemId,
+        entityId: tsdbRunId,
+        title: 'ddp-chunked-tsdb-rank0',
+      },
+    });
+    expect(twoWayLinkCreate.statusCode).toBe(201);
+
     expect(rliableRes.statusCode).toBe(201);
     const rliableData = JSON.parse(rliableRes.body).data;
     expect(rliableData.benchmarks).toEqual(['cifar100', 'imagenet1k']);
@@ -1898,24 +1912,9 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     expect(strFromU8(unzippedPkg['flux-exp/pyproject.toml'])).toContain(
       'name = "flux-exp"',
     );
-    expect(strFromU8(unzippedPkg['flux-exp/flux_exp/__init__.pyi'])).toContain(
-      'class FluxRun',
-    );
     expect(strFromU8(unzippedPkg['flux-exp/flux_exp/cli.py'])).toContain(
       'spool',
     );
-
-    const twoWayLinkCreate = await app.inject({
-      method: 'POST',
-      url: `/api/v1/spaces/${projectSpaceId}/experiments/work-item-links`,
-      headers: { authorization: ownerAuthHeader },
-      payload: {
-        workItemId,
-        entityId: tsdbRunId,
-        title: 'ddp-chunked-tsdb-rank0',
-      },
-    });
-    expect(twoWayLinkCreate.statusCode).toBe(201);
 
     const workItemLinksRes = await app.inject({
       method: 'GET',

@@ -79,6 +79,19 @@ export function createAiServiceHarness() {
     listAgents: jest.fn().mockResolvedValue([]),
     listModels: jest.fn().mockResolvedValue([]),
     chatSync: jest.fn().mockResolvedValue({
+      response: {
+        route: 'rag_agent',
+        status: 'completed',
+        summary: 'Authoritative AI response',
+        blocks: [
+          {
+            id: 'block-1',
+            type: 'paragraph',
+            content: 'Authoritative AI response',
+          },
+        ],
+        citations: [{ source_id: 'doc-1', title: 'Report', page: 1 }],
+      },
       content: 'Authoritative AI response',
       route: 'rag_agent',
       status: 'completed',
@@ -90,6 +103,18 @@ export function createAiServiceHarness() {
     }),
     chatStream: jest.fn().mockResolvedValue(undefined),
     resumeSync: jest.fn().mockResolvedValue({
+      response: {
+        route: 'project_agent',
+        status: 'completed',
+        summary: 'Approved action result',
+        blocks: [
+          {
+            id: 'block-1',
+            type: 'paragraph',
+            content: 'Approved action result',
+          },
+        ],
+      },
       content: 'Approved action result',
       route: 'project_agent',
       status: 'completed',

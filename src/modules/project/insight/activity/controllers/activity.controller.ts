@@ -67,7 +67,9 @@ export class ActivityController {
       page: query.page,
       limit: query.limit,
       entityType: query.entityType,
+      entityTypes: query.entityTypes,
       actorId: query.actorId,
+      actorIds: query.actorIds,
       from: query.from,
       to: query.to,
     });

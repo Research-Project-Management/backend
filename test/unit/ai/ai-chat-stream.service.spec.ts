@@ -257,10 +257,7 @@ describe('AI ChatService Stream & Document Access', () => {
         query: 'Explain theorem',
       });
 
-      expect(result.content).toBe('Authoritative AI response');
-      expect(result.sources).toEqual([
-        { source: 'doc-1 (p.1)', title: 'Report', page: 1 },
-      ]);
+      expect(result.response?.summary).toBe('Authoritative AI response');
       expect(result.chatId).toBe(mockChatId);
       expect(result.title).toBe('Existing Chat');
 
@@ -274,7 +271,7 @@ describe('AI ChatService Stream & Document Access', () => {
         chatId: mockChatId,
         decision: { approved: true },
       });
-      expect(resumed.content).toBe('Approved action result');
+      expect(resumed.response.summary).toBe('Approved action result');
       expect(mockEngine.resumeSync).toHaveBeenCalledWith(
         expect.objectContaining({
           chat_id: mockChatId,

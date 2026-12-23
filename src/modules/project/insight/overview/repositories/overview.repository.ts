@@ -158,6 +158,8 @@ export class OverviewRepository {
       runs,
       completedRuns,
       failedRuns,
+      libraryItems,
+      pages,
     ] = await Promise.all([
       this.prisma.workItem.count({
         where: { spaceId: projectId, deletedAt: null, archivedAt: null },
@@ -213,6 +215,16 @@ export class OverviewRepository {
           status: 'failed',
         },
       }),
+      spaceIds.length > 0
+        ? this.prisma.libraryItem.count({
+            where: { spaceId: { in: [...spaceIds] }, deletedAt: null },
+          })
+        : Promise.resolve(0),
+      spaceIds.length > 0
+        ? this.prisma.page.count({
+            where: { spaceId: { in: [...spaceIds] }, deletedAt: null },
+          })
+        : Promise.resolve(0),
     ]);
 
     return {
@@ -228,6 +240,106 @@ export class OverviewRepository {
         overdue: overdueMilestones,
       },
       experiments: { total: experiments, runs, completedRuns, failedRuns },
+      library: { total: libraryItems },
+      pages: { total: pages },
     };
+  }
+
+  async findResources(projectId: string) {
+    return this.prisma.entityAttachment.findMany({
+      where: { entityType: 'project', entityId: projectId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        filename: true,
+        url: true,
+        size: true,
+        mimeType: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async createResource(input: {
+    projectId: string;
+    filename: string;
+    url: string;
+    mimeType: string;
+    size?: number;
+    createdById?: string;
+  }) {
+    return this.prisma.entityAttachment.create({
+      data: {
+        entityType: 'project',
+        entityId: input.projectId,
+        spaceId: input.projectId,
+        filename: input.filename,
+        url: input.url,
+        mimeType: input.mimeType,
+        size: input.size ?? 0,
+        createdById: input.createdById ?? null,
+      },
+      select: {
+        id: true,
+        filename: true,
+        url: true,
+        size: true,
+        mimeType: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async deleteResource(projectId: string, resourceId: string) {
+    await this.prisma.entityAttachment.deleteMany({
+      where: {
+        id: resourceId,
+        entityType: 'project',
+        entityId: projectId,
+      },
+    });
+  }
+
+  async getOverviewLayout(projectId: string): Promise<string[] | null> {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { settings: true },
+    });
+    const settings =
+      project?.settings && typeof project.settings === 'object'
+        ? (project.settings as Record<string, unknown>)
+        : null;
+    const layout = settings?.overviewLayout;
+    if (
+      Array.isArray(layout) &&
+      layout.every((item) => typeof item === 'string')
+    ) {
+      return layout;
+    }
+    return null;
+  }
+
+  async saveOverviewLayout(
+    projectId: string,
+    layout: string[],
+  ): Promise<string[]> {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { settings: true },
+    });
+    const current =
+      project?.settings && typeof project.settings === 'object'
+        ? (project.settings as Record<string, unknown>)
+        : {};
+    await this.prisma.project.update({
+      where: { id: projectId },
+      data: {
+        settings: {
+          ...current,
+          overviewLayout: layout,
+        },
+      },
+    });
+    return layout;
   }
 }
