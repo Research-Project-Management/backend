@@ -155,6 +155,78 @@ async function main(): Promise<void> {
     });
   }
 
+  for (let i = 0; i < 30; i += 1) {
+    await prisma.libraryItem.create({
+      data: {
+        spaceId: projectId,
+        title: `Paper ${i + 1}: Scaling Retrieval & Distributed Training`,
+        itemType: i % 3 === 0 ? 'conferencePaper' : 'journalArticle',
+        year: 2021 + (i % 5),
+        citationKey: `lab100_${tag}_${i + 1}`,
+        createdById: users[i % users.length].id,
+        createdAt: daysAgo(170 - i * 5),
+        updatedAt: daysAgo(i * 2),
+        metadata: { dataset: 'lab-100', tag },
+      },
+    });
+  }
+
+  for (let i = 0; i < 12; i += 1) {
+    const experiment = await prisma.experiment.create({
+      data: {
+        spaceId: projectId,
+        code: `EXP${String(i + 1).padStart(3, '0')}`,
+        name: `Ablation Study ${i + 1}: Latency vs. Recall`,
+        domain: 'ai-ml',
+        hypothesis:
+          'Hybrid dense-sparse retrieval improves recall@10 under 25ms p99.',
+        createdById: users[i % users.length].id,
+        createdAt: daysAgo(150 - i * 10),
+      },
+    });
+    for (let r = 0; r < 3; r += 1) {
+      const status =
+        r === 2 && i % 4 === 0 ? 'failed' : r === 1 ? 'running' : 'completed';
+      await prisma.experimentRun.create({
+        data: {
+          spaceId: projectId,
+          experimentId: experiment.id,
+          name: `Run ${i + 1}.${r + 1}`,
+          status,
+          createdById: users[(i + r) % users.length].id,
+          summaryMetrics: {
+            accuracy: 0.82 + (i % 10) * 0.01,
+            f1: 0.79 + r * 0.02,
+          },
+          hyperparameters: { seed: 42 + r, batchSize: 32, lr: 0.0003 },
+          createdAt: daysAgo(140 - i * 10 - r * 2),
+        },
+      });
+    }
+  }
+
+  await prisma.projectUpdate.create({
+    data: {
+      spaceId: projectId,
+      createdById: owner.id,
+      message:
+        'Month 6 checkpoint: 100 lab members onboarded, 75/120 work items completed, and camera-ready ablation runs are underway.',
+      createdAt: daysAgo(1),
+    },
+  });
+
+  const activityRows = Array.from({ length: 24 }, (_, i) => ({
+    spaceId: projectId,
+    actorId: users[i % users.length].id,
+    entityType:
+      i % 3 === 0 ? 'experiment' : i % 3 === 1 ? 'work_item' : 'project',
+    entityId: projectId,
+    verb: i % 3 === 0 ? 'logged_run' : i % 3 === 1 ? 'updated' : 'updated',
+    newValue: i % 3 === 0 ? `Run ${i + 1}.1` : undefined,
+    createdAt: daysAgo(i * 6),
+  }));
+  await prisma.activityEvent.createMany({ data: activityRows });
+
   console.log(`Seeded 100-user, 6-month lab project:`);
   console.log(`Project ID: ${projectId}`);
   console.log(`URL: /projects/${projectId}/overview`);

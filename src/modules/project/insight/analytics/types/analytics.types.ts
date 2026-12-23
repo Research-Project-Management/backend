@@ -88,8 +88,11 @@ export interface MemberWorkloadItem {
   readonly name: string;
   readonly avatarUrl: string | null;
   readonly total: number;
+  readonly backlog?: number;
+  readonly unstarted?: number;
   readonly inProgress: number;
   readonly completed: number;
+  readonly cancelled?: number;
   readonly fractionalCompleted: number;
   readonly highPriorityCompleted: number;
   readonly overdue: number;

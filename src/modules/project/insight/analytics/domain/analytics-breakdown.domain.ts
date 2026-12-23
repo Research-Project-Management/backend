@@ -48,8 +48,11 @@ interface MutableMemberAcc {
   name: string;
   avatarUrl: string | null;
   total: number;
+  backlog?: number;
+  unstarted?: number;
   inProgress: number;
   completed: number;
+  cancelled?: number;
   fractionalCompleted: number;
   highPriorityCompleted: number;
   overdue: number;
@@ -65,6 +68,7 @@ interface MutableMilestoneMemberAcc {
   name: string;
   total: number;
   completed: number;
+  cancelled?: number;
   fractionalCompleted: number;
   inProgress: number;
   overdue: number;
@@ -75,6 +79,7 @@ interface MutableMilestoneCrossTabAcc {
   milestoneName: string;
   total: number;
   completed: number;
+  cancelled?: number;
   members: Map<string, MutableMilestoneMemberAcc>;
 }
 
@@ -127,6 +132,7 @@ export function computeProjectBreakdown(
       color: string;
       total: number;
       completed: number;
+      cancelled?: number;
     }
   >();
 
@@ -173,13 +179,16 @@ export function computeProjectBreakdown(
     for (const assignee of item.assignees) {
       let acc = memberMap.get(assignee.userId);
       if (!acc) {
-        acc = {
+        const created: MutableMemberAcc = {
           userId: assignee.userId,
           name: assignee.name,
           avatarUrl: assignee.avatarUrl,
           total: 0,
+          backlog: 0,
+          unstarted: 0,
           inProgress: 0,
           completed: 0,
+          cancelled: 0,
           fractionalCompleted: 0,
           highPriorityCompleted: 0,
           overdue: 0,
@@ -189,9 +198,12 @@ export function computeProjectBreakdown(
           experimentRunsCount: 0,
           peerReviewCommentsCount: 0,
         };
-        memberMap.set(assignee.userId, acc);
+        memberMap.set(assignee.userId, created);
+        acc = created;
       }
       acc.total += 1;
+      if (group === 'backlog') acc.backlog = (acc.backlog ?? 0) + 1;
+      if (group === 'unstarted') acc.unstarted = (acc.unstarted ?? 0) + 1;
       if (isInProgress) acc.inProgress += 1;
       if (isCompleted) {
         acc.completed += 1;

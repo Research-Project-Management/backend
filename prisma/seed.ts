@@ -2063,6 +2063,59 @@ Private notes and personal LaTeX drafts in Personal Space.
     // Redis optional in standalone seed
   }
 
+  // Seed DocReview + ReviewRound for Peer Review UI testing
+  const projectDocs = await prisma.pageDoc.findMany({
+    where: { page: { spaceId: project.id } },
+    take: 2,
+    select: { id: true },
+  });
+  for (let i = 0; i < projectDocs.length; i++) {
+    const doc = projectDocs[i];
+    const isApproved = i === 1;
+    await prisma.docReview.upsert({
+      where: { docId: doc.id },
+      create: {
+        docId: doc.id,
+        status: isApproved ? 'approved' : 'in_review',
+        currentRound: 1,
+        rounds: {
+          create: {
+            roundNumber: 1,
+            status: isApproved ? 'approved' : 'in_review',
+            requestedById: userThanh.id,
+            requestedAt: new Date(Date.now() - 86400_000 * (i + 1)),
+            verdictById: isApproved ? userThanh.id : null,
+            verdictAt: isApproved ? new Date() : null,
+            notes: isApproved
+              ? 'Methodology and ablation results verified. Ready for camera-ready submission.'
+              : 'Please verify Table 2 hyperparameter sensitivity numbers and citation formatting.',
+          },
+        },
+      },
+      update: {},
+    });
+  }
+
+  // Seed Project Closeout draft for testing Closeout UI
+  await prisma.projectClosure.upsert({
+    where: { projectId: project.id },
+    create: {
+      projectId: project.id,
+      summary:
+        'Completed neural operator benchmark suite, ablation studies, and camera-ready LaTeX manuscript.',
+      outcomes:
+        'Achieved 14.2% lower L2 error on Navier-Stokes benchmarks with 2.3x faster inference; reproducibility capsule verified.',
+      deliverables: [
+        'Camera-ready LaTeX manuscript (main.tex + compiled PDF)',
+        'Verified Reproducibility Capsule (capsule.json + checkpoints)',
+        'Benchmark dataset and evaluation scripts',
+      ],
+      closedAt: null,
+      closedById: null,
+    },
+    update: {},
+  });
+
   console.log('✅ Enterprise database seeding finished successfully!');
   console.log('🔑 Login Details:');
   console.log(
