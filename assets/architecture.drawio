@@ -1,0 +1,80 @@
+<mxfile host="app.diagrams.net" modified="2026-12-24T11:32:00.000Z" agent="Antigravity" version="24.0.0">
+  <diagram id="flux-backend" name="Flux Backend">
+    <mxGraphModel dx="1000" dy="600" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="820" pageHeight="460" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <!-- Client -> Nginx -->
+        <mxCell id="client" value="Client" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="244" width="84" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="nginx" value="Nginx" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="136" y="244" width="84" height="36" as="geometry"/>
+        </mxCell>
+
+        <!-- AI Service Container (no header) -->
+        <mxCell id="ai_group" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;fillColor=#FFFFFF;strokeColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="276" y="34" width="504" height="154" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai" value="AI Service" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="ai_group">
+          <mxGeometry x="28" y="76" width="96" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_pg" value="PostgreSQL" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="ai_group">
+          <mxGeometry x="188" y="36" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_qdrant" value="Qdrant" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="ai_group">
+          <mxGeometry x="188" y="78" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_redis" value="Redis" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="ai_group">
+          <mxGeometry x="188" y="120" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="ai_worker" value="Worker" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="ai_group">
+          <mxGeometry x="368" y="120" width="104" height="32" as="geometry"/>
+        </mxCell>
+
+        <!-- Backend Container (no header) -->
+        <mxCell id="be_group" value="" style="rounded=0;whiteSpace=wrap;html=1;container=1;collapsible=0;fillColor=#FFFFFF;strokeColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="276" y="224" width="504" height="196" as="geometry"/>
+        </mxCell>
+        <mxCell id="backend" value="Backend" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="be_group">
+          <mxGeometry x="28" y="34" width="96" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="realtime" value="Realtime" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="be_group">
+          <mxGeometry x="28" y="158" width="96" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="clsi" value="LaTeX Service" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="be_group">
+          <mxGeometry x="188" y="36" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="pg" value="PostgreSQL" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="be_group">
+          <mxGeometry x="188" y="78" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="redis" value="Redis" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="be_group">
+          <mxGeometry x="188" y="120" width="112" height="32" as="geometry"/>
+        </mxCell>
+        <mxCell id="worker" value="Worker" style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="be_group">
+          <mxGeometry x="368" y="120" width="104" height="32" as="geometry"/>
+        </mxCell>
+
+        <!-- Cross-boundary edges -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="client" target="nginx"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="nginx" target="backend"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="nginx" target="realtime"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="backend" target="ai"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Backend internal edges -->
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="be_group" source="backend" target="clsi"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="be_group" source="backend" target="pg"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="be_group" source="backend" target="redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="be_group" source="worker" target="redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e13" style="edgeStyle=orthogonalEdgeStyle;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="be_group" source="realtime" target="redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- AI internal edges -->
+        <mxCell id="e9" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="ai_group" source="ai" target="ai_pg"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="ai_group" source="ai" target="ai_qdrant"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e11" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="ai_group" source="ai" target="ai_redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="ai_group" source="ai_worker" target="ai_redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
