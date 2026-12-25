@@ -270,7 +270,7 @@ export class ExportImportController {
     });
   }
 
-  @Post('docs/:pageId/export')
+  @Post('spaces/:spaceId/docs/:pageId/export')
   @RequirePermission(Permission.DOCUMENT_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Export single page document in requested format' })

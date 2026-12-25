@@ -61,7 +61,7 @@ export class DocSyncController {
     this.liveCollab = liveCollab ?? NOOP_LIVE_COLLABORATION;
   }
 
-  @Post('docs/:rootPageId/sync-incremental')
+  @Post('spaces/:spaceId/docs/:rootPageId/sync-incremental')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Incrementally sync Yjs live sessions to Docstore' })

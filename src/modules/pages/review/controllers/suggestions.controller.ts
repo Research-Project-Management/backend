@@ -30,7 +30,7 @@ import { SuggestionsService } from '../services/suggestions.service';
 
 @ApiTags('Pages - Review & Comments')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages/docs/:docId/suggestions')
+@Controller('api/v1/pages/spaces/:spaceId/docs/:docId/suggestions')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_COMMENT)
 export class SuggestionsController {

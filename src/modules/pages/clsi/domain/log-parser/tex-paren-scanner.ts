@@ -13,6 +13,7 @@ import {
 interface ParenFrame {
   isFile: boolean;
   file?: string;
+  isSystem?: boolean;
 }
 
 const SYSTEM_PACKAGE_EXT_RE = /\.(?:sty|cls|def|ldf|fd|cfg|mkii)$/i;
@@ -67,6 +68,10 @@ export class TexParenStackScanner {
 
   public get currentFile(): string {
     return this.fileStack[this.fileStack.length - 1] ?? this.defaultFile;
+  }
+
+  public get isInsideSystemFile(): boolean {
+    return this.parenStack.some((frame) => frame.isSystem === true);
   }
 
   public get depth(): number {
@@ -150,7 +155,7 @@ export class TexParenStackScanner {
             this.parenStack.push({ isFile: true, file: cleanPath });
             this.fileStack.push(cleanPath);
           } else {
-            this.parenStack.push({ isFile: false });
+            this.parenStack.push({ isFile: false, isSystem: true });
           }
 
           idx += 1 + match[0].length;

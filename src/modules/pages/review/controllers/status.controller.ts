@@ -54,7 +54,7 @@ export class ReviewStatusController {
     );
   }
 
-  @Get('docs/:docId/review-status')
+  @Get('spaces/:spaceId/docs/:docId/review-status')
   @ApiEnvelopeResponse(ReviewStatusResponseDto)
   async getStatus(
     @Param('docId') docId: string,
@@ -63,7 +63,7 @@ export class ReviewStatusController {
     return this.statusService.getStatus(docId, undefined, authSpace);
   }
 
-  @Post('docs/:docId/review-status')
+  @Post('spaces/:spaceId/docs/:docId/review-status')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiEnvelopeResponse(ReviewStatusResponseDto)

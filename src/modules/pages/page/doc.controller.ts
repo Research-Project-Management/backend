@@ -34,7 +34,7 @@ export class DocController {
   /**
    * GET /api/v1/pages/docs/:pageId
    */
-  @Get('docs/:pageId')
+  @Get('spaces/:spaceId/docs/:pageId')
   @ApiOperation({ summary: 'Get document by pageId from database' })
   @ApiEnvelopeResponse(PageDocumentResponseDto)
   async getPageById(
@@ -47,7 +47,7 @@ export class DocController {
   /**
    * PUT /api/v1/pages/docs/:pageId
    */
-  @Put('docs/:pageId')
+  @Put('spaces/:spaceId/docs/:pageId')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({ summary: 'Update document content by pageId' })
   @ApiEnvelopeResponse(UpdatePageContentResponseDto)

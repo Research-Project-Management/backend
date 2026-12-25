@@ -12,7 +12,11 @@ import {
   normalizeLogFilePath,
   TEX_LOG_EXT_PATTERN,
 } from './diagnostic.model';
-import { extractHighlightCommand, LatexErrorCatalog, resolveQuickFix } from './error.catalog';
+import {
+  extractHighlightCommand,
+  LatexErrorCatalog,
+  resolveQuickFix,
+} from './error.catalog';
 import { TexParenStackScanner } from './tex-paren-scanner';
 
 export const LATEX_WARNING_REGEX =
@@ -25,11 +29,13 @@ export const FILE_LINE_ERROR_REGEX = new RegExp(
 );
 export const RUNAWAY_ARG_REGEX = /^Runaway argument\??/i;
 
-const WARN_LINE_REGEX = /(?:on input line\s+(\d+)\.?|at lines?\s+(\d+)(?:--\d+)?)/i;
+const WARN_LINE_REGEX =
+  /(?:on input line\s+(\d+)\.?|at lines?\s+(\d+)(?:--\d+)?)/i;
 const INLINE_BIB_ERROR_REGEX =
   /^(?:ERROR - BibTeX subsystem:\s*(.+)|I found no \\(?:citation|bibdata|bibstyle) commands---while reading file\s+(.+)|.*---line\s+(\d+)\s+of file\s+([^\s]+))/i;
 const INLINE_BIBER_WARN_REGEX = /^WARN - (.+)$/;
-const ERROR_MESSAGE_HEADER_RE = /^(?:LaTeX|Package\s+\S+|Class\s+\S+)\s+Error:/i;
+const ERROR_MESSAGE_HEADER_RE =
+  /^(?:LaTeX|Package\s+\S+|Class\s+\S+)\s+Error:/i;
 
 function isGenericErrorContinuationLine(nextLine: string): boolean {
   return (
@@ -38,14 +44,22 @@ function isGenericErrorContinuationLine(nextLine: string): boolean {
   );
 }
 
-function isFreshErrorBoundary(nextLine: string, allowRunawayFollowup = false): boolean {
+function isFreshErrorBoundary(
+  nextLine: string,
+  allowRunawayFollowup = false,
+): boolean {
   if (allowRunawayFollowup) {
-    const isFollowup = /^!\s*(?:Paragraph ended before|File ended while scanning)/i.test(nextLine);
+    const isFollowup =
+      /^!\s*(?:Paragraph ended before|File ended while scanning)/i.test(
+        nextLine,
+      );
     if (nextLine.startsWith('!') && !isFollowup) return true;
   } else if (nextLine.startsWith('!')) {
     return true;
   }
-  return FILE_LINE_ERROR_REGEX.test(nextLine) || RUNAWAY_ARG_REGEX.test(nextLine);
+  return (
+    FILE_LINE_ERROR_REGEX.test(nextLine) || RUNAWAY_ARG_REGEX.test(nextLine)
+  );
 }
 
 interface ContinuationOptions {
@@ -57,7 +71,10 @@ interface ContinuationOptions {
   allowRunawayFollowup?: boolean;
 }
 
-function consumeErrorContinuation(ctx: TexLogRuleContext, options: ContinuationOptions) {
+function consumeErrorContinuation(
+  ctx: TexLogRuleContext,
+  options: ContinuationOptions,
+) {
   const { lines, index, scanner } = ctx;
   const contextLines: string[] = [lines[index] ?? ''];
   let message = options.initialMessage;
@@ -76,7 +93,11 @@ function consumeErrorContinuation(ctx: TexLogRuleContext, options: ContinuationO
       if (options.stopOnSingleBlank) break;
       inMessageContinuation = false;
       blankStreak++;
-      if (blankStreak >= 2 || (options.allowRunawayFollowup && errorLine !== null)) break;
+      if (
+        blankStreak >= 2 ||
+        (options.allowRunawayFollowup && errorLine !== null)
+      )
+        break;
       contextLines.push(nextLine);
       consumedTo = j;
       continue;
@@ -98,19 +119,33 @@ function consumeErrorContinuation(ctx: TexLogRuleContext, options: ContinuationO
       errorLine = parseInt(lineMatch[1], 10);
       sawCodeLine = true;
       if (options.stopImmediatelyOnLineNumber) break;
-    } else if (options.stopAfterCodeLineIndentDrop && sawCodeLine && !/^\s{4,}/.test(nextLine)) {
+    } else if (
+      options.stopAfterCodeLineIndentDrop &&
+      sawCodeLine &&
+      !/^\s{4,}/.test(nextLine)
+    ) {
       break;
     }
   }
 
-  return { message, errorLine, context: contextLines.join('\n'), nextIndex: consumedTo };
+  return {
+    message,
+    errorLine,
+    context: contextLines.join('\n'),
+    nextIndex: consumedTo,
+  };
 }
 
-function classifyWarningSubtype(rawLineOrMessage: string): DiagnosticWarningSubtype | undefined {
+function classifyWarningSubtype(
+  rawLineOrMessage: string,
+): DiagnosticWarningSubtype | undefined {
   const text = rawLineOrMessage.toLowerCase();
   if (/(?:over|under)full \\(?:h|v)box/.test(text)) return 'badbox';
   if (text.includes('latex font warning')) return 'font';
-  if (text.includes('citation') && (text.includes('undefined') || text.includes('biber'))) {
+  if (
+    text.includes('citation') &&
+    (text.includes('undefined') || text.includes('biber'))
+  ) {
     return 'citation';
   }
   if (
@@ -253,7 +288,10 @@ export class LatexWarningRule implements TexLogRule {
     const match = LATEX_WARNING_REGEX.exec(line);
     if (!match?.[1]) return null;
 
-    const currentFile = ctx.scanner.scanDiagnosticHeaderLine(line, LATEX_WARNING_REGEX);
+    const currentFile = ctx.scanner.scanDiagnosticHeaderLine(
+      line,
+      LATEX_WARNING_REGEX,
+    );
     let warnMsg = match[1].trim();
     const initialLineMatch = line.match(WARN_LINE_REGEX);
     const initialNum = initialLineMatch?.[1] ?? initialLineMatch?.[2];
@@ -274,7 +312,10 @@ export class LatexWarningRule implements TexLogRule {
         break;
       }
 
-      const stripped = nextRaw.trim().replace(/^\([a-zA-Z0-9_.-]+\)\s*/, '').trim();
+      const stripped = nextRaw
+        .trim()
+        .replace(/^\([a-zA-Z0-9_.-]+\)\s*/, '')
+        .trim();
       const extraLineMatch = stripped.match(WARN_LINE_REGEX);
       const extraNum = extraLineMatch?.[1] ?? extraLineMatch?.[2];
       if (extraNum) warnLine = parseInt(extraNum, 10);
@@ -294,7 +335,7 @@ export class LatexWarningRule implements TexLogRule {
     return {
       item: new DiagnosticItem({
         file: currentFile,
-        line: warnLine,
+        line: ctx.scanner.isInsideSystemFile ? null : warnLine,
         severity: DiagnosticSeverityVo.warning(),
         category: 'warning',
         warningSubtype: classifyWarningSubtype(`${line} ${warnMsg}`),
@@ -353,7 +394,10 @@ export class BadboxAndInlineBibRule implements TexLogRule {
 
     const badboxMatch = BADBOX_REGEX.exec(line);
     if (badboxMatch?.[1]) {
-      const currentFile = ctx.scanner.scanDiagnosticHeaderLine(line, BADBOX_REGEX);
+      const currentFile = ctx.scanner.scanDiagnosticHeaderLine(
+        line,
+        BADBOX_REGEX,
+      );
       const explanation = ctx.explainer.explain(line, line) ?? undefined;
       return {
         item: new DiagnosticItem({

@@ -195,7 +195,7 @@ export class PageController {
 
   // ── Page Metadata & Thumbnail ───────────────────────────────────────────────
 
-  @Patch('docs/:pageId/metadata')
+  @Patch('spaces/:spaceId/docs/:pageId/metadata')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update page title, description, or status' })
@@ -212,7 +212,7 @@ export class PageController {
     );
   }
 
-  @Put('docs/:pageId/thumbnail')
+  @Put('spaces/:spaceId/docs/:pageId/thumbnail')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update rendered PDF thumbnail for a page' })
@@ -231,7 +231,7 @@ export class PageController {
 
   // ── Page Files & Cross-Project Import ───────────────────────────────────────
 
-  @Get('docs/:pageId/files')
+  @Get('spaces/:spaceId/docs/:pageId/files')
   @ApiOperation({ summary: 'List files belonging to a page' })
   @ApiEnvelopeResponse(PageFileListResponseDto)
   async getPageFiles(
@@ -245,7 +245,7 @@ export class PageController {
     });
   }
 
-  @Post('docs/:pageId/files')
+  @Post('spaces/:spaceId/docs/:pageId/files')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a child text file inside a page' })
@@ -300,7 +300,7 @@ export class PageController {
     return this.pageService.getTrashPages(effectiveSpaceId);
   }
 
-  @Delete('docs/:pageId')
+  @Delete('spaces/:spaceId/docs/:pageId')
   @RequirePermission(Permission.DOCUMENT_DELETE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Soft-delete a page or child file (move to trash)' })
@@ -312,7 +312,7 @@ export class PageController {
     return this.pageService.deletePage(pageId, authorizedProjectId);
   }
 
-  @Delete('docs/:pageId/permanent')
+  @Delete('spaces/:spaceId/docs/:pageId/permanent')
   @RequirePermission(Permission.DOCUMENT_DELETE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -326,7 +326,7 @@ export class PageController {
     return this.pageService.purgePagePermanently(pageId, authorizedProjectId);
   }
 
-  @Post('docs/:pageId/restore')
+  @Post('spaces/:spaceId/docs/:pageId/restore')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Restore a soft-deleted page or file' })
@@ -338,7 +338,7 @@ export class PageController {
     return this.pageService.restorePage(pageId, authorizedProjectId);
   }
 
-  @Post('docs/:pageId/duplicate')
+  @Post('spaces/:spaceId/docs/:pageId/duplicate')
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Duplicate a page with its content and tree node' })

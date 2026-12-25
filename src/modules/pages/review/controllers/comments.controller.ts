@@ -39,7 +39,7 @@ import { CommentsService } from '../services/comments.service';
 
 @ApiTags('Pages - Review & Comments')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages/docs/:docId/comments')
+@Controller('api/v1/pages/spaces/:spaceId/docs/:docId/comments')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.COMMENT_READ)
 export class CommentsController {

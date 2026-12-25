@@ -44,7 +44,7 @@ export class PresenceController {
     };
   }
 
-  @Get('docs/:pageId/presence')
+  @Get('spaces/:spaceId/docs/:pageId/presence')
   @ApiOperation({ summary: 'Get active collaborator presence snapshot' })
   @ApiEnvelopeResponse(PresenceResponseDto)
   async getPresence(
