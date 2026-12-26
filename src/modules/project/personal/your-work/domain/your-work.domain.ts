@@ -5,7 +5,6 @@
  * and cross-project workload aggregation.
  */
 
-import { isPersonalSpaceAlias } from '@/core';
 import { inferStateGroup, type StateGroup } from '@/modules/project/work-item';
 import {
   ActivityFeedItem,
@@ -27,7 +26,6 @@ export function normalizeYourWorkScopeProjectId(
   const trimmed = rawProjectId?.trim();
   if (
     !trimmed ||
-    isPersonalSpaceAlias(trimmed) ||
     (userId && trimmed.toLowerCase() === userId.trim().toLowerCase())
   ) {
     return undefined;

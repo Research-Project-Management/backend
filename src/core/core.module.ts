@@ -10,6 +10,7 @@ import { GlobalExceptionFilter } from './http/filters/exception.filter';
 import { TransformInterceptor } from './http/interceptors/transform.interceptor';
 import { RateLimitConfigService } from './http/rate-limit/rate-limit.config';
 import { UserRateLimitGuard } from './http/rate-limit/user-rate-limit.guard';
+import { SpaceScopeService } from './space/space-scope.service';
 
 @Global()
 @Module({
@@ -26,6 +27,7 @@ import { UserRateLimitGuard } from './http/rate-limit/user-rate-limit.guard';
     TransformInterceptor,
     RateLimitConfigService,
     UserRateLimitGuard,
+    SpaceScopeService,
     {
       provide: APP_GUARD,
       useClass: UserRateLimitGuard,
@@ -42,6 +44,7 @@ import { UserRateLimitGuard } from './http/rate-limit/user-rate-limit.guard';
     TransformInterceptor,
     RateLimitConfigService,
     UserRateLimitGuard,
+    SpaceScopeService,
   ],
 })
 export class CoreModule {}

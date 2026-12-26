@@ -1,7 +1,11 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { MessageType } from '@prisma/client';
 import { fromPartial } from '@total-typescript/shoehorn';
-import type { PrismaService, RedisCacheService } from '@/core';
+import type {
+  PrismaService,
+  RedisCacheService,
+  SpaceScopeService,
+} from '@/core';
 import { type AuthzService, Role } from '@/modules/identity/authz';
 import { ExperimentsAccessService } from '@/modules/experiments/core/access.service';
 import { ExperimentRepository } from '@/modules/experiments/core/experiment.repository';
@@ -16,23 +20,24 @@ import { buildMessageSnippet } from '@/modules/project/chat/services/chat-messag
 
 describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
   describe('ExperimentsAccessService', () => {
-    it('resolves "personal" alias to userId and upserts personal space', async () => {
+    it('resolves "personal" alias through the owner-bound personal space', async () => {
       const upsert = jest
         .fn()
         .mockResolvedValue({ id: 'u-1', ownerUserId: 'u-1' });
       const prismaMock = fromPartial<PrismaService>({ space: { upsert } });
       const accessMock = fromPartial<AuthzService>({});
-      const service = new ExperimentsAccessService(prismaMock, accessMock);
+      const spaceScopeMock = fromPartial<SpaceScopeService>({
+        resolvePersonalSpaceId: jest.fn().mockResolvedValue('u-1'),
+      });
+      const service = new ExperimentsAccessService(
+        prismaMock,
+        accessMock,
+        spaceScopeMock,
+      );
 
-      const resolved = await service.resolveSpaceAccess(
-        'u-1',
-        'personal',
-        'write',
-      );
+      const resolved = await service.resolveSpaceAccess('u-1', 'u-1', 'write');
       expect(resolved).toBe('u-1');
-      expect(upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'u-1' } }),
-      );
+      expect(spaceScopeMock.resolvePersonalSpaceId).toHaveBeenCalledWith('u-1');
     });
 
     it('blocks project reviewer from write operations', async () => {

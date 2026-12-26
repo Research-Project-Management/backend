@@ -402,7 +402,9 @@ export class FilesUploadService {
     cleanFilename: string,
     mimeType: string,
   ): Promise<UploadFilesOutput> {
-    const targetSpaceId = resolveTargetSpaceId(input.spaceId, input.userId);
+    const targetSpaceId = resolveTargetSpaceId(input.spaceId);
+    if (!targetSpaceId)
+      throw new BadRequestException('spaceId is required for upload');
     await this.quotaRepo.assertAvailable(
       targetSpaceId,
       BigInt(input.buffer.length),
@@ -490,7 +492,9 @@ export class FilesUploadService {
   ): Promise<PresignFileUploadOutput> {
     const cleanFilename = this.validateSafeFilename(input.filename);
     const effectiveSizeBytes = input.sizeBytes ?? DEFAULT_PRESIGN_SIZE_BYTES;
-    const targetSpaceId = resolveTargetSpaceId(input.spaceId, input.userId);
+    const targetSpaceId = resolveTargetSpaceId(input.spaceId);
+    if (!targetSpaceId)
+      throw new BadRequestException('spaceId is required for upload');
     await this.quotaRepo.assertAvailable(
       targetSpaceId,
       BigInt(effectiveSizeBytes),
@@ -554,8 +558,10 @@ export class FilesUploadService {
     }
 
     const cleanFilename = this.validateSafeFilename(input.filename);
-    const targetSpaceId = resolveTargetSpaceId(input.spaceId, input.userId);
-    const spaceScope = targetSpaceId ?? input.userId;
+    const targetSpaceId = resolveTargetSpaceId(input.spaceId);
+    if (!targetSpaceId)
+      throw new BadRequestException('spaceId is required for upload');
+    const spaceScope = targetSpaceId;
     const keyDigest = crypto
       .createHash('sha256')
       .update(`${spaceScope}:${input.storageKey}`)

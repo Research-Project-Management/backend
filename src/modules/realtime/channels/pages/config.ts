@@ -1,6 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { isPersonalSpaceAlias } from '@/core';
 import { SystemResourceGovernor } from '@/core/infrastructure/resource/system-resource-governor';
 import {
   REALTIME_CORE_DEFAULTS,
@@ -105,15 +104,10 @@ export const PAGES_PRESENCE_COLORS: readonly string[] = Object.freeze([
   '#D946EF',
 ]);
 
-export { isPersonalSpaceAlias };
-
 export function resolvePersonalSpaceId(
   spaceId: string,
-  userId?: string | null,
+  _userId?: string | null,
 ): string {
-  if (isPersonalSpaceAlias(spaceId) && userId) {
-    return userId;
-  }
   return spaceId;
 }
 

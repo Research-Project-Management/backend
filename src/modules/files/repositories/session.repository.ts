@@ -67,7 +67,7 @@ export class SessionRepository {
     const created = await this.prisma.fileUpload.create({
       data: {
         id: input.id,
-        spaceId: input.spaceId || input.userId,
+        spaceId: input.spaceId,
         createdById: input.userId,
         uploadId: input.s3UploadId,
         storageKey: input.s3Key,

@@ -164,8 +164,7 @@ export class DocumentAccessService {
     if (!scope?.userId || !scope?.spaceId) {
       return { resolvedDocumentIds: [], enrichedSources: [] };
     }
-    const isPersonalScope =
-      scope.isPersonalScope ?? scope.spaceId === scope.userId;
+    const isPersonalScope = scope.isPersonalScope ?? false;
 
     const docMap = new Map<string, string>();
     const foundFileIds = new Set<string>();
@@ -337,13 +336,13 @@ export class DocumentAccessService {
       let ragDocId = inlineRagDocId;
 
       if (!ragDocId && primaryFileId) {
-        const itemSpaceId = item.spaceId || userId;
+        const itemSpaceId = item.spaceId;
         const [fileRow] = await this.repo.findStorageFilesMetadata(
           [primaryFileId],
           {
             userId,
             spaceId: itemSpaceId,
-            isPersonalScope: !item.spaceId || item.spaceId === userId,
+            isPersonalScope: !item.spaceId,
           },
         );
         ragDocId = extractRagDocIdFromMetadata(fileRow?.metadata);
@@ -376,7 +375,7 @@ export class DocumentAccessService {
         citationCount,
         abstract: item.abstract ?? undefined,
         ragDocId,
-        spaceId: item.spaceId || userId,
+        spaceId: item.spaceId,
       };
     }
 

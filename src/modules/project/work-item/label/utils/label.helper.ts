@@ -3,7 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { isPersonalSpaceAlias, type RedisCacheService } from '@/core';
+import { type RedisCacheService } from '@/core';
 import {
   WORK_ITEM_REDIS_KEYS,
   invalidateWorkItemCache,
@@ -52,10 +52,7 @@ export function isPersonalLabelSpaceId(
   userId: string,
 ): boolean {
   if (!rawSpaceId || !rawSpaceId.trim()) return true;
-  return (
-    isPersonalSpaceAlias(rawSpaceId) ||
-    rawSpaceId.trim().toLowerCase() === userId.trim().toLowerCase()
-  );
+  return rawSpaceId.trim().toLowerCase() === userId.trim().toLowerCase();
 }
 
 export interface ParentLabelRecord {

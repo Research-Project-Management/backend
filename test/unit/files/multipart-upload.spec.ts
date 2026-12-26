@@ -85,6 +85,7 @@ describe('Files Multipart Upload & Recovery', () => {
         .digest('hex');
 
       const initRes = await controller.initiateMultipart('user-1', {
+        spaceId: '00000000-0000-4000-8000-000000000001',
         filename: 'research-paper.pdf',
         mimeType: 'application/pdf',
         totalSize: fullPayload.length,
@@ -174,6 +175,7 @@ describe('Files Multipart Upload & Recovery', () => {
       });
 
       const res = await controller.initiateMultipart('user-1', {
+        spaceId: '00000000-0000-4000-8000-000000000001',
         filename: 'dataset.parquet',
         mimeType: 'application/octet-stream',
         totalSize: existingBytes.length,
@@ -191,6 +193,7 @@ describe('Files Multipart Upload & Recovery', () => {
       harness.setMaxBytes(10n * 1024n * 1024n * 1024n);
 
       const smallMpu = await controller.initiateMultipart('owner-1', {
+        spaceId: '00000000-0000-4000-8000-000000000002',
         filename: 'small.bin',
         totalSize: 20 * 1024 * 1024,
       });
@@ -198,12 +201,14 @@ describe('Files Multipart Upload & Recovery', () => {
       expect(smallMpu.totalParts).toBe(4);
 
       const mediumMpu = await controller.initiateMultipart('owner-1', {
+        spaceId: '00000000-0000-4000-8000-000000000002',
         filename: 'medium.bin',
         totalSize: 150 * 1024 * 1024,
       });
       expect(mediumMpu.partSize).toBe(MULTIPART_MEDIUM_PART_SIZE_BYTES);
 
       const largeMpu = await controller.initiateMultipart('owner-1', {
+        spaceId: '00000000-0000-4000-8000-000000000002',
         filename: 'huge.tar.gz',
         totalSize: 2 * 1024 * 1024 * 1024,
       });
@@ -239,6 +244,7 @@ describe('Files Multipart Upload & Recovery', () => {
       const payload = Buffer.from('%PDF-1.7\nconcurrent-complete-payload');
       const init = await uploadService.initiateMultipart({
         userId: 'user-1',
+        spaceId: '00000000-0000-4000-8000-000000000001',
         filename: 'race-test.pdf',
         mimeType: 'application/pdf',
         totalSize: payload.length,
@@ -302,6 +308,7 @@ describe('Files Multipart Upload & Recovery', () => {
       ]);
       const initOk = await uploadService.initiateMultipart({
         userId: 'user-1',
+        spaceId: '00000000-0000-4000-8000-000000000001',
         filename: 'spoof.pdf',
         mimeType: 'application/pdf',
         totalSize: 100,
@@ -325,6 +332,7 @@ describe('Files Multipart Upload & Recovery', () => {
       harness.setMaxBytes(BigInt(actualPayload.length) + 500n);
       const initOver = await uploadService.initiateMultipart({
         userId: 'user-1',
+        spaceId: '00000000-0000-4000-8000-000000000001',
         filename: 'over-quota-spoof.pdf',
         mimeType: 'application/pdf',
         totalSize: 100,
@@ -351,6 +359,7 @@ describe('Files Multipart Upload & Recovery', () => {
 
     it('aborts active sessions, cleans expired sessions, recovers stale FINALIZING leases, and sweeps unpromoted staging blobs', async () => {
       const initRes = await controller.initiateMultipart('user-1', {
+        spaceId: '00000000-0000-4000-8000-000000000001',
         filename: 'large-archive.zip',
         mimeType: 'application/zip',
         totalSize: 20 * 1024 * 1024,

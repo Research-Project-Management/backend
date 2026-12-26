@@ -23,6 +23,7 @@ import {
   ROLE_PERMISSIONS,
   Role,
 } from '@/modules/identity/authz';
+import type { SpaceScopeService } from '@/core';
 
 describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Eviction', () => {
   describe('Permission Bitmask Engine & Role Matrix Parity', () => {
@@ -200,6 +201,9 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
           hasRole: jest.fn().mockReturnValue(true),
           hasPermission: jest.fn().mockReturnValue(true),
         }),
+        fromPartial<SpaceScopeService>({
+          resolvePersonalSpaceId: jest.fn().mockResolvedValue(userAId),
+        }),
         fromPartial<AuthzConfigService>({
           enforcementMode: 'enforce',
           isOperator: jest.fn().mockReturnValue(false),
@@ -252,7 +256,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('normalizes personal space aliases to userId with OWNER role', async () => {
+    it('uses the canonical persisted personal space with OWNER role', async () => {
       const guard = new AuthzGuard(
         fromPartial<Reflector>({
           getAllAndOverride: jest.fn((key: string) => {
@@ -279,6 +283,11 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
             },
           ),
         }),
+        fromPartial<SpaceScopeService>({
+          resolvePersonalSpaceId: jest
+            .fn()
+            .mockResolvedValue('personal-space-id'),
+        }),
         fromPartial<AuthzConfigService>({
           enforcementMode: 'enforce',
           isOperator: jest.fn().mockReturnValue(false),
@@ -287,7 +296,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
 
       const personalReq: Record<string, unknown> = {
         user: { sub: userAId },
-        params: { spaceId: 'personal' },
+        params: { spaceId: userAId },
         headers: {},
       };
       const ctx = fromPartial<ExecutionContext>({
@@ -303,7 +312,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       expect(Object.isFrozen(personalReq.authz)).toBe(true);
       expect(personalReq.authz).toMatchObject({
         userId: userAId,
-        spaceId: userAId,
+        spaceId: 'personal-space-id',
         isPersonalSpace: true,
         role: Role.OWNER,
       });

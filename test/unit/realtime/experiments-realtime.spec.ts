@@ -25,6 +25,7 @@ import {
   ExperimentsAccessAdapter,
   ExperimentsEventsBridge,
 } from '@/modules/realtime/adapters/experiments';
+import type { SpaceScopeService } from '@/core';
 import type { WsAuthService } from '@/modules/realtime/core/auth';
 
 describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry Stream)', () => {
@@ -99,11 +100,18 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
       invalidateAccessCache: jest.fn().mockResolvedValue(undefined),
     });
 
-    const adapter = new ExperimentsAccessAdapter(prisma, projectAccess);
+    const spaceScope = fromPartial<SpaceScopeService>({
+      resolvePersonalSpaceId: jest.fn().mockResolvedValue('personal-space-id'),
+    });
+    const adapter = new ExperimentsAccessAdapter(
+      prisma,
+      spaceScope,
+      projectAccess,
+    );
     await expect(
-      adapter.resolveReadAccess('user-1', 'personal'),
+      adapter.resolveReadAccess('user-1', 'user-1'),
     ).resolves.toEqual({
-      spaceId: 'user-1',
+      spaceId: 'personal-space-id',
       projectId: null,
     });
     await expect(

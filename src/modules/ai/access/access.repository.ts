@@ -23,8 +23,7 @@ function normalizeProjectRole(raw: unknown): ProjectMemberRole | null {
 }
 
 function buildScopeOwnershipFilter(scope: DocumentAccessScope) {
-  const isPersonalScope =
-    scope.isPersonalScope ?? scope.spaceId === scope.userId;
+  const isPersonalScope = scope.isPersonalScope ?? false;
   const ownershipFilter = isPersonalScope
     ? { OR: [{ spaceId: scope.spaceId }, { createdById: scope.userId }] }
     : { spaceId: scope.spaceId };
@@ -62,8 +61,24 @@ export class AccessRepository {
     if (!this.prisma.space?.findFirst) return null;
     return this.prisma.space.findFirst({
       where: {
-        OR: [{ id: userId }, { ownerUserId: userId, type: 'personal' }],
+        ownerUserId: userId,
+        type: 'personal',
       },
+      select: { id: true },
+    });
+  }
+
+  /** Personal scope is a real Space, never a user id alias. */
+  async ensurePersonalSpace(userId: string): Promise<{ id: string }> {
+    const existing = await this.findPersonalSpace(userId);
+    if (existing) return existing;
+    if (!this.prisma.space?.upsert) {
+      throw new Error('Personal space provisioning is unavailable');
+    }
+    return this.prisma.space.upsert({
+      where: { id: userId },
+      create: { id: userId, type: 'personal', ownerUserId: userId },
+      update: {},
       select: { id: true },
     });
   }

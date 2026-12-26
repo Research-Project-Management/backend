@@ -60,7 +60,7 @@ export * from './logger/logger.module';
 export * from './logger/logger.service';
 
 // Constants & Security
-export * from './constants/space-scope.constant';
+export * from './space/space-scope.service';
 export * from './security/token-crypto.util';
 
 // Utils

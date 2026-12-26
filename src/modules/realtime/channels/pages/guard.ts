@@ -21,8 +21,6 @@ import {
   PAGES_REALTIME_DEFAULTS,
   PagesRealtimeConfigService,
   classifyPagesEvent,
-  isPersonalSpaceAlias,
-  resolvePersonalSpaceId,
 } from './config';
 import type { ClientSocketData, WsAccessLevel } from './types';
 import { RealtimeAccessService } from './access';
@@ -214,9 +212,7 @@ export class WsAccessGuard implements CanActivate {
     const authenticated = socketData?.authenticated;
 
     if (data && typeof data === 'object' && typeof data.spaceId === 'string') {
-      if (isPersonalSpaceAlias(data.spaceId)) {
-        data.spaceId = resolvePersonalSpaceId(data.spaceId, userId);
-      } else if (
+      if (
         socketData?.spaceId !== data.spaceId &&
         typeof this.realtimeAccess.resolveCanonicalSpaceAndPage === 'function'
       ) {

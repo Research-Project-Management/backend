@@ -5,7 +5,7 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService, isPersonalSpaceAlias, isUuid } from '@/core';
+import { PrismaService, isUuid } from '@/core';
 import {
   UserIntegration,
   PageReferenceLink,
@@ -304,11 +304,7 @@ export class IntegrationsRepository {
     }
 
     const trimmed = (rawSpaceId ?? '').trim();
-    if (
-      !trimmed ||
-      isPersonalSpaceAlias(trimmed) ||
-      trimmed.toLowerCase() === userId.toLowerCase()
-    ) {
+    if (!trimmed || trimmed.toLowerCase() === userId.toLowerCase()) {
       await this.prisma.space.upsert({
         where: { id: userId },
         create: {

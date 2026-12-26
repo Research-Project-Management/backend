@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { RedisModule, PrismaModule } from '@/core';
+import { RedisModule, PrismaModule, SpaceScopeService } from '@/core';
 import { ChatCacheService } from '@/modules/project/chat/services/chat-cache.service';
 import { ChatService } from '@/modules/project/chat/services/chat.service';
 import { CallPersistenceService } from '@/modules/project/call/services/call-persistence.service';
@@ -36,6 +36,7 @@ import { WorkItemsAccessAdapter } from './work-items';
   ],
   providers: [
     RealtimeIdentityLookup,
+    SpaceScopeService,
     { provide: IdentityFacade, useExisting: RealtimeIdentityLookup },
     WorkItemsAccessAdapter,
     { provide: WORK_ITEMS_ACCESS_PORT, useExisting: WorkItemsAccessAdapter },

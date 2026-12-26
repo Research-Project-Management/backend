@@ -244,6 +244,7 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
 
         const first = await uploadService.completePresignedUpload({
           userId: 'user-1',
+          spaceId: 'space-1',
           storageKey: stagingKey,
           filename: 'idem-doc.pdf',
           mimeType: 'application/pdf',
@@ -257,6 +258,7 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
 
         const second = await uploadService.completePresignedUpload({
           userId: 'user-1',
+          spaceId: 'space-1',
           storageKey: stagingKey,
           filename: 'idem-doc.pdf',
           mimeType: 'application/pdf',
@@ -266,6 +268,7 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
         store.clear();
         const dbReplay = await uploadService.completePresignedUpload({
           userId: 'user-1',
+          spaceId: 'space-1',
           storageKey: stagingKey,
           filename: 'idem-doc.pdf',
           mimeType: 'application/pdf',
@@ -276,13 +279,14 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
         const lockedKey = 'uploads/staging/user-1/locked-doc.pdf';
         const digest = crypto
           .createHash('sha256')
-          .update(`user-1:${lockedKey}`)
+          .update(`space-1:${lockedKey}`)
           .digest('hex')
           .slice(0, 32);
         locks.add(`files:complete:${digest}`);
         await expect(
           uploadService.completePresignedUpload({
             userId: 'user-1',
+            spaceId: 'space-1',
             storageKey: lockedKey,
             filename: 'locked-doc.pdf',
           }),
@@ -297,6 +301,7 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
         await expect(
           uploadService.completePresignedUpload({
             userId: 'user-1',
+            spaceId: 'space-1',
             storageKey: overQuotaKey,
             filename: 'over-quota.pdf',
             mimeType: 'application/pdf',

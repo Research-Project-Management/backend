@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { PrismaService, isPersonalSpaceAlias } from '@/core';
+import { PrismaService, SpaceScopeService } from '@/core';
 import { AuthzService } from '@/modules/identity/authz';
 import {
   EXPERIMENTS_DOMAIN_EVENTS,
@@ -17,6 +17,7 @@ import type {
 export class ExperimentsAccessAdapter implements ExperimentsAccessPort {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly spaceScope: SpaceScopeService,
     @Optional() private readonly projectAccess?: AuthzService,
   ) {}
 
@@ -29,15 +30,11 @@ export class ExperimentsAccessAdapter implements ExperimentsAccessPort {
       return null;
     }
 
-    if (isPersonalSpaceAlias(normalized) || normalized === userId) {
-      const existing = await this.prisma.space.findUnique({
-        where: { id: userId },
-        select: { id: true, ownerUserId: true },
-      });
-      if (existing && existing.ownerUserId && existing.ownerUserId !== userId) {
-        return null;
-      }
-      return { spaceId: existing?.id ?? userId, projectId: null };
+    if (normalized === userId) {
+      return {
+        spaceId: await this.spaceScope.resolvePersonalSpaceId(userId),
+        projectId: null,
+      };
     }
 
     const space = await this.prisma.space.findFirst({

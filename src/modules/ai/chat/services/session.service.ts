@@ -81,13 +81,12 @@ export class SessionService {
       const resolved = await this.spaceAccess.resolveSpace(userId, spaceId);
       resolvedSpaceId = resolved.spaceId;
     } catch (_err) {
-      // Fall back to direct spaceId/userId keys if space resolution fails during cache cleanup
-      resolvedSpaceId = spaceId || userId;
+      // Cache cleanup must not invent a foreign-key identity when scope resolution fails.
+      resolvedSpaceId = spaceId || undefined;
     }
 
     const keySet = new Set<string>([
       AI_REDIS_KEYS.userChats(userId, resolvedSpaceId),
-      AI_REDIS_KEYS.userChats(userId, userId),
       AI_REDIS_KEYS.userChats(userId, null),
     ]);
     if (spaceId) {

@@ -33,7 +33,6 @@ describe('Work-Item Contracts, Security Invariants & Top-5 Analytics', () => {
 
     it('detects personal vs project label spaceIds accurately', () => {
       expect(isPersonalLabelSpaceId(undefined, 'user-1')).toBe(true);
-      expect(isPersonalLabelSpaceId('personal', 'user-1')).toBe(true);
       expect(isPersonalLabelSpaceId('user-1', 'user-1')).toBe(true);
       expect(isPersonalLabelSpaceId('proj-abc', 'user-1')).toBe(false);
     });

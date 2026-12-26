@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PrismaService, isPersonalSpaceAlias, isUuid } from '@/core';
+import { PrismaService, isUuid } from '@/core';
 import { Prisma, SpaceLabel } from '@prisma/client';
 import { Label, LabelWithChildren, ReorderLabelItem } from './dto/label.dto';
 
@@ -97,9 +97,7 @@ export class LabelRepository {
       : normalizeLabelSubsystemType(type);
 
     const effectiveSpaceId =
-      spaceId && !isPersonalSpaceAlias(spaceId) && isUuid(spaceId.trim())
-        ? spaceId.trim()
-        : userId;
+      spaceId && isUuid(spaceId.trim()) ? spaceId.trim() : userId;
     const spaceFilter =
       spaceId !== undefined ? { spaceId: effectiveSpaceId } : {};
     const labels = await this.prisma.spaceLabel.findMany({

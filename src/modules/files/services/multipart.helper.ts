@@ -84,7 +84,10 @@ export class MultipartUploadFlow {
   ): Promise<InitiateFileMultipartOutput> {
     const cleanFilename = this.h.validateSafeFilename(input.filename);
     const totalSizeBytes = BigInt(input.totalSize);
-    const targetSpaceId = resolveTargetSpaceId(input.spaceId, input.userId);
+    const targetSpaceId = resolveTargetSpaceId(input.spaceId);
+    if (!targetSpaceId) {
+      throw new BadRequestException('spaceId is required for multipart upload');
+    }
     await this.h.quotaRepo.assertAvailable(targetSpaceId, totalSizeBytes, {
       userId: input.userId,
       enforceSessionCap: true,
@@ -175,11 +178,7 @@ export class MultipartUploadFlow {
     actor?: FileActorContext,
   ): void {
     if (!actor || session.userId === actor.userId) return;
-    if (
-      session.spaceId !== session.userId &&
-      actor.spaceId &&
-      session.spaceId === actor.spaceId
-    ) {
+    if (actor.spaceId && session.spaceId === actor.spaceId) {
       return;
     }
     throw new NotFoundException('Upload session not found');
@@ -367,10 +366,12 @@ export class MultipartUploadFlow {
           ? stat.mimeType
           : session.mimeType;
 
-      const targetSpaceId = resolveTargetSpaceId(
-        session.spaceId,
-        session.userId,
-      );
+      const targetSpaceId = resolveTargetSpaceId(session.spaceId);
+      if (!targetSpaceId) {
+        throw new BadRequestException(
+          'Upload session has no canonical spaceId',
+        );
+      }
       const registered = await this.h.finalizeStagingObject({
         storageKey: session.s3Key,
         spaceId: targetSpaceId,

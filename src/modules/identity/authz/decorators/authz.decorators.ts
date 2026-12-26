@@ -77,8 +77,7 @@ export const CurrentMember = createParamDecorator(
 );
 
 /**
- * Canonical Space decorator injecting the authorized Space UUID (`user.id` for personal space,
- * `project.id` for project space) validated by AuthzGuard.
+ * Canonical Space decorator injecting the authorized persisted Space UUID.
  */
 export const ResolvedSpace = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): string | null => {

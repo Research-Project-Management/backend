@@ -186,6 +186,9 @@ export function createAiServiceHarness() {
   const mockPrisma = {
     space: {
       findFirst: jest.fn<Promise<unknown>, [unknown?]>(async () => null),
+      upsert: jest.fn<Promise<unknown>, [unknown?]>(async () => ({
+        id: mockUserId,
+      })),
     },
     project: {
       findFirst: jest.fn<Promise<unknown>, [unknown?]>(async () => null),

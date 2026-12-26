@@ -112,7 +112,6 @@ export {
   PAGES_REDIS_CHANNELS,
   PAGES_PRESENCE_COLORS,
   classifyPagesEvent,
-  isPersonalSpaceAlias,
   type PagesRateBucket,
   type PagesYjsConfig,
   type PagesAccessConfig,

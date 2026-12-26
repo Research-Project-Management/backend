@@ -27,7 +27,7 @@ export class FileAccessService {
     userId: string,
     spaceId?: string | null,
   ): Promise<void> {
-    if (!spaceId || spaceId === userId || !this.blobRepo) {
+    if (!spaceId || !this.blobRepo) {
       return;
     }
 

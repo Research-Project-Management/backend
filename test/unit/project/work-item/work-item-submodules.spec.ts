@@ -702,13 +702,13 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           .mockResolvedValue({ message: 'Label deleted successfully' }),
       });
       const labelController = new LabelController(mockLabelSvc);
-      await labelController.getProjectLabelById('personal', 'lbl-p1', 'u-1');
+      await labelController.getProjectLabelById('u-1', 'lbl-p1', 'u-1');
       expect(mockLabelSvc.getPersonalLabelById).toHaveBeenCalledWith(
         'lbl-p1',
         'u-1',
       );
 
-      await labelController.updateProjectLabel('personal', 'lbl-p1', 'u-1', {
+      await labelController.updateProjectLabel('u-1', 'lbl-p1', 'u-1', {
         name: 'Renamed',
       });
       expect(mockLabelSvc.updateLabel).toHaveBeenCalledWith(
@@ -717,7 +717,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         'u-1',
       );
 
-      await labelController.deleteProjectLabel('personal', 'lbl-p1', 'u-1');
+      await labelController.deleteProjectLabel('u-1', 'lbl-p1', 'u-1');
       expect(mockLabelSvc.deleteLabel).toHaveBeenCalledWith('lbl-p1', 'u-1');
 
       // YourWorkController honors spaceId query param

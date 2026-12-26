@@ -12,7 +12,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
-import { ApiEnvelopeResponse, isPersonalSpaceAlias } from '@/core';
+import { ApiEnvelopeResponse } from '@/core';
 import { LabelService } from './label.service';
 import {
   CreateProjectLabelDto,
@@ -41,9 +41,6 @@ function normalizeLabelSpaceId(
 ): string | undefined {
   if (!spaceId) return undefined;
   const trimmed = spaceId.trim();
-  if (isPersonalSpaceAlias(trimmed)) {
-    return undefined;
-  }
   if (userId && trimmed.toLowerCase() === userId.trim().toLowerCase()) {
     return undefined;
   }

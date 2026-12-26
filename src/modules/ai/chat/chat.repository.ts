@@ -50,7 +50,7 @@ export class ChatRepository {
   ): Promise<ChatWithMessages[]> {
     return this.prisma.aiChat.findMany({
       where: {
-        spaceId: spaceId || userId,
+        ...(spaceId ? { spaceId } : {}),
         createdById: userId,
       },
       include: CHAT_SUMMARY_INCLUDE,
@@ -131,7 +131,7 @@ export class ChatRepository {
       createdById: userId,
     };
     if (spaceId !== undefined) {
-      where.spaceId = spaceId || userId;
+      if (spaceId) where.spaceId = spaceId;
     }
 
     return this.prisma.aiChat.findFirst({
@@ -151,7 +151,7 @@ export class ChatRepository {
       createdById: userId,
     };
     if (spaceId !== undefined) {
-      where.spaceId = spaceId || userId;
+      if (spaceId) where.spaceId = spaceId;
     }
 
     const matches = await this.prisma.aiChat.findMany({
@@ -293,9 +293,8 @@ export class ChatRepository {
     userId: string,
     spaceId?: string | null,
   ): Promise<{ count: number; chatIds: string[] }> {
-    const targetSpaceId = spaceId || userId;
     const where: Prisma.AiChatWhereInput = {
-      spaceId: targetSpaceId,
+      ...(spaceId ? { spaceId } : {}),
       createdById: userId,
     };
     const matches = await this.prisma.aiChat

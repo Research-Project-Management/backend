@@ -22,9 +22,9 @@ export class SpaceAccessService {
   ): Promise<ResolvedSpaceScope> {
     const cleanAlias = normalizeScopeAlias(rawSpaceId, userId);
     if (!cleanAlias) {
-      const personalSpace = await this.repo.findPersonalSpace(userId);
+      const personalSpace = await this.repo.ensurePersonalSpace(userId);
       return {
-        spaceId: personalSpace?.id || userId,
+        spaceId: personalSpace.id,
         projectId: null,
         projectRole: null,
       };
@@ -118,7 +118,7 @@ export class SpaceAccessService {
     userId: string,
     spaceOrProjectId?: string | null,
   ): Promise<boolean> {
-    if (!spaceOrProjectId || spaceOrProjectId === userId) {
+    if (!spaceOrProjectId) {
       return true;
     }
 

@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaService, isPersonalSpaceAlias } from '@/core';
+import { PrismaService, SpaceScopeService } from '@/core';
 import { AuthzService, RolePolicy, Role } from '@/modules/identity/authz';
 
 @Injectable()
@@ -11,6 +11,7 @@ export class ExperimentsAccessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly accessService: AuthzService,
+    private readonly spaceScope: SpaceScopeService,
   ) {}
 
   async resolveSpaceAccess(
@@ -19,19 +20,8 @@ export class ExperimentsAccessService {
     action: 'read' | 'write',
   ): Promise<string> {
     const normalized = rawSpaceId.trim();
-    if (isPersonalSpaceAlias(normalized) || normalized === userId) {
-      const space = await this.prisma.space.upsert({
-        where: { id: userId },
-        create: { id: userId, type: 'personal', ownerUserId: userId },
-        update: {},
-        select: { id: true, ownerUserId: true },
-      });
-      if (space.ownerUserId && space.ownerUserId !== userId) {
-        throw new ForbiddenException(
-          'You do not have access to this personal space',
-        );
-      }
-      return space.id;
+    if (normalized === userId) {
+      return this.spaceScope.resolvePersonalSpaceId(userId);
     }
 
     const space = await this.prisma.space.findFirst({

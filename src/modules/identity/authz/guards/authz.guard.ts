@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PERSONAL_SPACE_ALIASES } from '@/core';
+import { SpaceScopeService } from '@/core';
 import {
   ROLES_KEY,
   MIN_ROLE_KEY,
@@ -29,14 +29,15 @@ interface ResolvedSpaceScope {
   isPersonalSpace: boolean;
 }
 
-function resolveSpaceIdFromRequest(
+async function resolveSpaceIdFromRequest(
   request: {
     params?: Record<string, unknown>;
     query?: Record<string, unknown>;
     body?: Record<string, unknown>;
   },
   userId: string,
-): ResolvedSpaceScope | null {
+  spaceScope: SpaceScopeService,
+): Promise<ResolvedSpaceScope | null> {
   const candidates = [
     request.params?.spaceId,
     request.params?.projectId,
@@ -50,13 +51,10 @@ function resolveSpaceIdFromRequest(
     const trimmedSpaceId = rawSpaceId.trim();
     if (!trimmedSpaceId) continue;
     const normalizedSpaceId = trimmedSpaceId.toLowerCase();
-    if (
-      PERSONAL_SPACE_ALIASES.has(normalizedSpaceId) ||
-      normalizedSpaceId === userId.toLowerCase()
-    ) {
+    if (normalizedSpaceId === userId.toLowerCase()) {
       return {
         projectId: userId,
-        spaceId: userId,
+        spaceId: await spaceScope.resolvePersonalSpaceId(userId),
         isPersonalSpace: true,
       };
     }
@@ -76,6 +74,7 @@ export class AuthzGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly authzService: AuthzService,
+    private readonly spaceScope: SpaceScopeService,
     @Optional() private readonly authzConfigService?: AuthzConfigService,
   ) {}
 
@@ -146,7 +145,11 @@ export class AuthzGuard implements CanActivate {
     }
 
     // 6. Resolve space/project context from route/query/body parameters
-    const resolvedScope = resolveSpaceIdFromRequest(request, String(userId));
+    const resolvedScope = await resolveSpaceIdFromRequest(
+      request,
+      String(userId),
+      this.spaceScope,
+    );
 
     if (!resolvedScope || !resolvedScope.projectId) {
       throw new ForbiddenException({

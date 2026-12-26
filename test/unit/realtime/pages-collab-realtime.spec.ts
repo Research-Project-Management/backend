@@ -353,7 +353,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
   });
 
   describe('WsAccessGuard, LiveCollaborationAdapter & AccessRevocationListener', () => {
-    it('normalizes personal space alias, blocks cross-space IDOR, and rejects insufficient write role', async () => {
+    it('uses canonical personal space IDs, blocks cross-space IDOR, and rejects insufficient write role', async () => {
       const userId = '11111111-1111-4111-8111-111111111111';
       const spaceId = '22222222-2222-4222-8222-222222222222';
       const otherSpaceId = '33333333-3333-4333-8333-333333333333';
@@ -392,7 +392,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         } as unknown as ExecutionContext;
       };
 
-      const leavePayload: Record<string, unknown> = { spaceId: 'personal' };
+      const leavePayload: Record<string, unknown> = { spaceId: userId };
       await expect(
         guard.canActivate(
           makeContext(PAGES_EVENTS.PROJECT_LEAVE, 'none', leavePayload, {

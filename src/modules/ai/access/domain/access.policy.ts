@@ -23,7 +23,7 @@ export function hasDirectFileOwnership(
   },
   userId: string,
 ): boolean {
-  if (record.createdById === userId || record.spaceId === userId) {
+  if (record.createdById === userId) {
     return true;
   }
   return Boolean(record.sharedWith && record.sharedWith.length > 0);

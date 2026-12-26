@@ -1,5 +1,3 @@
-import { isPersonalSpaceAlias } from '@/core/constants/space-scope.constant';
-
 const AI_NON_PROJECT_SCOPE_KEYWORDS = new Set([
   'all',
   'undefined',
@@ -20,11 +18,7 @@ export function normalizeScopeAlias(
 ): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
-  if (
-    !trimmed ||
-    isPersonalSpaceAlias(trimmed) ||
-    AI_NON_PROJECT_SCOPE_KEYWORDS.has(trimmed.toLowerCase())
-  ) {
+  if (!trimmed || AI_NON_PROJECT_SCOPE_KEYWORDS.has(trimmed.toLowerCase())) {
     return undefined;
   }
   if (userId && trimmed.toLowerCase() === userId.trim().toLowerCase()) {

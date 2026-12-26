@@ -116,11 +116,14 @@ export class KnowledgeIngestService {
       if (!storageFile.buffer || storageFile.buffer.length === 0) {
         throw new Error(`Empty buffer for file ${data.fileId}`);
       }
-
-      const spaceId = file.spaceId || data.projectId || data.authorId;
+      const resolvedScope = await this.accessService.resolveSpace(
+        data.authorId,
+        file.spaceId || data.projectId,
+      );
+      const spaceId = resolvedScope.spaceId;
       const quotaSummary = await buildSpaceQuotaSummary({
         spaceId,
-        isPersonalScope: spaceId === data.authorId,
+        isPersonalScope: resolvedScope.projectId === null,
         filesPort: this.filesPort,
         repo: this.repo,
       });
