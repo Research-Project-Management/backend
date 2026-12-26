@@ -199,7 +199,7 @@ export class OutputService {
     }
 
     const pdfArtifactUrl = hasPdf
-      ? `/api/v1/pages/clsi/pages/${encodeURIComponent(scratchId)}/artifacts/${encodeURIComponent(activeTarget.pdfFilename)}`
+      ? `/api/v1/pages/clsi/spaces/${encodeURIComponent(spaceId)}/pages/${encodeURIComponent(scratchId)}/artifacts/${encodeURIComponent(activeTarget.pdfFilename)}`
       : null;
 
     return {

@@ -118,7 +118,7 @@ export class ClsiController {
     };
   }
 
-  @Post('compile')
+  @Post('spaces/:spaceId/compile')
   @UseGuards(AuthzGuard, UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_COMPILE)
   @UserRateLimit('compile')
@@ -157,7 +157,7 @@ export class ClsiController {
     }
   }
 
-  @Delete('pages/:pageId/compile')
+  @Delete('spaces/:spaceId/pages/:pageId/compile')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_COMPILE)
   @HttpCode(HttpStatus.OK)
@@ -184,7 +184,7 @@ export class ClsiController {
     return { success: true, cancelled };
   }
 
-  @Post('word-count')
+  @Post('spaces/:spaceId/word-count')
   @UseGuards(AuthzGuard, UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @UserRateLimit('compile')
@@ -204,7 +204,7 @@ export class ClsiController {
     return this.clsiService.getWordCount(dto, authorizedSpaceId);
   }
 
-  @Post('synctex/forward')
+  @Post('spaces/:spaceId/synctex/forward')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @HttpCode(HttpStatus.OK)
@@ -225,7 +225,7 @@ export class ClsiController {
     return this.clsiService.forwardSync(dto, authorizedSpaceId);
   }
 
-  @Post('synctex/reverse')
+  @Post('spaces/:spaceId/synctex/reverse')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @HttpCode(HttpStatus.OK)
@@ -247,7 +247,7 @@ export class ClsiController {
     return this.clsiService.reverseSync(dto, authorizedSpaceId);
   }
 
-  @Get('pages/:pageId/artifacts')
+  @Get('spaces/:spaceId/pages/:pageId/artifacts')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @ApiOperation({
@@ -267,7 +267,7 @@ export class ClsiController {
     return this.clsiService.listAuxFiles(targetSpaceOrPageId, candidatePageId);
   }
 
-  @Get('pages/:pageId/artifacts/archive')
+  @Get('spaces/:spaceId/pages/:pageId/artifacts/archive')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @ApiOperation({ summary: 'Download all output artifacts as a ZIP archive' })
@@ -289,7 +289,7 @@ export class ClsiController {
     );
   }
 
-  @Get('pages/:pageId/artifacts/:filename')
+  @Get('spaces/:spaceId/pages/:pageId/artifacts/:filename')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @ApiOperation({ summary: 'Download a specific auxiliary file' })
@@ -313,7 +313,7 @@ export class ClsiController {
     );
   }
 
-  @Delete('pages/:pageId/artifacts')
+  @Delete('spaces/:spaceId/pages/:pageId/artifacts')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
