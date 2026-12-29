@@ -55,7 +55,7 @@ export interface ArchiveCounts {
 }
 
 export interface ProjectScopedArchivesResult {
-  projectId: string;
+  spaceId: string;
   workItems: ArchivedWorkItemSummary[];
   counts: ArchiveCounts;
   pagination: {

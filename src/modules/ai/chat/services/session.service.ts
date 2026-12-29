@@ -250,6 +250,7 @@ export class SessionService {
       canonicalPageId = pageMeta.canonicalPageId;
       scope = {
         spaceId: pageMeta.spaceId,
+        spaceType: pageMeta.spaceType,
         projectId: pageMeta.projectId,
       };
     } else {

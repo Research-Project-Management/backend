@@ -118,7 +118,7 @@ export class ClsiController {
     };
   }
 
-  @Post('spaces/:spaceId/compile')
+  @Post('spaces/:spaceId/pages/compile')
   @UseGuards(AuthzGuard, UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_COMPILE)
   @UserRateLimit('compile')
@@ -184,7 +184,7 @@ export class ClsiController {
     return { success: true, cancelled };
   }
 
-  @Post('spaces/:spaceId/word-count')
+  @Post('spaces/:spaceId/pages/word-count')
   @UseGuards(AuthzGuard, UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @UserRateLimit('compile')
@@ -204,7 +204,7 @@ export class ClsiController {
     return this.clsiService.getWordCount(dto, authorizedSpaceId);
   }
 
-  @Post('spaces/:spaceId/synctex/forward')
+  @Post('spaces/:spaceId/pages/synctex/forward')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @HttpCode(HttpStatus.OK)
@@ -225,7 +225,7 @@ export class ClsiController {
     return this.clsiService.forwardSync(dto, authorizedSpaceId);
   }
 
-  @Post('spaces/:spaceId/synctex/reverse')
+  @Post('spaces/:spaceId/pages/synctex/reverse')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.DOCUMENT_READ)
   @HttpCode(HttpStatus.OK)

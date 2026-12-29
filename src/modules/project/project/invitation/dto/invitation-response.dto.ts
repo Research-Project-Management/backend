@@ -5,6 +5,9 @@ export class InvitationProjectSummaryDto {
   @ApiProperty()
   id!: string;
 
+  @ApiProperty({ description: 'Canonical Space identifier for this project.' })
+  spaceId!: string;
+
   @ApiProperty()
   name!: string;
 
@@ -92,6 +95,11 @@ export class AcceptOrJoinInvitationResponseDto {
 
   @ApiProperty()
   projectId!: string;
+
+  @ApiProperty({
+    description: 'Canonical Space identifier for the joined project.',
+  })
+  spaceId!: string;
 
   @ApiPropertyOptional({ type: InvitationProjectSummaryDto, nullable: true })
   project?: InvitationProjectSummaryDto | null;

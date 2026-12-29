@@ -20,7 +20,7 @@ import { PresenceService } from '../services/presence.service';
 
 @ApiTags('Pages - Search & Presence')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class PresenceController {
@@ -44,7 +44,7 @@ export class PresenceController {
     };
   }
 
-  @Get('spaces/:spaceId/docs/:pageId/presence')
+  @Get('spaces/:spaceId/pages/docs/:pageId/presence')
   @ApiOperation({ summary: 'Get active collaborator presence snapshot' })
   @ApiEnvelopeResponse(PresenceResponseDto)
   async getPresence(

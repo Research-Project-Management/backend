@@ -139,7 +139,7 @@ describe('Work-Item Contracts, Security Invariants & Top-5 Analytics', () => {
 
     it('tracks completedTransitions and keeps omitted states in monotonic sequence', () => {
       const result = computeReorderedStates(baseStates, [
-        { id: 's-done', group: 'started', title: 'Review' },
+        { id: 's-done', group: 'started', name: 'Review' },
       ]);
 
       expect(result.completedTransitions).toEqual([
@@ -153,7 +153,7 @@ describe('Work-Item Contracts, Security Invariants & Top-5 Analytics', () => {
 
     it('rejects duplicate state names case-insensitively', () => {
       expect(() =>
-        computeReorderedStates(baseStates, [{ id: 's-done', title: 'to do' }]),
+        computeReorderedStates(baseStates, [{ id: 's-done', name: 'to do' }]),
       ).toThrow(BadRequestException);
     });
   });

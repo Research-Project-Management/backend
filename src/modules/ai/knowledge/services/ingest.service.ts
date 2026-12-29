@@ -118,7 +118,7 @@ export class KnowledgeIngestService {
       }
       const resolvedScope = await this.accessService.resolveSpace(
         data.authorId,
-        file.spaceId || data.projectId,
+        file.spaceId,
       );
       const spaceId = resolvedScope.spaceId;
       const quotaSummary = await buildSpaceQuotaSummary({
@@ -481,7 +481,7 @@ export class KnowledgeIngestService {
   }): Promise<void> {
     const file = await this.repo.findFileById(params.fileId);
     const meta = readMetadataRecord(file?.metadata);
-    const spaceId = file?.spaceId || params.projectId || params.authorId;
+    const spaceId = file?.spaceId || params.authorId;
     const sourceId =
       typeof meta.ragDocId === 'string' && meta.ragDocId.trim()
         ? meta.ragDocId

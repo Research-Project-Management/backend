@@ -41,9 +41,6 @@ export class WorkItemStateDto {
 export class WorkItemStateListResponseDto {
   @ApiProperty({ type: [WorkItemStateDto] })
   states!: WorkItemStateDto[];
-
-  @ApiProperty({ type: [WorkItemStateDto] })
-  columns!: WorkItemStateDto[];
 }
 
 export class WorkItemStateMutationResponseDto {
@@ -52,9 +49,6 @@ export class WorkItemStateMutationResponseDto {
 
   @ApiProperty({ type: [WorkItemStateDto] })
   states!: WorkItemStateDto[];
-
-  @ApiProperty({ type: [WorkItemStateDto] })
-  columns!: WorkItemStateDto[];
 }
 
 export class DeleteWorkItemStateResponseDto {
@@ -66,9 +60,6 @@ export class DeleteWorkItemStateResponseDto {
 
   @ApiProperty({ type: [WorkItemStateDto] })
   states!: WorkItemStateDto[];
-
-  @ApiProperty({ type: [WorkItemStateDto] })
-  columns!: WorkItemStateDto[];
 
   @ApiPropertyOptional({ type: String })
   migratedTo?: string;

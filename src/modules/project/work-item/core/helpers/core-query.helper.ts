@@ -30,25 +30,22 @@ export async function executeGetProjectWorkItems(
 
     const filterOptions = filter
       ? {
-          workItems: filter.workItems || filter.ids,
-          columnId: filter.columnId || filter.state,
+          workItems: filter.workItems,
+          columnId: filter.columnId,
           stateGroup: filter.stateGroup,
           priority: filter.priority,
-          assigneeId: filter.assigneeId || filter.assignees,
+          assigneeId: filter.assigneeId,
           mentions: filter.mentions,
           labels: resolvedFilterLabels,
           attach: filter.attach,
-          createdById: filter.createdById || filter.authorId,
-          parentWorkItemId:
-            filter.parentWorkItemId !== undefined
-              ? filter.parentWorkItemId
-              : filter.parent,
+          createdById: filter.createdById,
+          parentWorkItemId: filter.parentWorkItemId,
           dueDate: filter.dueDate,
           startDate: filter.startDate,
           createdAt: filter.createdAt,
           updatedAt: filter.updatedAt,
-          orderBy: filter.orderBy || filter.sort,
-          orderDirection: filter.orderDirection || filter.order,
+          orderBy: filter.orderBy,
+          orderDirection: filter.orderDirection,
           completed: filter.completed,
           archived: filter.archived,
           search: filter.search,

@@ -260,6 +260,7 @@ describe('BffService Seam', () => {
       ]);
 
       const projBootstrap = await service.getProjectBootstrap(
+        'space-1',
         'proj-1',
         'user-1',
       );
@@ -286,7 +287,7 @@ describe('BffService Seam', () => {
         new NotFoundException('Project not found'),
       );
       await expect(
-        service.getProjectBootstrap('missing-proj', 'user-1'),
+        service.getProjectBootstrap('space-missing', 'missing-proj', 'user-1'),
       ).rejects.toThrow(NotFoundException);
 
       editorBootstrapService.bootstrapEditor.mockResolvedValue({

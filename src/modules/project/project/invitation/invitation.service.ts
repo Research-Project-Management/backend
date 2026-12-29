@@ -178,9 +178,11 @@ export class InvitationService {
     return {
       message: 'Successfully joined project',
       projectId: invitation.projectId,
+      spaceId: invitation.project?.space?.id ?? '',
       project: invitation.project
         ? {
             ...invitation.project,
+            spaceId: invitation.project.space?.id ?? '',
             settings: sanitizeProjectSettingsForRole(
               invitation.project.settings,
               grantedRole,
@@ -275,8 +277,10 @@ export class InvitationService {
         return {
           message: 'You are already a member of this project',
           projectId: linkProject.id,
+          spaceId: linkProject.space?.id ?? '',
           project: {
             ...linkProject,
+            spaceId: linkProject.space?.id ?? '',
             settings: sanitizeProjectSettingsForRole(
               linkProject.settings,
               existingMember.role,
@@ -297,8 +301,10 @@ export class InvitationService {
           ? 'Successfully joined project with edit access'
           : 'Successfully joined project with view-only access',
         projectId: linkProject.id,
+        spaceId: linkProject.space?.id ?? '',
         project: {
           ...linkProject,
+          spaceId: linkProject.space?.id ?? '',
           settings: sanitizeProjectSettingsForRole(
             linkProject.settings,
             targetRole,
@@ -319,8 +325,10 @@ export class InvitationService {
       return {
         message: 'You are already a member of this project',
         projectId: project.id,
+        spaceId: project.space?.id ?? '',
         project: {
           ...project,
+          spaceId: project.space?.id ?? '',
           settings: sanitizeProjectSettingsForRole(
             project.settings,
             existing.role,

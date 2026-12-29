@@ -285,15 +285,16 @@ export class BffService {
   }
 
   getProjectBootstrap(
+    spaceId: string,
     projectId: string,
     userId: string,
     options?: { bypassCache?: boolean },
   ): Promise<BffEnvelope<WebProjectBootstrapData>> {
     return this.executeScreen<WebProjectBootstrapData>(
       {
-        spaceId: projectId,
+        spaceId,
         buildKey: (epoch) =>
-          BFF_CACHE_KEYS.projectBootstrap(projectId, epoch, userId),
+          BFF_CACHE_KEYS.spaceBootstrap(spaceId, epoch, userId),
       },
       BFF_CACHE_TTL_SECONDS.projectBootstrap,
       Boolean(options?.bypassCache),

@@ -24,7 +24,7 @@ import {
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
-import { RefreshTokenDto } from './dto/refresh.dto';
+import { LogoutRequestDto } from './dto/logout.dto';
 import { ForgotPasswordDto } from './dto/forgot.dto';
 import { OAuthExchangeDto } from './dto/oauth.dto';
 import { ResetPasswordDto } from './dto/reset.dto';
@@ -254,7 +254,7 @@ export class AuthController {
   async refresh(
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
-    @Body() dto?: RefreshTokenDto,
+    @Body() dto?: LogoutRequestDto,
   ): Promise<TokenRefreshResponseDto> {
     const tokenFromCookie = extractRefreshTokenFromCookie(req.headers.cookie);
     const token = dto?.refreshToken || tokenFromCookie;
@@ -279,7 +279,7 @@ export class AuthController {
   async logout(
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
-    @Body() dto?: RefreshTokenDto,
+    @Body() dto?: LogoutRequestDto,
   ): Promise<MessageResponseDto> {
     const tokenFromCookie = extractRefreshTokenFromCookie(req.headers.cookie);
     const token = dto?.refreshToken || tokenFromCookie;

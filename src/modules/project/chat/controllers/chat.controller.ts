@@ -59,8 +59,11 @@ export class ChatController {
     summary: 'List user direct, group, and channel conversations',
   })
   @ApiEnvelopeResponse(ChatConversationListResponseDto)
-  async getConversations(@CurrentUser('id') userId: string) {
-    return this.chatService.getUserConversations(userId);
+  async getConversations(
+    @CurrentUser('id') userId: string,
+    @Query('spaceId') spaceId?: string,
+  ) {
+    return this.chatService.getUserConversations(userId, spaceId);
   }
 
   @Post('conversations/direct')

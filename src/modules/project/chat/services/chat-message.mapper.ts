@@ -122,7 +122,7 @@ export function formatStandardConversation(
     name: title || 'Conversation',
     topic: conv.topic,
     avatar,
-    projectId: conv.projectId,
+    spaceId: conv.projectId,
     isDefault: conv.isDefault,
     otherUser,
     memberCount: conv.members.length,

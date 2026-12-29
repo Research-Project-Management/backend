@@ -13,12 +13,12 @@ const PERSONAL_DRAFT_ALIASES = new Set([
   '',
 ]);
 
-export function normalizeDraftProjectId(
-  projectId?: string | null,
+export function normalizeDraftSpaceId(
+  spaceId?: string | null,
   userId?: string,
 ): string | undefined {
-  if (projectId === undefined || projectId === null) return undefined;
-  const trimmed = projectId.trim();
+  if (spaceId === undefined || spaceId === null) return undefined;
+  const trimmed = spaceId.trim();
   if (PERSONAL_DRAFT_ALIASES.has(trimmed.toLowerCase())) {
     return undefined;
   }
@@ -26,7 +26,7 @@ export function normalizeDraftProjectId(
     return undefined;
   }
   if (!isUuid(trimmed)) {
-    throw new BadRequestException('Invalid projectId: expected a valid UUID');
+    throw new BadRequestException('Invalid spaceId: expected a valid UUID');
   }
   return trimmed;
 }
@@ -48,24 +48,57 @@ export type MappedDraft = WorkItemDraft & {
 export class DraftRepository {
   constructor(private readonly prismaService: PrismaService) {}
 
-  async verifyProjectMembership(
-    projectId: string,
+  async verifySpaceMembership(
+    spaceId: string,
     userId: string,
   ): Promise<string | null> {
-    if (!isUuid(projectId) || !isUuid(userId)) return null;
-    const project = await this.prismaService.project?.findFirst?.({
-      where: {
-        id: projectId,
-        deletedAt: null,
-        OR: [{ createdById: userId }, { members: { some: { userId } } }],
-      },
+    if (!isUuid(spaceId) || !isUuid(userId)) return null;
+    const space = await this.prismaService.space?.findUnique?.({
+      where: { id: spaceId },
       select: {
-        createdById: true,
-        members: { where: { userId }, select: { role: true } },
+        ownerUserId: true,
+        project: {
+          select: {
+            deletedAt: true,
+            createdById: true,
+            members: { where: { userId }, select: { role: true } },
+          },
+        },
       },
     });
-    if (!project) return null;
-    return project.members?.[0]?.role ?? null;
+    if (!space) return null;
+    if (space.ownerUserId === userId) return 'owner';
+    if (!space.project || space.project.deletedAt) return null;
+    if (space.project.createdById === userId) return 'owner';
+    return space.project.members?.[0]?.role ?? null;
+  }
+
+  async resolveProjectIdForSpace(
+    spaceId: string,
+    userId: string,
+  ): Promise<string | null> {
+    const space = await this.prismaService.space?.findUnique?.({
+      where: { id: spaceId },
+      select: {
+        projectId: true,
+        project: {
+          select: {
+            id: true,
+            deletedAt: true,
+            createdById: true,
+            members: { where: { userId }, select: { role: true } },
+          },
+        },
+      },
+    });
+    if (!space?.project || space.project.deletedAt) return null;
+    if (
+      space.project.createdById !== userId &&
+      space.project.members.length === 0
+    ) {
+      return null;
+    }
+    return space.projectId ?? space.project.id;
   }
 
   private async hydrateProjects(
@@ -76,30 +109,42 @@ export class DraftRepository {
     const spaceIds = Array.from(
       new Set(drafts.map((d) => d.spaceId).filter(isUuid)),
     );
-    const projects =
-      spaceIds.length > 0 && this.prismaService.project?.findMany
-        ? await this.prismaService.project
+    const spaces =
+      spaceIds.length > 0 && this.prismaService.space?.findMany
+        ? await this.prismaService.space
             .findMany({
               where: {
                 id: { in: spaceIds },
-                deletedAt: null,
                 ...(authorId
                   ? {
                       OR: [
-                        { createdById: authorId },
-                        { members: { some: { userId: authorId } } },
+                        { ownerUserId: authorId },
+                        {
+                          project: {
+                            OR: [
+                              { createdById: authorId },
+                              { members: { some: { userId: authorId } } },
+                            ],
+                          },
+                        },
                       ],
                     }
                   : {}),
               },
               select: {
                 id: true,
-                name: true,
-                identifier: true,
-                space: {
+                project: {
                   select: {
-                    workItemStates: {
-                      select: { id: true, name: true, isDefault: true },
+                    id: true,
+                    name: true,
+                    identifier: true,
+                    deletedAt: true,
+                    space: {
+                      select: {
+                        workItemStates: {
+                          select: { id: true, name: true, isDefault: true },
+                        },
+                      },
                     },
                   },
                 },
@@ -111,15 +156,17 @@ export class DraftRepository {
             })
         : [];
     const projectMap = new Map(
-      projects.map((p) => [
-        p.id,
-        {
-          id: p.id,
-          name: p.name,
-          identifier: p.identifier,
-          states: p.space?.workItemStates ?? [],
-        },
-      ]),
+      spaces
+        .filter((s) => s.project && !s.project.deletedAt)
+        .map((s) => [
+          s.id,
+          {
+            id: s.project!.id,
+            name: s.project!.name,
+            identifier: s.project!.identifier,
+            states: s.project!.space?.workItemStates ?? [],
+          },
+        ]),
     );
 
     return drafts.map((d) => {
@@ -129,7 +176,7 @@ export class DraftRepository {
         ...d,
         description: d.content,
         columnId: d.stateId,
-        projectId: isPersonalSpace ? null : d.spaceId,
+        projectId: isPersonalSpace ? null : (proj?.id ?? null),
         authorId: d.createdById,
         project: proj,
       };
@@ -137,11 +184,8 @@ export class DraftRepository {
   }
 
   async create(data: CreateDraftDto, authorId: string): Promise<MappedDraft> {
-    const normalizedProjectId = normalizeDraftProjectId(
-      data.projectId,
-      authorId,
-    );
-    const spaceId = normalizedProjectId || authorId;
+    const normalizedSpaceId = normalizeDraftSpaceId(data.spaceId, authorId);
+    const spaceId = normalizedSpaceId || authorId;
     const created = await this.prismaService.workItemDraft.create({
       data: {
         title: data.title ?? '',
@@ -176,17 +220,14 @@ export class DraftRepository {
 
   async findUserDrafts(
     authorId: string,
-    filter: { projectId?: string; search?: string },
+    filter: { spaceId?: string; search?: string },
     skip = 0,
     take = 50,
   ) {
-    const normalizedProjectId = normalizeDraftProjectId(
-      filter.projectId,
-      authorId,
-    );
+    const normalizedSpaceId = normalizeDraftSpaceId(filter.spaceId, authorId);
     const where: Prisma.WorkItemDraftWhereInput = {
       createdById: authorId,
-      ...(normalizedProjectId ? { spaceId: normalizedProjectId } : {}),
+      ...(normalizedSpaceId ? { spaceId: normalizedSpaceId } : {}),
       ...(filter.search
         ? { title: { contains: filter.search, mode: 'insensitive' } }
         : {}),
@@ -245,10 +286,10 @@ export class DraftRepository {
         ...(data.metadata !== undefined
           ? { metadata: data.metadata as Prisma.InputJsonValue }
           : {}),
-        ...(data.projectId !== undefined
+        ...(data.spaceId !== undefined
           ? {
               spaceId:
-                normalizeDraftProjectId(data.projectId, authorId) || authorId,
+                normalizeDraftSpaceId(data.spaceId, authorId) || authorId,
             }
           : {}),
       },

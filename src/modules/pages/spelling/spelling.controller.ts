@@ -49,7 +49,7 @@ interface AuthenticatedRequest {
 
 @ApiTags('Pages - Spelling & Dictionary')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages/spaces/:spaceId/spelling')
+@Controller('api/v1/spaces/:spaceId/pages/spelling')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class SpellingController {

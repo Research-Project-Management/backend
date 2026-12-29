@@ -29,6 +29,13 @@ const USER_PROFILE_SELECT = {
   profile: { select: { name: true, avatar: true } },
 } as const;
 
+function mapConversationSpace<T extends { projectId?: string | null }>(
+  conversation: T,
+) {
+  const { projectId, ...record } = conversation;
+  return { ...record, spaceId: projectId ?? null };
+}
+
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
@@ -38,8 +45,16 @@ export class ChatService {
     private readonly chatCache: ChatCacheService,
   ) {}
 
-  async getUserConversations(userId: string) {
-    return getUserConversations(this.prisma, userId);
+  async getUserConversations(userId: string, spaceId?: string) {
+    let projectId: string | undefined;
+    if (spaceId) {
+      const space = await this.prisma.space.findUnique({
+        where: { id: spaceId },
+        select: { projectId: true },
+      });
+      projectId = space?.projectId ?? undefined;
+    }
+    return getUserConversations(this.prisma, userId, projectId);
   }
 
   /**
@@ -82,10 +97,10 @@ export class ChatService {
     });
 
     if (existing) {
-      return existing;
+      return mapConversationSpace(existing);
     }
 
-    return this.prisma.conversation.create({
+    const created = await this.prisma.conversation.create({
       data: {
         type: ConversationType.direct,
         createdById: userId1,
@@ -100,6 +115,7 @@ export class ChatService {
         members: { include: { user: { select: USER_PROFILE_SELECT } } },
       },
     });
+    return mapConversationSpace(created);
   }
 
   /**
@@ -119,7 +135,7 @@ export class ChatService {
       dto.memberIds.forEach((id) => memberSet.add(id));
     }
 
-    return this.prisma.conversation.create({
+    const created = await this.prisma.conversation.create({
       data: {
         type: ConversationType.group,
         name: cleanName,
@@ -139,6 +155,7 @@ export class ChatService {
         members: { include: { user: { select: USER_PROFILE_SELECT } } },
       },
     });
+    return mapConversationSpace(created);
   }
 
   /**

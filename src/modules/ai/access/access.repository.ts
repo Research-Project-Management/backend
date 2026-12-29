@@ -83,10 +83,10 @@ export class AccessRepository {
     });
   }
 
-  async findSpaceByIdOrProjectId(alias: string): Promise<SpaceRecord | null> {
-    if (!this.prisma.space?.findFirst || !isValidUuid(alias)) return null;
+  async findSpaceById(spaceId: string): Promise<SpaceRecord | null> {
+    if (!this.prisma.space?.findFirst || !isValidUuid(spaceId)) return null;
     return this.prisma.space.findFirst({
-      where: { OR: [{ id: alias }, { projectId: alias }] },
+      where: { id: spaceId },
       select: {
         id: true,
         type: true,

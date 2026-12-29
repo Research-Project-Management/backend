@@ -280,8 +280,7 @@ export class CoreService {
     userId?: string,
   ) {
     const targetStateId = bulkUpdateWorkItemDto.data.columnId;
-    const requestedIds =
-      bulkUpdateWorkItemDto.workItemIds || bulkUpdateWorkItemDto.ids || [];
+    const requestedIds = bulkUpdateWorkItemDto.workItemIds || [];
     if (userId && targetStateId && requestedIds.length > 0) {
       const items = await this.coreRepository.findWorkItemsByIds(requestedIds);
       const approvalRequests = [];

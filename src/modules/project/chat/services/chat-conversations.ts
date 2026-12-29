@@ -16,6 +16,7 @@ const USER_PROFILE_SELECT = {
 export async function getUserConversations(
   prisma: PrismaService,
   userId: string,
+  projectId?: string,
 ) {
   const [standardMemberships, userProjects] = await Promise.all([
     prisma.conversationMember.findMany({
@@ -37,6 +38,7 @@ export async function getUserConversations(
     prisma.project.findMany({
       where: {
         deletedAt: null,
+        ...(projectId ? { id: projectId } : {}),
         OR: [{ createdById: userId }, { members: { some: { userId } } }],
       },
       select: { id: true, name: true, identifier: true },
@@ -94,9 +96,9 @@ export async function getUserConversations(
       name: channel.name || 'general',
       topic: channel.topic,
       avatar: channel.avatar,
-      projectId: channel.projectId,
-      projectName: project?.name || 'Project',
-      projectIdentifier: project?.identifier || '',
+      spaceId: channel.projectId,
+      spaceName: project?.name || 'Project',
+      spaceIdentifier: project?.identifier || '',
       isDefault: channel.isDefault,
       otherUser: null,
       memberCount: 0,

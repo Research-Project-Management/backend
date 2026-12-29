@@ -438,6 +438,6 @@ export class FilestoreService {
       file.storageKey.getValue(),
       expiresIn,
     );
-    return signedUrl || `/api/v1/pages/spaces/${projectId}/files/${file.id}`;
+    return signedUrl || `/api/v1/spaces/${projectId}/pages/files/${file.id}`;
   }
 }

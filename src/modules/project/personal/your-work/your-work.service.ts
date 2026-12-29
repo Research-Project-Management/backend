@@ -13,7 +13,7 @@ import {
   aggregateYourWorkBreakdowns,
   formatYourWorkActivities,
   isUserAssignedToWorkItem,
-  normalizeYourWorkScopeProjectId,
+  normalizeYourWorkScopeSpaceId,
   splitWorkItemDeadlines,
 } from './domain/your-work.domain';
 
@@ -32,20 +32,18 @@ export class YourWorkService {
    * Your Workload & Activity Aggregator (Redis TTL 15s + Single-Flight)
    */
   async getYourWork(
-    rawProjectId: string | undefined,
+    rawSpaceId: string | undefined,
     userId: string,
   ): Promise<YourWorkSummaryDto> {
-    const projectId = normalizeYourWorkScopeProjectId(rawProjectId, userId);
+    const spaceId = normalizeYourWorkScopeSpaceId(rawSpaceId, userId);
 
-    if (projectId) {
-      const accessCheck = await this.yourWorkRepo.checkProjectAccess(
-        projectId,
+    if (spaceId) {
+      const accessCheck = await this.yourWorkRepo.checkSpaceAccess(
+        spaceId,
         userId,
       );
       if (!accessCheck.exists) {
-        throw new NotFoundException(
-          `Project with ID "${projectId}" was not found`,
-        );
+        throw new NotFoundException(`Space with ID "${spaceId}" was not found`);
       }
       if (!accessCheck.hasAccess) {
         throw new ForbiddenException(
@@ -54,7 +52,7 @@ export class YourWorkService {
       }
     }
 
-    const cacheKey = YOUR_WORK_REDIS_KEYS.summary(userId, projectId);
+    const cacheKey = YOUR_WORK_REDIS_KEYS.summary(userId, spaceId);
     if (this.cache) {
       let cached: YourWorkSummaryDto | null | undefined;
       try {
@@ -71,13 +69,13 @@ export class YourWorkService {
     const loadPromise = (async (): Promise<YourWorkSummaryDto> => {
       const [workItems, activityFeed, recentItems, userProfile, projectList] =
         await Promise.all([
-          this.yourWorkRepo.findUserWorkItems(projectId, userId),
-          projectId
-            ? this.activityService.getProjectFeed(projectId, { limit: 100 })
+          this.yourWorkRepo.findUserWorkItems(spaceId, userId),
+          spaceId
+            ? this.activityService.getProjectFeed(spaceId, { limit: 100 })
             : this.activityService.getUserFeed(userId, { limit: 100 }),
-          this.activityService.getRecentItems(projectId, userId, 50),
+          this.activityService.getRecentItems(spaceId, userId, 50),
           this.yourWorkRepo.findUserProfile(userId),
-          this.yourWorkRepo.findUserProjects(projectId, userId),
+          this.yourWorkRepo.findUserProjects(spaceId, userId),
         ]);
 
       const assigned = workItems.filter((item) =>
@@ -103,7 +101,7 @@ export class YourWorkService {
         )
         .slice(0, 10);
 
-      const { stateGroupBreakdown, priorityBreakdown, projectBreakdown } =
+      const { stateGroupBreakdown, priorityBreakdown, spaceBreakdown } =
         aggregateYourWorkBreakdowns({
           assigned,
           created,
@@ -116,7 +114,7 @@ export class YourWorkService {
         formattedActivities.length === 0;
 
       const summary: YourWorkSummaryDto = {
-        projectId,
+        spaceId,
         userId,
         assigned,
         created,
@@ -126,7 +124,7 @@ export class YourWorkService {
         recent,
         stateGroupBreakdown,
         priorityBreakdown,
-        projectBreakdown,
+        spaceBreakdown,
         userData: userProfile
           ? {
               ...userProfile,

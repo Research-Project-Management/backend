@@ -37,18 +37,19 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 
 @ApiTags('Project States')
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
-@Controller('api/v1/projects')
+@Controller('api/v1')
 export class StateController {
   constructor(private readonly stateService: StateService) {}
 
   // ── System Defaults Template ─────────────────────────────────────────────────
 
-  @Get('settings/states/default-template')
+  @Get('projects/settings/states/default-template')
   @ApiOperation({
     summary: 'List default research project state templates',
   })
@@ -62,7 +63,7 @@ export class StateController {
 
   // ── Project Specific States (Customizable & Drag-and-Drop Reorderable) ──────
 
-  @Get(':projectId/settings/states')
+  @Get('spaces/:spaceId/settings/states')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
@@ -73,11 +74,11 @@ export class StateController {
     isArray: true,
     description: 'Array of project states ordered by sequence ASC',
   })
-  getProjectStates(@Param('projectId') projectId: string) {
+  getProjectStates(@ResolvedSpace() projectId: string) {
     return this.stateService.getProjectStates(projectId);
   }
 
-  @Post(':projectId/settings/states')
+  @Post('spaces/:spaceId/settings/states')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @HttpCode(HttpStatus.CREATED)
@@ -89,14 +90,14 @@ export class StateController {
     description: 'Created project state',
   })
   createProjectState(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Body() dto: CreateProjectStateDto,
     @CurrentUser('id') actorId: string,
   ) {
     return this.stateService.createCustomState(projectId, dto, actorId);
   }
 
-  @Patch(':projectId/settings/states/:stateId')
+  @Patch('spaces/:spaceId/settings/states/:stateId')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
@@ -107,7 +108,7 @@ export class StateController {
     description: 'Updated project state',
   })
   updateProjectStateItem(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Param('stateId') stateId: string,
     @Body() dto: UpdateProjectStateItemDto,
     @CurrentUser('id') actorId: string,
@@ -120,7 +121,7 @@ export class StateController {
     );
   }
 
-  @Post(':projectId/settings/states/reset')
+  @Post('spaces/:spaceId/settings/states/reset')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
@@ -132,13 +133,13 @@ export class StateController {
     description: 'Reset project states',
   })
   resetProjectStates(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') actorId: string,
   ) {
     return this.stateService.resetProjectStates(projectId, actorId);
   }
 
-  @Put(':projectId/settings/states/reorder')
+  @Put('spaces/:spaceId/settings/states/reorder')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
@@ -149,14 +150,14 @@ export class StateController {
     description: 'Reordered project states',
   })
   reorderProjectStates(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Body() dto: ReorderProjectStatesDto,
     @CurrentUser('id') actorId: string,
   ) {
     return this.stateService.reorderStates(projectId, dto, actorId);
   }
 
-  @Delete(':projectId/settings/states/:stateId')
+  @Delete('spaces/:spaceId/settings/states/:stateId')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
@@ -173,7 +174,7 @@ export class StateController {
       'Target state ID to move project into if currently at state being deleted',
   })
   deleteProjectState(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Param('stateId') stateId: string,
     @Query('fallbackStateId') fallbackStateId?: string,
     @CurrentUser('id') actorId?: string,
@@ -188,7 +189,7 @@ export class StateController {
 
   // ── Project State & Transitions ─────────────────────────────────────────────
 
-  @Get(':projectId/settings/state')
+  @Get('spaces/:spaceId/settings/state')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
@@ -197,11 +198,11 @@ export class StateController {
   @ApiEnvelopeResponse(ProjectCurrentStateResponseDto, {
     description: 'Current project state details',
   })
-  getProjectState(@Param('projectId') projectId: string) {
+  getProjectState(@ResolvedSpace() projectId: string) {
     return this.stateService.getProjectCurrentState(projectId);
   }
 
-  @Patch(':projectId/settings/state')
+  @Patch('spaces/:spaceId/settings/state')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_SETTINGS)
   @ApiOperation({
@@ -211,7 +212,7 @@ export class StateController {
     description: 'Updated project state',
   })
   updateProjectState(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Body() dto: UpdateProjectStateDto,
     @CurrentUser('id') actorId: string,
   ) {

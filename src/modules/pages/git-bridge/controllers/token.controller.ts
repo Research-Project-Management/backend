@@ -54,7 +54,7 @@ import { TokenService } from '../services/token.service';
 
 @ApiTags('Pages - Git Bridge')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages')
+@Controller('api/v1')
 export class TokenController {
   private readonly publicUrl?: string;
 
@@ -74,7 +74,7 @@ export class TokenController {
     return `${String(base).replace(/\/+$/, '')}/git/${repoId}.git`;
   }
 
-  @Get('spaces/:spaceId/git')
+  @Get('spaces/:spaceId/pages/git')
   @ApiEnvelopeResponse(GitRepoInfoResponseDto)
   @UseGuards(JwtAuthGuard, AuthzGuard)
   @RequirePermission(Permission.GIT_BRIDGE_PULL)

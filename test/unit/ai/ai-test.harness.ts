@@ -58,7 +58,7 @@ export const makeChatRecord = (
 ): MockChatRecord => ({
   id: mockChatId,
   createdById: mockUserId,
-  spaceId: mockUserId,
+  spaceId: mockPersonalSpaceId,
   title: 'Existing Chat',
   documentIds: [],
   messages: [],
@@ -128,7 +128,7 @@ export function createAiServiceHarness() {
     followStream: jest.fn().mockResolvedValue(undefined),
     getThreadState: jest.fn().mockResolvedValue({
       chat_id: mockChatId,
-      space_id: mockUserId,
+      space_id: mockPersonalSpaceId,
       exists: true,
       status: 'idle',
       active_run_id: null,
@@ -139,18 +139,18 @@ export function createAiServiceHarness() {
     cancelThread: jest.fn().mockResolvedValue(undefined),
     revertTurn: jest.fn().mockResolvedValue({
       trace_id: 'trace-1',
-      space_id: mockUserId,
+      space_id: mockPersonalSpaceId,
       reverted_count: 0,
       results: [],
     }),
     listThreadCheckpoints: jest.fn().mockResolvedValue({
       chat_id: 'chat-1',
-      space_id: mockUserId,
+      space_id: mockPersonalSpaceId,
       checkpoints: [],
     }),
     rewindThread: jest.fn().mockResolvedValue({
       chat_id: 'chat-1',
-      space_id: mockUserId,
+      space_id: mockPersonalSpaceId,
       target_checkpoint_id: 'ckpt-1',
       new_checkpoint_id: 'ckpt-2',
       message_count: 2,
@@ -159,9 +159,9 @@ export function createAiServiceHarness() {
     }),
     deleteThread: jest
       .fn()
-      .mockResolvedValue({ space_id: mockUserId, deleted: true }),
+      .mockResolvedValue({ space_id: mockPersonalSpaceId, deleted: true }),
     deleteSpaceThreads: jest.fn().mockResolvedValue({
-      space_id: mockUserId,
+      space_id: mockPersonalSpaceId,
       deleted: true,
       deleted_threads: 2,
     }),
@@ -170,9 +170,9 @@ export function createAiServiceHarness() {
     deleteKnowledgeSource: jest.fn(),
     deleteSpaceKnowledge: jest
       .fn()
-      .mockResolvedValue({ space_id: mockUserId, deleted: true }),
+      .mockResolvedValue({ space_id: mockPersonalSpaceId, deleted: true }),
     upsertTimelineDigest: jest.fn().mockResolvedValue({
-      space_id: mockUserId,
+      space_id: mockPersonalSpaceId,
       digest_source_id: 'project-updates',
       period_label: 'Project Updates Timeline',
       events_included: 0,
@@ -185,9 +185,27 @@ export function createAiServiceHarness() {
 
   const mockPrisma = {
     space: {
-      findFirst: jest.fn<Promise<unknown>, [unknown?]>(async () => null),
+      findFirst: jest.fn<Promise<unknown>, [unknown?]>(async (input) => {
+        if (
+          input &&
+          typeof input === 'object' &&
+          'where' in input &&
+          input.where &&
+          typeof input.where === 'object' &&
+          'id' in input.where &&
+          input.where.id === mockPersonalSpaceId
+        ) {
+          return {
+            id: mockPersonalSpaceId,
+            type: 'personal',
+            ownerUserId: mockUserId,
+            projectId: null,
+          };
+        }
+        return null;
+      }),
       upsert: jest.fn<Promise<unknown>, [unknown?]>(async () => ({
-        id: mockUserId,
+        id: mockPersonalSpaceId,
       })),
     },
     project: {
@@ -218,7 +236,7 @@ export function createAiServiceHarness() {
         async ({ data }) =>
           makeChatRecord({
             createdById: data.createdById ?? mockUserId,
-            spaceId: data.spaceId ?? mockUserId,
+            spaceId: data.spaceId ?? mockPersonalSpaceId,
             pageId: data.pageId ?? null,
             title: data.title ?? 'New Chat',
             documentIds: data.documentIds ?? [],

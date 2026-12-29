@@ -14,6 +14,7 @@ export class UpdateProfileDto {
     description: 'Avatar URL or file path',
     example: 'https://example.com/avatar.jpg',
     nullable: true,
+    type: String,
   })
   @IsOptional()
   @IsString()

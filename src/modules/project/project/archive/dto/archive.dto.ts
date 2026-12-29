@@ -124,7 +124,7 @@ export class BulkDeleteProjectArchivesDto {
 
 export class ProjectScopedArchivesResponseDto {
   @ApiProperty()
-  projectId!: string;
+  spaceId!: string;
 
   @ApiProperty({ type: [ArchivedWorkItemSummaryDto] })
   workItems!: ArchivedWorkItemSummary[];

@@ -91,14 +91,20 @@ export class BffController {
     type: BffEnvelopeResponseDto,
     description: 'Hydrated Web project bootstrap payload',
   })
-  @ApiParam({ name: 'spaceId', description: 'Project UUID' })
+  @ApiParam({ name: 'spaceId', description: 'Canonical Space UUID' })
   @ApiQuery({ name: 'refresh', required: false })
   getProjectBootstrap(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
+    @ResolvedSpace() projectId: string | null,
     @Query('refresh') refresh?: string,
   ): Promise<BffEnvelope<WebProjectBootstrapData>> {
-    return this.bffService.getProjectBootstrap(spaceId, userId, {
+    if (!projectId) {
+      throw new BadRequestException(
+        'Project bootstrap requires a project-backed space',
+      );
+    }
+    return this.bffService.getProjectBootstrap(spaceId, projectId, userId, {
       bypassCache: refresh === 'true',
     });
   }

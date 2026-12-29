@@ -114,13 +114,6 @@ export class CreateWorkItemDto {
   parentWorkItemId?: string;
 
   @ApiPropertyOptional({
-    description: 'Parent work item ID (alias for parentWorkItemId)',
-  })
-  @IsString()
-  @IsOptional()
-  parentId?: string;
-
-  @ApiPropertyOptional({
     description: 'Milestone ID to assign this work item to',
   })
   @IsString()
@@ -266,13 +259,6 @@ export class UpdateWorkItemDto {
   parentWorkItemId?: string | null;
 
   @ApiPropertyOptional({
-    description: 'Parent work item ID (alias for parentWorkItemId)',
-  })
-  @IsString()
-  @IsOptional()
-  parentId?: string | null;
-
-  @ApiPropertyOptional({
     description: 'Labels associated with the work item',
     type: [String],
   })
@@ -355,14 +341,6 @@ export class BulkUpdateWorkItemDto {
   @IsOptional()
   workItemIds?: string[];
 
-  @ApiPropertyOptional({
-    description: 'Array of work item IDs to update (alias for workItemIds)',
-  })
-  @IsArray()
-  @ArrayMaxSize(200)
-  @IsOptional()
-  ids?: string[];
-
   @ApiProperty({
     description: 'Bulk update payload data',
     example: { columnId: 'done', priority: 'high' },
@@ -386,14 +364,6 @@ export class BulkDeleteWorkItemDto {
   @IsOptional()
   workItemIds?: string[];
 
-  @ApiPropertyOptional({
-    description: 'Array of work item IDs to delete (alias for workItemIds)',
-  })
-  @IsArray()
-  @ArrayMaxSize(200)
-  @IsOptional()
-  ids?: string[];
-
   @ApiPropertyOptional({ description: 'Space ID' })
   @IsString()
   @IsOptional()
@@ -405,13 +375,6 @@ export class ReorderWorkItemDto {
   @IsString()
   @IsOptional()
   workItemId?: string;
-
-  @ApiPropertyOptional({
-    description: 'Work item ID to reorder (alias for workItemId)',
-  })
-  @IsString()
-  @IsOptional()
-  id?: string;
 
   @ApiPropertyOptional({ description: 'Target column ID' })
   @IsString()
@@ -480,20 +443,10 @@ export class QueryWorkItemDto {
   @Transform(toArrayOrString)
   workItems?: string | string[];
 
-  @ApiPropertyOptional({ description: 'Alias for workItems' })
-  @IsOptional()
-  @Transform(toArrayOrString)
-  ids?: string | string[];
-
   @ApiPropertyOptional({ description: 'Filter by state/column ID(s)' })
   @IsOptional()
   @Transform(toArrayOrString)
   columnId?: string | string[];
-
-  @ApiPropertyOptional({ description: 'Alias for columnId' })
-  @IsOptional()
-  @Transform(toArrayOrString)
-  state?: string | string[];
 
   @ApiPropertyOptional({
     description:
@@ -516,11 +469,6 @@ export class QueryWorkItemDto {
   @IsOptional()
   @Transform(toArrayOrString)
   assigneeId?: string | string[];
-
-  @ApiPropertyOptional({ description: 'Alias for assigneeId' })
-  @IsOptional()
-  @Transform(toArrayOrString)
-  assignees?: string | string[];
 
   @ApiPropertyOptional({ description: 'Filter by mentioned user ID(s)' })
   @IsOptional()
@@ -545,20 +493,10 @@ export class QueryWorkItemDto {
   @Transform(toArrayOrString)
   createdById?: string | string[];
 
-  @ApiPropertyOptional({ description: 'Alias for createdById' })
-  @IsOptional()
-  @Transform(toArrayOrString)
-  authorId?: string | string[];
-
   @ApiPropertyOptional({ description: 'Filter by parent WorkItem ID(s)' })
   @IsOptional()
   @Transform(toArrayOrString)
   parentWorkItemId?: string | string[];
-
-  @ApiPropertyOptional({ description: 'Alias for parentWorkItemId' })
-  @IsOptional()
-  @Transform(toArrayOrString)
-  parent?: string | string[];
 
   @ApiPropertyOptional({
     description:
@@ -601,26 +539,12 @@ export class QueryWorkItemDto {
   orderBy?: string;
 
   @ApiPropertyOptional({
-    description: 'Alias for orderBy',
-  })
-  @IsOptional()
-  @IsString()
-  sort?: string;
-
-  @ApiPropertyOptional({
     description: 'Order direction (asc, desc)',
     default: 'asc',
   })
   @IsOptional()
   @IsString()
   orderDirection?: 'asc' | 'desc';
-
-  @ApiPropertyOptional({
-    description: 'Alias for orderDirection (asc, desc)',
-  })
-  @IsOptional()
-  @IsString()
-  order?: 'asc' | 'desc';
 
   @ApiPropertyOptional({ description: 'Filter by completion state' })
   @IsOptional()

@@ -123,7 +123,7 @@ describe('AI ChatService Stream & Document Access', () => {
       const [streamReq, streamReply, streamOpts] =
         mockEngine.chatStream.mock.calls[0];
       expect(streamReq.chat_id).toBe(mockChatId);
-      expect(streamReq.space_id).toBe(mockUserId);
+      expect(streamReq.space_id).toBe(mockPersonalSpaceId);
       expect(streamReq.context).toEqual(
         expect.objectContaining({ allowed_domains: ['arxiv.org'] }),
       );
@@ -200,7 +200,7 @@ describe('AI ChatService Stream & Document Access', () => {
       mockPrisma.page.findFirst.mockResolvedValue({
         id: mockPageId,
         title: 'Introduction',
-        spaceId: mockUserId,
+        spaceId: mockPersonalSpaceId,
       });
 
       type OnCompleteFn = (
@@ -263,7 +263,7 @@ describe('AI ChatService Stream & Document Access', () => {
 
       await threadService.cancel(mockUserId, mockChatId);
       expect(mockEngine.cancelThread).toHaveBeenCalledWith(
-        mockUserId,
+        mockPersonalSpaceId,
         mockChatId,
       );
 
@@ -275,7 +275,7 @@ describe('AI ChatService Stream & Document Access', () => {
       expect(mockEngine.resumeSync).toHaveBeenCalledWith(
         expect.objectContaining({
           chat_id: mockChatId,
-          space_id: mockUserId,
+          space_id: mockPersonalSpaceId,
           decision: { approved: true },
         }),
       );
@@ -285,7 +285,7 @@ describe('AI ChatService Stream & Document Access', () => {
       mockPrisma.page.findFirst.mockResolvedValue({
         id: mockPageId,
         title: 'Introduction',
-        spaceId: mockUserId,
+        spaceId: mockPersonalSpaceId,
       });
       mockPrisma.aiChat.findFirst.mockResolvedValueOnce(
         makeChatRecord({ id: mockChatId, title: 'Global Research Thread' }),
@@ -325,7 +325,7 @@ describe('AI ChatService Stream & Document Access', () => {
         expect.objectContaining({
           data: expect.objectContaining({
             createdById: mockUserId,
-            spaceId: mockUserId,
+            spaceId: mockPersonalSpaceId,
             pageId: mockPageId,
             title: 'Fresh editor chat session',
           }),

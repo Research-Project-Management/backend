@@ -67,18 +67,16 @@ export class StateService {
 
   /**
    * Retrieves all states configured for a project, sorted by sequence ascending.
-   * Returns both `states` and `columns` for full backwards compatibility.
    */
   async getStates(
     projectId: string,
     userId?: string,
   ): Promise<{
     states: WorkItemState[];
-    columns: WorkItemState[];
   }> {
     await this.ensureProjectExists(projectId, userId);
     const states = await this.stateRepository.findProjectStates(projectId);
-    return { states, columns: states };
+    return { states };
   }
 
   /**
@@ -122,17 +120,12 @@ export class StateService {
   ): Promise<{
     state: WorkItemState;
     states: WorkItemState[];
-    columns: WorkItemState[];
   }> {
     await this.ensureProjectExists(projectId, userId);
 
     const existingStates =
       await this.stateRepository.findProjectStates(projectId);
-    const targetName = (
-      createStateDto.name ||
-      createStateDto.title ||
-      ''
-    ).trim();
+    const targetName = createStateDto.name.trim();
 
     if (!targetName) {
       throw new BadRequestException('State name cannot be empty');
@@ -164,11 +157,7 @@ export class StateService {
         : maxSeq + 1000;
 
     const isDefault = Boolean(createStateDto.isDefault);
-    const color = (
-      createStateDto.color ||
-      createStateDto.accentColor ||
-      '#6366F1'
-    ).trim();
+    const color = (createStateDto.color || '#6366F1').trim();
 
     const updatedStates = existingStates.map((state) => {
       if (isDefault && state.isDefault) {
@@ -180,9 +169,7 @@ export class StateService {
     const newState: WorkItemState = {
       id: stateId,
       name: targetName,
-      title: targetName,
       color,
-      accentColor: color,
       icon: (
         createStateDto.icon || getStateDefaultIcon(createStateDto.group)
       ).trim(),
@@ -221,7 +208,6 @@ export class StateService {
     return {
       state: createdState,
       states: savedStates,
-      columns: savedStates,
     };
   }
 
@@ -239,7 +225,6 @@ export class StateService {
   ): Promise<{
     state: WorkItemState;
     states: WorkItemState[];
-    columns: WorkItemState[];
   }> {
     await this.ensureProjectExists(projectId, userId);
 
@@ -253,11 +238,7 @@ export class StateService {
     }
 
     const current = existingStates[targetIndex];
-    const newName = (
-      updateStateDto.name ||
-      updateStateDto.title ||
-      current.name
-    ).trim();
+    const newName = (updateStateDto.name || current.name).trim();
 
     if (newName.toLowerCase() !== current.name.toLowerCase()) {
       const duplicate = existingStates.some(
@@ -283,11 +264,7 @@ export class StateService {
       updateStateDto.group && isValidStateGroup(updateStateDto.group)
         ? updateStateDto.group
         : current.group;
-    const newColor = (
-      updateStateDto.color ||
-      updateStateDto.accentColor ||
-      current.color
-    ).trim();
+    const newColor = (updateStateDto.color || current.color).trim();
     const newSequence =
       typeof updateStateDto.sequence === 'number' &&
       !isNaN(updateStateDto.sequence)
@@ -308,9 +285,7 @@ export class StateService {
         return {
           ...state,
           name: newName,
-          title: newName,
           color: newColor,
-          accentColor: newColor,
           icon: newIcon,
           group: newGroup,
           sequence: newSequence,
@@ -360,7 +335,6 @@ export class StateService {
     return {
       state: updatedState,
       states: savedStates,
-      columns: savedStates,
     };
   }
 
@@ -374,18 +348,17 @@ export class StateService {
   async deleteState(
     projectId: string,
     stateId: string,
-    fallbackStateId?: string,
+    targetStateId?: string,
     userId?: string,
   ): Promise<{
     success: boolean;
     deletedId: string;
     states: WorkItemState[];
-    columns: WorkItemState[];
     migratedTo?: string;
   }> {
     await this.ensureProjectExists(projectId, userId);
 
-    if (fallbackStateId && fallbackStateId === stateId) {
+    if (targetStateId && targetStateId === stateId) {
       throw new BadRequestException(
         'Fallback state cannot be the same as the deleted state',
       );
@@ -423,20 +396,20 @@ export class StateService {
     let isFallbackCompleted = false;
 
     if (workItemCount > 0) {
-      if (!fallbackStateId) {
+      if (!targetStateId) {
         throw new BadRequestException(
           `State "${stateToDelete.name}" has ${workItemCount} WorkItem(s). You must specify a fallback state to reassign them to.`,
         );
       }
       const fallbackTarget = remainingStates.find(
-        (state) => state.id === fallbackStateId,
+        (state) => state.id === targetStateId,
       );
       if (!fallbackTarget) {
         throw new BadRequestException(
-          `Fallback state ${fallbackStateId} does not exist in remaining project states`,
+          `Target state ${targetStateId} does not exist in remaining project states`,
         );
       }
-      targetFallbackId = fallbackStateId;
+      targetFallbackId = targetStateId;
       isFallbackCompleted = fallbackTarget.group === 'completed';
     } else {
       targetFallbackId = remainingStates[0].id;
@@ -465,7 +438,6 @@ export class StateService {
       success: true,
       deletedId: stateId,
       states: remainingStates,
-      columns: remainingStates,
       migratedTo: workItemCount > 0 ? targetFallbackId : undefined,
     };
   }
@@ -479,11 +451,10 @@ export class StateService {
     userId?: string,
   ): Promise<{
     states: WorkItemState[];
-    columns: WorkItemState[];
   }> {
     await this.ensureProjectExists(projectId, userId);
 
-    const items = reorderStatesDto.states || reorderStatesDto.columns;
+    const items = reorderStatesDto.states;
     if (!Array.isArray(items) || items.length === 0) {
       throw new BadRequestException('States list cannot be empty');
     }
@@ -518,7 +489,7 @@ export class StateService {
       projectId,
     });
 
-    return { states: savedStates, columns: savedStates };
+    return { states: savedStates };
   }
 
   /**
@@ -530,7 +501,6 @@ export class StateService {
     userId?: string,
   ): Promise<{
     states: WorkItemState[];
-    columns: WorkItemState[];
   }> {
     await this.ensureProjectExists(projectId, userId);
 
@@ -567,7 +537,7 @@ export class StateService {
       projectId,
     });
 
-    return { states: defaultStates, columns: defaultStates };
+    return { states: defaultStates };
   }
 
   private async invalidateProjectStateCache(projectId: string): Promise<void> {

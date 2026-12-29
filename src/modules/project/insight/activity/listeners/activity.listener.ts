@@ -68,7 +68,7 @@ export class ActivityListener {
         entityId,
         verb: event.verb || 'updated',
         actorId: event.actorId || event.authorId || '',
-        spaceId: event.spaceId || event.projectId,
+        spaceId: event.spaceId,
         field: event.field,
         oldValue:
           event.oldValue !== undefined ? String(event.oldValue) : undefined,
@@ -84,7 +84,7 @@ export class ActivityListener {
           entityId,
           verb: 'transitioned',
           actorId: event.actorId || event.authorId || '',
-          spaceId: event.spaceId || event.projectId,
+          spaceId: event.spaceId,
           field: 'state',
           oldValue: undefined,
           newValue: event.columnId,
@@ -104,7 +104,7 @@ export class ActivityListener {
       entityId: event.commentId || targetId,
       verb: event.content !== undefined ? 'commented' : 'updated_comment',
       actorId: event.authorId || '',
-      spaceId: event.spaceId || event.projectId,
+      spaceId: event.spaceId,
       field: 'comment',
       newValue:
         typeof event.content === 'string'
@@ -146,16 +146,13 @@ export class ActivityListener {
     newValue?: string;
   }) {
     if (!payload?.entityId || !payload?.actorId) return;
-    const rawSpace = payload.projectId || payload.spaceId;
-    const resolvedProjectId =
-      rawSpace && rawSpace !== payload.actorId ? rawSpace : undefined;
     const activityEvent = new DomainActivityEvent({
       entityType: 'experiment',
       entityId: payload.entityId,
       verb: payload.verb || 'updated',
       actorId: payload.actorId,
       spaceId: payload.spaceId,
-      projectId: resolvedProjectId,
+      projectId: undefined,
       field: payload.field,
       newValue: payload.newValue,
     });
@@ -174,7 +171,7 @@ export class ActivityListener {
         entityId,
         verb: event.verb || 'updated',
         actorId: event.actorId || '',
-        spaceId: event.spaceId || event.projectId,
+        spaceId: event.spaceId,
       });
       await this.handleGenericActivity(activityEvent);
     }
@@ -191,7 +188,7 @@ export class ActivityListener {
     docId?: string;
     actorId?: string;
   }) {
-    const rawSpaceId = payload?.spaceId || payload?.projectId;
+    const rawSpaceId = payload?.spaceId;
     if (!rawSpaceId) return;
 
     const eventName = payload.event || payload.eventName || '';

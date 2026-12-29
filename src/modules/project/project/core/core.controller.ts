@@ -41,6 +41,7 @@ import {
   Permission,
   ProjectRoles,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 
 /**
@@ -51,12 +52,12 @@ import {
  */
 @ApiTags('Projects')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/projects')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class CoreController {
   constructor(private readonly projectService: CoreService) {}
 
-  @Get()
+  @Get('projects')
   @ApiOperation({
     summary:
       'List user projects (My Projects & Shared with Me) with multi-dimensional filtering',
@@ -71,7 +72,7 @@ export class CoreController {
     return this.projectService.findUserProjects(userId, query);
   }
 
-  @Post()
+  @Post('projects')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new project for current user' })
   @ApiEnvelopeResponse(ProjectDetailResponseDto, {
@@ -85,7 +86,7 @@ export class CoreController {
     return this.projectService.create(userId, dto);
   }
 
-  @Get('check-identifier')
+  @Get('projects/check-identifier')
   @ApiOperation({
     summary:
       'Check if a project identifier is available and get a suggested alternative if taken',
@@ -106,7 +107,7 @@ export class CoreController {
     );
   }
 
-  @Get('trash')
+  @Get('projects/trash')
   @ApiOperation({
     summary: 'List all soft-deleted projects in trash for current user',
   })
@@ -118,7 +119,7 @@ export class CoreController {
     return this.projectService.findTrashedProjects(userId);
   }
 
-  @Get(':projectId')
+  @Get('spaces/:spaceId/project')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project detail by ID' })
@@ -126,13 +127,13 @@ export class CoreController {
     description: 'Project details',
   })
   async getProject(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.projectService.findById(projectId, userId);
   }
 
-  @Put(':projectId')
+  @Put('spaces/:spaceId/project')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_UPDATE)
   @ApiOperation({ summary: 'Update project settings (Owner only)' })
@@ -140,14 +141,14 @@ export class CoreController {
     description: 'Project updated successfully',
   })
   async updateProject(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') actorId: string,
     @Body() dto: UpdateProjectDto,
   ) {
     return this.projectService.update(projectId, dto, actorId);
   }
 
-  @Patch(':projectId/lead')
+  @Patch('spaces/:spaceId/project/lead')
   @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
   @ApiOperation({ summary: 'Assign the research lead from project members' })
@@ -155,14 +156,14 @@ export class CoreController {
     description: 'Project lead updated successfully',
   })
   async setProjectLead(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') actorId: string,
     @Body() dto: SetProjectLeadDto,
   ) {
     return this.projectService.setLead(projectId, dto.leadUserId, actorId);
   }
 
-  @Delete(':projectId')
+  @Delete('spaces/:spaceId/project')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_DELETE)
   @ApiOperation({ summary: 'Soft-delete a project (moves to trash)' })
@@ -170,25 +171,25 @@ export class CoreController {
     description: 'Project moved to trash successfully',
   })
   async deleteProject(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') actorId: string,
   ) {
     return this.projectService.softDeleteProject(projectId, actorId);
   }
 
-  @Post(':projectId/restore')
+  @Post('spaces/:spaceId/project/restore')
   @ApiOperation({ summary: 'Restore a soft-deleted project from trash' })
   @ApiEnvelopeResponse(ProjectRestoreResponseDto, {
     description: 'Project restored successfully',
   })
   async restoreProject(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.projectService.restoreProject(projectId, userId);
   }
 
-  @Post(':projectId/favorite/toggle')
+  @Post('spaces/:spaceId/project/favorite/toggle')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
@@ -197,7 +198,7 @@ export class CoreController {
     description: 'Project favorite status updated',
   })
   async toggleFavorite(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') userId: string,
     @Body() dto?: ToggleFavoriteDto,
   ) {
@@ -208,7 +209,7 @@ export class CoreController {
     );
   }
 
-  @Get(':projectId/project-labels')
+  @Get('spaces/:spaceId/project-labels')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get project-level labels assigned to a project' })
@@ -216,11 +217,11 @@ export class CoreController {
     isArray: true,
     description: 'Assigned project labels',
   })
-  async getProjectLabels(@Param('projectId') projectId: string) {
+  async getProjectLabels(@ResolvedSpace() projectId: string) {
     return this.projectService.getProjectLabels(projectId);
   }
 
-  @Post(':projectId/project-labels')
+  @Post('spaces/:spaceId/project-labels')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
@@ -230,7 +231,7 @@ export class CoreController {
     description: 'Updated assigned project labels',
   })
   async assignProjectLabels(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') userId: string,
     @Body() dto: AssignProjectLabelsDto,
   ) {
@@ -241,7 +242,7 @@ export class CoreController {
     );
   }
 
-  @Delete(':projectId/project-labels/:labelId')
+  @Delete('spaces/:spaceId/project-labels/:labelId')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.WORK_ITEM_MANAGE_LABELS)
   @ApiOperation({ summary: 'Remove a project-level label from a project' })
@@ -250,14 +251,14 @@ export class CoreController {
     description: 'Remaining assigned project labels',
   })
   async removeProjectLabel(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Param('labelId') labelId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.projectService.removeProjectLabel(projectId, userId, labelId);
   }
 
-  @Delete(':projectId/permanent')
+  @Delete('spaces/:spaceId/project/permanent')
   @ApiOperation({
     summary: 'Permanently delete a project (irreversible)',
   })
@@ -265,7 +266,7 @@ export class CoreController {
     description: 'Project permanently deleted',
   })
   async permanentDeleteProject(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.projectService.permanentDeleteProject(projectId, userId);

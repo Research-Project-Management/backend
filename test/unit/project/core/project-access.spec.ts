@@ -202,7 +202,11 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
           hasPermission: jest.fn().mockReturnValue(true),
         }),
         fromPartial<SpaceScopeService>({
-          resolvePersonalSpaceId: jest.fn().mockResolvedValue(userAId),
+          resolveContext: jest.fn(async (spaceId: string) => ({
+            spaceId,
+            spaceType: 'project' as const,
+            projectId: projectAId,
+          })),
         }),
         fromPartial<AuthzConfigService>({
           enforcementMode: 'enforce',
@@ -231,7 +235,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       // Authorized member
       const memberReq: Record<string, unknown> = {
         user: { sub: userAId },
-        params: { projectId: projectAId },
+        params: { spaceId: projectAId },
         headers: {},
       };
       await expect(guard.canActivate(makeCtx(memberReq))).resolves.toBe(true);
@@ -249,7 +253,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         guard.canActivate(
           makeCtx({
             user: { sub: userBId },
-            params: { projectId: projectAId },
+            params: { spaceId: projectAId },
             headers: {},
           }),
         ),
@@ -284,9 +288,10 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
           ),
         }),
         fromPartial<SpaceScopeService>({
-          resolvePersonalSpaceId: jest
-            .fn()
-            .mockResolvedValue('personal-space-id'),
+          resolveContext: jest.fn().mockResolvedValue({
+            spaceId: 'personal-space-id',
+            spaceType: 'personal',
+          }),
         }),
         fromPartial<AuthzConfigService>({
           enforcementMode: 'enforce',
@@ -306,7 +311,7 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
       });
 
       await expect(guard.canActivate(ctx)).resolves.toBe(true);
-      expect(personalReq.resolvedProjectId).toBe(userAId);
+      expect(personalReq.resolvedProjectId).toBeUndefined();
       expect(personalReq.isPersonalSpace).toBe(true);
       expect(personalReq.role).toBe(Role.OWNER);
       expect(Object.isFrozen(personalReq.authz)).toBe(true);

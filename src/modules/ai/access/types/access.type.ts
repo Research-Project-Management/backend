@@ -4,6 +4,7 @@ export type ProjectMemberRole = `${Role}`;
 
 export interface ResolvedSpaceScope {
   spaceId: string;
+  spaceType: 'personal' | 'project';
   projectId: string | null;
   projectRole?: ProjectMemberRole | null;
 }
@@ -49,6 +50,7 @@ export interface ResolvedChatDocuments {
 
 export interface ChatTurnAccess {
   spaceId: string;
+  spaceType: 'personal' | 'project';
   projectId: string | null;
   canonicalPageId?: string;
   titleHint?: string | null;

@@ -80,7 +80,7 @@ function resolveSafeDownloadContentType(
 
 @ApiTags('Pages - Binary Assets & Filestore')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages/spaces/:spaceId/files')
+@Controller('api/v1/spaces/:spaceId/pages/files')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.FILE_READ)
 export class FilestoreController {

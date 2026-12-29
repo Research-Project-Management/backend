@@ -36,13 +36,13 @@ export class ChatConversationSummaryItemDto {
   avatar!: string | null;
 
   @ApiProperty({ type: String, nullable: true })
-  projectId!: string | null;
+  spaceId!: string | null;
 
   @ApiPropertyOptional({ type: String })
-  projectName?: string;
+  spaceName?: string;
 
   @ApiPropertyOptional({ type: String })
-  projectIdentifier?: string;
+  spaceIdentifier?: string;
 
   @ApiProperty()
   isDefault!: boolean;
@@ -151,7 +151,7 @@ export class ChatConversationRecordResponseDto {
   avatar!: string | null;
 
   @ApiProperty({ type: String, nullable: true })
-  projectId!: string | null;
+  spaceId!: string | null;
 
   @ApiProperty()
   isDefault!: boolean;
@@ -384,13 +384,13 @@ export class ProjectChannelSummaryResponseDto {
   avatar?: string | null;
 
   @ApiProperty({ type: String, nullable: true })
-  projectId!: string | null;
+  spaceId!: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
-  projectName?: string | null;
+  spaceName?: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
-  projectIdentifier?: string | null;
+  spaceIdentifier?: string | null;
 
   @ApiProperty()
   isDefault!: boolean;
@@ -425,7 +425,7 @@ export class UpdateProjectChannelResponseDto {
   topic!: string | null;
 
   @ApiProperty({ type: String, nullable: true })
-  projectId!: string | null;
+  spaceId!: string | null;
 
   @ApiProperty()
   isDefault!: boolean;

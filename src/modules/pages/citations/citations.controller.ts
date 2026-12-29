@@ -56,7 +56,7 @@ interface RequestWithUser {
 
 @ApiTags('Pages - Citations & Bibliography')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages/spaces/:spaceId/citations')
+@Controller('api/v1/spaces/:spaceId/pages/citations')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class CitationsController {

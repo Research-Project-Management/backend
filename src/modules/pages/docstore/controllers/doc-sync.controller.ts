@@ -43,7 +43,7 @@ import { ScopeRepository } from '../repositories/scope.repository';
 
 @ApiTags('Pages - Documents')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class DocSyncController {
@@ -61,7 +61,7 @@ export class DocSyncController {
     this.liveCollab = liveCollab ?? NOOP_LIVE_COLLABORATION;
   }
 
-  @Post('spaces/:spaceId/docs/:rootPageId/sync-incremental')
+  @Post('spaces/:spaceId/pages/docs/:rootPageId/sync-incremental')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Incrementally sync Yjs live sessions to Docstore' })
@@ -135,7 +135,7 @@ export class DocSyncController {
     };
   }
 
-  @Post('spaces/:spaceId/updater/flush')
+  @Post('spaces/:spaceId/pages/updater/flush')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

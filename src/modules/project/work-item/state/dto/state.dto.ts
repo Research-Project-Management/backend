@@ -25,14 +25,6 @@ export class CreateStateDto {
   @IsNotEmpty({ message: 'State name is required' })
   name!: string;
 
-  @ApiPropertyOptional({
-    description: 'Backwards-compatibility alias for name',
-    example: 'In Review',
-  })
-  @IsString()
-  @IsOptional()
-  title?: string;
-
   @ApiProperty({
     description: 'State group category (lifecycle stage)',
     enum: STATE_GROUPS,
@@ -54,17 +46,6 @@ export class CreateStateDto {
     message: 'color must be a valid hex color code (e.g. #6366F1)',
   })
   color?: string;
-
-  @ApiPropertyOptional({
-    description: 'Backwards-compatibility alias for color',
-    example: '#8B5CF6',
-  })
-  @IsString()
-  @IsOptional()
-  @Matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, {
-    message: 'accentColor must be a valid hex color code (e.g. #6366F1)',
-  })
-  accentColor?: string;
 
   @ApiPropertyOptional({
     description:
@@ -119,14 +100,6 @@ export class UpdateStateDto {
   name?: string;
 
   @ApiPropertyOptional({
-    description: 'Backwards-compatibility alias for name',
-    example: 'Peer Review',
-  })
-  @IsString()
-  @IsOptional()
-  title?: string;
-
-  @ApiPropertyOptional({
     description: 'Updated state group category',
     enum: STATE_GROUPS,
     example: 'started',
@@ -147,17 +120,6 @@ export class UpdateStateDto {
     message: 'color must be a valid hex color code (e.g. #6366F1)',
   })
   color?: string;
-
-  @ApiPropertyOptional({
-    description: 'Backwards-compatibility alias for color',
-    example: '#A855F7',
-  })
-  @IsString()
-  @IsOptional()
-  @Matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, {
-    message: 'accentColor must be a valid hex color code (e.g. #6366F1)',
-  })
-  accentColor?: string;
 
   @ApiPropertyOptional({
     description: 'Updated icon identifier or SVG name',
@@ -215,18 +177,10 @@ export class StateOrderItemDto {
   @IsOptional()
   group?: StateGroup;
 
-  @ApiPropertyOptional({ description: 'Backwards-compatibility title' })
+  @ApiPropertyOptional({ description: 'State display name' })
   @IsString()
   @IsOptional()
-  title?: string;
-
-  @ApiPropertyOptional({ description: 'Backwards-compatibility accentColor' })
-  @IsString()
-  @IsOptional()
-  @Matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, {
-    message: 'accentColor must be a valid hex color code (e.g. #6366F1)',
-  })
-  accentColor?: string;
+  name?: string;
 }
 
 export class ReorderStatesDto {
@@ -239,14 +193,4 @@ export class ReorderStatesDto {
   @Type(() => StateOrderItemDto)
   @IsOptional()
   states?: StateOrderItemDto[];
-
-  @ApiPropertyOptional({
-    description: 'Backwards-compatibility alias for states',
-    type: [StateOrderItemDto],
-  })
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => StateOrderItemDto)
-  @IsOptional()
-  columns?: StateOrderItemDto[];
 }

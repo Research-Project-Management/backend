@@ -19,6 +19,7 @@ describe('AI personal space resolution', () => {
 
     expect(resolved).toEqual({
       spaceId: personalSpaceId,
+      spaceType: 'personal',
       projectId: null,
       projectRole: null,
     });

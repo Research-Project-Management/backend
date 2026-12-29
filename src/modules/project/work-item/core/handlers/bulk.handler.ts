@@ -175,9 +175,7 @@ export class BulkHandler {
       ...bulkUpdateWorkItemDto,
     };
 
-    const rawIds = this.normalizeIds(
-      bulkUpdateWorkItemDto.workItemIds || bulkUpdateWorkItemDto.ids || [],
-    );
+    const rawIds = this.normalizeIds(bulkUpdateWorkItemDto.workItemIds || []);
     const effectiveProjectId = await this.resolveEffectiveProjectId(
       projectId,
       rawIds,
@@ -300,9 +298,7 @@ export class BulkHandler {
     userId?: string,
     onInvalidateCache?: (projectId: string) => Promise<void>,
   ) {
-    const rawIds = this.normalizeIds(
-      bulkDeleteWorkItemDto.workItemIds || bulkDeleteWorkItemDto.ids || [],
-    );
+    const rawIds = this.normalizeIds(bulkDeleteWorkItemDto.workItemIds || []);
     const effectiveProjectId = await this.resolveEffectiveProjectId(
       projectId,
       rawIds,

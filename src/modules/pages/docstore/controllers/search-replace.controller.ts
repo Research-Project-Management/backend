@@ -40,13 +40,13 @@ import { SearchReplaceService } from '../services/search-replace.service';
 
 @ApiTags('Pages - Search & Presence')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class SearchReplaceController {
   constructor(private readonly searchReplaceService: SearchReplaceService) {}
 
-  @Post('spaces/:spaceId/search')
+  @Post('spaces/:spaceId/pages/search')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit('search-replace')
   @HttpCode(HttpStatus.OK)
@@ -75,7 +75,7 @@ export class SearchReplaceController {
     });
   }
 
-  @Post('spaces/:spaceId/replace')
+  @Post('spaces/:spaceId/pages/replace')
   @UseGuards(UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @UserRateLimit('search-replace')

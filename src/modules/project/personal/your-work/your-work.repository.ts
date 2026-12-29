@@ -39,11 +39,11 @@ export class YourWorkRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findUserWorkItems(
-    projectId: string | undefined,
+    spaceId: string | undefined,
     userId: string,
   ): Promise<UserWorkItem[]> {
     const projectFilter = {
-      ...(projectId ? { id: projectId } : {}),
+      ...(spaceId ? { id: spaceId } : {}),
       isArchived: false,
       deletedAt: null,
       OR: [{ createdById: userId }, { members: { some: { userId } } }],
@@ -53,7 +53,7 @@ export class YourWorkRepository {
       where: {
         // Your Work is user-scoped. Without a project filter, include the
         // user's personal space and every active project they can access.
-        space: projectId
+        space: spaceId
           ? { project: projectFilter }
           : {
               OR: [
@@ -144,11 +144,11 @@ export class YourWorkRepository {
   }
 
   async findUserProjects(
-    projectId: string | undefined,
+    spaceId: string | undefined,
     userId: string,
   ): Promise<ProjectMinimal[]> {
     const whereClause = {
-      ...(projectId ? { id: projectId } : {}),
+      ...(spaceId ? { id: spaceId } : {}),
       isActive: true,
       isArchived: false,
       deletedAt: null,
@@ -156,7 +156,7 @@ export class YourWorkRepository {
     };
 
     const [personalSpace, projects] = await Promise.all([
-      projectId
+      spaceId
         ? null
         : this.prisma.space.findFirst({
             where: { type: 'personal', ownerUserId: userId },
@@ -203,19 +203,19 @@ export class YourWorkRepository {
     ];
   }
 
-  async checkProjectAccess(
-    projectId: string,
+  async checkSpaceAccess(
+    spaceId: string,
     userId: string,
   ): Promise<{
     exists: boolean;
     hasAccess: boolean;
     project?: ProjectMinimal;
   }> {
-    if (!isUuid(projectId)) {
+    if (!isUuid(spaceId)) {
       return { exists: false, hasAccess: false };
     }
     const project = await this.prisma.project.findFirst({
-      where: { id: projectId, deletedAt: null },
+      where: { id: spaceId, deletedAt: null },
       select: {
         id: true,
         name: true,

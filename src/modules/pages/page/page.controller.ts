@@ -59,7 +59,7 @@ import {
 
 @ApiTags('Pages')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class PageController {
@@ -67,7 +67,7 @@ export class PageController {
 
   // ── Project Pages ───────────────────────────────────────────────────────────
 
-  @Get('spaces/:spaceId/docs')
+  @Get('spaces/:spaceId/pages/docs')
   @ApiOperation({ summary: 'List pages in a project space' })
   @ApiEnvelopeResponse(PageListResponseDto)
   async getProjectPages(
@@ -86,7 +86,7 @@ export class PageController {
     });
   }
 
-  @Post('spaces/:spaceId/docs')
+  @Post('spaces/:spaceId/pages/docs')
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new page in a project space' })
@@ -105,7 +105,7 @@ export class PageController {
     return this.pageService.createProjectPage(effectiveSpaceId, body, userId);
   }
 
-  @Get('spaces/:spaceId/stars')
+  @Get('spaces/:spaceId/pages/stars')
   @ApiOperation({ summary: 'List current user starred page IDs in a space' })
   @ApiEnvelopeResponse(PageStarIdsResponseDto)
   async getStarredPageIds(
@@ -125,7 +125,7 @@ export class PageController {
     return { pageIds };
   }
 
-  @Put('spaces/:spaceId/docs/:pageId/star')
+  @Put('spaces/:spaceId/pages/docs/:pageId/star')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toggle personal star status for a page' })
   @ApiEnvelopeResponse(PageStarResponseDto)
@@ -149,7 +149,7 @@ export class PageController {
     );
   }
 
-  @Get('spaces/:spaceId/pins')
+  @Get('spaces/:spaceId/pages/pins')
   @ApiOperation({ summary: 'List current user pinned page IDs in a space' })
   @ApiEnvelopeResponse(PagePinIdsResponseDto)
   async getPinnedPageIds(
@@ -169,7 +169,7 @@ export class PageController {
     return { pageIds };
   }
 
-  @Put('spaces/:spaceId/docs/:pageId/pin')
+  @Put('spaces/:spaceId/pages/docs/:pageId/pin')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toggle sidebar pin status for a page' })
   @ApiEnvelopeResponse(PagePinResponseDto)
@@ -195,7 +195,7 @@ export class PageController {
 
   // ── Page Metadata & Thumbnail ───────────────────────────────────────────────
 
-  @Patch('spaces/:spaceId/docs/:pageId/metadata')
+  @Patch('spaces/:spaceId/pages/docs/:pageId/metadata')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update page title, description, or status' })
@@ -212,7 +212,7 @@ export class PageController {
     );
   }
 
-  @Put('spaces/:spaceId/docs/:pageId/thumbnail')
+  @Put('spaces/:spaceId/pages/docs/:pageId/thumbnail')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update rendered PDF thumbnail for a page' })
@@ -231,7 +231,7 @@ export class PageController {
 
   // ── Page Files & Cross-Project Import ───────────────────────────────────────
 
-  @Get('spaces/:spaceId/docs/:pageId/files')
+  @Get('spaces/:spaceId/pages/docs/:pageId/files')
   @ApiOperation({ summary: 'List files belonging to a page' })
   @ApiEnvelopeResponse(PageFileListResponseDto)
   async getPageFiles(
@@ -245,7 +245,7 @@ export class PageController {
     });
   }
 
-  @Post('spaces/:spaceId/docs/:pageId/files')
+  @Post('spaces/:spaceId/pages/docs/:pageId/files')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a child text file inside a page' })
@@ -260,7 +260,7 @@ export class PageController {
     return this.pageService.createPageFile(pageId, body, authorizedProjectId);
   }
 
-  @Post('spaces/:spaceId/files/import-from-project')
+  @Post('spaces/:spaceId/pages/files/import-from-project')
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -286,7 +286,7 @@ export class PageController {
 
   // ── Trash, Restore, Purge & Duplicate ───────────────────────────────────────
 
-  @Get('spaces/:spaceId/trash')
+  @Get('spaces/:spaceId/pages/trash')
   @ApiOperation({ summary: 'List soft-deleted pages in a project space trash' })
   @ApiEnvelopeResponse(TrashPageListResponseDto)
   async getTrashPages(
@@ -300,7 +300,7 @@ export class PageController {
     return this.pageService.getTrashPages(effectiveSpaceId);
   }
 
-  @Delete('spaces/:spaceId/docs/:pageId')
+  @Delete('spaces/:spaceId/pages/docs/:pageId')
   @RequirePermission(Permission.DOCUMENT_DELETE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Soft-delete a page or child file (move to trash)' })
@@ -312,7 +312,7 @@ export class PageController {
     return this.pageService.deletePage(pageId, authorizedProjectId);
   }
 
-  @Delete('spaces/:spaceId/docs/:pageId/permanent')
+  @Delete('spaces/:spaceId/pages/docs/:pageId/permanent')
   @RequirePermission(Permission.DOCUMENT_DELETE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -326,7 +326,7 @@ export class PageController {
     return this.pageService.purgePagePermanently(pageId, authorizedProjectId);
   }
 
-  @Post('spaces/:spaceId/docs/:pageId/restore')
+  @Post('spaces/:spaceId/pages/docs/:pageId/restore')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Restore a soft-deleted page or file' })
@@ -338,7 +338,7 @@ export class PageController {
     return this.pageService.restorePage(pageId, authorizedProjectId);
   }
 
-  @Post('spaces/:spaceId/docs/:pageId/duplicate')
+  @Post('spaces/:spaceId/pages/docs/:pageId/duplicate')
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Duplicate a page with its content and tree node' })
@@ -354,7 +354,7 @@ export class PageController {
 
   // ── Page Labels ─────────────────────────────────────────────────────────────
 
-  @Put('spaces/:spaceId/docs/:pageId/labels')
+  @Put('spaces/:spaceId/pages/docs/:pageId/labels')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({ summary: 'Replace labels assigned to a page' })
   @ApiEnvelopeResponse(PageLabelsResponseDto)

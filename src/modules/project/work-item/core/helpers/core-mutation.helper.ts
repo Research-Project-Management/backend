@@ -73,8 +73,7 @@ export async function executeCreateWorkItem(
     validMilestoneId = createWorkItemDto.milestoneId;
   }
 
-  const parentId =
-    createWorkItemDto.parentWorkItemId ?? createWorkItemDto.parentId;
+  const parentId = createWorkItemDto.parentWorkItemId;
   let validParentId: string | null = null;
   if (parentId && isUuid(parentId)) {
     const parentItem = await deps.coreRepository.findWorkItemById(parentId);
@@ -242,10 +241,7 @@ export async function executeUpdateWorkItem(
     }
   }
 
-  const parentId =
-    updateWorkItemDto.parentWorkItemId !== undefined
-      ? updateWorkItemDto.parentWorkItemId
-      : updateWorkItemDto.parentId;
+  const parentId = updateWorkItemDto.parentWorkItemId;
 
   const { columnId: targetColumnId, isCompleted: targetIsCompleted } =
     await deps.resolveStateAndCompletion({

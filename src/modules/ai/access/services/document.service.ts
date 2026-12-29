@@ -415,11 +415,9 @@ export class DocumentAccessService {
             })
           : {};
 
-      const spaceId =
-        file.spaceId ||
-        (file.linkedToType?.toLowerCase() === 'project' && file.linkedToId
-          ? file.linkedToId
-          : userId);
+      // Scope is authoritative on the file. A linked Project aggregate is
+      // not a substitute for its canonical Space relation.
+      const spaceId = file.spaceId || userId;
 
       const authors = Array.isArray(meta.authors)
         ? meta.authors.filter((a): a is string => typeof a === 'string')

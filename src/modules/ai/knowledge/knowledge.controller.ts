@@ -21,7 +21,7 @@ import {
   JwtAuthGuard,
   VerifiedEmailGuard,
 } from '@/modules/identity/auth';
-import { normalizeScopeAlias } from '../access/domain/scope.mapper';
+import { normalizeSpaceId } from '../access/domain/scope.mapper';
 import { GetKnowledgeBulkDto } from './dto/knowledge.dto';
 import {
   KnowledgeDeleteResponseDto,
@@ -80,10 +80,9 @@ export class KnowledgeController {
       throw new BadRequestException('File is required');
     }
 
-    const spaceId = normalizeScopeAlias(fields.spaceId || fields.space_id);
-    const chatId = fields.chatId || fields.chat_id;
-    const promoteToKb =
-      fields.promoteToKb === 'true' || fields.promote_to_kb === 'true';
+    const spaceId = normalizeSpaceId(fields.spaceId);
+    const chatId = fields.chatId;
+    const promoteToKb = fields.promoteToKb === 'true';
 
     return this.ingestService.ingestUploadedBuffer(
       userId,

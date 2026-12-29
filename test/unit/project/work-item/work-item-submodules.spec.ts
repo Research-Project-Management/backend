@@ -205,11 +205,13 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
   });
 
   describe('DraftService', () => {
-    it('creates, duplicates, publishes drafts via CoreService.createWorkItem, and blocks drafts missing projectId', async () => {
+    it('creates, duplicates, publishes drafts via CoreService.createWorkItem, and blocks drafts missing spaceId', async () => {
       const mockDraftRepo = fromPartial<jest.Mocked<DraftRepository>>({
         create: jest.fn(),
         findById: jest.fn(),
         delete: jest.fn(),
+        verifySpaceMembership: jest.fn().mockResolvedValue('owner'),
+        resolveProjectIdForSpace: jest.fn().mockResolvedValue('proj-1'),
       });
       const createWorkItem = jest.fn();
       const emit = jest.fn();
@@ -223,7 +225,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         fromPartial({ id: 'draft-1', title: 'My Draft', projectId: 'proj-1' }),
       );
       const created = await service.createDraft(
-        { title: 'My Draft', projectId: 'proj-1' },
+        { title: 'My Draft', spaceId: 'space-1' },
         'user-1',
       );
       expect(created.id).toBe('draft-1');
@@ -237,6 +239,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           columnId: 'todo',
           priority: 'high',
           projectId: 'proj-1',
+          spaceId: 'space-1',
           labels: ['bug'],
           assigneeId: 'user-1',
           assigneeIds: ['user-1'],
@@ -266,6 +269,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           priority: 'medium',
           labels: [],
           projectId: 'proj-1',
+          spaceId: 'space-1',
         }),
       );
       mockDraftRepo.create.mockResolvedValueOnce(
@@ -273,6 +277,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
           id: 'draft-2',
           title: 'Original (Copy)',
           projectId: 'proj-1',
+          spaceId: 'space-1',
         }),
       );
       await expect(

@@ -24,7 +24,7 @@ import { AuthzService } from '../authz.service';
 import { AuthzConfigService } from '../config/authz.config';
 
 interface ResolvedSpaceScope {
-  projectId: string;
+  projectId?: string;
   spaceId: string;
   isPersonalSpace: boolean;
 }
@@ -38,32 +38,29 @@ async function resolveSpaceIdFromRequest(
   userId: string,
   spaceScope: SpaceScopeService,
 ): Promise<ResolvedSpaceScope | null> {
-  const candidates = [
+  const spaceCandidates = [
     request.params?.spaceId,
-    request.params?.projectId,
     request.query?.spaceId,
-    request.query?.projectId,
     request.body?.spaceId,
-    request.body?.projectId,
   ];
-  for (const rawSpaceId of candidates) {
+  for (const rawSpaceId of spaceCandidates) {
     if (typeof rawSpaceId !== 'string') continue;
     const trimmedSpaceId = rawSpaceId.trim();
     if (!trimmedSpaceId) continue;
-    const normalizedSpaceId = trimmedSpaceId.toLowerCase();
-    if (normalizedSpaceId === userId.toLowerCase()) {
+    const resolved = await spaceScope.resolveContext(trimmedSpaceId, userId);
+    if (resolved.spaceType === 'personal') {
       return {
-        projectId: userId,
-        spaceId: await spaceScope.resolvePersonalSpaceId(userId),
+        spaceId: resolved.spaceId,
         isPersonalSpace: true,
       };
     }
     return {
-      projectId: trimmedSpaceId,
-      spaceId: trimmedSpaceId,
+      projectId: resolved.projectId,
+      spaceId: resolved.spaceId,
       isPersonalSpace: false,
     };
   }
+
   return null;
 }
 
@@ -144,26 +141,24 @@ export class AuthzGuard implements CanActivate {
       return true;
     }
 
-    // 6. Resolve space/project context from route/query/body parameters
+    // 6. Resolve canonical Space context from route/query/body parameters
     const resolvedScope = await resolveSpaceIdFromRequest(
       request,
       String(userId),
       this.spaceScope,
     );
 
-    if (!resolvedScope || !resolvedScope.projectId) {
+    if (!resolvedScope) {
       throw new ForbiddenException({
         statusCode: 403,
         code: 'ACCESS_DENIED',
-        message: 'Project context is required to enforce project permissions',
+        message: 'Space context is required to enforce access permissions',
       });
     }
 
     const projectId = resolvedScope.projectId;
-    const spaceId = resolvedScope.spaceId || resolvedScope.projectId;
-    const isPersonalSpace =
-      resolvedScope.isPersonalSpace ||
-      projectId.toLowerCase() === String(userId).toLowerCase();
+    const spaceId = resolvedScope.spaceId;
+    const isPersonalSpace = resolvedScope.isPersonalSpace;
 
     request.resolvedProjectId = projectId;
     request.projectId = projectId;
@@ -172,8 +167,16 @@ export class AuthzGuard implements CanActivate {
     request.isPersonalSpace = isPersonalSpace;
 
     // 7. Resolve membership / personal-space access context through AuthzService
+    const accessSubject = isPersonalSpace ? String(userId) : projectId;
+    if (!accessSubject) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCESS_DENIED',
+        message: 'Project space is missing its project relation',
+      });
+    }
     const accessContext = await this.authzService.getMemberAccessContext(
-      projectId,
+      accessSubject,
       String(userId),
     );
 

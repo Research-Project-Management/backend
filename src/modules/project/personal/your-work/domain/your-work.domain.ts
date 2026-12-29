@@ -9,7 +9,7 @@ import { inferStateGroup, type StateGroup } from '@/modules/project/work-item';
 import {
   ActivityFeedItem,
   ProjectMinimal,
-  ProjectWorkloadBreakdown,
+  SpaceWorkloadBreakdown,
   UserWorkItem,
   YourWorkActivityItem,
 } from '../types/your-work.types';
@@ -17,13 +17,13 @@ import {
 const DUE_SOON_WINDOW_DAYS = 7;
 
 /**
- * Normalizes optional projectId scope, returning undefined when targeting personal space.
+ * Normalizes optional spaceId scope, returning undefined when targeting personal space.
  */
-export function normalizeYourWorkScopeProjectId(
-  rawProjectId: string | undefined,
+export function normalizeYourWorkScopeSpaceId(
+  rawSpaceId: string | undefined,
   userId?: string,
 ): string | undefined {
-  const trimmed = rawProjectId?.trim();
+  const trimmed = rawSpaceId?.trim();
   if (
     !trimmed ||
     (userId && trimmed.toLowerCase() === userId.trim().toLowerCase())
@@ -134,7 +134,7 @@ export function aggregateYourWorkBreakdowns(params: {
 }): {
   stateGroupBreakdown: Record<string, number>;
   priorityBreakdown: Record<string, number>;
-  projectBreakdown: ProjectWorkloadBreakdown[];
+  spaceBreakdown: SpaceWorkloadBreakdown[];
 } {
   const { assigned, created, projectList } = params;
 
@@ -209,7 +209,7 @@ export function aggregateYourWorkBreakdowns(params: {
   assigned.forEach((t) => registerProjectWorkItem(t, 'assigned'));
   created.forEach((t) => registerProjectWorkItem(t, 'created'));
 
-  const projectBreakdown: ProjectWorkloadBreakdown[] = Array.from(
+  const spaceBreakdown: SpaceWorkloadBreakdown[] = Array.from(
     projectMap.values(),
   )
     .map((p) => {
@@ -243,10 +243,10 @@ export function aggregateYourWorkBreakdowns(params: {
       for (const item of p.created) uniqueIds.add(item.id);
 
       return {
-        projectId: p.id,
-        projectName: p.name,
-        projectIdentifier: p.identifier,
-        projectAvatar: p.avatar,
+        spaceId: p.id,
+        spaceName: p.name,
+        spaceIdentifier: p.identifier,
+        spaceAvatar: p.avatar,
         assignedCount: p.assigned.length,
         createdCount: p.created.length,
         totalCount: uniqueIds.size,
@@ -262,6 +262,6 @@ export function aggregateYourWorkBreakdowns(params: {
   return {
     stateGroupBreakdown,
     priorityBreakdown,
-    projectBreakdown,
+    spaceBreakdown,
   };
 }

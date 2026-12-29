@@ -397,11 +397,11 @@ function formatAnnotationBlocksMarkdown(
     const attachmentParam = ann.attachmentId
       ? `attachmentId=${ann.attachmentId}&`
       : '';
-    const projectPrefix =
+    const spacePrefix =
       options?.projectId &&
       options.projectId !== 'user' &&
       options.projectId !== 'default'
-        ? `/projects/${encodeURIComponent(options.projectId)}`
+        ? `/spaces/${encodeURIComponent(options.projectId)}`
         : '';
     let backlinkUrl = '';
     if (protocol === 'zotero') {
@@ -412,12 +412,12 @@ function formatAnnotationBlocksMarkdown(
       const base = isSafeHttpBaseUrl(rawBase)
         ? rawBase.replace(/\/+$/, '')
         : '';
-      const canonicalPath = `${projectPrefix}/library/papers/${targetItemId}?${attachmentParam}page=${pageNum}&annotation=${ann.id || ''}`;
+      const canonicalPath = `${spacePrefix}/library/papers/${targetItemId}?${attachmentParam}page=${pageNum}&annotation=${ann.id || ''}`;
       backlinkUrl = base ? `${base}${canonicalPath}` : canonicalPath;
     } else {
       backlinkUrl = targetItemId
-        ? `flux://open-pdf${projectPrefix}/library/papers/${targetItemId}?${attachmentParam}page=${pageNum}&annotation=${ann.id || ''}`
-        : `flux://open-pdf${projectPrefix}/library/papers?${attachmentParam}page=${pageNum}&annotation=${ann.id || ''}`;
+        ? `flux://open-pdf${spacePrefix}/library/papers/${targetItemId}?${attachmentParam}page=${pageNum}&annotation=${ann.id || ''}`
+        : `flux://open-pdf${spacePrefix}/library/papers?${attachmentParam}page=${pageNum}&annotation=${ann.id || ''}`;
     }
     const citationLink = `[${citationLabel}](${backlinkUrl})`;
     const quoteText = resolveAnnotationQuoteText(ann);

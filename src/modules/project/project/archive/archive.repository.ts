@@ -58,6 +58,7 @@ export class ArchiveRepository {
         archivedAt: new Date(),
       },
       include: {
+        space: { select: { id: true } },
         members: {
           take: 20,
           include: {
@@ -85,6 +86,7 @@ export class ArchiveRepository {
         archivedAt: null,
       },
       include: {
+        space: { select: { id: true } },
         members: {
           take: 20,
           include: {

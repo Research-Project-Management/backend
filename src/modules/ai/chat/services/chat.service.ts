@@ -312,7 +312,7 @@ export class ChatService {
     const engineRequest = buildEngineChatRequest({
       userId,
       spaceId: turnAccess.spaceId,
-      projectId: turnAccess.projectId,
+      spaceType: turnAccess.spaceType,
       chatId: isEphemeral ? null : chatId,
       pageId: turnAccess.canonicalPageId ?? dto.pageId,
       documentIds: scopedDocumentIds,
@@ -357,7 +357,7 @@ export class ChatService {
     return buildEngineChatRequest({
       userId,
       spaceId: turnAccess.spaceId,
-      projectId: turnAccess.projectId,
+      spaceType: turnAccess.spaceType,
       chatId,
       pageId: turnAccess.canonicalPageId ?? dto.pageId,
       documentIds: scopedDocumentIds,
@@ -398,7 +398,7 @@ export class ChatService {
     return buildEngineResumeRequest({
       userId,
       spaceId: turnAccess.spaceId,
-      projectId: turnAccess.projectId,
+      spaceType: turnAccess.spaceType,
       chatId: dto.chatId,
       pageId: turnAccess.canonicalPageId ?? dto.pageId ?? null,
       documentIds: turnAccess.resolvedDocumentIds,

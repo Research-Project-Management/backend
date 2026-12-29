@@ -139,6 +139,7 @@ export class AccessService {
 
     return {
       spaceId: scope.spaceId,
+      spaceType: scope.spaceType,
       projectId: scope.projectId,
       canonicalPageId: pageScope?.canonicalPageId,
       titleHint: pageScope?.titleHint,

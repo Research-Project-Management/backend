@@ -39,6 +39,7 @@ const PROJECT_SELECT = {
   isArchived: true,
   deletedAt: true,
   settings: true,
+  space: { select: { id: true } },
 } as const;
 
 @Injectable()
@@ -346,10 +347,13 @@ export class InvitationRepository {
         is_active: boolean;
         is_archived: boolean;
         settings: Record<string, unknown> | null;
+        space_id: string | null;
       }>
     >`
-      SELECT id, name, identifier, avatar, description, is_active, is_archived, settings
-      FROM projects
+      SELECT p.id, p.name, p.identifier, p.avatar, p.description,
+        p.is_active, p.is_archived, p.settings, s.id AS space_id
+      FROM projects p
+      LEFT JOIN spaces s ON s.project_id = p.id
       WHERE deleted_at IS NULL
         AND is_active = true
         AND is_archived = false
@@ -371,6 +375,7 @@ export class InvitationRepository {
       isActive: p.is_active,
       isArchived: p.is_archived,
       settings: p.settings,
+      space: p.space_id ? { id: p.space_id } : null,
     };
   }
 }

@@ -237,7 +237,7 @@ export function normalizeIntentHint(
 export function buildEngineChatRequest(params: {
   userId: string;
   spaceId: string;
-  projectId?: string | null;
+  spaceType: 'personal' | 'project';
   chatId?: string | null;
   pageId?: string | null;
   documentIds?: string[];
@@ -313,15 +313,14 @@ export function buildEngineChatRequest(params: {
   const context: Record<string, unknown> = {
     ...clientTurnOptions,
     user_id: params.userId,
-    scope_type:
-      clientTurnOptions.scope_type ??
-      (params.projectId ? 'project' : 'personal'),
+    // Scope is derived from the authenticated canonical space. A client-supplied
+    // scope_type is presentation metadata and must not override this decision.
+    scope_type: params.spaceType,
   };
   if (params.enrichedSources && params.enrichedSources.length > 0) {
     context.attached_sources = params.enrichedSources;
   }
   if (pageId) context.page_id = pageId;
-  if (params.projectId) context.project_id = params.projectId;
   if (documentIds.length > 0) context.document_ids = documentIds;
   if (webSearchSites.length > 0 && !context.allowed_domains) {
     context.allowed_domains = webSearchSites;
@@ -403,7 +402,7 @@ export function buildEngineChatRequest(params: {
 export function buildEngineResumeRequest(params: {
   userId: string;
   spaceId: string;
-  projectId?: string | null;
+  spaceType: 'personal' | 'project';
   chatId: string;
   pageId?: string | null;
   documentIds: string[];
@@ -414,10 +413,8 @@ export function buildEngineResumeRequest(params: {
 }): EngineResumeRequest {
   const context: Record<string, unknown> = {
     user_id: params.userId,
+    scope_type: params.spaceType,
   };
-  if (params.projectId) {
-    context.project_id = params.projectId;
-  }
   const safeLlmOverride = sanitizeLlmOverride(params.llmOverride);
   if (safeLlmOverride) {
     context.llm_override = safeLlmOverride;

@@ -58,7 +58,7 @@ import { DiffQueryDto, DiffResponseDto } from './dto/diff.dto';
 
 @ApiTags('Pages - History & Snapshots')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages/spaces/:spaceId/history')
+@Controller('api/v1/spaces/:spaceId/pages/history')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class HistoryController {

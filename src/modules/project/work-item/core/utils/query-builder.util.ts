@@ -289,7 +289,7 @@ export async function buildWorkItemQuery(
 
   if (filter && typeof filter === 'object') {
     // 1. Work Items (specific IDs or identifiers)
-    const workItemTokens = normalizeFilterArray(filter.workItems || filter.ids);
+    const workItemTokens = normalizeFilterArray(filter.workItems);
     if (workItemTokens.length > 0) {
       const uuids = workItemTokens.filter(isUuid);
       const identifiers = workItemTokens.filter((t) => !isUuid(t));
@@ -311,7 +311,7 @@ export async function buildWorkItemQuery(
     }
 
     // 2. State and State Group
-    let stateFilters = normalizeFilterArray(filter.columnId || filter.state);
+    let stateFilters = normalizeFilterArray(filter.columnId);
     if (stateFilters.some((s) => !isUuid(s)) && prismaService.workItemState) {
       const nonUuids = stateFilters.filter((s) => !isUuid(s));
       const matched = await prismaService.workItemState
@@ -373,9 +373,7 @@ export async function buildWorkItemQuery(
     }
 
     // 4. Assignees
-    const assigneeFilters = normalizeFilterArray(
-      filter.assigneeId || filter.assignees,
-    );
+    const assigneeFilters = normalizeFilterArray(filter.assigneeId);
     if (assigneeFilters.length > 0) {
       const hasUnassigned = assigneeFilters.some(
         (id) =>
@@ -578,9 +576,7 @@ export async function buildWorkItemQuery(
     }
 
     // 9. Author / Created By
-    const authorFilters = normalizeFilterArray(
-      filter.createdById || filter.authorId,
-    );
+    const authorFilters = normalizeFilterArray(filter.createdById);
     const validAuthorIds = authorFilters.filter(isUuid);
     if (validAuthorIds.length === 1) {
       where.createdById = validAuthorIds[0];
@@ -595,10 +591,7 @@ export async function buildWorkItemQuery(
     applyDateFilter('updatedAt', filter.updatedAt, where, andConditions);
 
     // 11. Parent work item
-    const rawParent =
-      filter.parentWorkItemId !== undefined
-        ? filter.parentWorkItemId
-        : filter.parent;
+    const rawParent = filter.parentWorkItemId;
     if (rawParent !== undefined) {
       if (rawParent === null) {
         where.parentWorkItemId = null;

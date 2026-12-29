@@ -9,12 +9,12 @@ import { PermissionOverrideMap } from '../types/authz.types';
  */
 export class CheckAccessDto {
   @ApiProperty({
-    description: 'Target Project UUID',
+    description: 'Target Space UUID',
     example: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
   })
   @IsUUID()
   @IsNotEmpty()
-  projectId!: string;
+  spaceId!: string;
 
   @ApiPropertyOptional({
     enum: Permission,

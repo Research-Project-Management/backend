@@ -280,8 +280,7 @@ export interface ReorderStateInputItem {
   id: string;
   sequence?: number;
   group?: string;
-  title?: string;
-  accentColor?: string;
+  name?: string;
 }
 
 /**
@@ -308,9 +307,7 @@ export function computeReorderedStates(
       typeof item.sequence === 'number' ? item.sequence : (index + 1) * 1000;
     const group =
       item.group && isValidStateGroup(item.group) ? item.group : existing.group;
-    const nextName = item.title?.trim() || existing.name;
-    const nextColor = item.accentColor?.trim() || existing.color;
-
+    const nextName = item.name?.trim() || existing.name;
     if ((existing.group === 'completed') !== (group === 'completed')) {
       completedTransitions.push({
         id: existing.id,
@@ -322,10 +319,7 @@ export function computeReorderedStates(
       ...existing,
       sequence,
       group,
-      title: nextName,
       name: nextName,
-      color: nextColor,
-      accentColor: nextColor,
     });
     stateMap.delete(item.id);
   }

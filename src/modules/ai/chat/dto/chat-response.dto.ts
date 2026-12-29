@@ -68,6 +68,17 @@ export class ByokTestResponseDto {
   latencyMs?: number;
 }
 
+export class ByokTestRequestDto {
+  @ApiPropertyOptional({ example: 'sk-provider-key' })
+  apiKey?: string;
+
+  @ApiPropertyOptional({ example: 'https://api.openai.com/v1' })
+  baseUrl?: string;
+
+  @ApiPropertyOptional({ example: 'gpt-4o-mini' })
+  model?: string;
+}
+
 export class ChatCitationResponseDto {
   @ApiPropertyOptional()
   index?: number;

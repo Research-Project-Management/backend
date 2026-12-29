@@ -32,6 +32,8 @@ export interface ProjectPermissions {
 }
 
 export type ProjectWithMembers = Project & {
+  /** Canonical Space scope; never infer this from Project.id. */
+  spaceId: string | null;
   state?: ProjectState | null;
   createdBy?: MinimalUser | null;
   lead?: MinimalUser | null;

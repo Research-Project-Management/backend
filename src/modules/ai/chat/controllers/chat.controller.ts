@@ -46,6 +46,7 @@ import {
   AiHealthResponseDto,
   AiModelListResponseDto,
   ByokTestResponseDto,
+  ByokTestRequestDto,
   CancelThreadResponseDto,
   ChatExecuteResponseDto,
   ChatResumeResponseDto,
@@ -110,11 +111,7 @@ export class ChatController {
   })
   async testByokConnection(
     @Body()
-    body: {
-      apiKey?: string;
-      baseUrl?: string;
-      model?: string;
-    },
+    body: ByokTestRequestDto,
   ): Promise<{
     ok: boolean;
     code?: string;

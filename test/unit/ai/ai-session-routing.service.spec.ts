@@ -73,12 +73,14 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
     it('deletes Python AI checkpointer threads on deleteChat and clearMemory', async () => {
       await sessionService.deleteChat(mockChatId, mockUserId);
       expect(mockEngine.deleteThread).toHaveBeenCalledWith(
-        mockUserId,
+        mockPersonalSpaceId,
         mockChatId,
       );
 
       await sessionService.clearMemory(mockUserId);
-      expect(mockEngine.deleteSpaceThreads).toHaveBeenCalledWith(mockUserId);
+      expect(mockEngine.deleteSpaceThreads).toHaveBeenCalledWith(
+        mockPersonalSpaceId,
+      );
     });
 
     it('derives projectId strictly from space.projectId without guessing personal space UUIDs', async () => {
@@ -188,13 +190,13 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
         systemInstruction: 'You are a LaTeX helper',
         temperature: 0.2,
         userId: mockUserId,
-        spaceId: mockUserId,
+        spaceId: mockPersonalSpaceId,
       });
 
       expect(res).toEqual({ text: 'Authoritative AI response' });
       expect(mockEngine.chatSync).toHaveBeenCalledWith(
         expect.objectContaining({
-          space_id: mockUserId,
+          space_id: mockPersonalSpaceId,
           stateless: true,
           intent_hint: 'direct',
           context: { temperature: 0.2 },
@@ -293,7 +295,8 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       const chatSyncCalls = mockEngine.chatSync.mock.calls;
       const sentReq = chatSyncCalls[chatSyncCalls.length - 1]?.[0];
       expect(sentReq?.intent_hint).toBe('project_agent');
-      expect(sentReq?.context?.project_id).toBe(mockProjectId);
+      expect(sentReq?.context?.project_id).toBeUndefined();
+      expect(sentReq?.context?.scope_type).toBe('project');
     });
 
     it('encrypts BYOK API key at rest, masks client view, and decrypts llm_override for AI Engine', () => {
@@ -359,7 +362,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
 
     it('PaperChatService delegates to ChatService so paper chats persist sessions, META, and messages', async () => {
       const resolvePaperTarget = jest.fn().mockResolvedValue({
-        spaceId: mockUserId,
+        spaceId: mockPersonalSpaceId,
         title: 'Adam: A Method for Stochastic Optimization',
         authors: ['Diederik P. Kingma', 'Jimmy Ba'],
         year: 2015,

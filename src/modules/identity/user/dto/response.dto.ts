@@ -15,10 +15,10 @@ export class UserSettingsDataDto {
   @ApiProperty({ example: 'en' })
   locale!: string;
 
-  @ApiProperty({ type: 'object', additionalProperties: true })
+  @ApiProperty({ type: 'object', additionalProperties: {} })
   editorConfig!: Record<string, unknown>;
 
-  @ApiProperty({ type: 'object', additionalProperties: true })
+  @ApiProperty({ type: 'object', additionalProperties: {} })
   preferences!: Record<string, unknown>;
 }
 

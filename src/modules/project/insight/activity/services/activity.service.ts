@@ -60,7 +60,7 @@ export class ActivityService {
           ACTIVITY_REDIS_KEYS.entityFeed(event.entityType, event.entityId),
         ),
       ];
-      const spaceId = event.spaceId || event.projectId;
+      const spaceId = event.spaceId;
       if (spaceId) {
         deletions.push(
           this.cache.del(ACTIVITY_REDIS_KEYS.projectFeed(spaceId)),

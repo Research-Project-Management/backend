@@ -18,6 +18,15 @@ import {
   RequirePermission,
 } from '@/modules/identity/authz';
 import { ProjectOverviewSwaggerDto } from '../dto/project-overview-response.dto';
+import {
+  AddOverviewAttachmentDto,
+  AddOverviewLinkDto,
+  OverviewAttachmentDto,
+  OverviewLayoutResponseDto,
+  OverviewLinkDto,
+  OverviewResourcesResponseDto,
+  UpdateOverviewLayoutDto,
+} from '../dto/overview-resource.dto';
 import { OverviewService } from '../overview.service';
 import type { ProjectOverview } from '../types/overview.types';
 
@@ -45,6 +54,7 @@ export class OverviewController {
 
   @Get('resources')
   @ApiOperation({ summary: 'List project overview links and attachments' })
+  @ApiEnvelopeResponse(OverviewResourcesResponseDto)
   getResources(@Param('spaceId', ParseUUIDPipe) spaceId: string) {
     return this.overviewService.getResources(spaceId);
   }
@@ -52,9 +62,10 @@ export class OverviewController {
   @Post('links')
   @RequirePermission(Permission.PROJECT_UPDATE)
   @ApiOperation({ summary: 'Add a link to project overview' })
+  @ApiEnvelopeResponse(OverviewLinkDto, { status: 201 })
   addLink(
     @Param('spaceId', ParseUUIDPipe) spaceId: string,
-    @Body() body: { title: string; url: string },
+    @Body() body: AddOverviewLinkDto,
     @CurrentUser() user?: { id?: string },
   ) {
     return this.overviewService.addLink(spaceId, body, user?.id);
@@ -63,10 +74,11 @@ export class OverviewController {
   @Post('attachments')
   @RequirePermission(Permission.PROJECT_UPDATE)
   @ApiOperation({ summary: 'Add an attachment to project overview' })
+  @ApiEnvelopeResponse(OverviewAttachmentDto, { status: 201 })
   addAttachment(
     @Param('spaceId', ParseUUIDPipe) spaceId: string,
     @Body()
-    body: { filename: string; url: string; size?: number; mimeType?: string },
+    body: AddOverviewAttachmentDto,
     @CurrentUser() user?: { id?: string },
   ) {
     return this.overviewService.addAttachment(spaceId, body, user?.id);
@@ -86,6 +98,7 @@ export class OverviewController {
 
   @Get('layout')
   @ApiOperation({ summary: 'Get project overview widget layout' })
+  @ApiEnvelopeResponse(OverviewLayoutResponseDto)
   getLayout(@Param('spaceId', ParseUUIDPipe) spaceId: string) {
     return this.overviewService.getLayout(spaceId);
   }
@@ -93,9 +106,10 @@ export class OverviewController {
   @Patch('layout')
   @RequirePermission(Permission.PROJECT_UPDATE)
   @ApiOperation({ summary: 'Save project overview widget layout' })
+  @ApiEnvelopeResponse(OverviewLayoutResponseDto)
   updateLayout(
     @Param('spaceId', ParseUUIDPipe) spaceId: string,
-    @Body() body: { layout: string[] },
+    @Body() body: UpdateOverviewLayoutDto,
   ) {
     return this.overviewService.updateLayout(spaceId, body.layout ?? []);
   }

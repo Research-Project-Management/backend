@@ -75,7 +75,7 @@ export class ActivityRepository {
   }
 
   async create(event: DomainActivityEvent): Promise<ActivityEvent> {
-    const effectiveSpaceId = event.spaceId ?? event.projectId ?? undefined;
+    const effectiveSpaceId = event.spaceId ?? undefined;
 
     return this.prisma.activityEvent.create({
       data: {

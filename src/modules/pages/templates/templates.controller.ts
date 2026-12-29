@@ -6,7 +6,7 @@
  * - POST   /api/v1/pages/templates                                         (Publish Personal or Project template from a Page)
  * - PATCH  /api/v1/pages/templates/:id                                     (Update Space template metadata)
  * - DELETE /api/v1/pages/templates/:id                                     (Delete Space template)
- * - POST   /api/v1/pages/spaces/:spaceId/templates/:templateId/instantiate (Instantiate a new Page from a template)
+ * - POST   /api/v1/spaces/:spaceId/pages/templates/:templateId/instantiate (Instantiate a new Page from a template)
  */
 
 import {
@@ -54,7 +54,7 @@ import { PublishService } from './services/publish.service';
 @ApiTags('Pages - Templates')
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
-@Controller('api/v1/pages')
+@Controller('api/v1')
 export class TemplatesController {
   constructor(
     private readonly gallery: GalleryService,
@@ -62,7 +62,7 @@ export class TemplatesController {
     private readonly instantiator: InstantiateService,
   ) {}
 
-  @Get('templates')
+  @Get('pages/templates')
   @NoProjectContext()
   @ApiOperation({ summary: 'Browse and search page template summaries' })
   @ApiEnvelopeResponse(BrowseTemplatesResponseDto)
@@ -73,7 +73,7 @@ export class TemplatesController {
     return this.gallery.browse(userId, query);
   }
 
-  @Get('templates/:id')
+  @Get('pages/templates/:id')
   @NoProjectContext()
   @ApiOperation({ summary: 'Retrieve full template manifest and files' })
   @ApiEnvelopeResponse(TemplateDetailResponseDto)
@@ -85,7 +85,7 @@ export class TemplatesController {
     return this.gallery.getDetail(id, userId, spaceId);
   }
 
-  @Post('templates')
+  @Post('pages/templates')
   @UseGuards(UserRateLimitGuard)
   @NoProjectContext()
   @UserRateLimit('import')
@@ -101,7 +101,7 @@ export class TemplatesController {
     return this.publisher.publish(userId, dto);
   }
 
-  @Patch('templates/:id')
+  @Patch('pages/templates/:id')
   @UseGuards(UserRateLimitGuard)
   @NoProjectContext()
   @UserRateLimit('import')
@@ -115,7 +115,7 @@ export class TemplatesController {
     return this.gallery.update(id, userId, dto);
   }
 
-  @Delete('templates/:id')
+  @Delete('pages/templates/:id')
   @NoProjectContext()
   @ApiOperation({ summary: 'Delete a personal or project template' })
   @ApiEnvelopeResponse(DeleteTemplateResponseDto)
@@ -127,7 +127,7 @@ export class TemplatesController {
     return { success: true };
   }
 
-  @Post('spaces/:spaceId/templates/:templateId/instantiate')
+  @Post('spaces/:spaceId/pages/templates/:templateId/instantiate')
   @UseGuards(AuthzGuard, UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')

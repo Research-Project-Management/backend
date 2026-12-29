@@ -11,6 +11,7 @@
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ApiEnvelopeResponse } from '@/core';
+import { SpaceScopeService } from '@/core';
 import { AuthzService } from './authz.service';
 import { JwtAuthGuard } from '@/modules/identity/auth';
 import { CurrentUser } from '@/modules/identity/auth';
@@ -25,12 +26,15 @@ import {
 
 @ApiTags('Project Access Control')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/projects')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class AuthzController {
-  constructor(private readonly authzService: AuthzService) {}
+  constructor(
+    private readonly authzService: AuthzService,
+    private readonly spaceScope: SpaceScopeService,
+  ) {}
 
-  @Get(':projectId/access/my-permissions')
+  @Get('spaces/:spaceId/access/my-permissions')
   @ApiOperation({
     summary:
       'Get current user access context, role, overrides, and effective permissions in a project',
@@ -39,13 +43,14 @@ export class AuthzController {
     description: 'Active project role, overrides, and effective permissions',
   })
   async getMyAccess(
-    @Param('projectId') projectId: string,
+    @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
   ): Promise<MemberAccessResponseDto> {
-    return this.buildAccessResponse(projectId, userId);
+    const context = await this.spaceScope.resolveContext(spaceId, userId);
+    return this.buildAccessResponse(context.projectId ?? userId, userId);
   }
 
-  @Post('access/check')
+  @Post('projects/access/check')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Verify if current user possesses permission or role in a project',
@@ -58,7 +63,8 @@ export class AuthzController {
     @Body() dto: CheckAccessDto,
   ) {
     const accessContext = await this.authzService.getMemberAccessContext(
-      dto.projectId,
+      (await this.spaceScope.resolveContext(dto.spaceId, userId)).projectId ??
+        userId,
       userId,
     );
 
@@ -106,7 +112,7 @@ export class AuthzController {
     };
   }
 
-  @Get('access/matrix')
+  @Get('projects/access/matrix')
   @ApiOperation({
     summary: 'Get the 4-role baseline permission definitions and matrix',
   })

@@ -1,6 +1,7 @@
 // ============================================================================
 // Core Multi-Space Bounded Context (Unified Space Container)
-// 1 User = 1 Personal Space (id == user.id) + N Project Spaces (id == project.id)
+// 1 User = 1 Personal Space + N Project Spaces.
+// Space.id is the canonical scope identifier; Project.id is a separate domain identifier.
 // ============================================================================
 
 enum SpaceType {

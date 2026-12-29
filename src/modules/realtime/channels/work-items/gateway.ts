@@ -187,7 +187,7 @@ export class WorkItemsGateway
     if (this.realtimeBus) {
       return;
     }
-    const spaceId = event?.spaceId || event?.projectId || event?.entityId;
+    const spaceId = event?.spaceId;
     const userId = event?.userId || event?.targetUserId || event?.oldValue;
     if (spaceId && userId) {
       await this.handleMemberRemoved(spaceId, userId);

@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { AccessRepository } from '../access.repository';
 import { assertPersonalSpaceOwnership } from '../domain/access.policy';
-import { isValidUuid, normalizeScopeAlias } from '../domain/scope.mapper';
+import { isValidUuid, normalizeSpaceId } from '../domain/scope.mapper';
 import type {
   ChatOwnershipRecord,
   ResolvedPageScope,
@@ -20,21 +20,27 @@ export class SpaceAccessService {
     userId: string,
     rawSpaceId?: string | null,
   ): Promise<ResolvedSpaceScope> {
-    const cleanAlias = normalizeScopeAlias(rawSpaceId, userId);
-    if (!cleanAlias) {
+    const cleanSpaceId = normalizeSpaceId(rawSpaceId);
+    if (!cleanSpaceId) {
       const personalSpace = await this.repo.ensurePersonalSpace(userId);
       return {
         spaceId: personalSpace.id,
+        spaceType: 'personal',
         projectId: null,
         projectRole: null,
       };
     }
 
-    const space = await this.repo.findSpaceByIdOrProjectId(cleanAlias);
+    const space = await this.repo.findSpaceById(cleanSpaceId);
     if (space) {
       if (space.type === 'personal') {
         assertPersonalSpaceOwnership(space, userId);
-        return { spaceId: space.id, projectId: null, projectRole: null };
+        return {
+          spaceId: space.id,
+          spaceType: 'personal',
+          projectId: null,
+          projectRole: null,
+        };
       }
       if (space.projectId) {
         const project = await this.repo.findAccessibleProject(
@@ -48,22 +54,16 @@ export class SpaceAccessService {
         }
         return {
           spaceId: space.id,
+          spaceType: 'project',
           projectId: project.id,
           projectRole: project.role,
         };
       }
     }
 
-    const project = await this.repo.findAccessibleProject(cleanAlias, userId);
-    if (!project) {
-      throw new ForbiddenException('You do not have access to this project');
-    }
-
-    return {
-      spaceId: project.spaceId || project.id,
-      projectId: project.id,
-      projectRole: project.role,
-    };
+    throw new ForbiddenException(
+      'The requested Space does not exist or is inaccessible',
+    );
   }
 
   async resolvePageScope(
@@ -83,6 +83,7 @@ export class SpaceAccessService {
     return {
       canonicalPageId,
       spaceId: resolvedSpace.spaceId,
+      spaceType: resolvedSpace.spaceType,
       projectId: resolvedSpace.projectId,
       projectRole: resolvedSpace.projectRole ?? null,
       titleHint: record?.titleHint ?? null,
@@ -122,7 +123,7 @@ export class SpaceAccessService {
       return true;
     }
 
-    const space = await this.repo.findSpaceByIdOrProjectId(spaceOrProjectId);
+    const space = await this.repo.findSpaceById(spaceOrProjectId);
     if (space) {
       if (space.type === 'personal') {
         return !space.ownerUserId || space.ownerUserId === userId;
@@ -137,13 +138,6 @@ export class SpaceAccessService {
       }
     }
 
-    if (await this.repo.isProjectMember(spaceOrProjectId, userId)) {
-      return true;
-    }
-    const project = await this.repo.findAccessibleProject(
-      spaceOrProjectId,
-      userId,
-    );
-    return project !== null;
+    return false;
   }
 }

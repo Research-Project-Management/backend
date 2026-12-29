@@ -5,11 +5,11 @@
 import { WorkItem } from '@prisma/client';
 import type { StateGroup } from '@/modules/project/work-item';
 
-export interface ProjectWorkloadBreakdown {
-  projectId: string;
-  projectName: string;
-  projectIdentifier: string | null;
-  projectAvatar: string | null;
+export interface SpaceWorkloadBreakdown {
+  spaceId: string;
+  spaceName: string;
+  spaceIdentifier: string | null;
+  spaceAvatar: string | null;
   assignedCount: number;
   createdCount: number;
   totalCount: number;

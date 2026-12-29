@@ -65,9 +65,7 @@ export class StateRepository {
     return states.map((s) => ({
       id: s.id,
       name: s.name,
-      title: s.name,
       color: s.color,
-      accentColor: s.color,
       icon: s.icon || getStateDefaultIcon(s.group as StateGroup),
       group: s.group as StateGroup,
       sequence: s.sequence,
@@ -191,21 +189,21 @@ export class StateRepository {
   async deleteStateWithWorkItemMigration(
     spaceId: string,
     deletedStateId: string,
-    fallbackStateId: string,
+    targetStateId: string,
     updatedStates: WorkItemState[],
     isFallbackCompleted: boolean,
   ): Promise<void> {
     await this.prismaService.$transaction(async (transaction) => {
       // 1. Migrate ALL work items referencing this state (including soft-deleted/archived)
       // so Postgres ON DELETE RESTRICT never fails when removing the state record.
-      if (deletedStateId !== fallbackStateId) {
+      if (deletedStateId !== targetStateId) {
         await transaction.workItem.updateMany({
           where: {
             spaceId,
             stateId: deletedStateId,
           },
           data: {
-            stateId: fallbackStateId,
+            stateId: targetStateId,
             completed: isFallbackCompleted,
           },
         });

@@ -194,11 +194,6 @@ export class StateController {
     required: false,
     description: 'Target state ID to migrate active work items to',
   })
-  @ApiQuery({
-    name: 'targetColumnId',
-    required: false,
-    description: 'Backwards-compatibility alias for targetStateId',
-  })
   @ApiEnvelopeResponse(DeleteWorkItemStateResponseDto, {
     description: 'Updated states after deletion and migration',
   })
@@ -206,11 +201,13 @@ export class StateController {
     @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
     @Query('targetStateId') targetStateId?: string,
-    @Query('targetColumnId') targetColumnId?: string,
-    @Query('fallbackStateId') fallbackStateId?: string,
     @CurrentUser('id') userId?: string,
   ) {
-    const fallbackId = targetStateId || targetColumnId || fallbackStateId;
-    return this.stateService.deleteState(spaceId, stateId, fallbackId, userId);
+    return this.stateService.deleteState(
+      spaceId,
+      stateId,
+      targetStateId,
+      userId,
+    );
   }
 }

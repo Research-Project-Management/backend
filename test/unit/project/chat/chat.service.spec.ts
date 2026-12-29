@@ -377,7 +377,7 @@ describe('ChatService & ProjectChannelService Unit Tests', () => {
       expect(provisioned[0]).toMatchObject({
         name: 'general',
         isDefault: true,
-        projectName: 'Project Alpha',
+        spaceName: 'Project Alpha',
       });
 
       // Slug normalization + duplicate check

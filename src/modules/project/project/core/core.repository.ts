@@ -156,6 +156,7 @@ export class CoreRepository {
         labels: { include: { label: true } },
         _count: { select: { members: true } },
         state: true,
+        space: { select: { id: true } },
       },
     });
     return project ? mapProjectWithMembers(project) : null;
@@ -179,6 +180,7 @@ export class CoreRepository {
         labels: { include: { label: true } },
         _count: { select: { members: true } },
         state: true,
+        space: { select: { id: true } },
       },
     });
     return project ? mapProjectWithMembers(project) : null;

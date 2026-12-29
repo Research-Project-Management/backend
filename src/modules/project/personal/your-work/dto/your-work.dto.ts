@@ -3,7 +3,7 @@ import { IsString, IsBoolean, IsArray, IsOptional } from 'class-validator';
 import type {
   UserWorkItem,
   YourWorkActivityItem,
-  ProjectWorkloadBreakdown,
+  SpaceWorkloadBreakdown,
   UserProfileData,
   YourWorkRecentItem,
 } from '../types/your-work.types';
@@ -12,7 +12,7 @@ export class YourWorkSummaryDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  projectId?: string;
+  spaceId?: string;
 
   @ApiProperty()
   @IsString()
@@ -55,10 +55,10 @@ export class YourWorkSummaryDto {
   @IsOptional()
   priorityBreakdown?: Record<string, number>;
 
-  @ApiProperty({ description: 'Workload and progress breakdown by project' })
+  @ApiProperty({ description: 'Workload and progress breakdown by space' })
   @IsOptional()
   @IsArray()
-  projectBreakdown?: ProjectWorkloadBreakdown[];
+  spaceBreakdown?: SpaceWorkloadBreakdown[];
 
   @ApiProperty({
     description: 'User profile metadata (display name, avatar, joined on)',

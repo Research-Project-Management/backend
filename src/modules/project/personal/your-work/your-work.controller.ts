@@ -8,7 +8,7 @@ import {
 import { YourWorkService } from './your-work.service';
 import { YourWorkSummaryDto } from './dto/your-work.dto';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
-import { normalizeYourWorkScopeProjectId } from './domain/your-work.domain';
+import { normalizeYourWorkScopeSpaceId } from './domain/your-work.domain';
 
 @ApiTags('Your Work')
 @ApiBearerAuth('JWT-auth')
@@ -19,7 +19,7 @@ export class YourWorkController {
 
   @Get('your-work')
   @ApiOperation({
-    summary: 'Get user summary workload and metrics across projects',
+    summary: 'Get user summary workload and metrics across spaces',
   })
   @ApiResponse({
     status: 200,
@@ -31,10 +31,7 @@ export class YourWorkController {
     @CurrentUser('id') userId: string,
     @Query('spaceId') querySpaceId?: string,
   ): Promise<YourWorkSummaryDto> {
-    const targetProjectId = normalizeYourWorkScopeProjectId(
-      querySpaceId,
-      userId,
-    );
-    return this.yourWorkService.getYourWork(targetProjectId, userId);
+    const targetSpaceId = normalizeYourWorkScopeSpaceId(querySpaceId, userId);
+    return this.yourWorkService.getYourWork(targetSpaceId, userId);
   }
 }

@@ -42,6 +42,8 @@ export class UpdateUserSettingsDto {
   @ApiPropertyOptional({
     description: 'User preferences & settings (theme, locale, etc.)',
     example: { theme: 'system', locale: 'en' },
+    type: 'object',
+    additionalProperties: {},
   })
   @IsObject()
   @IsOptional()

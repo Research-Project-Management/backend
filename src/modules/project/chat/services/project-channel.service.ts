@@ -20,7 +20,7 @@ export interface ProjectChannelSummary {
   type: ConversationType;
   name: string | null;
   topic: string | null;
-  projectId: string | null;
+  spaceId: string | null;
   isDefault: boolean;
   memberCount: number;
   unreadCount: number;
@@ -187,7 +187,8 @@ export class ProjectChannelService {
       });
     }
 
-    return generalChannel;
+    const { projectId: channelSpaceId, ...channelRecord } = generalChannel;
+    return { ...channelRecord, spaceId: channelSpaceId };
   }
 
   /**
@@ -254,7 +255,8 @@ export class ProjectChannelService {
       },
     });
     await this.invalidateProjectChannelsCache(projectId, userId);
-    return created;
+    const { projectId: channelSpaceId, ...channelRecord } = created;
+    return { ...channelRecord, spaceId: channelSpaceId };
   }
 
   /**
@@ -304,7 +306,7 @@ export class ProjectChannelService {
       type: updated.type,
       name: updated.name,
       topic: updated.topic,
-      projectId: updated.projectId,
+      spaceId: updated.projectId,
       isDefault: updated.isDefault,
       memberCount: updatedCounts?.members || 1,
     };
@@ -486,9 +488,9 @@ export class ProjectChannelService {
           name: ch.name,
           topic: ch.topic,
           avatar: ch.avatar,
-          projectId: ch.projectId,
-          projectName: projectInfo?.name || null,
-          projectIdentifier: projectInfo?.identifier || null,
+          spaceId: ch.projectId,
+          spaceName: projectInfo?.name || null,
+          spaceIdentifier: projectInfo?.identifier || null,
           isDefault: ch.isDefault,
           memberCount: chCounts?.members || 1,
           unreadCount: unreadCountMap.get(ch.id) ?? 0,

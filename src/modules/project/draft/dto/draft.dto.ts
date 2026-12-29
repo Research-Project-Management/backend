@@ -15,12 +15,12 @@ import { WorkItemPriority } from '@prisma/client';
 
 export class CreateDraftDto {
   @ApiPropertyOptional({
-    description: 'Target project ID if selected',
+    description: 'Target Space ID if selected',
     example: 'd3b07384-0000-0000-0000-000000000000',
   })
   @IsOptional()
   @IsString()
-  projectId?: string;
+  spaceId?: string;
 
   @ApiPropertyOptional({
     description: 'Title of draft',
@@ -78,7 +78,11 @@ export class CreateDraftDto {
   @IsArray()
   assigneeIds?: string[];
 
-  @ApiPropertyOptional({ description: 'Custom metadata object' })
+  @ApiPropertyOptional({
+    description: 'Custom metadata object',
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   metadata?: Record<string, unknown>;
@@ -88,11 +92,11 @@ export class UpdateDraftDto extends PartialType(CreateDraftDto) {}
 
 export class PublishDraftDto {
   @ApiPropertyOptional({
-    description: 'Target project ID if not previously set on draft',
+    description: 'Target Space ID if not previously set on draft',
   })
   @IsOptional()
   @IsString()
-  projectId?: string;
+  spaceId?: string;
 
   @ApiPropertyOptional({
     description: 'Override column/state ID upon publishing',
@@ -113,10 +117,10 @@ export class PublishDraftDto {
 }
 
 export class QueryDraftDto {
-  @ApiPropertyOptional({ description: 'Filter drafts by project ID' })
+  @ApiPropertyOptional({ description: 'Filter drafts by Space ID' })
   @IsOptional()
   @IsString()
-  projectId?: string;
+  spaceId?: string;
 
   @ApiPropertyOptional({ description: 'Search term in draft title' })
   @IsOptional()

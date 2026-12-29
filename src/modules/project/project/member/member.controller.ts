@@ -35,16 +35,17 @@ import {
   Permission,
   ProjectRoles,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 
 @ApiTags('Project Members')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/projects')
+@Controller('api/v1/spaces/:spaceId')
 @UseGuards(JwtAuthGuard)
 export class MemberController {
   constructor(private readonly memberService: MemberService) {}
 
-  @Get(':projectId/members')
+  @Get('members')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
@@ -54,13 +55,13 @@ export class MemberController {
     description: 'List of members in project',
   })
   async getMembers(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Query() query: QueryProjectMembersDto,
   ) {
     return this.memberService.getMembers(projectId, query);
   }
 
-  @Get(':projectId/members/:userId')
+  @Get('members/:userId')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({ summary: 'Get details of a specific project member' })
@@ -68,13 +69,13 @@ export class MemberController {
     description: 'Member details',
   })
   async getMember(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Param('userId') userId: string,
   ) {
     return this.memberService.getMember(projectId, userId);
   }
 
-  @Post(':projectId/members')
+  @Post('members')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
@@ -84,7 +85,7 @@ export class MemberController {
     description: 'Project member added successfully',
   })
   async addMember(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') actorId: string,
     @CurrentAuthz() authz: AuthzContext | null,
     @Body() dto: AddProjectMemberDto,
@@ -92,7 +93,7 @@ export class MemberController {
     return this.memberService.addMember(projectId, dto, actorId, authz?.role);
   }
 
-  @Post(':projectId/members/bulk')
+  @Post('members/bulk')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
@@ -104,7 +105,7 @@ export class MemberController {
     description: 'Added members count and list',
   })
   async bulkAddMembers(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') actorId: string,
     @CurrentAuthz() authz: AuthzContext | null,
     @Body() dto: BulkAddProjectMembersDto,
@@ -117,7 +118,7 @@ export class MemberController {
     );
   }
 
-  @Put(':projectId/members/:userId')
+  @Put('members/:userId')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
@@ -128,7 +129,7 @@ export class MemberController {
     description: 'Project member role updated successfully',
   })
   async updateMemberRole(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Param('userId') userId: string,
     @CurrentUser('id') actorId: string,
     @CurrentAuthz() authz: AuthzContext | null,
@@ -143,7 +144,7 @@ export class MemberController {
     );
   }
 
-  @Delete(':projectId/members/:userId')
+  @Delete('members/:userId')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
@@ -154,7 +155,7 @@ export class MemberController {
     description: 'Project member removed successfully',
   })
   async removeMember(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Param('userId') userId: string,
     @CurrentUser('id') actorId: string,
     @CurrentAuthz() authz: AuthzContext | null,
@@ -167,7 +168,7 @@ export class MemberController {
     );
   }
 
-  @Post(':projectId/leave')
+  @Post('leave')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthzGuard)
   @ProjectRoles('owner', 'coordinator', 'contributor', 'reviewer')
@@ -176,13 +177,13 @@ export class MemberController {
     description: 'Left project successfully',
   })
   async leaveProject(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') userId: string,
   ) {
     return this.memberService.leaveProject(projectId, userId);
   }
 
-  @Post(':projectId/transfer-ownership')
+  @Post('transfer-ownership')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthzGuard)
   @ProjectRoles('owner')
@@ -193,7 +194,7 @@ export class MemberController {
     description: 'Project ownership transferred successfully',
   })
   async transferOwnership(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @CurrentUser('id') actorId: string,
     @Body() dto: TransferOwnershipDto,
   ) {

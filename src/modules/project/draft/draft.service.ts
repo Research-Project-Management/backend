@@ -29,22 +29,22 @@ export class DraftService {
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
-  private async assertProjectAccess(
-    projectId: string | undefined | null,
+  private async assertSpaceAccess(
+    spaceId: string | undefined | null,
     userId: string,
     requireWrite = false,
   ): Promise<void> {
-    if (!projectId) return;
-    if (typeof this.draftRepository.verifyProjectMembership !== 'function') {
+    if (!spaceId) return;
+    if (typeof this.draftRepository.verifySpaceMembership !== 'function') {
       return;
     }
-    const role = await this.draftRepository.verifyProjectMembership(
-      projectId,
+    const role = await this.draftRepository.verifySpaceMembership(
+      spaceId,
       userId,
     );
     if (!role) {
       throw new ForbiddenException(
-        'Access denied: You are not a member of the target project',
+        'Access denied: You are not a member of the target space',
       );
     }
     if (
@@ -58,7 +58,7 @@ export class DraftService {
   }
 
   async createDraft(createDraftDto: CreateDraftDto, authorId: string) {
-    await this.assertProjectAccess(createDraftDto.projectId, authorId, false);
+    await this.assertSpaceAccess(createDraftDto.spaceId, authorId, false);
     const draft = await this.draftRepository.create(createDraftDto, authorId);
     this.eventEmitter?.emit('draft.created', {
       draftId: draft.id,
@@ -83,7 +83,7 @@ export class DraftService {
 
     const result = await this.draftRepository.findUserDrafts(
       authorId,
-      { projectId: queryDraftDto.projectId, search: queryDraftDto.search },
+      { spaceId: queryDraftDto.spaceId, search: queryDraftDto.search },
       skip,
       limit,
     );
@@ -100,7 +100,7 @@ export class DraftService {
     authorId: string,
   ) {
     await this.getDraft(id, authorId);
-    await this.assertProjectAccess(updateDraftDto.projectId, authorId, false);
+    await this.assertSpaceAccess(updateDraftDto.spaceId, authorId, false);
     return this.draftRepository.update(id, authorId, updateDraftDto);
   }
 
@@ -116,13 +116,19 @@ export class DraftService {
     try {
       const draft = await this.getDraft(id, authorId);
 
-      const targetProjectId = publishDraftDto.projectId || draft.projectId;
+      const targetSpaceId = publishDraftDto.spaceId || draft.spaceId;
+      const targetProjectId = targetSpaceId
+        ? await this.draftRepository.resolveProjectIdForSpace(
+            targetSpaceId,
+            authorId,
+          )
+        : null;
       if (!targetProjectId) {
         throw new BadRequestException(
-          'Project ID is required to publish a draft into a work item',
+          'A project Space is required to publish a draft into a work item',
         );
       }
-      await this.assertProjectAccess(targetProjectId, authorId, true);
+      await this.assertSpaceAccess(targetSpaceId, authorId, true);
 
       const title = publishDraftDto.title || draft.title || 'Untitled';
 
@@ -194,7 +200,7 @@ export class DraftService {
           ? (draft.assigneeIds as string[])
           : undefined,
         metadata: (draft.metadata as Record<string, unknown>) || undefined,
-        projectId: draft.projectId || undefined,
+        spaceId: draft.spaceId || undefined,
       },
       authorId,
     );

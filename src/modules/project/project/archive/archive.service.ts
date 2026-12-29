@@ -242,7 +242,7 @@ export class ArchiveService {
       );
 
       return {
-        projectId,
+        spaceId: projectId,
         workItems,
         counts: {
           workItems: workItems.length,
@@ -258,7 +258,7 @@ export class ArchiveService {
       await this.archiveRepo.resolveCanonicalProjectId(projectId);
     if (!canonicalId) {
       return {
-        projectId,
+        spaceId: projectId,
         workItems: [],
         counts: { workItems: 0, total: 0 },
         pagination: {
@@ -281,7 +281,7 @@ export class ArchiveService {
     ]);
 
     return {
-      projectId: canonicalId,
+      spaceId: canonicalId,
       workItems: workItemSlice.items,
       counts,
       pagination: {

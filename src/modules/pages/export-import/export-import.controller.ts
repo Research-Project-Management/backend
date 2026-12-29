@@ -125,7 +125,7 @@ function resolveExplicitPageId(
 
 @ApiTags('Pages - Export & Import')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 export class ExportImportController {
   constructor(
@@ -134,7 +134,7 @@ export class ExportImportController {
     private readonly convertService: ConvertService,
   ) {}
 
-  @Get('spaces/:spaceId/export/zip')
+  @Get('spaces/:spaceId/pages/export/zip')
   @RequirePermission(Permission.DOCUMENT_READ)
   @ApiOperation({
     summary: 'Export complete page workspace as a PKZIP archive',
@@ -187,7 +187,7 @@ export class ExportImportController {
     return res.send(fullBuffer);
   }
 
-  @Post('spaces/:spaceId/import/zip')
+  @Post('spaces/:spaceId/pages/import/zip')
   @UseGuards(UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')
@@ -229,7 +229,7 @@ export class ExportImportController {
     );
   }
 
-  @Post('spaces/:spaceId/import/convert')
+  @Post('spaces/:spaceId/pages/import/convert')
   @UseGuards(UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')
@@ -270,7 +270,7 @@ export class ExportImportController {
     });
   }
 
-  @Post('spaces/:spaceId/docs/:pageId/export')
+  @Post('spaces/:spaceId/pages/docs/:pageId/export')
   @RequirePermission(Permission.DOCUMENT_READ)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Export single page document in requested format' })
@@ -297,7 +297,7 @@ export class ExportImportController {
     });
   }
 
-  @Post('spaces/:spaceId/import/url')
+  @Post('spaces/:spaceId/pages/import/url')
   @UseGuards(UserRateLimitGuard)
   @RequirePermission(Permission.DOCUMENT_CREATE)
   @UserRateLimit('import')

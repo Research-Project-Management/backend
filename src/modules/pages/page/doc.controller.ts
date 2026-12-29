@@ -25,7 +25,7 @@ export type { PageDocRanges };
 
 @ApiTags('Pages - Documents')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/pages')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard, AuthzGuard)
 @RequirePermission(Permission.DOCUMENT_READ)
 export class DocController {
@@ -34,7 +34,7 @@ export class DocController {
   /**
    * GET /api/v1/pages/docs/:pageId
    */
-  @Get('spaces/:spaceId/docs/:pageId')
+  @Get('spaces/:spaceId/pages/docs/:pageId')
   @ApiOperation({ summary: 'Get document by pageId from database' })
   @ApiEnvelopeResponse(PageDocumentResponseDto)
   async getPageById(
@@ -47,7 +47,7 @@ export class DocController {
   /**
    * PUT /api/v1/pages/docs/:pageId
    */
-  @Put('spaces/:spaceId/docs/:pageId')
+  @Put('spaces/:spaceId/pages/docs/:pageId')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({ summary: 'Update document content by pageId' })
   @ApiEnvelopeResponse(UpdatePageContentResponseDto)

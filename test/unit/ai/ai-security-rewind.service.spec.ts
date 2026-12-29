@@ -91,7 +91,8 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       };
       const req = buildEngineChatRequest({
         userId: mockUserId,
-        spaceId: mockUserId,
+        spaceId: mockPersonalSpaceId,
+        spaceType: 'personal',
         dto: {
           query: 'Hello',
           modelId: 'deepseek-v4-flash',
@@ -136,7 +137,8 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
 
       const blockedSsrfReq = buildEngineChatRequest({
         userId: mockUserId,
-        spaceId: mockUserId,
+        spaceId: mockPersonalSpaceId,
+        spaceType: 'personal',
         dto: { query: 'Test' },
         llmOverride: {
           api_key: 'sk-user-key',
@@ -162,7 +164,11 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       const resolved = await documentAccess.resolveChatDocuments(
         ['victim-item-id'],
         [{ kind: 'library', item_id: 'victim-item-id' }],
-        { userId: mockUserId, spaceId: mockUserId, isPersonalScope: true },
+        {
+          userId: mockUserId,
+          spaceId: mockPersonalSpaceId,
+          isPersonalScope: true,
+        },
       );
       expect(resolved.enrichedSources).toEqual([]);
       expect(resolved.resolvedDocumentIds).toEqual([]);
@@ -179,7 +185,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
         space: { id: 'space-proj-9' },
       });
       mockPrisma.aiChat.findFirst.mockResolvedValueOnce(
-        makeChatRecord({ id: mockChatId, spaceId: mockUserId }),
+        makeChatRecord({ id: mockChatId, spaceId: mockPersonalSpaceId }),
       );
 
       await expect(
@@ -261,7 +267,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       expect(mockEngine.resumeSync).toHaveBeenLastCalledWith(
         expect.objectContaining({
           chat_id: mockChatId,
-          space_id: mockUserId,
+          space_id: mockPersonalSpaceId,
           model_id: 'claude-sonnet-4-6',
           context: expect.objectContaining({
             llm_override: expect.objectContaining({
@@ -340,14 +346,14 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
         `ai:chat:${mockChatId}:${mockUserId}`,
       );
       expect(mockCacheDel).toHaveBeenCalledWith(
-        `ai:chats:${mockUserId}:${mockUserId}`,
+        `ai:chats:${mockUserId}:personal`,
       );
     });
 
     it('rejects concurrent chat stream with 409 thread_busy before persisting user message', async () => {
       mockEngine.getThreadState.mockResolvedValueOnce({
         chat_id: mockChatId,
-        space_id: mockUserId,
+        space_id: mockPersonalSpaceId,
         exists: true,
         status: 'running',
         active_run_id: 'run-active',
@@ -370,14 +376,14 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
 
     it('fails closed in AiFacade.authorizeScope and recognizes Vietnamese generic title', async () => {
       await expect(
-        aiFacade.authorizeScope({ userId: '', spaceId: mockUserId }),
+        aiFacade.authorizeScope({ userId: '', spaceId: mockPersonalSpaceId }),
       ).rejects.toThrow(ForbiddenException);
 
       const facadeWithoutAccess = new AiFacade(mockEngine);
       await expect(
         facadeWithoutAccess.authorizeScope({
           userId: mockUserId,
-          spaceId: mockUserId,
+          spaceId: mockPersonalSpaceId,
         }),
       ).rejects.toThrow(ForbiddenException);
 
@@ -387,7 +393,8 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
     it('sanitizes client reader_context viewport/pages bounds and forwards ephemeral attached_sources', () => {
       const req = buildEngineChatRequest({
         userId: mockUserId,
-        spaceId: mockUserId,
+        spaceId: mockPersonalSpaceId,
+        spaceType: 'personal',
         dto: {
           query: 'Trang hiện tại đang mở nói gì?',
           context: {

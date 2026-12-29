@@ -21,12 +21,8 @@ export const BFF_CACHE_TTL_SECONDS = {
 export const BFF_CACHE_KEYS = {
   spaceShell: (userId: string): string => `flux:bff:web:space-shell:${userId}`,
   spaceEpoch: (spaceId: string): string => `flux:bff:web:epoch:${spaceId}`,
-  projectBootstrap: (
-    projectId: string,
-    epoch: number,
-    userId: string,
-  ): string =>
-    `flux:bff:web:project-bootstrap:${projectId}:v${epoch}:${userId}`,
+  spaceBootstrap: (spaceId: string, epoch: number, userId: string): string =>
+    `flux:bff:web:space-bootstrap:${spaceId}:v${epoch}:${userId}`,
   experimentsBootstrap: (
     spaceId: string,
     epoch: number,

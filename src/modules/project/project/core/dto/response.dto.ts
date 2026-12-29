@@ -126,6 +126,13 @@ export class ProjectResponseDto {
   @ApiProperty({ example: 'p0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44' })
   id!: string;
 
+  @ApiProperty({
+    example: 's0eebc99-9c0b-4ef8-bb6d-6bb9bd380a44',
+    description:
+      'Canonical Space identifier used by all space-scoped resources and AI.',
+  })
+  spaceId!: string;
+
   @ApiProperty({ example: 'Deep Learning for Genome Analysis' })
   name!: string;
 

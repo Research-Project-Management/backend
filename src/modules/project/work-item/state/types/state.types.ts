@@ -25,9 +25,6 @@ export interface WorkItemState {
   description?: string | null;
   sequence: number;
   isDefault: boolean;
-  // Project.workItemColumns schema
-  title?: string | null;
-  accentColor?: string | null;
 }
 
 export const STATE_GROUP_DEFAULT_ICONS: Readonly<Record<StateGroup, string>> = {
@@ -49,10 +46,8 @@ export const DEFAULT_WORK_ITEM_STATES: WorkItemState[] = [
   {
     id: 'backlog',
     name: 'Backlog',
-    title: 'Backlog',
     group: 'backlog',
     color: '#6B7280',
-    accentColor: '#6B7280',
     icon: 'circle-dashed',
     sequence: 1000,
     isDefault: true,
@@ -61,10 +56,8 @@ export const DEFAULT_WORK_ITEM_STATES: WorkItemState[] = [
   {
     id: 'todo',
     name: 'Todo',
-    title: 'Todo',
     group: 'unstarted',
     color: '#94A3B8',
-    accentColor: '#94A3B8',
     icon: 'circle',
     sequence: 2000,
     isDefault: false,
@@ -73,10 +66,8 @@ export const DEFAULT_WORK_ITEM_STATES: WorkItemState[] = [
   {
     id: 'in_progress',
     name: 'In Progress',
-    title: 'In Progress',
     group: 'started',
     color: '#D97706',
-    accentColor: '#D97706',
     icon: 'circle-dot',
     sequence: 3000,
     isDefault: false,
@@ -85,10 +76,8 @@ export const DEFAULT_WORK_ITEM_STATES: WorkItemState[] = [
   {
     id: 'done',
     name: 'Done',
-    title: 'Done',
     group: 'completed',
     color: '#1A7F37',
-    accentColor: '#1A7F37',
     icon: 'check-circle',
     sequence: 4000,
     isDefault: false,
@@ -97,10 +86,8 @@ export const DEFAULT_WORK_ITEM_STATES: WorkItemState[] = [
   {
     id: 'cancelled',
     name: 'Cancelled',
-    title: 'Cancelled',
     group: 'cancelled',
     color: '#EF4444',
-    accentColor: '#EF4444',
     icon: 'x-circle',
     sequence: 5000,
     isDefault: false,

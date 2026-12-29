@@ -30,18 +30,19 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 
 @ApiTags('Project Invitations')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/projects')
+@Controller('api/v1')
 @UseGuards(JwtAuthGuard)
 export class InvitationController {
   constructor(private readonly invitationService: InvitationService) {}
 
   // ─── 1. Incoming Invitations (For Current User) ───────────────────────────
 
-  @Get('invitations/me')
+  @Get('projects/invitations/me')
   @ApiOperation({
     summary: 'Get all pending invitations received by current user',
     description:
@@ -55,7 +56,7 @@ export class InvitationController {
     return this.invitationService.getMyInvitations(user);
   }
 
-  @Post('invitations/:invitationId/accept')
+  @Post('projects/invitations/:invitationId/accept')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Accept a project invitation' })
   @ApiEnvelopeResponse(AcceptOrJoinInvitationResponseDto, {
@@ -68,7 +69,7 @@ export class InvitationController {
     return this.invitationService.acceptInvitation(invitationId, user);
   }
 
-  @Post('invitations/:invitationId/decline')
+  @Post('projects/invitations/:invitationId/decline')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Decline a project invitation' })
   @ApiEnvelopeResponse(InvitationMessageResponseDto, {
@@ -81,7 +82,7 @@ export class InvitationController {
     return this.invitationService.declineInvitation(invitationId, user);
   }
 
-  @Post('invitations/join')
+  @Post('projects/invitations/join')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Join a project using an invite code, token, or identifier',
@@ -98,7 +99,7 @@ export class InvitationController {
 
   // ─── 2. Project-level Invitations (Manage by Owner) ─────────────────────────
 
-  @Get(':projectId/invitations')
+  @Get('spaces/:spaceId/invitations')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'List all invitations for a specific project' })
@@ -106,11 +107,11 @@ export class InvitationController {
     isArray: true,
     description: 'Project invitations list',
   })
-  async getProjectInvitations(@Param('projectId') projectId: string) {
+  async getProjectInvitations(@ResolvedSpace() projectId: string) {
     return this.invitationService.getProjectInvitations(projectId);
   }
 
-  @Post(':projectId/invitations')
+  @Post('spaces/:spaceId/invitations')
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthzGuard, VerifiedEmailGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
@@ -120,14 +121,14 @@ export class InvitationController {
     description: 'Invitation sent successfully',
   })
   async createInvitation(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Body() dto: CreateProjectInvitationDto,
     @CurrentUser('id') inviterId: string,
   ) {
     return this.invitationService.createInvitation(projectId, dto, inviterId);
   }
 
-  @Delete(':projectId/invitations/:invitationId')
+  @Delete('spaces/:spaceId/invitations/:invitationId')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Revoke a project invitation' })
@@ -135,7 +136,7 @@ export class InvitationController {
     description: 'Invitation revoked',
   })
   async revokeInvitation(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Param('invitationId') invitationId: string,
   ) {
     return this.invitationService.revokeInvitation(projectId, invitationId);
@@ -143,18 +144,18 @@ export class InvitationController {
 
   // ─── 3. Project Link Sharing ────────────────────────────────────────────────
 
-  @Get(':projectId/link-sharing')
+  @Get('spaces/:spaceId/link-sharing')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
   @ApiOperation({ summary: 'Get link sharing settings for a project' })
   @ApiEnvelopeResponse(LinkSharingResponseDto, {
     description: 'Project link sharing settings',
   })
-  async getLinkSharing(@Param('projectId') projectId: string) {
+  async getLinkSharing(@ResolvedSpace() projectId: string) {
     return this.invitationService.getLinkSharing(projectId);
   }
 
-  @Post(':projectId/link-sharing')
+  @Post('spaces/:spaceId/link-sharing')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_MANAGE_MEMBERS)
@@ -163,7 +164,7 @@ export class InvitationController {
     description: 'Updated link sharing settings',
   })
   async toggleLinkSharing(
-    @Param('projectId') projectId: string,
+    @ResolvedSpace() projectId: string,
     @Body() dto: ToggleLinkSharingDto,
   ) {
     return this.invitationService.toggleLinkSharing(
