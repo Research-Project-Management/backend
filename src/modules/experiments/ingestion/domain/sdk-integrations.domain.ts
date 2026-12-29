@@ -120,7 +120,7 @@ def log_matplotlib_figure(
 export function buildTypeScriptFluxSdkSource(
   defaultApiBaseUrl: string,
 ): string {
-  return `// Flux Experiments Zero-Dependency Resilient TypeScript SDK (flux_exp.ts)
+  return `// Flux Experiments Zero-Dependency Resilient TypeScript SDK (flux-exp-sdk-typescript.ts)
 // Supports Node.js 20+, Bun, Deno & Edge runtimes with retry queue, pre-flight CAS SHA-256,
 // Multimodal Evaluation Diagnostics, & Ask-and-Tell HPO.
 
@@ -150,6 +150,20 @@ export interface EvaluationEntry {
   payload: Record<string, unknown>;
 }
 
+export interface ArtifactUploadOptions {
+  filename: string;
+  data: ArrayBuffer | Uint8Array;
+  mimeType?: string;
+  kind: string;
+  name?: string;
+  version?: string;
+  format?: string;
+  stage?: string;
+  description?: string;
+  runId?: string;
+  role?: string;
+}
+
 export class FluxExperimentClient {
   private readonly ingestUrl: string;
   private readonly token: string;
@@ -174,9 +188,43 @@ export class FluxExperimentClient {
           },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
-        if (!res.ok) throw new Error(\`Flux HTTP \${res.status}\`);
-        const json = (await res.json()) as { data?: T } & T;
+        const raw = await res.text();
+        if (!res.ok) {
+          if (res.status < 500 && res.status !== 429) {
+            throw new Error(\`Flux HTTP \${res.status}: \${raw || res.statusText}\`);
+          }
+          throw new Error(\`Flux HTTP \${res.status}\`);
+        }
+        const json = (raw ? JSON.parse(raw) : {}) as { data?: T } & T;
         return (json.data !== undefined ? json.data : json) as T;
+      } catch (err) {
+        attempt += 1;
+        if (attempt > this.maxRetries) throw err;
+        await new Promise((r) => setTimeout(r, Math.min(8000, 200 * 2 ** (attempt - 1))));
+      }
+    }
+  }
+
+  private async putBytes(url: string, data: Uint8Array, mimeType: string): Promise<string> {
+    let attempt = 0;
+    const target = url.startsWith('http') ? url : \`\${this.ingestUrl}\${url}\`;
+    while (true) {
+      try {
+        const res = await fetch(target, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': mimeType,
+            'Content-Length': String(data.byteLength),
+          },
+          body: data,
+        });
+        if (!res.ok) {
+          if (res.status < 500 && res.status !== 429) {
+            throw new Error(\`Flux upload HTTP \${res.status}\`);
+          }
+          throw new Error(\`Flux upload HTTP \${res.status}\`);
+        }
+        return (res.headers.get('ETag') ?? '').replace(/^"|"$/g, '');
       } catch (err) {
         attempt += 1;
         if (attempt > this.maxRetries) throw err;
@@ -231,6 +279,71 @@ export class FluxExperimentClient {
       \`/runs/\${runId}/evaluations\`,
       { entries },
     );
+  }
+
+  async uploadArtifact(options: ArtifactUploadOptions) {
+    const bytes = options.data instanceof Uint8Array
+      ? options.data
+      : new Uint8Array(options.data);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const sha256 = Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    const metadata = {
+      filename: options.filename,
+      mimeType: options.mimeType ?? 'application/octet-stream',
+      sizeBytes: bytes.byteLength,
+      sha256,
+      kind: options.kind,
+      ...(options.name ? { name: options.name } : {}),
+      ...(options.version ? { version: options.version } : {}),
+      ...(options.format ? { format: options.format } : {}),
+      ...(options.stage ? { stage: options.stage } : {}),
+      ...(options.description ? { description: options.description } : {}),
+      ...(options.runId ? { runId: options.runId } : {}),
+      ...(options.role ? { role: options.role } : {}),
+    };
+    const presign = await this.request<{
+      deduplicated: boolean;
+      mode: 'instant_cas' | 'single' | 'multipart';
+      uploadUrl?: string | null;
+      storageKey?: string;
+      sessionId?: string;
+      partSize?: number;
+      parts?: Array<{ partNumber: number; uploadUrl: string }>;
+    }>('POST', '/artifacts/presign', metadata);
+    if (presign.deduplicated || presign.mode === 'instant_cas') return presign;
+
+    if (presign.mode === 'single') {
+      if (!presign.uploadUrl || !presign.storageKey) {
+        throw new Error('Flux did not return a single-part upload target');
+      }
+      await this.putBytes(presign.uploadUrl, bytes, metadata.mimeType);
+      return this.request('POST', '/artifacts/complete', {
+        ...metadata,
+        mode: 'single',
+        storageKey: presign.storageKey,
+      });
+    }
+
+    if (!presign.sessionId || !presign.partSize || !presign.parts?.length) {
+      throw new Error('Flux did not return multipart upload details');
+    }
+    const parts = await Promise.all(presign.parts.map(async (part) => {
+      const start = (part.partNumber - 1) * presign.partSize!;
+      const etag = await this.putBytes(
+        part.uploadUrl,
+        bytes.slice(start, start + presign.partSize!),
+        metadata.mimeType,
+      );
+      return { partNumber: part.partNumber, etag };
+    }));
+    return this.request('POST', '/artifacts/complete', {
+      ...metadata,
+      mode: 'multipart',
+      sessionId: presign.sessionId,
+      parts,
+    });
   }
 
   heartbeat(runId: string) {

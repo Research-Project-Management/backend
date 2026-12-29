@@ -17,7 +17,7 @@ import {
   IItemCacheInvalidator,
   EXTRACTION_FACADE,
   IExtractionFacade,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   deriveFirstAuthor,
   UNIT_OF_WORK,
@@ -134,9 +134,7 @@ export class DuplicateMergerService {
       }
     }
 
-    const effectiveProjectId = normalizeProjectSpaceId(
-      projectId || dto.spaceId,
-    );
+    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
     const allItemIds = [dto.primaryItemId, ...uniqueDupIds];
     const items = this.catalogFacade
       ? await this.catalogFacade.findByIds(
@@ -154,7 +152,7 @@ export class DuplicateMergerService {
 
     for (const item of items) {
       if ('projectId' in item) {
-        const itemProjectId = normalizeProjectSpaceId(
+        const itemProjectId = normalizeSpaceId(
           (item as { projectId?: string | null }).projectId,
         );
         if (itemProjectId !== effectiveProjectId) {
@@ -577,7 +575,7 @@ export class DuplicateMergerService {
     if (filesToCleanup.length > 0) {
       const targetSpaceId = resolveSpaceId({
         userId: String(userId),
-        projectId: effectiveProjectId,
+        spaceId: effectiveProjectId,
       });
       if (this.extractionFacade?.cleanupOrphanedFiles) {
         await this.extractionFacade.cleanupOrphanedFiles(filesToCleanup, {

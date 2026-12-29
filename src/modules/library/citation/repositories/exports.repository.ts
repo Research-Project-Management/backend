@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import { Prisma } from '@prisma/client';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import {
   EXPORT_CHUNK_SIZE,
   EXPORT_MAX_ITEMS,
@@ -203,7 +203,7 @@ export class ExportsRepository {
   }
 
   async findItemById(userId: string, itemId: string, projectId?: string) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: effectiveProjectId || userId,
     };

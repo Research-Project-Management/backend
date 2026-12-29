@@ -1,7 +1,7 @@
 import { Prisma, ReadStatus, Annotation } from '@prisma/client';
 import { isUuid, PrismaService } from '@/core';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   SearchQueryEngine,
   ScopeSpecification,
@@ -151,7 +151,7 @@ export function buildItemWhereClause(
   options: ItemFilterOptions,
 ): Prisma.LibraryItemWhereInput {
   const view = options.view ?? 'all';
-  const validProjectId = normalizeProjectSpaceId(options.projectId);
+  const validProjectId = normalizeSpaceId(options.projectId);
   const scopeSpec = new ScopeSpecification(
     userId,
     validProjectId && isUuid(validProjectId) ? validProjectId : null,
@@ -391,11 +391,11 @@ export class NotesRepository {
   }
 
   private buildScopeWhere(userId: string, projectId?: string) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     return {
       spaceId: resolveSpaceId({
         userId,
-        projectId:
+        spaceId:
           validProjectId && isUuid(validProjectId) ? validProjectId : null,
       }),
     };
@@ -451,10 +451,10 @@ export class NotesRepository {
     tx?: Prisma.TransactionClient,
   ) {
     const client = this.getClient(tx);
-    const effectiveProjectId = normalizeProjectSpaceId(data.projectId) ?? null;
+    const effectiveProjectId = normalizeSpaceId(data.projectId) ?? null;
     let resolvedSpaceId = resolveSpaceId({
       userId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveProjectId,
     });
 
     if (data.itemId) {
@@ -670,10 +670,10 @@ export class NotesRepository {
     if (!trimmed) return;
     const client = this.getClient(tx);
 
-    const effectiveProjectId = normalizeProjectSpaceId(projectId) ?? null;
+    const effectiveProjectId = normalizeSpaceId(projectId) ?? null;
     let resolvedSpaceId = resolveSpaceId({
       userId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveProjectId,
     });
     if (
       !effectiveProjectId &&

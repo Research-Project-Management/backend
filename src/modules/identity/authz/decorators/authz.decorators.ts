@@ -7,6 +7,7 @@ import {
 import { Role } from '../domain/role.enum';
 import { Permission } from '../domain/permission.enum';
 import { AuthzContext, MemberAccessContext } from '../types/authz.types';
+import type { SpaceContext } from '@/core/space/space.types';
 
 export const ROLES_KEY = 'roles';
 export const MIN_ROLE_KEY = 'min_role';
@@ -57,6 +58,17 @@ export const CurrentAuthz = createParamDecorator(
 );
 
 /**
+ * Injects the canonical, authorization-checked Space context.
+ * Domain modules should prefer this over raw route/query/body space IDs.
+ */
+export const CurrentSpace = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext): SpaceContext | null => {
+    const request = ctx.switchToHttp().getRequest();
+    return request.spaceContext ?? null;
+  },
+);
+
+/**
  * Injects the caller's resolved Project Role from request context.
  */
 export const CurrentRole = createParamDecorator(
@@ -83,6 +95,7 @@ export const ResolvedSpace = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): string | null => {
     const request = ctx.switchToHttp().getRequest();
     return (
+      request.spaceContext?.spaceId ??
       request.resolvedSpaceId ??
       request.spaceId ??
       request.resolvedProjectId ??

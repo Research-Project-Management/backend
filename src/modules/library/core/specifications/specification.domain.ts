@@ -203,54 +203,25 @@ export class NotSpecification<
  * (Catalog, Search, Sync, Ingestion, Extraction, Citation) to distinguish
  * collaborative project scope from personal user library scope.
  */
-const PERSONAL_SCOPE_ALIASES = new Set([
-  'user',
-  'me',
-  'personal',
-  'none',
-  'undefined',
-  'null',
-]);
-
-export function isProjectSpaceId(
-  projectId?: string | null,
-  userId?: string | null,
-): projectId is string {
-  if (!projectId || typeof projectId !== 'string') return false;
-  const trimmed = projectId.trim();
-  if (!trimmed || PERSONAL_SCOPE_ALIASES.has(trimmed.toLowerCase())) {
-    return false;
-  }
-  if (
-    userId &&
-    typeof userId === 'string' &&
-    trimmed.toLowerCase() === userId.trim().toLowerCase()
-  ) {
-    return false;
-  }
-  return true;
+export function isProjectSpaceId(spaceId?: string | null): spaceId is string {
+  return typeof spaceId === 'string' && spaceId.trim().length > 0;
 }
 
-export function normalizeProjectSpaceId(
-  projectId?: string | null,
-  userId?: string | null,
-): string | undefined {
-  return isProjectSpaceId(projectId, userId) ? projectId.trim() : undefined;
+export function normalizeSpaceId(spaceId?: string | null): string | undefined {
+  return isProjectSpaceId(spaceId) ? spaceId.trim() : undefined;
 }
 
 export function resolveSpaceId(scope: {
   userId?: string | null;
-  projectId?: string | null;
   spaceId?: string | null;
 }): string {
-  if (scope.spaceId && scope.spaceId.trim()) return scope.spaceId.trim();
-  const validProjectId = normalizeProjectSpaceId(scope.projectId, scope.userId);
-  if (validProjectId) return validProjectId;
+  const validSpaceId = normalizeSpaceId(scope.spaceId);
+  if (validSpaceId) return validSpaceId;
   const cleanUserId =
     typeof scope.userId === 'string' ? scope.userId.trim() : '';
   if (!cleanUserId) {
     throw new ConfigurationException(
-      'Scope resolution requires either a valid projectId or userId',
+      'Scope resolution requires either a valid spaceId or userId',
     );
   }
   return cleanUserId;
@@ -324,7 +295,7 @@ export class ScopeSpecification extends CompositeSpecification {
     return {
       spaceId: resolveSpaceId({
         userId: this.userId,
-        projectId: this.projectId,
+        spaceId: this.projectId,
       }),
     };
   }
@@ -333,7 +304,7 @@ export class ScopeSpecification extends CompositeSpecification {
     if (!isRecord(item)) return false;
     const expectedSpaceId = resolveSpaceId({
       userId: this.userId,
-      projectId: this.projectId,
+      spaceId: this.projectId,
     });
     if (typeof item.spaceId === 'string') {
       return item.spaceId === expectedSpaceId;
@@ -776,7 +747,7 @@ export async function disambiguateCitationKey(
     | null
     | undefined,
   baseKey: string | null | undefined,
-  scope: { userId: string; projectId?: string | null },
+  scope: { userId: string; spaceId?: string | null },
   excludeItemId?: string,
 ): Promise<string | null> {
   if (!baseKey || !baseKey.trim()) return null;

@@ -7,7 +7,7 @@ import {
 import { QueryRepository } from '@/modules/library/catalog/repositories/query.repository';
 import { RedisCacheService } from '@/core';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   libraryConfig,
   ItemsMapper,
   SingleFlightCoalescer,
@@ -144,7 +144,7 @@ export class ItemQueryService {
       effectivePermissions?: readonly string[];
     },
   ): Promise<LibraryScopeAccessContract> {
-    const validProjectId = normalizeProjectSpaceId(projectId, userId);
+    const validProjectId = normalizeSpaceId(projectId);
 
     if (!validProjectId) {
       return {
@@ -290,7 +290,7 @@ export class ItemQueryService {
     role: 'owner' | 'coordinator' | 'contributor' | 'reviewer';
     permissions: LibraryPermissionsContract;
   }> {
-    const validProjectId = normalizeProjectSpaceId(projectId, userId);
+    const validProjectId = normalizeSpaceId(projectId);
     const cacheKey = LIBRARY_REDIS_KEYS.counts(userId, projectId);
 
     const fetchProjectSharedCounts = async () => {
@@ -356,7 +356,7 @@ export class ItemQueryService {
   }
 
   async getItem(userId: string, id: string, projectId?: string) {
-    const validProjectId = normalizeProjectSpaceId(projectId, userId);
+    const validProjectId = normalizeSpaceId(projectId);
     const cacheKey = validProjectId
       ? `${LIBRARY_REDIS_KEYS.item(id)}:u:${userId}`
       : LIBRARY_REDIS_KEYS.item(id);
@@ -478,10 +478,8 @@ export class ItemQueryService {
     },
   ): Promise<CursorPaginatedResult<ItemDetail | Record<string, unknown>>> {
     const limit = Math.min(options.limit ?? 50, 1000);
-    const validProjectId = normalizeProjectSpaceId(options.projectId);
-    const validCheckInProjectId = normalizeProjectSpaceId(
-      options.checkInProjectId,
-    );
+    const validProjectId = normalizeSpaceId(options.projectId);
+    const validCheckInProjectId = normalizeSpaceId(options.checkInProjectId);
     const scopeKey = validProjectId ? `proj:${validProjectId}` : userId;
     const canCache =
       !options.search && !options.cursor && !validCheckInProjectId;

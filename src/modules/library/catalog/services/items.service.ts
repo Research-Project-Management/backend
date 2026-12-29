@@ -18,7 +18,7 @@ import {
 } from '@/modules/library/core/types/bibliographic.types';
 import {
   sanitizeItemTitle,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   TransactionHelpers,
   executeWithPostCommit,
@@ -193,7 +193,7 @@ export class ItemService {
         configurable: true,
       });
     }
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       projectId || context?.projectId || itemPayload.projectId,
     );
     const execute = async (
@@ -213,7 +213,7 @@ export class ItemService {
         effectiveProjectId,
       );
       await helpers.appendChange(
-        { userId, projectId: effectiveProjectId },
+        { userId, spaceId: effectiveProjectId },
         {
           entityType: 'Item',
           entityId: item.id,
@@ -231,7 +231,7 @@ export class ItemService {
         doi: item.doi,
       });
       await helpers.publishOutbox(
-        { userId, projectId: effectiveProjectId },
+        { userId, spaceId: effectiveProjectId },
         item.id,
         LIBRARY_EVENT_TYPES.ITEM_CREATED,
         payload,
@@ -281,7 +281,7 @@ export class ItemService {
             attachment.extractionStatus === 'PENDING')
         ) {
           await helpers.publishOutbox(
-            { userId, projectId: effectiveProjectId },
+            { userId, spaceId: effectiveProjectId },
             attachment.id,
             LIBRARY_EVENT_TYPES.ATTACHMENT_EXTRACTION_REQUESTED,
             {
@@ -332,7 +332,7 @@ export class ItemService {
       }
       data.title = cleanTitle;
     }
-    let resolvedProjectId = normalizeProjectSpaceId(projectId);
+    let resolvedProjectId = normalizeSpaceId(projectId);
     const effectiveExpectedVersion =
       expectedVersion ?? getNumberField(asRecord(data), 'expectedVersion');
     const executeUpdate = async (
@@ -456,7 +456,7 @@ export class ItemService {
           createdById?: string;
         };
         const effectiveProjectId =
-          normalizeProjectSpaceId(options?.projectId) ||
+          normalizeSpaceId(options?.projectId) ||
           updatedRec.projectId ||
           (updatedRec.spaceId && updatedRec.spaceId !== userId
             ? updatedRec.spaceId
@@ -500,7 +500,7 @@ export class ItemService {
       throw new NotFoundException(`Item ${id} not found in user library`);
     }
     const effectiveProjectId =
-      normalizeProjectSpaceId(projectId) ?? item.projectId ?? undefined;
+      normalizeSpaceId(projectId) ?? item.projectId ?? undefined;
     const eventScope = { userId, projectId: effectiveProjectId };
     await this.libraryTx.executeInTransaction(async (_tx, helpers) => {
       await helpers.publishOutbox(
@@ -537,7 +537,7 @@ export class ItemService {
     projectId?: string,
     skipScopeInvalidation?: boolean,
   ): Promise<boolean> {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const executeDelete = async (
       tx: Prisma.TransactionClient,
       helpers: TransactionHelpers,
@@ -606,7 +606,7 @@ export class ItemService {
     projectId?: string,
     skipScopeInvalidation?: boolean,
   ) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     return executeWithPostCommit(
       this.libraryTx,
       async (tx, helpers) => {
@@ -673,7 +673,7 @@ export class ItemService {
     projectId?: string,
     skipScopeInvalidation?: boolean,
   ): Promise<boolean> {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     let storagePathsToDelete: string[] = [];
     const purged = await executeWithPostCommit(
       this.libraryTx,
@@ -731,7 +731,7 @@ export class ItemService {
     );
     if (storagePathsToDelete.length > 0) {
       await this.command.deleteStorageFilesBatch(storagePathsToDelete, {
-        spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
       });
     }
     return purged;
@@ -746,7 +746,7 @@ export class ItemService {
         failedIds: [] as string[],
       };
     }
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const { succeededIds, failedIds } = await executeWithPostCommit(
       this.libraryTx,
       (tx, helpers) =>
@@ -784,7 +784,7 @@ export class ItemService {
         failedIds: [] as string[],
       };
     }
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const { succeededIds, failedIds } = await executeWithPostCommit(
       this.libraryTx,
       (tx, helpers) =>
@@ -824,7 +824,7 @@ export class ItemService {
         failedIds: [] as string[],
       };
     }
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const { succeededIds, failedIds, fileIdsToDelete } =
       await executeWithPostCommit(
         this.libraryTx,
@@ -849,7 +849,7 @@ export class ItemService {
       );
     if (fileIdsToDelete.length > 0) {
       await this.command.deleteStorageFilesBatch(fileIdsToDelete, {
-        spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
       });
     }
     return {
@@ -860,7 +860,7 @@ export class ItemService {
     };
   }
   async emptyTrash(userId: string, projectId?: string) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const { succeededIds, failedIds, fileIdsToDelete } =
       await executeWithPostCommit(
         this.libraryTx,
@@ -883,7 +883,7 @@ export class ItemService {
       );
     if (fileIdsToDelete.length > 0)
       await this.command.deleteStorageFilesBatch(fileIdsToDelete, {
-        spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
       });
     return {
       success: true,

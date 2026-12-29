@@ -12,7 +12,7 @@ import {
   ICatalogFacade,
   ITEM_CACHE_INVALIDATOR,
   IItemCacheInvalidator,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   gzipAsync,
   UNIT_OF_WORK,
   IUnitOfWork,
@@ -386,7 +386,7 @@ export class ExtractionMetadataSynchronizer {
             }
           }
 
-          const syncProjectId = normalizeProjectSpaceId(
+          const syncProjectId = normalizeSpaceId(
             attachment.item?.projectId ??
               (resolvedOwnerSpaceId &&
               resolvedOwnerSpaceId !== resolvedOwnerUserId
@@ -440,7 +440,7 @@ export class ExtractionMetadataSynchronizer {
           tagsToSync.length > 0 ||
           notesToSync.length > 0;
 
-        const ownerProjectId = normalizeProjectSpaceId(
+        const ownerProjectId = normalizeSpaceId(
           attachment.item?.projectId ??
             (resolvedOwnerSpaceId &&
             resolvedOwnerSpaceId !== resolvedOwnerUserId

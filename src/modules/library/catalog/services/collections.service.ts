@@ -27,7 +27,7 @@ import {
 import { TreeEngine } from '@/modules/library/catalog/domain/state.domain';
 import { RedisCacheService } from '@/core';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   isProjectSpaceId,
   libraryConfig,
   LIBRARY_EVENT_TYPES,
@@ -88,7 +88,7 @@ export class CollectionsService {
     @Optional() private readonly cacheCoordinator?: ItemCacheCoordinator,
   ) {}
   private resolveValidProjectId(projectId?: string | null): string | undefined {
-    const normalized = normalizeProjectSpaceId(projectId);
+    const normalized = normalizeSpaceId(projectId);
     return isProjectSpaceId(normalized) && isUUID(normalized)
       ? normalized
       : undefined;
@@ -215,7 +215,7 @@ export class CollectionsService {
     projectId?: string,
   ) {
     const effectiveProjectId =
-      normalizeProjectSpaceId(projectId || dto.spaceId) ?? null;
+      normalizeSpaceId(projectId || dto.spaceId) ?? null;
     const rawParentId = normalizeParentId(dto.parentId);
     if (rawParentId) {
       const parent = await this.repo.findById(
@@ -351,7 +351,7 @@ export class CollectionsService {
       ...(hasParentIdChange ? { parentId: rawParentId } : {}),
     };
     const expectedVersion = dto.expectedVersion ?? dto.version;
-    let effectiveProjectId = normalizeProjectSpaceId(projectId) ?? undefined;
+    let effectiveProjectId = normalizeSpaceId(projectId) ?? undefined;
     let ranPostCommitHook = false;
     const collection = this.libraryTx
       ? await this.libraryTx.executeInTransaction(
@@ -374,7 +374,7 @@ export class CollectionsService {
                 ? existing.spaceId
                 : null);
             effectiveProjectId =
-              normalizeProjectSpaceId(projectId ?? existingProjId) ?? undefined;
+              normalizeSpaceId(projectId ?? existingProjId) ?? undefined;
             if (hasParentIdChange && rawParentId) {
               if (tx && typeof tx.$queryRaw === 'function') {
                 const [firstLock, secondLock] = [
@@ -440,7 +440,7 @@ export class CollectionsService {
               ? existing.spaceId
               : null);
           effectiveProjectId =
-            normalizeProjectSpaceId(projectId ?? existingProjId) ?? undefined;
+            normalizeSpaceId(projectId ?? existingProjId) ?? undefined;
           if (hasParentIdChange && rawParentId) {
             await this.validateParentNoCycle(
               userId,
@@ -502,7 +502,7 @@ export class CollectionsService {
   ) {
     const destinationCollectionId =
       collectionId === 'unfiled' ? null : collectionId;
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: validProjectId || userId,
       deletedAt: null,
@@ -679,7 +679,7 @@ export class CollectionsService {
     }>,
     projectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId) ?? undefined;
+    const effectiveProjectId = normalizeSpaceId(projectId) ?? undefined;
     let updated:
       Awaited<ReturnType<CollectionsRepository['findAll']>> | undefined;
     let ranPostCommitHook = false;
@@ -787,7 +787,7 @@ export class CollectionsService {
     itemId: string,
     projectId?: string,
   ) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: validProjectId || userId,
     };
@@ -874,7 +874,7 @@ export class CollectionsService {
       throw new BadRequestException('All itemIds must be valid UUIDs');
     }
     if (normalizedIds.length === 0) return { success: true, count: 0 };
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     let ranPostCommitHook = false;
     let removedIds: string[] = [];
     if (this.libraryTx?.executeInTransaction) {

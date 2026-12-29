@@ -21,7 +21,7 @@ import {
   IIngestionFacade,
   SingleFlightCoalescer,
   BulkheadSemaphore,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import {
   BOT_CHALLENGE_TITLE_RE,
@@ -467,7 +467,7 @@ export class QualityService {
   ) {}
 
   async getQualityAudit(userId: string, projectId?: string) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const flightKey = `audit:${userId}:${effectiveProjectId ?? 'personal'}`;
     return this.auditSingleFlight.execute(flightKey, () =>
       this.auditBulkhead.run(() =>

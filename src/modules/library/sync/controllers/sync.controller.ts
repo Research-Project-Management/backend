@@ -35,7 +35,7 @@ import { SyncQueryDto } from '@/modules/library/sync/dto/sync.dto';
 import {
   getStringField,
   isRecord,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 
 export { SyncQueryDto };
@@ -106,7 +106,7 @@ export class SyncController {
     routeProjectId?: string,
     queryProjectId?: string,
   ): string | undefined {
-    return normalizeProjectSpaceId(routeProjectId ?? queryProjectId);
+    return normalizeSpaceId(routeProjectId ?? queryProjectId);
   }
 
   @Get('version')

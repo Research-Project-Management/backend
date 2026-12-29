@@ -7,7 +7,7 @@ import { UpdateSavedSearchDto } from '@/modules/library/catalog/dto/saved-search
 import {
   asRecord,
   getStringField,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 
 export function mergeConditionGroupOptions(
@@ -42,7 +42,7 @@ export function resolveSavedSearchProjectId(
     (record.spaceId && record.spaceId !== record.createdById
       ? record.spaceId
       : undefined);
-  return normalizeProjectSpaceId(explicitProjectId || recordProjId);
+  return normalizeSpaceId(explicitProjectId || recordProjId);
 }
 
 export function resolveUpdatedSavedSearchConditions(

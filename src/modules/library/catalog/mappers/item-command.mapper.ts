@@ -1093,7 +1093,7 @@ export function buildCommandCreateInput(
 
   const resolvedCreatedById =
     data.uploadedById && isUuid(data.uploadedById) ? data.uploadedById : userId;
-  const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
+  const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
 
   const createData: Prisma.LibraryItemUncheckedCreateInput = {
     spaceId,

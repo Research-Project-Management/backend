@@ -14,7 +14,7 @@ import {
   ITEM_CACHE_INVALIDATOR,
   IItemCacheInvalidator,
   LIBRARY_EVENT_TYPES,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   formatAttachmentFilename,
   resolveFileExtension,
   sanitizeFilenameStem,
@@ -91,7 +91,7 @@ export class AttachmentRenamerService {
     dto: RenameAttachmentDto,
     projectId?: ProjectId | string,
   ) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const attachment = await this.attachmentsRepo.findFirst(
       {
         id: attachmentId,
@@ -235,7 +235,7 @@ export class AttachmentRenamerService {
     }>;
   }> {
     const pattern = dto.pattern || DEFAULT_RENAME_PATTERN;
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const whereClause: Prisma.AttachmentWhereInput = {
       deletedAt: null,
       item: { spaceId: validProjectId || userId, deletedAt: null },

@@ -29,7 +29,7 @@ import {
 import { BenchmarkPayloadDto } from '@/modules/library/extraction/dto/attachments.dto';
 import { AttachmentsService } from '@/modules/library/extraction/services/attachments.service';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   EXTRACTION_FACADE,
   IExtractionFacade,
   getProp,
@@ -67,7 +67,7 @@ export class ExtractionTelemetryController {
     @CurrentUser('id') userId?: string,
     @Param('spaceId') spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(spaceId);
+    const effectiveProjectId = normalizeSpaceId(spaceId);
     const attachmentStatusCounts = this.attachmentsService
       ? await this.attachmentsService.getExtractionStatusBreakdown(
           userId || effectiveProjectId

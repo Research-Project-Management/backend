@@ -2,7 +2,7 @@ import { Injectable, Inject, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { RedisCacheService } from '@/core';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   libraryConfig,
   LIBRARY_REDIS_KEYS,
   UNIT_OF_WORK,
@@ -125,9 +125,8 @@ export class LibraryBootstrapService {
       effectivePermissions?: readonly string[];
     },
   ) {
-    const validProjectId = normalizeProjectSpaceId(
+    const validProjectId = normalizeSpaceId(
       getStringField(asRecord(options), 'spaceId') ?? options.projectId,
-      userId,
     );
     const effectiveSpaceId = validProjectId ?? userId;
     const shouldIncludeItems = options.includeItems !== false;

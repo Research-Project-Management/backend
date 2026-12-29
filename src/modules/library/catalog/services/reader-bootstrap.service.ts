@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   SingleFlightCoalescer,
 } from '@/modules/library/core';
 import { ItemQueryService } from '@/modules/library/catalog/services/item-query.service';
@@ -83,7 +83,7 @@ export class ReaderBootstrapService {
       effectivePermissions?: readonly string[];
     },
   ) {
-    const validProjectId = normalizeProjectSpaceId(options.projectId);
+    const validProjectId = normalizeSpaceId(options.projectId);
     const requestedAttachmentId = options.attachmentId?.trim() || undefined;
     const flightKey = [
       'reader-bootstrap',

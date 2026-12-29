@@ -1055,7 +1055,7 @@ export class ConditionEvaluatorEngine {
     descendantMap: Map<string, string[]> = new Map(),
   ): Prisma.LibraryItemWhereInput {
     const baseWhere: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, projectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: projectId }),
       deletedAt: null,
     };
     if (!group) return baseWhere;

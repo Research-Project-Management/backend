@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { Prisma, ReadStatus } from '@prisma/client';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import {
   StateEntity,
   UpsertStateData,
@@ -61,7 +61,7 @@ export class StateRepository {
     projectId?: string,
   ): Promise<StateEntity[]> {
     const client = this.getClient(tx);
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     return client.libraryItemState.findMany({
       where: {
         userId,

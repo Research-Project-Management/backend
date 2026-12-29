@@ -1,5 +1,5 @@
 // ============================================================================
-// Pure Domain: Installable PEP 621 Python Package Archive (`flux-exp-pkg.zip`)
+// Pure Domain: Installable PEP 621 Python Package Archive (`flux-exp-sdk-python.zip`)
 // Includes `pyproject.toml`, `flux_exp/__init__.py`, `flux_exp/py.typed`,
 // & `flux_exp/cli.py` (`flux-exp sync` offline HPC drainer).
 // ============================================================================
@@ -100,7 +100,7 @@ export function buildInstallablePythonSdkPackageFiles(
     '## Installation',
     '',
     '```bash',
-    'pip install ./flux-exp-pkg.zip',
+    'pip install ./flux-exp-sdk-python.zip',
     '```',
     '',
     '## Multi-GPU DDP Usage & Offline Spool Sync',

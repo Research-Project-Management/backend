@@ -56,7 +56,7 @@ export class ReferenceMatcherService {
    * using a single batch query (preventing N+1 database lookups) and O(1) hash maps.
    */
   async matchReferences(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     sourceItemId: string,
     references: ExtractedReferenceCandidate[],
   ): Promise<ReferenceMatchResult[]> {
@@ -197,7 +197,7 @@ export class ReferenceMatcherService {
    * Matches references and persists deduplicated 'cites' relations in the catalog graph.
    */
   async linkCitationsInLibrary(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     sourceItemId: string,
     references: ExtractedReferenceCandidate[],
   ): Promise<{ matchedCount: number; matches: ReferenceMatchResult[] }> {

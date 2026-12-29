@@ -30,7 +30,7 @@ import {
 import { ParsedFeedResponseDto } from '@/modules/library/ingestion/dto/feeds-response.dto';
 import { LibraryItemResponseDto } from '@/modules/library/core/dto/library-item-response.dto';
 import { isUUID } from 'class-validator';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
@@ -63,7 +63,7 @@ export class IngestionController {
   ) {}
 
   private validateProjectId(projectId?: string): string | undefined {
-    const normalized = normalizeProjectSpaceId(projectId);
+    const normalized = normalizeSpaceId(projectId);
     if (!normalized) return undefined;
     if (!isUUID(normalized)) {
       throw new BadRequestException('Invalid projectId UUID');

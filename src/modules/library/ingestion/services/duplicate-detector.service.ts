@@ -13,7 +13,7 @@ import {
   IItemCacheInvalidator,
   ITEM_CACHE_INVALIDATOR,
   DuplicateCandidateItem,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   LIBRARY_EVENT_TYPES,
   TransactionHelpers,
   UNIT_OF_WORK,
@@ -97,7 +97,7 @@ export class DuplicateDetectorService {
   normalizeScopeProjectId(
     rawProjectId?: ProjectId | string | null,
   ): string | undefined {
-    return normalizeProjectSpaceId(rawProjectId);
+    return normalizeSpaceId(rawProjectId);
   }
 
   getDismissedPeerIds(item: {

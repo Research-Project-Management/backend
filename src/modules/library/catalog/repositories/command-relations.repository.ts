@@ -2,7 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma, RelationType, TagType } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   disambiguateCitationKey,
   normalizeTags,
@@ -298,7 +298,7 @@ export async function sanitizeUpdateCollectionIds(params: {
   }
 
   const targetProjectId = validProjectId ?? existingProjectId;
-  const spaceId = resolveSpaceId({ userId, projectId: targetProjectId });
+  const spaceId = resolveSpaceId({ userId, spaceId: targetProjectId });
   const validCols = await client.libraryCollection.findMany({
     where: {
       id: { in: candidateColIds },
@@ -501,9 +501,9 @@ export async function setMyPublicationInClient(
   if (!isUuid(id) || !isUuid(userId)) {
     throw new NotFoundException(`CatalogItem ${id} not found`);
   }
-  const validProjectId = normalizeProjectSpaceId(options?.projectId);
+  const validProjectId = normalizeSpaceId(options?.projectId);
   const scopeWhere = {
-    spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+    spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
   };
   const existing = await client.libraryItem.findFirst({
     where: { id, ...scopeWhere, deletedAt: null },
@@ -627,7 +627,7 @@ export async function resolveCreateItemRelations(
   ];
   const defaultTagType = resolveCreateDefaultTagType(data);
   const rawUniqueCollectionIds = extractUniqueCreateCollectionIds(data);
-  const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
+  const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
   const [resolvedTags, validCollections] = await Promise.all([
     resolveOrCreateTags(
       client,

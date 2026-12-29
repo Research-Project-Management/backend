@@ -27,7 +27,7 @@ import {
   SearchCrossRefResponseDto,
   FormatItemBatchResponseDto,
 } from '@/modules/library/citation/dto/citation-response.dto';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { ApiEnvelopeResponse } from '@/core';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
@@ -70,7 +70,7 @@ export class CitationController {
       Number.isFinite(parsedLimit) && parsedLimit > 0
         ? Math.min(parsedLimit, 200)
         : 30;
-    const effectiveProjectId = normalizeProjectSpaceId(spaceId);
+    const effectiveProjectId = normalizeSpaceId(spaceId);
     const resolvedSpaceId = effectiveProjectId || userId;
     const styles = await this.citationService.searchStyles(
       query || '',
@@ -98,7 +98,7 @@ export class CitationController {
     @Body('title') title?: string,
     @Param('spaceId') spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(spaceId);
+    const effectiveProjectId = normalizeSpaceId(spaceId);
     const resolvedSpaceId = effectiveProjectId || userId;
     return this.citationService.registerCustomStyle(
       xml,
@@ -123,7 +123,7 @@ export class CitationController {
     @Body() dto: FormatCitationDto,
     @Param('spaceId') spaceId?: string,
   ) {
-    const resolvedSpaceId = normalizeProjectSpaceId(spaceId) || userId;
+    const resolvedSpaceId = normalizeSpaceId(spaceId) || userId;
     const hasContext = Boolean(
       dto.locator ||
       dto.label ||
@@ -161,7 +161,7 @@ export class CitationController {
     @Body() dto: FormatBatchCitationDto,
     @Param('spaceId') spaceId?: string,
   ) {
-    const resolvedSpaceId = normalizeProjectSpaceId(spaceId) || userId;
+    const resolvedSpaceId = normalizeSpaceId(spaceId) || userId;
     return this.citationService.formatBatchAsync(
       dto.items || [],
       dto.styleId || 'apa-7th',
@@ -275,8 +275,7 @@ export class CitationController {
     const numIndex =
       Number.isFinite(parsedIndex) && parsedIndex > 0 ? parsedIndex : 1;
     const projectId =
-      normalizeProjectSpaceId(querySpaceId) ||
-      normalizeProjectSpaceId(routeSpaceId);
+      normalizeSpaceId(querySpaceId) || normalizeSpaceId(routeSpaceId);
     const isSuppressAuthor =
       suppressAuthor === 'true' || suppressAuthor === '1';
     const hasContext = Boolean(
@@ -333,9 +332,9 @@ export class CitationController {
       );
     }
     const projectId =
-      normalizeProjectSpaceId(bodySpaceId) ||
-      normalizeProjectSpaceId(querySpaceId) ||
-      normalizeProjectSpaceId(routeSpaceId);
+      normalizeSpaceId(bodySpaceId) ||
+      normalizeSpaceId(querySpaceId) ||
+      normalizeSpaceId(routeSpaceId);
     return this.citationService.formatItemBatch(
       userId,
       uniqueIds,

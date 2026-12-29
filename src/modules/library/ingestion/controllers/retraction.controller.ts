@@ -34,7 +34,7 @@ import {
   SyncRetractionDto,
 } from '@/modules/library/ingestion/dto/retraction.dto';
 import { RetractionService } from '@/modules/library/ingestion/services/retraction.service';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 
 @ApiTags('Library Retraction')
 @ApiBearerAuth()
@@ -84,7 +84,7 @@ export class RetractionController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.service.getRetractedItems(userId, effectiveProjectId);
@@ -99,7 +99,7 @@ export class RetractionController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.service.getStats(userId, effectiveProjectId);
@@ -117,7 +117,7 @@ export class RetractionController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.service.checkLibrary(userId, dto, effectiveProjectId);
@@ -137,7 +137,7 @@ export class RetractionController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.service.syncLibrary(userId, effectiveProjectId, {
@@ -160,7 +160,7 @@ export class RetractionController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.service.checkItem(userId, itemId, effectiveProjectId);
@@ -177,7 +177,7 @@ export class RetractionController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.service.setManualFlag(userId, itemId, dto, effectiveProjectId);
@@ -195,7 +195,7 @@ export class RetractionController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.service.removeManualFlag(userId, itemId, effectiveProjectId);

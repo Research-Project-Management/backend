@@ -26,7 +26,7 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { NotesService } from '@/modules/library/catalog/services/notes.service';
 import {
   CreateNoteDto,
@@ -55,7 +55,7 @@ export class NoteController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.notesService.listNotes(
@@ -78,7 +78,7 @@ export class NoteController {
     if (!isUUID(id)) {
       throw new BadRequestException(`Invalid note UUID: ${id}`);
     }
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     const note = await this.notesService.getNote(
@@ -102,7 +102,7 @@ export class NoteController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId || dto.spaceId,
     );
     return this.notesService.createNote(currentUserId, {
@@ -132,7 +132,7 @@ export class NoteController {
     if (!isUUID(id)) {
       throw new BadRequestException(`Invalid note UUID: ${id}`);
     }
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.notesService.updateNote(
@@ -168,7 +168,7 @@ export class NoteController {
     if (!isUUID(id)) {
       throw new BadRequestException(`Invalid note UUID: ${id}`);
     }
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     let expectedVersion: number | undefined;
@@ -203,7 +203,7 @@ export class NoteController {
     if (!isUUID(itemId)) {
       throw new BadRequestException(`Invalid item UUID: ${itemId}`);
     }
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId || body?.spaceId,
     );
     const hasOptions =

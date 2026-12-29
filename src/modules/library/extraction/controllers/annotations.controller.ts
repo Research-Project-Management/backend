@@ -24,7 +24,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { AnnotationType } from '@/modules/library/core/types/extraction.types';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { ApiEnvelopeResponse } from '@/core';
 import {
   AnnotationResponseDto,
@@ -98,7 +98,7 @@ export class AnnotationsController {
       );
     }
 
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
 
     if (projectId !== undefined) {
       return this.annotationsService.getAnnotationsByAttachment(
@@ -158,7 +158,7 @@ export class AnnotationsController {
       authorId: userId,
     };
 
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
 
     if (projectId !== undefined) {
       return this.annotationsService.createAnnotation(
@@ -220,7 +220,7 @@ export class AnnotationsController {
         : {}),
     };
 
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
 
     return this.annotationsService.updateAnnotation(
       userId,
@@ -265,7 +265,7 @@ export class AnnotationsController {
       }
     }
 
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
 
     const deleted = await this.annotationsService.deleteAnnotation(
       userId,
@@ -297,7 +297,7 @@ export class AnnotationsController {
       throw new UnauthorizedException('Authentication required');
     }
 
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
 
     const normalizedUpserts = (body.upserts ?? []).map((u) => ({
       id: u.id,
@@ -381,7 +381,7 @@ export class AnnotationsController {
       throw new UnauthorizedException('Authentication required');
     }
 
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
 
     if (projectId !== undefined) {
       return this.pdfAnnotationImporterService.importFromAttachment(

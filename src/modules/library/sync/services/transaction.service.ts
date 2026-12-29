@@ -16,7 +16,7 @@ import {
   AppendChangeInput,
   RecordTombstoneEntry,
   RecordTombstoneInput,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   LIBRARY_REDIS_KEYS,
   SingleFlightCoalescer,
   LIBRARY_OUTBOX_QUEUE,
@@ -63,10 +63,10 @@ export class TransactionService implements IUnitOfWork {
 
   private resolveSyncScopeCacheKey(scope: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): string | null {
-    const validProjectId = normalizeProjectSpaceId(scope.projectId);
-    if (validProjectId) return `proj:${validProjectId}`;
+    const validSpaceId = normalizeSpaceId(scope.spaceId);
+    if (validSpaceId) return `space:${validSpaceId}`;
     const trimmedUser = scope.userId?.trim();
     if (trimmedUser) return `user:${trimmedUser}`;
     return null;
@@ -106,7 +106,7 @@ export class TransactionService implements IUnitOfWork {
       );
     }
     return {
-      spaceId: ev.projectId || rawUserId,
+      spaceId: ev.spaceId || rawUserId,
       actorId: ev.actorId ?? rawUserId,
       aggregateId: ev.aggregateId,
       eventType: ev.eventType,
@@ -130,7 +130,7 @@ export class TransactionService implements IUnitOfWork {
 
     const trackScope = (scope: {
       userId?: string;
-      projectId?: string | null;
+      spaceId?: string | null;
     }) => {
       const key = this.resolveSyncScopeCacheKey(scope);
       if (key) touchedSyncScopes.add(key);
@@ -143,7 +143,7 @@ export class TransactionService implements IUnitOfWork {
             postCommitCallbacks.push(callback);
           },
           appendChange: async (
-            scope: { userId?: string; projectId?: string | null },
+            scope: { userId?: string; spaceId?: string | null },
             entry: AppendChangeEntry,
           ) => {
             trackScope(scope);
@@ -151,7 +151,7 @@ export class TransactionService implements IUnitOfWork {
           },
           appendChangesBatch: async (
             scopeOrEntries:
-              | { userId?: string; projectId?: string | null }
+              | { userId?: string; spaceId?: string | null }
               | AppendChangeInput[],
             entries?: AppendChangeEntry[],
           ) => {
@@ -162,15 +162,15 @@ export class TransactionService implements IUnitOfWork {
               : (entries || []).map((e) => ({
                   ...e,
                   userId: scopeOrEntries.userId,
-                  projectId: scopeOrEntries.projectId,
+                  spaceId: scopeOrEntries.spaceId,
                 }));
             for (const entry of normalizedEntries) {
-              trackScope({ userId: entry.userId, projectId: entry.projectId });
+              trackScope({ userId: entry.userId, spaceId: entry.spaceId });
             }
             return this.changeLogRepo.appendChangesBatch(normalizedEntries, tx);
           },
           recordTombstone: async (
-            scope: { userId?: string; projectId?: string | null },
+            scope: { userId?: string; spaceId?: string | null },
             entry: RecordTombstoneEntry,
           ) => {
             trackScope(scope);
@@ -178,7 +178,7 @@ export class TransactionService implements IUnitOfWork {
           },
           recordTombstonesBatch: async (
             scopeOrEntries:
-              | { userId?: string; projectId?: string | null }
+              | { userId?: string; spaceId?: string | null }
               | RecordTombstoneInput[],
             entries?: RecordTombstoneEntry[],
           ) => {
@@ -189,10 +189,10 @@ export class TransactionService implements IUnitOfWork {
               : (entries || []).map((e) => ({
                   ...e,
                   userId: scopeOrEntries.userId,
-                  projectId: scopeOrEntries.projectId,
+                  spaceId: scopeOrEntries.spaceId,
                 }));
             for (const entry of normalizedEntries) {
-              trackScope({ userId: entry.userId, projectId: entry.projectId });
+              trackScope({ userId: entry.userId, spaceId: entry.spaceId });
             }
             return this.changeLogRepo.recordTombstonesBatch(
               normalizedEntries,
@@ -200,7 +200,7 @@ export class TransactionService implements IUnitOfWork {
             );
           },
           removeTombstone: async (
-            scope: { userId?: string; projectId?: string | null },
+            scope: { userId?: string; spaceId?: string | null },
             entityType: string,
             entityId: string,
           ) => {
@@ -213,7 +213,7 @@ export class TransactionService implements IUnitOfWork {
             );
           },
           removeTombstonesBatch: async (
-            scope: { userId?: string; projectId?: string | null },
+            scope: { userId?: string; spaceId?: string | null },
             entityType: string,
             entityIds: string[],
           ) => {
@@ -228,7 +228,7 @@ export class TransactionService implements IUnitOfWork {
           publishOutbox: async (
             scope: {
               userId: string;
-              projectId?: string | null;
+              spaceId?: string | null;
               dedupeKey?: string | null;
             },
             aggregateId: string,
@@ -243,7 +243,7 @@ export class TransactionService implements IUnitOfWork {
               null;
             const eventData = this.buildOutboxEventData({
               userId: scope.userId,
-              projectId: scope.projectId || null,
+              spaceId: scope.spaceId || null,
               aggregateId,
               eventType,
               payload,
@@ -276,13 +276,13 @@ export class TransactionService implements IUnitOfWork {
           },
           publishOutboxBatch: async (
             scopeOrEvents:
-              | { userId: string; projectId?: string | null }
+              | { userId: string; spaceId?: string | null }
               | PublishOutboxInput[],
             events?: Array<{
               aggregateId: string;
               eventType: string;
               payload: unknown;
-              projectId?: string | null;
+              spaceId?: string | null;
               dedupeKey?: string | null;
             }>,
           ) => {
@@ -292,10 +292,10 @@ export class TransactionService implements IUnitOfWork {
               ? scopeOrEvents
               : (events || []).map((ev) => ({
                   userId: scopeOrEvents.userId,
-                  projectId:
-                    ev.projectId !== undefined
-                      ? ev.projectId
-                      : scopeOrEvents.projectId,
+                  spaceId:
+                    ev.spaceId !== undefined
+                      ? ev.spaceId
+                      : scopeOrEvents.spaceId,
                   aggregateId: ev.aggregateId,
                   eventType: ev.eventType,
                   payload: ev.payload,
@@ -420,7 +420,7 @@ export class TransactionService implements IUnitOfWork {
     }
   }
   async getChangesSince(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     sinceSeq: bigint = BigInt(0),
     limit: number = 100,
   ): Promise<LibraryChange[]> {
@@ -428,7 +428,7 @@ export class TransactionService implements IUnitOfWork {
   }
 
   async getTombstonesSince(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     sinceSeq?: bigint,
     limit: number = 100,
   ): Promise<Tombstone[]> {
@@ -437,7 +437,7 @@ export class TransactionService implements IUnitOfWork {
 
   async getMinRetainedSequence(scope: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<bigint | null> {
     const scopeKey = this.resolveSyncScopeCacheKey(scope);
     if (!scopeKey) {
@@ -468,7 +468,7 @@ export class TransactionService implements IUnitOfWork {
 
   async getLatestSequence(scope: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<bigint> {
     const scopeKey = this.resolveSyncScopeCacheKey(scope);
     if (!scopeKey) {

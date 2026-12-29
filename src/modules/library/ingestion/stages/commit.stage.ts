@@ -21,7 +21,7 @@ import {
   generateCitationKey,
   isPlaceholderItemTitle,
   CANONICAL_BIBLIOGRAPHIC_COLUMN_AND_ALIAS_KEYS,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import {
   getErrorCode,
@@ -384,9 +384,9 @@ export class CommitStage implements IWorkflowStage<
 
     if (typeof scope === 'object' && scope !== null) {
       effectiveUserId = scope.userId || actualOptions?.userId || '';
-      effectiveProjectId = normalizeProjectSpaceId(scope.projectId);
+      effectiveProjectId = normalizeSpaceId(scope.spaceId);
     } else {
-      const normalizedScopeProj = normalizeProjectSpaceId(scope);
+      const normalizedScopeProj = normalizeSpaceId(scope);
       const isProject =
         Boolean(normalizedScopeProj) &&
         normalizedScopeProj !== actualOptions?.userId;
@@ -416,7 +416,7 @@ export class CommitStage implements IWorkflowStage<
     ) {
       try {
         const preMatch = await this.catalogFacade.findMatchCandidates(
-          { userId: effectiveUserId, projectId: effectiveProjectId },
+          { userId: effectiveUserId, spaceId: effectiveProjectId },
           {
             doi: createData.doi,
             arxivId: createData.arxivId,
@@ -470,7 +470,7 @@ export class CommitStage implements IWorkflowStage<
       if (code === 'P2002' || msg.includes('Unique constraint failed')) {
         if (this.catalogFacade.findMatchCandidates) {
           const match = await this.catalogFacade.findMatchCandidates(
-            { userId: effectiveUserId, projectId: effectiveProjectId },
+            { userId: effectiveUserId, spaceId: effectiveProjectId },
             {
               doi: createData.doi,
               arxivId: createData.arxivId,

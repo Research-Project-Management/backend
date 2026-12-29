@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { SpaceScopeService } from '@/core';
+import type { SpaceContext } from '@/core/space/space.types';
 import {
   ROLES_KEY,
   MIN_ROLE_KEY,
@@ -23,9 +24,7 @@ import { AuthzContext } from '../types/authz.types';
 import { AuthzService } from '../authz.service';
 import { AuthzConfigService } from '../config/authz.config';
 
-interface ResolvedSpaceScope {
-  projectId?: string;
-  spaceId: string;
+interface ResolvedSpaceScope extends SpaceContext {
   isPersonalSpace: boolean;
 }
 
@@ -42,6 +41,7 @@ async function resolveSpaceIdFromRequest(
     request.params?.spaceId,
     request.query?.spaceId,
     request.body?.spaceId,
+    request.body?.destinationSpaceId,
   ];
   for (const rawSpaceId of spaceCandidates) {
     if (typeof rawSpaceId !== 'string') continue;
@@ -51,14 +51,33 @@ async function resolveSpaceIdFromRequest(
     if (resolved.spaceType === 'personal') {
       return {
         spaceId: resolved.spaceId,
+        spaceType: resolved.spaceType,
         isPersonalSpace: true,
       };
     }
     return {
       projectId: resolved.projectId,
       spaceId: resolved.spaceId,
+      spaceType: resolved.spaceType,
       isPersonalSpace: false,
     };
+  }
+
+  const workItemId = request.params?.workItemId;
+  if (
+    typeof workItemId === 'string' &&
+    typeof spaceScope.resolveWorkItemContext === 'function'
+  ) {
+    const resolved = await spaceScope.resolveWorkItemContext(
+      workItemId,
+      userId,
+    );
+    if (resolved) {
+      return {
+        ...resolved,
+        isPersonalSpace: resolved.spaceType === 'personal',
+      };
+    }
   }
 
   return null;
@@ -165,6 +184,13 @@ export class AuthzGuard implements CanActivate {
     request.resolvedSpaceId = spaceId;
     request.spaceId = spaceId;
     request.isPersonalSpace = isPersonalSpace;
+    request.spaceContext = Object.freeze({
+      spaceId,
+      spaceType: resolvedScope.spaceType,
+      ...(resolvedScope.projectId
+        ? { projectId: resolvedScope.projectId }
+        : {}),
+    });
 
     // 7. Resolve membership / personal-space access context through AuthzService
     const accessSubject = isPersonalSpace ? String(userId) : projectId;

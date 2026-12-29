@@ -29,7 +29,7 @@ import {
   RequirePermission,
 } from '@/modules/identity/authz';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   INGESTION_FACADE,
   IIngestionFacade,
 } from '@/modules/library/core';
@@ -96,7 +96,7 @@ export class ItemCurationController {
         'Ingestion service is not available for metadata re-resolution',
       );
     }
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId || body?.spaceId,
     );
     return this.ingestionFacade.reResolveMetadata(
@@ -138,7 +138,7 @@ export class ItemCurationController {
     @Param('spaceId') paramProjectId?: string,
     @Query('attachmentId') attachmentId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const fulltext = attachmentId
       ? await this.fulltextService.getFulltext(
           userId,
@@ -166,7 +166,7 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.itemService.reindexItem(userId, id, projectId);
   }
 
@@ -184,7 +184,7 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const item = await this.itemService.getItem(userId, id, projectId);
     if (!item) {
       throw new NotFoundException(`Item ${id} not found in library`);
@@ -234,7 +234,7 @@ export class ItemCurationController {
 
     const resolvedTargetType =
       body?.targetType || body?.targetItemType || 'journalArticle';
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const result = await this.typeConversionService.convertItemType(
       userId,
       id,
@@ -264,7 +264,7 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.relationsService.getRelatedItems(userId, id, projectId);
   }
 
@@ -279,7 +279,7 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.relationsService.linkItems(userId, id, body, projectId);
   }
 
@@ -294,7 +294,7 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.relationsService.unlinkItems(
       userId,
       id,
@@ -317,7 +317,7 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(
+    const projectId = normalizeSpaceId(
       paramProjectId || queryProjectId || body?.spaceId,
     );
     const options = {
@@ -356,7 +356,7 @@ export class ItemCurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const item = projectId
       ? await this.itemService.setMyPublication(userId, id, false, {
           projectId,

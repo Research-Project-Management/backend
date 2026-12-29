@@ -56,7 +56,7 @@ import {
   getStringField,
   isAsyncIterable,
   isRecord,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 
 /**
@@ -126,7 +126,7 @@ export class AttachmentStorageController {
     @Query('spaceId') queryProjectId?: string,
   ) {
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
     if (!this.filesPort?.uploadFile) {
       throw new BadRequestException('Storage service is unavailable');
     }
@@ -236,7 +236,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
     const mimeType = dto.mimeType || 'application/octet-stream';
 
     const res = await this.filesPort.presignUpload({
@@ -285,7 +285,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
     const result = await this.filesPort.completePresignedUpload({
       storageKey: dto.storageKey,
       filename: dto.filename,
@@ -325,7 +325,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
 
     const res = await this.filesPort.initiateMultipart({
       userId,
@@ -377,7 +377,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
     const partUrl = await this.filesPort.getMultipartPartUrl(
       sessionId,
       partNumber,
@@ -405,7 +405,7 @@ export class AttachmentStorageController {
       throw new BadRequestException('Batch multipart part URL unavailable');
     }
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
     const parts = await this.filesPort.presignMultipartParts(
       sessionId,
       dto.partNumbers,
@@ -431,7 +431,7 @@ export class AttachmentStorageController {
     }
 
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
 
     const res = await this.filesPort.completeMultipart({
       sessionId: dto.sessionId,
@@ -466,7 +466,7 @@ export class AttachmentStorageController {
       );
     }
     const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeProjectSpaceId(projectId) || userId;
+    const spaceId = normalizeSpaceId(projectId) || userId;
     await this.filesPort.abortMultipart(sessionId, {
       userId,
       spaceId,
@@ -507,7 +507,7 @@ export class AttachmentStorageController {
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: FastifyRequest,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const effectiveSpaceId = projectId || userId;
     if (!this.filesPort) {
       throw new NotFoundException('Storage port unavailable');
@@ -763,7 +763,7 @@ export class AttachmentStorageController {
     paramProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const effectiveSpaceId = projectId || userId;
     const { attachment } = await this.attachmentsService.getItemAttachment(
       userId,

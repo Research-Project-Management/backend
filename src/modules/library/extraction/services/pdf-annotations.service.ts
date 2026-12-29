@@ -27,7 +27,7 @@ import {
   getBooleanField,
   getNumberField,
   getStringField,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import { getDocumentProxy } from 'unpdf';
 import type { ImportAnnotationsResult } from '../types/pdf-extraction.types';
@@ -92,7 +92,7 @@ export class PdfAnnotationImporterService {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
     }
 
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const itemRec = attachment.item as
       | {
           spaceId?: string;
@@ -132,7 +132,7 @@ export class PdfAnnotationImporterService {
         ? itemRec.spaceId
         : undefined);
     const resolvedProjectId =
-      effectiveProjectId || normalizeProjectSpaceId(itemProjectId ?? undefined);
+      effectiveProjectId || normalizeSpaceId(itemProjectId ?? undefined);
     const existingAnnotationsPromise =
       this.annotationsRepo.findExistingForImport(attachmentId);
     const storageFile = await this.filesPort.readOwnedFile({

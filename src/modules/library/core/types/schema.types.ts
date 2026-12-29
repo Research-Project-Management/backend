@@ -271,7 +271,7 @@ export interface RecordTombstoneInput extends RecordTombstoneEntry {
 export interface PublishOutboxInput {
   userId: string;
   actorId?: string | null;
-  projectId?: string | null;
+  spaceId?: string | null;
   aggregateId: string;
   eventType: string;
   payload: unknown;
@@ -280,37 +280,37 @@ export interface PublishOutboxInput {
 
 export interface TransactionHelpers {
   appendChange(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entry: AppendChangeEntry,
   ): Promise<LibraryChange>;
   appendChangesBatch(
     scopeOrEntries:
-      { userId?: string; projectId?: string | null } | AppendChangeInput[],
+      { userId?: string; spaceId?: string | null } | AppendChangeInput[],
     entries?: AppendChangeEntry[],
   ): Promise<number>;
   recordTombstone(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entry: RecordTombstoneEntry,
   ): Promise<Tombstone>;
   recordTombstonesBatch(
     scopeOrEntries:
-      { userId?: string; projectId?: string | null } | RecordTombstoneInput[],
+      { userId?: string; spaceId?: string | null } | RecordTombstoneInput[],
     entries?: RecordTombstoneEntry[],
   ): Promise<number>;
   removeTombstone(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entityType: string,
     entityId: string,
   ): Promise<number>;
   removeTombstonesBatch(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entityType: string,
     entityIds: string[],
   ): Promise<number>;
   publishOutbox(
     scope: {
       userId: string;
-      projectId?: string | null;
+      spaceId?: string | null;
       dedupeKey?: string | null;
     },
     aggregateId: string,
@@ -320,12 +320,12 @@ export interface TransactionHelpers {
   ): Promise<OutboxEvent>;
   publishOutboxBatch(
     scopeOrEvents:
-      { userId: string; projectId?: string | null } | PublishOutboxInput[],
+      { userId: string; spaceId?: string | null } | PublishOutboxInput[],
     events?: Array<{
       aggregateId: string;
       eventType: string;
       payload: unknown;
-      projectId?: string | null;
+      spaceId?: string | null;
       dedupeKey?: string | null;
     }>,
   ): Promise<string[]>;

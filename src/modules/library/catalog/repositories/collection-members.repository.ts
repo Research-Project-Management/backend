@@ -8,7 +8,7 @@ import {
 import { normalizeParentId } from '@/modules/library/catalog/domain/state.domain';
 import { TreeEngine } from '@/modules/library/catalog/domain/state.domain';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   LIBRARY_EVENT_TYPES,
   TransactionHelpers,
@@ -109,9 +109,9 @@ export async function executeAssignItemsToCollection(
   onAfterCommit?: (ids: string[]) => Promise<void> | void,
 ): Promise<{ ids: string[]; count: number; ranPostCommitHook?: boolean }> {
   const ids = dto.itemIds || [];
-  const validProjectId = normalizeProjectSpaceId(projectId);
+  const validProjectId = normalizeSpaceId(projectId);
   const scopeWhere: Prisma.LibraryItemWhereInput = {
-    spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+    spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
   };
 
   const validateInClient = async (tx?: Prisma.TransactionClient) => {
@@ -254,7 +254,7 @@ export async function executeDeleteCollectionWithCascade(
     }
     const existingRec = existing as Record<string, unknown>;
     const effectiveProjectId =
-      normalizeProjectSpaceId(
+      normalizeSpaceId(
         projectId ??
           (typeof existingRec.projectId === 'string'
             ? existingRec.projectId
@@ -361,7 +361,7 @@ export async function executeDeleteCollectionWithCascade(
           tx?.libraryCollection?.findMany
         ) {
           const scopeWhere = {
-            spaceId: resolveSpaceId({ userId, projectId: effectiveProjectId }),
+            spaceId: resolveSpaceId({ userId, spaceId: effectiveProjectId }),
           };
           reparentedChildCollections = await tx.libraryCollection.findMany({
             where: { ...scopeWhere, parentId: collectionId, deletedAt: null },
@@ -582,7 +582,7 @@ export async function executeCopyCollectionSubtree(
 
     const rootRec = root as Record<string, unknown>;
     const effectiveProjectId =
-      normalizeProjectSpaceId(
+      normalizeSpaceId(
         projectId ??
           (typeof rootRec.projectId === 'string'
             ? rootRec.projectId

@@ -142,12 +142,12 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
         mockCache as never,
       );
 
-      const projectScope = {
-        projectId: '11111111-1111-4111-8111-111111111111',
+      const spaceScope = {
+        spaceId: '11111111-1111-4111-8111-111111111111',
       };
       const cold = await Promise.all(
         Array.from({ length: 50 }, () =>
-          txService.getLatestSequence(projectScope),
+          txService.getLatestSequence(spaceScope),
         ),
       );
       expect(cold.every((s) => s === 88n)).toBe(true);
@@ -155,7 +155,7 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
 
       await Promise.all(
         Array.from({ length: 20 }, () =>
-          txService.getLatestSequence(projectScope),
+          txService.getLatestSequence(spaceScope),
         ),
       );
       expect(mockChangeLogRepo.getLatestSequence).toHaveBeenCalledTimes(1);
@@ -164,7 +164,7 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
         async () => 89n,
       );
       await txService.executeInTransaction(async (_tx, helpers) => {
-        await helpers.appendChange(projectScope, {
+        await helpers.appendChange(spaceScope, {
           entityType: 'Item',
           entityId: 'item-1',
           action: 'update',
@@ -173,9 +173,9 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
         });
       });
       expect(mockCache.del).toHaveBeenCalledWith(
-        LIBRARY_REDIS_KEYS.syncSequence(`proj:${projectScope.projectId}`),
+        LIBRARY_REDIS_KEYS.syncSequence(`space:${spaceScope.spaceId}`),
       );
-      expect(await txService.getLatestSequence(projectScope)).toBe(89n);
+      expect(await txService.getLatestSequence(spaceScope)).toBe(89n);
 
       const changeLogPrisma = {
         libraryChange: {
@@ -214,7 +214,10 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
         eventId: 'evt-1',
         handler: async () => 'dup',
       });
-      expect(concurrentDup).toMatchObject({ skipped: true, reason: 'IN_FLIGHT' });
+      expect(concurrentDup).toMatchObject({
+        skipped: true,
+        reason: 'IN_FLIGHT',
+      });
       resolveSlow('ok');
       expect((await firstRun).result).toBe('ok');
 

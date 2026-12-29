@@ -28,7 +28,7 @@ import {
   TransactionHelpers,
   UNIT_OF_WORK,
   IUnitOfWork,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   libraryConfig,
   SingleFlightCoalescer,
 } from '@/modules/library/core';
@@ -60,7 +60,7 @@ export class SavedSearchesService {
 
   private async invalidateCache(userId: string, projectId?: string | null) {
     if (!this.cache) return;
-    const validProjectId = normalizeProjectSpaceId(projectId || undefined);
+    const validProjectId = normalizeSpaceId(projectId || undefined);
     const scopeKey = validProjectId || userId;
     await this.cache
       .del(LIBRARY_REDIS_KEYS.savedSearches(scopeKey))
@@ -88,9 +88,7 @@ export class SavedSearchesService {
   }
 
   async create(userId: string, dto: CreateSavedSearchDto, projectId?: string) {
-    const effectiveProjectId = normalizeProjectSpaceId(
-      projectId || dto.spaceId,
-    );
+    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
     if (
       !dto.conditions ||
       typeof dto.conditions !== 'object' ||
@@ -229,7 +227,7 @@ export class SavedSearchesService {
         }
       }
     }
-    const sharedEffectiveProj = normalizeProjectSpaceId(
+    const sharedEffectiveProj = normalizeSpaceId(
       fallbackProjectId || uninitializedSearches[0]?.projectId || undefined,
     );
     const sharedDescendantMap =
@@ -247,7 +245,7 @@ export class SavedSearchesService {
           return;
         }
         try {
-          const effectiveProj = normalizeProjectSpaceId(
+          const effectiveProj = normalizeSpaceId(
             fallbackProjectId || saved.projectId || undefined,
           );
           const effectiveConditions = mergeConditionGroupOptions(
@@ -277,7 +275,7 @@ export class SavedSearchesService {
   }
 
   async findAll(userId: string, projectId?: string) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeKey = validProjectId || userId;
     const cacheKey = LIBRARY_REDIS_KEYS.savedSearches(scopeKey);
     const loadSavedSearches = async () => {
@@ -473,9 +471,7 @@ export class SavedSearchesService {
       dto.scopeOptions,
     );
 
-    const effectiveProjectId = normalizeProjectSpaceId(
-      projectId || dto.spaceId,
-    );
+    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
     const where = await this.compileConditions(
       userId,
       effectiveConditions,
@@ -511,9 +507,7 @@ export class SavedSearchesService {
     dto: ExecuteSavedSearchQueryDto,
     projectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
-      projectId || dto.spaceId,
-    );
+    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
     const savedSearch = await this.findById(userId, id, effectiveProjectId);
     if (!isSavedSearchConditionGroupRecord(savedSearch.conditions)) {
       throw new BadRequestException(

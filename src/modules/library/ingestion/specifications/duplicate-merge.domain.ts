@@ -22,7 +22,7 @@ import {
   parseCreatorString,
   countFullGivenNames,
   isBetterAuthorListCandidate,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import {
   ALLOWED_MERGE_METADATA_FIELDS,
@@ -152,7 +152,7 @@ export function parseRunScope(
   fallbackUserId?: string,
 ): { userId: string; projectId: string | null } {
   if (typeof scope === 'object' && scope !== null) {
-    const rawProject = normalizeProjectSpaceId(scope.projectId);
+    const rawProject = normalizeSpaceId(scope.projectId);
     const resolvedUserId = scope.userId || fallbackUserId;
     if (!resolvedUserId)
       throw new DomainValidationException(
@@ -164,7 +164,7 @@ export function parseRunScope(
     };
   }
   const str = typeof scope === 'string' ? scope : '';
-  const normalizedProj = normalizeProjectSpaceId(str);
+  const normalizedProj = normalizeSpaceId(str);
   const isProject = Boolean(
     normalizedProj &&
     normalizedProj !== fallbackUserId &&

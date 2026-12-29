@@ -33,7 +33,7 @@ import {
   TransactionHelpers,
   UNIT_OF_WORK,
   IUnitOfWork,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   ConfigurationException,
   LIBRARY_EVENT_TYPES,
 } from '@/modules/library/core';
@@ -67,7 +67,7 @@ export class NotesService {
     projectId?: string | null,
     itemId?: string | null,
   ): Promise<void> {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     if (itemId) {
       await this.cacheCoordinator.invalidateItemCache(
         itemId,
@@ -130,9 +130,7 @@ export class NotesService {
               : '',
         };
         const note = await this.repo.create(userId, sanitizedData, tx);
-        const effectiveProjectId = normalizeProjectSpaceId(
-          sanitizedData.projectId,
-        );
+        const effectiveProjectId = normalizeSpaceId(sanitizedData.projectId);
         const eventScope = { userId, projectId: effectiveProjectId };
 
         await helpers.appendChange(eventScope, {
@@ -207,7 +205,7 @@ export class NotesService {
       }
     }
     const resolvedVersion = data?.expectedVersion;
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
 
     let ranPostCommitHook = false;
     const updatedNote = await this.libraryTx.executeInTransaction(
@@ -287,7 +285,7 @@ export class NotesService {
     expectedVersion?: number,
     projectId?: string,
   ): Promise<boolean> {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     let deletedItemId: string | null | undefined;
     let deletedProjectId: string | undefined = validProjectId;
     let ranPostCommitHook = false;
@@ -416,7 +414,7 @@ export class NotesService {
       throw new NotFoundException(`Item ${itemId} not found`);
     }
 
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       opts.projectId ||
         ('projectId' in item && typeof item.projectId === 'string'
           ? item.projectId

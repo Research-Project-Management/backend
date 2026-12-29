@@ -33,7 +33,7 @@ import {
   ICatalogFacade,
   ReconcileExtractedCandidatePayload,
   gzipAsync,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import { createHash, randomUUID } from 'crypto';
 import { IFilesPort } from '@/modules/files/types/files.type';
@@ -129,7 +129,7 @@ export class IngestionService {
       );
     }
 
-    const resolvedProjectId = normalizeProjectSpaceId(effectiveProjectId);
+    const resolvedProjectId = normalizeSpaceId(effectiveProjectId);
     return {
       runId: existingRun.id,
       statusUrl: `/api/v1/spaces/${resolvedProjectId || 'user'}/library/ingestion/runs/${existingRun.id}`,
@@ -358,7 +358,7 @@ export class IngestionService {
     }
 
     const runId = run?.id || randomUUID();
-    const resolvedProjectId = normalizeProjectSpaceId(envelope.projectId);
+    const resolvedProjectId = normalizeSpaceId(envelope.projectId);
     const statusUrl = `/api/v1/spaces/${resolvedProjectId || 'user'}/library/ingestion/runs/${runId}`;
 
     // 3. Return the durable run immediately and dispatch to IngestionQueueService

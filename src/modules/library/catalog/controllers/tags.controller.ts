@@ -20,7 +20,7 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { TagsService } from '@/modules/library/catalog/services/tags.service';
 import {
   CreateTagDto,
@@ -52,7 +52,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const tags = await this.tagsService.getTags(userId, {
       includeInactive: includeInactive === 'true',
       projectId,
@@ -71,7 +71,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(
+    const projectId = normalizeSpaceId(
       paramProjectId || queryProjectId || dto?.spaceId,
     );
     const tag = await this.tagsService.createOrGetTag(
@@ -96,7 +96,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const tag = await this.tagsService.updateTag(
       userId,
       tagId,
@@ -141,7 +141,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(
+    const projectId = normalizeSpaceId(
       paramProjectId || queryProjectId || dto?.spaceId,
     );
     const res = await this.tagsService.splitTag(
@@ -162,7 +162,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const res = await this.tagsService.deleteAutomaticTags(userId, projectId);
     return { success: true, ...res };
   }
@@ -177,7 +177,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     await this.tagsService.deleteTag(userId, tagId, projectId);
     return { success: true };
   }
@@ -194,7 +194,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     await this.tagsService.assignTag(userId, tagId, itemId, projectId);
     return { success: true };
   }
@@ -210,7 +210,7 @@ export class TagController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     await this.tagsService.removeTag(userId, tagId, itemId, projectId);
     return { success: true };
   }

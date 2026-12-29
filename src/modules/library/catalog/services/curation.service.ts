@@ -21,7 +21,7 @@ import {
   UNIT_OF_WORK,
   IUnitOfWork,
   buildItemCreatedOutboxPayload,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   ItemsMapper,
 } from '@/modules/library/core';
@@ -327,21 +327,24 @@ export class ItemCurationService {
 
         if (helpers.appendChangesBatch) {
           await helpers.appendChangesBatch(
-            { userId, projectId },
+            { userId, spaceId: projectId },
             changeEntries,
           );
         } else {
           for (const entry of changeEntries) {
-            await helpers.appendChange({ userId, projectId }, entry);
+            await helpers.appendChange({ userId, spaceId: projectId }, entry);
           }
         }
 
         if (helpers.publishOutboxBatch) {
-          await helpers.publishOutboxBatch({ userId, projectId }, outboxEvents);
+          await helpers.publishOutboxBatch(
+            { userId, spaceId: projectId },
+            outboxEvents,
+          );
         } else {
           for (const ev of outboxEvents) {
             await helpers.publishOutbox(
-              { userId, projectId },
+              { userId, spaceId: projectId },
               ev.aggregateId,
               ev.eventType,
               ev.payload,
@@ -526,7 +529,7 @@ export class ItemCurationService {
       getStringField(existingRec, 'userId') ??
       existing.createdById ??
       existing.spaceId;
-    const validProjectId = normalizeProjectSpaceId(existingProjectId);
+    const validProjectId = normalizeSpaceId(existingProjectId);
     const mergedMetadata = toInputJsonValue({
       ...currentMeta,
       ...aiMetadataPatch,
@@ -601,7 +604,7 @@ export class ItemCurationService {
   }
 
   async emptyTrash(userId: string, projectId?: string) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     let ranPostCommitHook = false;
     const { succeededIds, failedIds, fileIdsToDelete } =
       await this.libraryTx.executeInTransaction(async (tx, helpers) => {
@@ -633,7 +636,7 @@ export class ItemCurationService {
     }
     if (fileIdsToDelete.length > 0) {
       await this.command.deleteStorageFilesBatch(fileIdsToDelete, {
-        spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
       });
     }
     return {

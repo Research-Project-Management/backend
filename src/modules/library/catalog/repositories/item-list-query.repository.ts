@@ -1,10 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
-import {
-  normalizeProjectSpaceId,
-  resolveSpaceId,
-} from '@/modules/library/core';
+import { normalizeSpaceId, resolveSpaceId } from '@/modules/library/core';
 import {
   ItemDetail,
   ItemSummary,
@@ -71,13 +68,13 @@ export class ItemListQueryRepository {
       return [options.collectionId];
     }
 
-    const validProjectId = normalizeProjectSpaceId(options.projectId);
+    const validProjectId = normalizeSpaceId(options.projectId);
     const hasValidProject = Boolean(validProjectId && isUuid(validProjectId));
 
     const scopeWhere: Prisma.LibraryCollectionWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        projectId: hasValidProject ? validProjectId : null,
+        spaceId: hasValidProject ? validProjectId : null,
       }),
       deletedAt: null,
     };
@@ -394,11 +391,11 @@ export class ItemListQueryRepository {
   ): Promise<Record<string, number>> {
     if (!isUuid(userId)) return {};
 
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const where: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        projectId:
+        spaceId:
           validProjectId && isUuid(validProjectId) ? validProjectId : null,
       }),
       deletedAt: null,
@@ -437,7 +434,7 @@ export class ItemListQueryRepository {
     projectId?: string,
   ): Promise<ItemSummary | null> {
     if (!isUuid(itemId)) return null;
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeWhere =
       validProjectId && isUuid(validProjectId)
         ? { spaceId: validProjectId }
@@ -498,11 +495,11 @@ export class ItemListQueryRepository {
     const validIds = itemIds.filter(isUuid);
     if (validIds.length === 0) return [];
 
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        projectId:
+        spaceId:
           validProjectId && isUuid(validProjectId) ? validProjectId : null,
       }),
     };

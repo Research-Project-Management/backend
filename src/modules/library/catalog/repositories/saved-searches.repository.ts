@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import { Prisma } from '@prisma/client';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   VersionMismatchException,
   collectDescendantCollectionIds,
@@ -33,7 +33,7 @@ export class SavedSearchesRepository {
       return descendantMap;
     const effectiveProjectId = this.normalizeProjectId(projectId);
     const scopeWhere: Prisma.LibraryCollectionWhereInput = {
-      spaceId: resolveSpaceId({ userId, projectId: effectiveProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: effectiveProjectId }),
       deletedAt: null,
     };
     try {
@@ -59,7 +59,7 @@ export class SavedSearchesRepository {
   }
 
   private normalizeProjectId(projectId?: string | null): string | undefined {
-    return normalizeProjectSpaceId(projectId);
+    return normalizeSpaceId(projectId);
   }
 
   async create(
@@ -74,7 +74,7 @@ export class SavedSearchesRepository {
       this.normalizeProjectId(
         projectId || getStringField(asRecord(dto), 'spaceId') || dto.projectId,
       ) || null;
-    const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
+    const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
     return client.librarySavedSearch.create({
       data: {
         spaceId,
@@ -106,7 +106,7 @@ export class SavedSearchesRepository {
     const where: Prisma.LibrarySavedSearchWhereInput = {
       id,
       deletedAt: null,
-      spaceId: resolveSpaceId({ userId, projectId: effectiveProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: effectiveProjectId }),
     };
     return client.librarySavedSearch.findFirst({
       where,
@@ -117,7 +117,7 @@ export class SavedSearchesRepository {
     const effectiveProjectId = this.normalizeProjectId(projectId);
     const where: Prisma.LibrarySavedSearchWhereInput = {
       deletedAt: null,
-      spaceId: resolveSpaceId({ userId, projectId: effectiveProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: effectiveProjectId }),
     };
     return this.prisma.librarySavedSearch.findMany({
       where,
@@ -136,7 +136,7 @@ export class SavedSearchesRepository {
     const client = this.getClient(tx);
     const effectiveProjectId = this.normalizeProjectId(projectId);
     const scopeWhere = {
-      spaceId: resolveSpaceId({ userId, projectId: effectiveProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: effectiveProjectId }),
     };
     const expectedVersion = dto.expectedVersion ?? dto.version;
     const where: Prisma.LibrarySavedSearchWhereInput = {
@@ -216,7 +216,7 @@ export class SavedSearchesRepository {
     const client = this.getClient(tx);
     const effectiveProjectId = this.normalizeProjectId(projectId);
     const scopeWhere = {
-      spaceId: resolveSpaceId({ userId, projectId: effectiveProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: effectiveProjectId }),
     };
     const where: Prisma.LibrarySavedSearchWhereInput = {
       id,

@@ -13,7 +13,7 @@ import {
   ICatalogFacade,
   ITEM_CACHE_INVALIDATOR,
   IItemCacheInvalidator,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import { invalidateIngestionItemCache } from '@/modules/library/ingestion/repositories/duplicate-merge.repository';
 import {
@@ -270,7 +270,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
         { userId?: string | null; projectId?: string | null; itemIds: string[] }
       >();
       for (const item of updatedDeltaItems) {
-        const validProjectId = normalizeProjectSpaceId(item.projectId);
+        const validProjectId = normalizeSpaceId(item.projectId);
         const scopeKey = `${item.userId || ''}:${validProjectId || ''}`;
         const existingGroup = groupedByScope.get(scopeKey);
         if (existingGroup) {
@@ -442,7 +442,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
         { userId?: string | null; projectId?: string | null; itemIds: string[] }
       >();
       for (const item of updatedItems) {
-        const validProjectId = normalizeProjectSpaceId(item.projectId);
+        const validProjectId = normalizeSpaceId(item.projectId);
         const scopeKey = `${item.userId || ''}:${validProjectId || ''}`;
         const existingGroup = groupedByScope.get(scopeKey);
         if (existingGroup) {

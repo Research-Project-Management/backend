@@ -408,12 +408,12 @@ export interface ResolveStageInput {
 }
 
 export interface ResolveMatchInput {
-  scope: { userId?: string; projectId?: string | null } | string;
+  scope: { userId?: string; spaceId?: string | null } | string;
   proposedItem?: ItemMetadata;
 }
 
 export interface CommitStageInput {
-  spaceId: string | { userId?: string; projectId?: string | null };
+  spaceId: string | { userId?: string; spaceId?: string | null };
   item: ItemMetadata;
   options?: CommitStageOptions;
 }

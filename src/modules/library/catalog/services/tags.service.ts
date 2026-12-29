@@ -11,7 +11,7 @@ import {
   extractMergedFromTagId,
 } from '@/modules/library/catalog/repositories/tags.repository';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   libraryConfig,
   LIBRARY_EVENT_TYPES,
   UNIT_OF_WORK,
@@ -83,7 +83,7 @@ export class TagsService {
     userId: UserId | string,
     options?: { includeInactive?: boolean; projectId?: ProjectId | string },
   ) {
-    const validProjectId = normalizeProjectSpaceId(options?.projectId);
+    const validProjectId = normalizeSpaceId(options?.projectId);
     const scopeKey = validProjectId ? `proj:${validProjectId}` : String(userId);
     const version = await this.getScopeVersion(scopeKey);
     const baseKey = LIBRARY_REDIS_KEYS.tags(scopeKey, version);
@@ -115,7 +115,7 @@ export class TagsService {
         `Invalid or disallowed tag name: "${name}"`,
       );
     }
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     let ranPostCommitHook = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
@@ -189,7 +189,7 @@ export class TagsService {
       data.name = cleanName;
     }
 
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const eventScope = { userId, projectId: effectiveProjectId };
 
     let affectedItemIds: string[] = [];
@@ -269,7 +269,7 @@ export class TagsService {
     tagId: TagId | string,
     projectId?: ProjectId | string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const eventScope = { userId, projectId: effectiveProjectId };
 
     let affectedItemIds: string[] = [];
@@ -329,7 +329,7 @@ export class TagsService {
     userId: UserId | string,
     projectId?: ProjectId | string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const eventScope = { userId, projectId: effectiveProjectId };
 
     let ranPostCommitHook = false;
@@ -413,7 +413,7 @@ export class TagsService {
     itemId: ItemId | string,
     projectId?: ProjectId | string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
 
     let ranPostCommitHook = false;
     await this.libraryTx.executeInTransaction(async (tx, helpers) => {
@@ -491,7 +491,7 @@ export class TagsService {
     itemId: ItemId | string,
     projectId?: ProjectId | string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
 
     let ranPostCommitHook = false;
     await this.libraryTx.executeInTransaction(async (tx, helpers) => {
@@ -622,7 +622,7 @@ export class TagsService {
       );
     }
 
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const eventScope = { userId, projectId: effectiveProjectId };
     let affectedItemIds: string[] = [];
     let ranPostCommitHook = false;

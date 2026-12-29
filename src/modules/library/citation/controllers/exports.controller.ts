@@ -20,7 +20,7 @@ import {
   ExportBundleResponseDto,
 } from '@/modules/library/citation/dto/exports-response.dto';
 import { ExportFormatType } from '@/modules/library/citation/types/citation.types';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { ApiEnvelopeResponse } from '@/core';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
@@ -48,7 +48,7 @@ export class ExportsController {
     @Query('spaceId') queryProjectId?: string,
     @Query('attachmentId') attachmentId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       routeProjectId || queryProjectId,
     );
     return this.exportsService.exportAnnotatedItemPdf(
@@ -72,7 +72,7 @@ export class ExportsController {
     @Param('spaceId') routeProjectId?: string,
   ) {
     if (routeProjectId !== undefined) {
-      dto.spaceId = normalizeProjectSpaceId(routeProjectId);
+      dto.spaceId = normalizeSpaceId(routeProjectId);
     }
     return this.exportsService.exportLibrary(userId, dto);
   }
@@ -87,7 +87,7 @@ export class ExportsController {
     @Param('spaceId') routeProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       routeProjectId || body.spaceId || queryProjectId,
     );
     const result = await this.exportsService.exportByCitationKeys(
@@ -119,7 +119,7 @@ export class ExportsController {
     @Query('spaceId') projectIdQuery?: string,
     @Query('includeNotes') includeNotesQuery?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       routeProjectId || projectIdQuery,
     );
     const effectiveFormat = format || 'bibtex';
@@ -160,7 +160,7 @@ export class ExportsController {
     return this.exportsService.exportBundle(
       userId,
       collectionId,
-      normalizeProjectSpaceId(routeProjectId || queryProjectId),
+      normalizeSpaceId(routeProjectId || queryProjectId),
     );
   }
 }

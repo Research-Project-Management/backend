@@ -1,6 +1,6 @@
 import { LIBRARY_REDIS_KEYS } from '../config/library.config';
 import { IItemCacheInvalidator } from '../ports/catalog.port';
-import { normalizeProjectSpaceId } from '../specifications/specification.domain';
+import { normalizeSpaceId } from '../specifications/specification.domain';
 
 interface IRawLibraryCache {
   del(key: string): Promise<unknown>;
@@ -146,11 +146,11 @@ export async function invalidateLibraryScopeCaches(
     }
 
     const projectScopes = new Set<string>();
-    const validBaseProject = normalizeProjectSpaceId(projectId ?? undefined);
+    const validBaseProject = normalizeSpaceId(projectId ?? undefined);
     if (validBaseProject) projectScopes.add(validBaseProject);
     if (additionalProjectIds) {
       for (const pid of additionalProjectIds) {
-        const norm = normalizeProjectSpaceId(pid ?? undefined);
+        const norm = normalizeSpaceId(pid ?? undefined);
         if (norm) projectScopes.add(norm);
       }
     }

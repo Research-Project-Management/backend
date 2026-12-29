@@ -19,7 +19,7 @@ import {
   IIdempotentConsumer,
   UNIT_OF_WORK,
   IUnitOfWork,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   extractFileIdFromUrl,
   ExtractionProcessException,
   AttachmentStorageException,
@@ -358,7 +358,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
         resolvedItemUserId ||
         (typeof payload.userId === 'string' ? payload.userId : undefined) ||
         'system';
-      const effectiveProjectId = normalizeProjectSpaceId(
+      const effectiveProjectId = normalizeSpaceId(
         resolvedItemProjectId ||
           (typeof payload.projectId === 'string'
             ? payload.projectId
@@ -450,7 +450,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
           ? { userId: scope, projectId: null }
           : {
               userId: scope.userId || 'system',
-              projectId: normalizeProjectSpaceId(scope.projectId),
+              projectId: normalizeSpaceId(scope.projectId),
             };
       try {
         await this.libraryTx.executeInTransaction(async (_tx, helpers) => {

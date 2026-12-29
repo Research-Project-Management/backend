@@ -35,7 +35,7 @@ import {
 import {
   getErrorMessage,
   getStringField,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import {
   parseBurnableAnnotations,
@@ -68,7 +68,7 @@ export class ExportsService {
       deletedAt: null,
     };
 
-    const effectiveProjectId = normalizeProjectSpaceId(dto.spaceId);
+    const effectiveProjectId = normalizeSpaceId(dto.spaceId);
     if (effectiveProjectId) {
       const [member, collection] = await Promise.all([
         this.exportsRepo.findProjectMember(effectiveProjectId, userId),
@@ -206,7 +206,7 @@ export class ExportsService {
       throw new NotFoundException(`Collection ${collectionId} not found`);
     }
 
-    const normalizedProjectId = normalizeProjectSpaceId(projectId);
+    const normalizedProjectId = normalizeSpaceId(projectId);
     let scopeWhere: Prisma.LibraryItemWhereInput;
 
     const colProjectId =
@@ -334,7 +334,7 @@ export class ExportsService {
     buffer: Buffer;
     base64: string;
   }> {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const needMemberCheck =
       Boolean(effectiveProjectId && userId) &&
       typeof this.exportsRepo.findProjectMember === 'function';
@@ -466,7 +466,7 @@ export class ExportsService {
     ).slice(0, 1000);
     const normalizedKeys = trimmedKeys.map((k) => k.toLowerCase());
 
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
 
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: effectiveProjectId || userId,

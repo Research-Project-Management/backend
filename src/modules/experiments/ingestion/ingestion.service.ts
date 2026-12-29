@@ -4,6 +4,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  NotFoundException,
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -61,30 +62,33 @@ export class IngestionService {
 
   getSdkBundle(filename: string, baseUrl: string) {
     const clean = filename.trim().toLowerCase();
-    if (clean.endsWith('.zip')) {
+    if (clean === 'flux-exp-sdk-python.zip') {
       let cached = this.sdkZipCache.get(baseUrl);
       if (!cached) {
         cached = buildInstallablePythonSdkZipBuffer(baseUrl);
         this.sdkZipCache.set(baseUrl, cached);
       }
       return {
-        filename: 'flux-exp-pkg.zip',
+        filename: 'flux-exp-sdk-python.zip',
         contentType: 'application/zip',
         source: cached,
       };
     }
-    if (clean === 'flux_exp.ts' || clean.endsWith('.ts')) {
+    if (clean === 'flux-exp-sdk-typescript.ts') {
       return {
-        filename: 'flux_exp.ts',
+        filename: 'flux-exp-sdk-typescript.ts',
         contentType: 'text/typescript; charset=utf-8',
         source: buildTypeScriptFluxSdkSource(baseUrl),
       };
     }
-    return {
-      filename: 'flux_exp.py',
-      contentType: 'text/x-python; charset=utf-8',
-      source: buildPythonFluxSdkSource(baseUrl),
-    };
+    if (clean === 'flux-exp-sdk-python.py') {
+      return {
+        filename: 'flux-exp-sdk-python.py',
+        contentType: 'text/x-python; charset=utf-8',
+        source: buildPythonFluxSdkSource(baseUrl),
+      };
+    }
+    throw new NotFoundException(`Unknown SDK bundle: ${filename}`);
   }
 
   async authenticateToken(rawToken: string | undefined) {

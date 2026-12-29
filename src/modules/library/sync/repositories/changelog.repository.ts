@@ -6,7 +6,7 @@ import {
   AppendChangeInput,
   RecordTombstoneEntry,
   RecordTombstoneInput,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   toJsonValue,
 } from '@/modules/library/core';
 import {
@@ -64,7 +64,7 @@ export class ChangeLogRepository {
         scopeKey: `user:${trimmed}`,
       };
     }
-    const projectId = normalizeProjectSpaceId(scope.projectId);
+    const projectId = normalizeSpaceId(scope.projectId);
     const userId = scope.userId?.trim() || undefined;
     if (projectId)
       return {

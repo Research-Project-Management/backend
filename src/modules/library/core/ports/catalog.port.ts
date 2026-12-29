@@ -55,37 +55,37 @@ export interface ICatalogFacade {
   getItem<T = ItemDetail>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null>;
   getItemSummary<T = ItemSummary>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null>;
   itemExists(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean>;
   getTags<T = unknown>(
     userId: string,
-    options?: { includeInactive?: boolean; projectId?: string },
+    options?: { includeInactive?: boolean; spaceId?: string },
   ): Promise<T[]>;
   getItemState<T = unknown>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null>;
   findByIds<T = ItemDetail>(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     options?: { includeContent?: boolean },
   ): Promise<T[]>;
   getItemsByIds?<T = ItemDetail>(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     options?: { includeContent?: boolean },
   ): Promise<T[]>;
   countItems(
@@ -103,54 +103,54 @@ export interface ICatalogFacade {
   listSubItems?<T = unknown>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
-  getStats?<T = unknown>(userId: string, projectId?: string): Promise<T>;
+  getStats?<T = unknown>(userId: string, spaceId?: string): Promise<T>;
   getLibraryCounters?<T = unknown>(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T>;
   getItemsBatch?<T = ItemDetail>(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
   getBatchCitationData?<T = unknown>(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
-  getTrashInfo?<T = unknown>(userId: string, projectId?: string): Promise<T>;
+  getTrashInfo?<T = unknown>(userId: string, spaceId?: string): Promise<T>;
   validateItemType?(type: string): Promise<boolean>;
   getPrimaryCreatorType?(itemType: string): string;
   getOrderedFields?(itemType: string): ItemFieldDefinition[];
   findQualityAuditItems<T = QualityAuditCandidateItem>(
     userId: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
   findDuplicateCandidateItems<T = DuplicateCandidateItem>(
     userId: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
   listDuplicateReviews?<T = unknown>(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
   previewTypeConversion?<T = unknown>(
     userId: string,
     itemId: string,
     targetType: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T>;
   listNotes?(
     userId: string,
     itemId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<NoteEntity[]>;
   findMatchCandidates?(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     criteria: {
       doi?: string | null;
       arxivId?: string | null;
@@ -185,37 +185,37 @@ export interface ICatalogFacade {
   }>;
   findAttachmentByFileId(
     fileId: string,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<{ id: string; itemId: string; metadata?: unknown } | null>;
   createItem<T = ItemDetail>(
     userId: string,
     data: CreateItemData | Record<string, unknown>,
     options?: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T>;
   updateItem<T = ItemDetail>(
     userId: string,
     itemId: string,
     data: UpdateItemData | Record<string, unknown>,
-    options?: { expectedVersion?: number; projectId?: string },
+    options?: { expectedVersion?: number; spaceId?: string },
   ): Promise<T>;
-  deleteItem(userId: string, itemId: string, projectId?: string): Promise<void>;
+  deleteItem(userId: string, itemId: string, spaceId?: string): Promise<void>;
   bulkDeleteItems?(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   updateUserItemState?(
     userId: string,
     itemId: string,
     state: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   batchUpdateItems?(
     userId: string,
     itemIds: string[],
     patch: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   mergeItems(
     tx: Prisma.TransactionClient,
@@ -226,13 +226,13 @@ export interface ICatalogFacade {
     userId: string,
     itemId: string,
     targetType: string,
-    options?: { expectedVersion?: number; projectId?: string },
+    options?: { expectedVersion?: number; spaceId?: string },
   ): Promise<unknown>;
   resolveDuplicateReview?(
     userId: string,
     reviewId: string,
     resolution: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   reconcileExtractedCandidate?(
     payload: ReconcileExtractedCandidatePayload,
@@ -242,33 +242,29 @@ export interface ICatalogFacade {
     userId: string,
     noteId: string,
     data: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<NoteEntity>;
-  deleteNote?(
-    userId: string,
-    noteId: string,
-    projectId?: string,
-  ): Promise<void>;
+  deleteNote?(userId: string, noteId: string, spaceId?: string): Promise<void>;
   addAttachment?(
     userId: string,
     itemId: string,
     data: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   updateAttachment?(
     userId: string,
     attachmentId: string,
     data: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   removeAttachment?(
     userId: string,
     attachmentId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void>;
   invalidateForWrite?(params: {
     userId: string;
-    projectId?: string | null;
+    spaceId?: string | null;
     itemIds?: string[];
     additionalProjectIds?: Array<string | null | undefined>;
   }): Promise<void>;
@@ -276,16 +272,16 @@ export interface ICatalogFacade {
     attachmentId: string,
     status: string,
     metadataPatch?: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void>;
   updateItemAiMetadata(
     itemId: string,
     aiMetadataPatch: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void>;
   listCollections(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<
     Array<{
       id: string;
@@ -294,39 +290,39 @@ export interface ICatalogFacade {
       _count?: { collectionItems?: number };
     }>
   >;
-  getCollections?(userId: string, projectId?: string): Promise<unknown>;
+  getCollections?(userId: string, spaceId?: string): Promise<unknown>;
   createCollection?(
     userId: string,
     data: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   updateCollection?(
     userId: string,
     collectionId: string,
     data: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   deleteCollection?(
     userId: string,
     collectionId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   assignItemsToCollection?(
     userId: string,
     collectionId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   removeItemsFromCollection?(
     userId: string,
     collectionId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   getCollectionItemIds?(
     userId: string,
     collectionId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<string[]>;
   listTrash?(
     userId: string,
@@ -335,9 +331,9 @@ export interface ICatalogFacade {
   restoreItems?(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
-  emptyTrash?(userId: string, projectId?: string): Promise<unknown>;
+  emptyTrash?(userId: string, spaceId?: string): Promise<unknown>;
   purgeOldTrash?(retentionDays?: number, limit?: number): Promise<unknown>;
   importBibtex?(
     userId: string,
@@ -357,7 +353,7 @@ export interface ICatalogFacade {
     userId: string,
     itemId: string,
     styleId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   getAvailableCitationStyles?(): Promise<unknown>;
 }
@@ -365,7 +361,7 @@ export interface ICatalogFacade {
 export interface IItemCacheInvalidator {
   invalidateForWrite(params: {
     userId: string;
-    projectId?: string | null;
+    spaceId?: string | null;
     itemIds?: string[];
     additionalProjectIds?: Array<string | null | undefined>;
     skipScopeInvalidation?: boolean;
@@ -387,12 +383,12 @@ export interface ICitationFacade<
     itemId: string,
     styleId?: TStyleId,
     index?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<TFormattedResult>;
   exportByCitationKeys(
     userId: string,
     citeKeys: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     content: string;
     count: number;
@@ -408,17 +404,17 @@ export interface IExtractionFacade {
   getItemAttachments(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity[]>;
   getItemAttachment(
     userId: string,
     attachmentId: string,
     itemId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity | null>;
   createAttachment(
     data: CreateAttachmentInput,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity>;
   extractDocumentFromBuffer(
     buffer: Buffer,
@@ -437,7 +433,7 @@ export interface IExtractionFacade {
     url: string,
     itemId: string,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity>;
   reassignContentToItem(
     duplicateItemIds: string[],
@@ -453,36 +449,36 @@ export interface IExtractionFacade {
     attachmentId: string,
     pageIndex?: number,
     type?: AnnotationType,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity[]>;
   getAnnotation(
     userId: string,
     annotationId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity | null>;
   createAnnotation(
     userId: string,
     data: CreateAnnotationData,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity>;
   updateAnnotation(
     userId: string,
     annotationId: string,
     expectedVersion: number,
     data: UpdateAnnotationData,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity>;
   deleteAnnotation(
     userId: string,
     annotationId: string,
     expectedVersion?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean>;
   batchUpsertAnnotations(
     userId: string,
     attachmentId: string,
     data: BatchAnnotationsData,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<BatchAnnotationsResult>;
 }
 
@@ -498,12 +494,12 @@ export interface ReResolveMetadataOptions {
   forceRefresh?: boolean;
   attachOaPdf?: boolean;
   expectedVersion?: number;
-  projectId?: string;
+  spaceId?: string;
 }
 
 export interface ReconcileExtractedCandidatePayload {
   userId: string;
-  projectId?: string;
+  spaceId?: string;
   itemId: string;
   attachmentId?: string;
   extractedMetadata: {
@@ -540,22 +536,22 @@ export interface IIngestionFacade {
   ): Promise<IngestionRunSnapshot>;
   findDuplicates(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<DuplicateClusterResult[]>;
   getQualityAudit(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<QualityAuditReport>;
   checkRetraction(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<RetractionCheckResult>;
   reResolveMetadata(
     userId: string,
     itemId: string,
     options?: ReResolveMetadataOptions,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown>;
   reconcileExtractedCandidate?(
     payload: ReconcileExtractedCandidatePayload,
@@ -606,17 +602,17 @@ export interface ISearchFacade {
     attachmentId: string,
     term: string,
     pageIndex?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<SearchPageAnchorResult[]>;
   indexItem(item: {
     id: string;
     userId?: string;
-    projectId?: string;
+    spaceId?: string;
   }): Promise<void>;
   reindexItem(item: {
     id: string;
     userId?: string;
-    projectId?: string;
+    spaceId?: string;
   }): Promise<{
     localIndexed: boolean;
     error?: string;
@@ -645,22 +641,22 @@ export interface IUnitOfWork {
     options?: { maxWait?: number; timeout?: number },
   ): Promise<T>;
   getChangesSince?(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     sinceSeq?: bigint,
     limit?: number,
   ): Promise<LibraryChange[]>;
   getTombstonesSince?(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     sinceSeq?: bigint,
     limit?: number,
   ): Promise<Tombstone[]>;
   getMinRetainedSequence?(scope: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<bigint | null>;
   getLatestSequence?(scope: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<bigint>;
 }
 
@@ -680,7 +676,7 @@ export interface OutboxEventRecord {
   spaceId?: string;
   actorId?: string | null;
   userId?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   createdAt: Date;
   processedAt?: Date | null;
   [key: string]: unknown;

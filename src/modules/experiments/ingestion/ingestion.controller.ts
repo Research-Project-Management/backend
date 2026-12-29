@@ -72,6 +72,15 @@ export class IngestionController {
     return bundle.source;
   }
 
+  @Get('connection')
+  @ApiOkResponse({ description: 'Validate an experiment ingestion token' })
+  async checkConnection(
+    @Headers('x-experiment-token') token: string | undefined,
+  ) {
+    const context = await this.ingestion.authenticateToken(token);
+    return { connected: true, spaceId: context.spaceId };
+  }
+
   @Post('runs')
   @ApiEnvelopeResponse(IngestRunResponseDto, { status: HttpStatus.CREATED })
   startRun(

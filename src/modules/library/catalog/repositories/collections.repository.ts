@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService, isUuid } from '@/core';
 import { Prisma } from '@prisma/client';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   sortLockKeys,
 } from '@/modules/library/core';
@@ -42,7 +42,7 @@ export class CollectionsRepository {
   }
 
   private resolveProjectSpaceId(projectId?: string | null): string | undefined {
-    const normalized = normalizeProjectSpaceId(projectId);
+    const normalized = normalizeSpaceId(projectId);
     return normalized && isUuid(normalized) ? normalized : undefined;
   }
 
@@ -51,7 +51,7 @@ export class CollectionsRepository {
     projectId?: string | null,
   ): Prisma.LibraryCollectionWhereInput {
     const validProjectId = this.resolveProjectSpaceId(projectId);
-    return { spaceId: resolveSpaceId({ userId, projectId: validProjectId }) };
+    return { spaceId: resolveSpaceId({ userId, spaceId: validProjectId }) };
   }
 
   async findById(
@@ -114,7 +114,7 @@ export class CollectionsRepository {
   ) {
     const effectiveProjectId =
       this.resolveProjectSpaceId(input.projectId) ?? null;
-    const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
+    const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
     const client = this.getClient(tx);
     if (
       input.parentId &&
@@ -298,9 +298,9 @@ export class CollectionsRepository {
         itemIds = Array.from(new Set(links.map((l) => l.itemId)));
       }
       if (itemIds.length > 0) {
-        const validProjectId = normalizeProjectSpaceId(projectId);
+        const validProjectId = normalizeSpaceId(projectId);
         const itemScopeWhere: Prisma.LibraryItemWhereInput = {
-          spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+          spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
         };
 
         let orphanItemIds = itemIds;
@@ -446,9 +446,9 @@ export class CollectionsRepository {
 
     let validItemIds = orderedInputIds;
     if (client.libraryItem?.findMany) {
-      const validProjectId = normalizeProjectSpaceId(projectId);
+      const validProjectId = normalizeSpaceId(projectId);
       const scopeWhere: Prisma.LibraryItemWhereInput = {
-        spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
       };
       const matched = await client.libraryItem.findMany({
         where: {
@@ -539,9 +539,9 @@ export class CollectionsRepository {
   ): Promise<{ detached: Array<{ collectionId: string; itemId: string }> }> {
     const client = this.getClient(tx);
 
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const collectionScope: Prisma.LibraryCollectionWhereInput = {
-      spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
     };
 
     const normalizedSourceId =
@@ -662,7 +662,7 @@ export class CollectionsRepository {
       where: {
         collectionId,
         item: {
-          spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+          spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
           deletedAt: null,
         },
       },
@@ -693,7 +693,7 @@ export class CollectionsRepository {
         collectionId:
           collectionIds.length === 1 ? collectionIds[0] : { in: collectionIds },
         item: {
-          spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+          spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
           deletedAt: null,
         },
       },
@@ -722,7 +722,7 @@ export class CollectionsRepository {
 
     const items = await client.libraryItem.findMany({
       where: {
-        spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
         id: { in: candidateItemIds },
         deletedAt: null,
         collectionItems: {

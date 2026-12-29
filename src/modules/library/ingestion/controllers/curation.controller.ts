@@ -33,7 +33,7 @@ import {
   UpdateReviewCaseStatusDto,
 } from '@/modules/library/ingestion/dto/curation.dto';
 import { IngestionService } from '@/modules/library/ingestion/services/ingestion.service';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { DuplicateDetectorService } from '@/modules/library/ingestion/services/duplicate-detector.service';
 import { DuplicateMergerService } from '@/modules/library/ingestion/services/duplicate-merger.service';
 import { QualityService } from '@/modules/library/ingestion/services/ingestion-verifier.service';
@@ -59,7 +59,7 @@ export class CurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.duplicateDetector.detectDuplicates(userId, effectiveProjectId);
@@ -136,7 +136,7 @@ export class CurationController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     return this.qualityService.getQualityAudit(userId, effectiveProjectId);
@@ -156,7 +156,7 @@ export class CurationController {
     if (!this.ingestionService) {
       return [];
     }
-    const effectiveProjectId = normalizeProjectSpaceId(
+    const effectiveProjectId = normalizeSpaceId(
       paramProjectId || queryProjectId,
     );
     const parsedLimit = limit ? Number(limit) : undefined;

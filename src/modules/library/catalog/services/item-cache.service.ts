@@ -1,7 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { RedisCacheService } from '@/core';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   libraryConfig,
   invalidateLibraryScopeCaches,
 } from '@/modules/library/core';
@@ -96,9 +96,7 @@ export class ItemCacheCoordinator {
     onlyUserStateOverlay?: boolean;
     preserveContentCaches?: boolean;
   }): Promise<void> {
-    const validProjectId = normalizeProjectSpaceId(
-      params.projectId ?? undefined,
-    );
+    const validProjectId = normalizeSpaceId(params.projectId ?? undefined);
     if (params.itemIds && params.itemIds.length > 0) {
       await this.invalidateBulkItemsCache(
         params.itemIds,

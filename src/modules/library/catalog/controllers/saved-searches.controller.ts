@@ -19,7 +19,7 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import { SavedSearchesService } from '@/modules/library/catalog/services/saved-searches.service';
 import {
   CreateSavedSearchDto,
@@ -50,7 +50,7 @@ export class SavedSearchesController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.savedSearchesService.findAll(userId, projectId);
   }
 
@@ -66,7 +66,7 @@ export class SavedSearchesController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(
+    const projectId = normalizeSpaceId(
       paramProjectId || queryProjectId || dto?.spaceId,
     );
     return this.savedSearchesService.preview(userId, dto, projectId);
@@ -82,7 +82,7 @@ export class SavedSearchesController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(
+    const projectId = normalizeSpaceId(
       paramProjectId || queryProjectId || dto?.spaceId,
     );
     return this.savedSearchesService.create(userId, dto, projectId);
@@ -98,7 +98,7 @@ export class SavedSearchesController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.savedSearchesService.findById(userId, id, projectId);
   }
 
@@ -113,7 +113,7 @@ export class SavedSearchesController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.savedSearchesService.update(userId, id, dto, projectId);
   }
 
@@ -141,7 +141,7 @@ export class SavedSearchesController {
     @Query('spaceId') queryProjectId?: string,
     @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.savedSearchesService.delete(userId, id, projectId);
   }
 
@@ -157,7 +157,7 @@ export class SavedSearchesController {
     @Param('spaceId') paramProjectId?: string,
   ) {
     const dto = query ?? new ExecuteSavedSearchQueryDto();
-    const projectId = normalizeProjectSpaceId(
+    const projectId = normalizeSpaceId(
       paramProjectId || queryProjectId || dto.spaceId,
     );
     return this.savedSearchesService.execute(userId, id, dto, projectId);

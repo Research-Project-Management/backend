@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { RedisCacheService } from '@/core';
 import { asMetaObject } from '@/modules/library/ingestion/domain/duplicate-clustering.domain';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   ItemProvenancePolicy,
   deriveFirstAuthor,
   executeStandardLibraryCacheInvalidation,
@@ -109,7 +109,7 @@ export async function invalidateIngestionItemCache(
     contextLabel,
   } = params;
   if (!itemIds || itemIds.length === 0) return;
-  const validProjectId = normalizeProjectSpaceId(projectId);
+  const validProjectId = normalizeSpaceId(projectId);
   const invalidator = cacheCoordinator?.invalidateForWrite
     ? cacheCoordinator
     : catalogFacade?.invalidateForWrite

@@ -1,8 +1,8 @@
 import { Prisma, TagType } from '@prisma/client';
-import { isUuid } from '../domain/title.domain';
 import { normalizeTags } from '../domain/tag.domain';
 import { getErrorCode } from '../domain/type-guards.domain';
 import { resolveSpaceId } from './specification.domain';
+import { normalizeSpaceId } from './specification.domain';
 
 export async function resolveOrCreateAutomaticTagsInClient(
   db: Prisma.TransactionClient,
@@ -14,7 +14,7 @@ export async function resolveOrCreateAutomaticTagsInClient(
     | undefined
   >,
   defaultTagType: TagType = TagType.automatic,
-  projectId?: string | null,
+  spaceId?: string | null,
   options?: {
     allowManualAcademicTerms?: boolean;
     tagTypeMap?: Map<string, TagType>;
@@ -30,16 +30,9 @@ export async function resolveOrCreateAutomaticTagsInClient(
     allowManualAcademicTerms: options?.allowManualAcademicTerms ?? false,
   }).slice(0, 500);
   if (normalizedTagNames.length === 0) return [];
-  const effectiveProjectId =
-    projectId &&
-    projectId !== 'user' &&
-    projectId !== 'me' &&
-    projectId !== 'personal' &&
-    isUuid(projectId)
-      ? projectId
-      : null;
-  const spaceId = resolveSpaceId({ userId, projectId: effectiveProjectId });
-  const scopeWhere: Prisma.LibraryTagWhereInput = { spaceId };
+  const canonicalSpaceId = normalizeSpaceId(spaceId) || userId;
+  const resolvedSpaceId = resolveSpaceId({ userId, spaceId: canonicalSpaceId });
+  const scopeWhere: Prisma.LibraryTagWhereInput = { spaceId: resolvedSpaceId };
   const tagTypeMap = options?.tagTypeMap ?? new Map<string, TagType>();
   const existingItemTagTypeMap = new Map<string, TagType>();
   const preloadedTagMap = new Map<
@@ -118,7 +111,7 @@ export async function resolveOrCreateAutomaticTagsInClient(
         data: missingTagNames.map((name) => {
           const lower = name.trim().toLowerCase();
           return {
-            spaceId,
+            spaceId: resolvedSpaceId,
             createdById: userId,
             name,
             normalizedName: lower,
@@ -136,7 +129,7 @@ export async function resolveOrCreateAutomaticTagsInClient(
           const lower = name.trim().toLowerCase();
           await db.libraryTag.create({
             data: {
-              spaceId,
+              spaceId: resolvedSpaceId,
               createdById: userId,
               name,
               normalizedName: lower,

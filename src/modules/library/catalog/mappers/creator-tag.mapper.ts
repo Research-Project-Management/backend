@@ -17,7 +17,7 @@ import {
   ItemProvenancePolicy,
   ManualLockMutationInput,
   ItemsMapper,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
 } from '@/modules/library/core';
 import {
@@ -456,7 +456,7 @@ export function prepareNotesToCreate(
         { allowManualAcademicTerms: true },
       );
       const mergedTags = Array.from(new Set([...baseTags, ...customTags]));
-      const spaceId = resolveSpaceId({ userId, projectId });
+      const spaceId = resolveSpaceId({ userId, spaceId: projectId });
       return {
         spaceId,
         createdById: createdById || userId,
@@ -1004,7 +1004,7 @@ export function buildImportItemPayload(
   const resolvedFileHash =
     primaryAttachment?.fileHash || source.fileHash || undefined;
 
-  const normalizedSpaceSegment = normalizeProjectSpaceId(projectId) || 'user';
+  const normalizedSpaceSegment = normalizeSpaceId(projectId) || 'user';
   const clonedAttachments = (source.attachments || []).map((att) => {
     const attRec = asRecord(att);
     return {

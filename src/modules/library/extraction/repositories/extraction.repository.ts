@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { normalizeTags } from '@/modules/library/core/domain/tag.domain';
 import { buildTipTapDocFromText } from '@/modules/library/core/domain/renamer.domain';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   ItemProvenancePolicy,
   deriveFirstAuthor,
@@ -40,7 +40,7 @@ export class ExtractionRepository {
 
   async getExtractionStatusBreakdown(
     scopeOrTx?:
-      { userId?: string; projectId?: string | null } | Prisma.TransactionClient,
+      { userId?: string; spaceId?: string | null } | Prisma.TransactionClient,
     tx?: Prisma.TransactionClient,
   ): Promise<Record<string, number>> {
     const isScopeObj =
@@ -56,10 +56,10 @@ export class ExtractionRepository {
         : undefined;
     const client = this.getClient(effectiveTx);
     if (typeof client.attachment?.groupBy !== 'function') return {};
-    const validProjectId = normalizeProjectSpaceId(scope?.projectId);
+    const validSpaceId = normalizeSpaceId(scope?.spaceId);
     const itemScopeWhere: Prisma.LibraryItemWhereInput | undefined =
-      validProjectId
-        ? { spaceId: validProjectId, deletedAt: null }
+      validSpaceId
+        ? { spaceId: validSpaceId, deletedAt: null }
         : scope?.userId
           ? { spaceId: scope.userId, deletedAt: null }
           : undefined;
@@ -545,7 +545,7 @@ export class ExtractionRepository {
   }
 
   async findScopePapers(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     excludeItemId: string,
     hintsOrTx?:
       | { dois?: string[]; years?: number[]; limit?: number }
@@ -567,15 +567,15 @@ export class ExtractionRepository {
     const client = this.getClient(effectiveTx);
     let scopeWhere: Prisma.LibraryItemWhereInput;
     if (typeof scope === 'object' && scope !== null) {
-      const normalizedProjectId = normalizeProjectSpaceId(scope.projectId);
+      const normalizedSpaceId = normalizeSpaceId(scope.spaceId);
       const validUserId =
         typeof scope.userId === 'string' &&
         scope.userId.trim().length > 0 &&
         scope.userId !== 'system'
           ? scope.userId.trim()
           : undefined;
-      if (normalizedProjectId) {
-        scopeWhere = { spaceId: normalizedProjectId };
+      if (normalizedSpaceId) {
+        scopeWhere = { spaceId: normalizedSpaceId };
       } else if (validUserId) {
         scopeWhere = { spaceId: validUserId };
       } else {
@@ -777,7 +777,7 @@ export class ExtractionRepository {
 
     const spaceId = resolveSpaceId({
       userId: params.userId,
-      projectId: params.projectId,
+      spaceId: params.projectId,
     });
     const toCreate: Prisma.LibraryNoteCreateManyInput[] = [];
     for (const n of params.notes) {

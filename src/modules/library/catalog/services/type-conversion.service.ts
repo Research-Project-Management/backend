@@ -17,7 +17,7 @@ import {
   ConvertTypeOptions,
 } from '@/modules/library/core/types/bibliographic.types';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   LIBRARY_EVENT_TYPES,
   TransactionHelpers,
   UNIT_OF_WORK,
@@ -107,7 +107,7 @@ export class ItemTypeConversionService {
     );
 
     const effectiveProjectId =
-      normalizeProjectSpaceId(projectId ?? existing.projectId) ?? undefined;
+      normalizeSpaceId(projectId ?? existing.projectId) ?? undefined;
     const eventScope = {
       userId,
       projectId: effectiveProjectId,

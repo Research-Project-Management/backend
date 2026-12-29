@@ -33,7 +33,7 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeProjectSpaceId } from '@/modules/library/core';
+import { normalizeSpaceId } from '@/modules/library/core';
 import {
   SubscribeFeedDto,
   UpdateFeedSubDto,
@@ -56,7 +56,7 @@ export class FeedsController {
     paramSpaceId?: string,
     querySpaceId?: string,
   ): string {
-    const projectId = normalizeProjectSpaceId(paramSpaceId || querySpaceId);
+    const projectId = normalizeSpaceId(paramSpaceId || querySpaceId);
     return projectId || userId;
   }
 

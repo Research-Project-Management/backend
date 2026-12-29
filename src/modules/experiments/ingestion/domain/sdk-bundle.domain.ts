@@ -1,6 +1,6 @@
 // ============================================================================
 // Pure Domain: Zero-Dependency Offline-Resilient Client SDK Bundles (DDP Safe)
-// Served at GET /api/v1/experiments/ingest/sdk/flux_exp.py & flux_exp.ts
+// Served at GET /api/v1/experiments/ingest/sdk/flux-exp-sdk-python.py & flux-exp-sdk-typescript.ts
 // ============================================================================
 
 import {

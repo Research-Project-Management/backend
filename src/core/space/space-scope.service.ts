@@ -1,5 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../infrastructure/database/prisma.service';
+import { isUuid } from '../utils/uuid.util';
 import type { SpaceContext } from './space.types';
 
 export interface CanonicalPersonalSpace {
@@ -39,20 +45,54 @@ export class SpaceScopeService {
   }
 
   async resolveContext(spaceId: string, userId: string): Promise<SpaceContext> {
+    const requestedSpaceId = spaceId.trim();
+    if (!requestedSpaceId) {
+      throw new BadRequestException({
+        code: 'SPACE_ID_REQUIRED',
+        message: 'Space ID is required',
+      });
+    }
+
+    if (!isUuid(requestedSpaceId)) {
+      throw new BadRequestException({
+        code: 'INVALID_SPACE_ID',
+        message: 'Space ID must be a canonical UUID',
+      });
+    }
+
     const space = await this.prisma.space.findUnique({
-      where: { id: spaceId },
+      where: { id: requestedSpaceId },
       select: { id: true, type: true, projectId: true, ownerUserId: true },
     });
     if (!space) {
-      throw new Error(`Space not found: ${spaceId}`);
+      throw new NotFoundException({
+        code: 'SPACE_NOT_FOUND',
+        message: 'Space not found',
+      });
     }
     if (space.type === 'personal' && space.ownerUserId !== userId) {
-      throw new Error(`Personal space access denied: ${spaceId}`);
+      throw new ForbiddenException({
+        code: 'PERSONAL_SPACE_FORBIDDEN',
+        message: 'Personal space access denied',
+      });
     }
     return {
       spaceId: space.id,
       spaceType: space.type,
       ...(space.projectId ? { projectId: space.projectId } : {}),
     };
+  }
+
+  /** Resolve the space owning an entity when an endpoint has no space segment. */
+  async resolveWorkItemContext(
+    workItemId: string,
+    userId: string,
+  ): Promise<SpaceContext | null> {
+    if (!isUuid(workItemId)) return null;
+    const workItem = await this.prisma.workItem.findUnique({
+      where: { id: workItemId },
+      select: { spaceId: true },
+    });
+    return workItem ? this.resolveContext(workItem.spaceId, userId) : null;
   }
 }

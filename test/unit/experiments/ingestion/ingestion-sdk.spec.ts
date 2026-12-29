@@ -1,9 +1,12 @@
 import * as crypto from 'node:crypto';
-import { UnauthorizedException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import { strFromU8, unzipSync } from 'fflate';
 import type { GovernanceRepository } from '@/modules/experiments/governance/governance.repository';
-import { buildPythonFluxSdkSource } from '@/modules/experiments/ingestion/domain/sdk-bundle.domain';
+import {
+  buildPythonFluxSdkSource,
+  buildTypeScriptFluxSdkSource,
+} from '@/modules/experiments/ingestion/domain/sdk-bundle.domain';
 import {
   buildInstallablePythonSdkPackageFiles,
   buildInstallablePythonSdkZipBuffer,
@@ -54,6 +57,17 @@ describe('Experiment Telemetry Ingestion & Python SDK Packaging', () => {
         { key: 'loss', step: 1, value: 0.4 },
         { key: 'f1', step: 1, value: 0.85 },
       ]);
+    });
+
+    it('rejects unknown SDK bundle filenames instead of silently changing language', () => {
+      const ingestion = new IngestionService(
+        {} as GovernanceRepository,
+        {} as RunService,
+      );
+
+      expect(() =>
+        ingestion.getSdkBundle('example.rb', 'https://flux.example'),
+      ).toThrow(NotFoundException);
     });
 
     it('processes atomic batch telemetry (params, summaryMetrics, step metrics, logs) via pushBatch', async () => {
@@ -116,6 +130,16 @@ describe('Experiment Telemetry Ingestion & Python SDK Packaging', () => {
     expect(source).toContain('KAGGLE_KERNEL_RUN_TYPE');
     expect(source).toContain('SLURM_JOB_ID');
     expect(source).toContain('"computePlatform": _detect_compute_platform()');
+  });
+
+  it('keeps the TypeScript SDK lifecycle deep behind one client interface', () => {
+    const source = buildTypeScriptFluxSdkSource('https://flux.example');
+    expect(source).toContain(
+      'async uploadArtifact(options: ArtifactUploadOptions)',
+    );
+    expect(source).toContain("POST', '/artifacts/presign'");
+    expect(source).toContain("POST', '/artifacts/complete'");
+    expect(source).toContain('res.status < 500 && res.status !== 429');
   });
 
   it('generates installable flux-exp Python SDK package files and ZIP archive', () => {

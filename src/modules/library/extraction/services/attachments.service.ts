@@ -16,7 +16,7 @@ import {
   ICatalogFacade,
   IItemCacheInvalidator,
   ITEM_CACHE_INVALIDATOR,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   extractFileIdFromUrl,
   executeStandardLibraryCacheInvalidation,
   UNIT_OF_WORK,
@@ -77,7 +77,7 @@ export class AttachmentsService {
     projectId?: string,
   ): Promise<boolean> {
     if (!fileId) return false;
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const targetSpaceId = validProjectId || userId;
     if (!targetSpaceId) return false;
     const found = await this.attachmentsRepo.findFirst({
@@ -152,9 +152,7 @@ export class AttachmentsService {
     }
 
     const userId = input.userId || 'system';
-    const effectiveProjectId = normalizeProjectSpaceId(
-      projectId || input.projectId,
-    );
+    const effectiveProjectId = normalizeSpaceId(projectId || input.projectId);
     await this.assertItemExists(userId, targetItemId, effectiveProjectId);
 
     let resolvedFileId = input.fileId || extractFileIdFromUrl(input.url);
@@ -486,7 +484,7 @@ export class AttachmentsService {
     attachmentId: AttachmentId | string,
     projectId?: ProjectId | string,
   ) {
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeItemWhere = {
       spaceId: validProjectId || userId,
       deletedAt: null,
@@ -523,7 +521,7 @@ export class AttachmentsService {
   ) {
     if (!attachmentId)
       throw new BadRequestException('Attachment ID is required');
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeItemWhere = {
       spaceId: validProjectId || userId,
       deletedAt: null,
@@ -551,7 +549,7 @@ export class AttachmentsService {
         ? itemRec.spaceId
         : undefined);
     const effectiveProjectId =
-      validProjectId || normalizeProjectSpaceId(itemProjectId) || undefined;
+      validProjectId || normalizeSpaceId(itemProjectId) || undefined;
     const targetSpaceId =
       itemRec?.spaceId ??
       effectiveProjectId ??
@@ -731,7 +729,7 @@ export class AttachmentsService {
         projectId?: string | null;
         userId?: string;
       };
-      const validProjectId = normalizeProjectSpaceId(projectId);
+      const validProjectId = normalizeSpaceId(projectId);
       if (item.spaceId) {
         const expectedSpaceId = validProjectId || userId;
         if (expectedSpaceId && item.spaceId !== expectedSpaceId) {
@@ -757,7 +755,7 @@ export class AttachmentsService {
     attachmentId: AttachmentId | string,
     projectId?: ProjectId | string,
   ) {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const scopeItemWhere = {
       spaceId: effectiveProjectId || userId,
       deletedAt: null,
@@ -850,7 +848,7 @@ export class AttachmentsService {
     }
     const thumbBuffer = await this.filesPort.ensurePdfThumbnail({
       fileId: attachment.fileId,
-      spaceId: normalizeProjectSpaceId(projectId) || userId,
+      spaceId: normalizeSpaceId(projectId) || userId,
       userId,
     });
     if (!thumbBuffer) {
@@ -947,7 +945,7 @@ export class AttachmentsService {
     attachmentId: string,
     projectId?: string,
   ): Promise<{ status: string; attachmentId: string; message: string }> {
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const attachment = await this.attachmentsRepo.findUnique(attachmentId, {
       item: true,
     });

@@ -20,22 +20,22 @@ export interface ICatalogItemReadPort {
   getItem<T = ItemDetail>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null>;
   getItemSummary<T = ItemSummary>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null>;
   itemExists(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean>;
   findByIds<T = ItemDetail>(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     options?: { includeContent?: boolean },
   ): Promise<T[]>;
   countItems(
@@ -53,13 +53,13 @@ export interface ICatalogItemWritePort {
     userId: string,
     data: CreateItemData | Record<string, unknown>,
     options?: Record<string, unknown>,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T>;
   updateItem<T = ItemDetail>(
     userId: string,
     itemId: string,
     data: UpdateItemData | Record<string, unknown>,
-    options?: { expectedVersion?: number; projectId?: string },
+    options?: { expectedVersion?: number; spaceId?: string },
   ): Promise<T>;
 }
 
@@ -67,19 +67,19 @@ export interface ICatalogCurationReadPort {
   findQualityAuditItems<T = QualityAuditCandidateItem>(
     userId: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
   findDuplicateCandidateItems<T = DuplicateCandidateItem>(
     userId: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]>;
 }
 
 export interface ICatalogAttachmentReadPort {
   findAttachmentByFileId(
     fileId: string,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<{ id: string; itemId: string; metadata?: unknown } | null>;
 }
 
@@ -87,6 +87,6 @@ export interface ICatalogNoteReadPort {
   listNotes?(
     userId: string,
     itemId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<NoteEntity[]>;
 }

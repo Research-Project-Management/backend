@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/core';
 import {
   extractFileIdFromUrl,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   LIBRARY_EVENT_TYPES,
   TransactionHelpers,
@@ -231,11 +231,11 @@ export const CommandBulkOperations = {
     if (!validUserId || validIds.length === 0)
       return { succeededIds: [], failedIds: [...itemIds] };
 
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        projectId:
+        spaceId:
           validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
       }),
     };
@@ -307,9 +307,9 @@ export const CommandBulkOperations = {
       return { restoredItems: [], succeededIds: [], failedIds: [...itemIds] };
     }
 
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
     };
 
     const existingItems = await client.libraryItem.findMany({
@@ -521,9 +521,9 @@ export const CommandBulkOperations = {
       };
     }
 
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
     };
 
     const existingItems = await client.libraryItem.findMany({
@@ -717,9 +717,9 @@ export const CommandBulkOperations = {
         storagePaths: [],
       };
     }
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
     };
 
     const trashedItems = await client.libraryItem.findMany({
@@ -880,7 +880,7 @@ export async function executeBulkRestoreInTx(params: {
       }),
     );
     await helpers.removeTombstonesBatch(
-      { userId, projectId: validProjectId },
+      { userId, spaceId: validProjectId },
       'Item',
       res.restoredItems.map((r) => r.id),
     );

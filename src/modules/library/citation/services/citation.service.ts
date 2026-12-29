@@ -27,7 +27,7 @@ import {
   ICatalogFacade,
   HttpClient,
   getStringField,
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
 } from '@/modules/library/core';
 import { DoiContentNegotiationService } from './doi-negotiation.service';
 import { CslEngineService } from './csl-engine.service';
@@ -292,7 +292,7 @@ export class CitationService {
     context?: CitationContextOptions,
   ): Promise<FormattedCitationResult> {
     const normalizedStyleId = normalizeCitationStyleId(styleId);
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const spaceId = effectiveProjectId || userId;
     const [item, styleLoaded] = await Promise.all([
       this.catalogFacade
@@ -346,7 +346,7 @@ export class CitationService {
     projectId?: string,
   ) {
     const normalizedStyleId = normalizeCitationStyleId(styleId);
-    const effectiveProjectId = normalizeProjectSpaceId(projectId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const spaceId = effectiveProjectId || userId;
     const [rawItems] = await Promise.all([
       this.catalogFacade

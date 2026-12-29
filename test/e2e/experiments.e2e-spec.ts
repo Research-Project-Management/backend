@@ -854,7 +854,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     // 1. Standalone zero-dependency SDK download endpoints
     const pySdkRes = await app.inject({
       method: 'GET',
-      url: '/api/v1/experiments/ingest/sdk/flux_exp.py',
+      url: '/api/v1/experiments/ingest/sdk/flux-exp-sdk-python.py',
     });
     expect(pySdkRes.statusCode).toBe(200);
     expect(pySdkRes.body).toContain('class JsonlOfflineSpool');
@@ -862,7 +862,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
 
     const tsSdkRes = await app.inject({
       method: 'GET',
-      url: '/api/v1/experiments/ingest/sdk/flux_exp.ts',
+      url: '/api/v1/experiments/ingest/sdk/flux-exp-sdk-typescript.ts',
     });
     expect(tsSdkRes.statusCode).toBe(200);
     expect(tsSdkRes.body).toContain('export class FluxExperimentClient');
@@ -1904,7 +1904,7 @@ describe('Experiments Closed-Loop Lifecycle (E2E + PostgreSQL)', () => {
     // 8. Downloadable PEP 621 Python Package Zip + Two-way WorkItem -> LinkedRun hydration
     const sdkPkgRes = await app.inject({
       method: 'GET',
-      url: '/api/v1/experiments/ingest/sdk/flux-exp-pkg.zip',
+      url: '/api/v1/experiments/ingest/sdk/flux-exp-sdk-python.zip',
     });
     expect(sdkPkgRes.statusCode).toBe(200);
     expect(sdkPkgRes.headers['content-type']).toContain('application/zip');

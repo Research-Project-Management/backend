@@ -98,7 +98,7 @@ export class OutboxRepository {
         const validUserId = this.normalizeUserId(ev.userId);
         return {
           id: uuidv7(),
-          spaceId: ev.projectId || validUserId,
+          spaceId: ev.spaceId || validUserId,
           actorId: this.resolveActorId(validUserId, ev.actorId),
           aggregateId: ev.aggregateId,
           eventType: ev.eventType,

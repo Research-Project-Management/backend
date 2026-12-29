@@ -28,7 +28,7 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeProjectSpaceId, isUuid } from '@/modules/library/core';
+import { normalizeSpaceId, isUuid } from '@/modules/library/core';
 import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
 import { transformOptionalBoolean } from '@/modules/library/catalog/dto/item-query.dto';
@@ -79,9 +79,7 @@ export function buildGetItemsOptions(
   query?: ItemsListQuery,
   projectId?: string | null,
 ) {
-  const effectiveProjectId = normalizeProjectSpaceId(
-    projectId ?? query?.spaceId,
-  );
+  const effectiveProjectId = normalizeSpaceId(projectId ?? query?.spaceId);
   const effectiveOrderBy = query?.orderBy ?? query?.sortBy;
   const effectiveOrderDirection = query?.orderDirection ?? query?.sortOrder;
   const effectiveFromYear = query?.fromYear ?? query?.year;
@@ -144,7 +142,7 @@ export function buildGetItemsOptions(
     ...(query?.recursive !== undefined ? { recursive: query.recursive } : {}),
     ...(query?.fields !== undefined ? { fields: query.fields } : {}),
     ...(query?.checkInProjectId
-      ? { checkInProjectId: normalizeProjectSpaceId(query.checkInProjectId) }
+      ? { checkInProjectId: normalizeSpaceId(query.checkInProjectId) }
       : {}),
   };
 }
@@ -180,7 +178,7 @@ export class LibraryWorkspaceController {
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: RequestWithAccessHint,
   ) {
-    const projectId = normalizeProjectSpaceId(
+    const projectId = normalizeSpaceId(
       paramProjectId || queryProjectId || query?.spaceId,
     );
     const includeItems = query?.includeItems !== false;
@@ -219,7 +217,7 @@ export class LibraryWorkspaceController {
     if (!isUuid(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
     }
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const result = await this.readerBootstrapService?.getReaderBootstrap(
       userId,
       id,
@@ -245,7 +243,7 @@ export class LibraryWorkspaceController {
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: RequestWithAccessHint,
   ) {
-    const projectId = normalizeProjectSpaceId(paramProjectId || queryProjectId);
+    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.queryService.getPermissions(
       userId,
       projectId,

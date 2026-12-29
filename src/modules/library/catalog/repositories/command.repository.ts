@@ -15,7 +15,7 @@ import {
 import { PrismaService } from '@/core';
 import { VersionMismatchException } from '@/modules/library/core/errors/domain.exception';
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   resolveSpaceId,
   syncItemDenormalizedCountsInClient,
 } from '@/modules/library/core';
@@ -141,7 +141,7 @@ export class CommandRepository {
         client,
         userId,
         data,
-        normalizeProjectSpaceId(projectId),
+        normalizeSpaceId(projectId),
       );
     const item = await client.libraryItem.create({
       data: createData,
@@ -154,11 +154,11 @@ export class CommandRepository {
       await syncCreatedIdentifiers(client, item.id, identifiersToCreate);
       (item as Record<string, unknown>).identifiers = identifiersToCreate;
     }
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        projectId:
+        spaceId:
           validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
       }),
     };
@@ -223,11 +223,11 @@ export class CommandRepository {
       throw new NotFoundException(`CatalogItem ${id} not found`);
     }
     const client = this.getClient(tx);
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        projectId:
+        spaceId:
           validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
       }),
     };
@@ -552,13 +552,13 @@ export class CommandRepository {
   ): Promise<boolean> {
     if (!isUuid(id) || !isUuid(userId)) return false;
     const client = this.getClient(tx);
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       id,
       deletedAt: null,
       spaceId: resolveSpaceId({
         userId,
-        projectId:
+        spaceId:
           validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
       }),
     };
@@ -632,9 +632,9 @@ export class CommandRepository {
     projectId?: string,
   ) {
     const client = this.getClient(tx);
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
     };
     const existing = await client.libraryItem.findFirst({
       where: { id, deletedAt: { not: null }, ...scopeFilter },
@@ -766,11 +766,11 @@ export class CommandRepository {
     if (!isUuid(id) || !isUuid(userId))
       throw new NotFoundException(`Item ${id} not found`);
     const client = this.getClient(tx);
-    const validProjectId = normalizeProjectSpaceId(projectId);
+    const validProjectId = normalizeSpaceId(projectId);
     const existing = await client.libraryItem.findFirst({
       where: {
         id,
-        spaceId: resolveSpaceId({ userId, projectId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
       },
     });
     if (!existing) throw new NotFoundException(`Item ${id} not found`);

@@ -4,7 +4,7 @@ import { PrismaService, isUuid as isValidId } from '@/core';
 
 type Item = LibraryItem;
 import {
-  normalizeProjectSpaceId,
+  normalizeSpaceId,
   LIBRARY_EVENT_TYPES,
   TransactionHelpers,
   UNIT_OF_WORK,
@@ -176,7 +176,7 @@ export class RetractionRepository {
   ) {}
 
   private getScopeWhere(userId: string, projectId?: string) {
-    const normalizedProjectId = normalizeProjectSpaceId(projectId);
+    const normalizedProjectId = normalizeSpaceId(projectId);
     if (normalizedProjectId) {
       return { spaceId: normalizedProjectId, deletedAt: null };
     }
@@ -386,7 +386,7 @@ export class RetractionRepository {
           : updated?.spaceId && updated.spaceId !== updated.createdById
             ? updated.spaceId
             : undefined);
-      const effectiveProjectId = normalizeProjectSpaceId(rawProjectId);
+      const effectiveProjectId = normalizeSpaceId(rawProjectId);
       const updatedRecord: Record<string, unknown> = { ...updated };
       const rawDomainUpdated: Record<string, unknown> | null =
         statusChanged && updated
