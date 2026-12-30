@@ -72,9 +72,7 @@ export class SavedSearchesRepository {
     const client = this.getClient(tx);
     const effectiveProjectId =
       this.normalizeProjectId(
-        projectId ||
-          getStringField(asRecord(dto), 'spaceId') ||
-          getStringField(asRecord(dto), 'projectId'),
+        projectId || getStringField(asRecord(dto), 'spaceId'),
       ) || null;
     const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
     return client.librarySavedSearch.create({
