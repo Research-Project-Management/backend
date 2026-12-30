@@ -69,6 +69,7 @@ RUN addgroup --system --gid 1001 nodejs && \
 # Copy runtime assets and Prisma multi-schema configuration with non-root ownership
 COPY --chown=nestjs:nodejs package.json prisma.config.ts ./
 COPY --chown=nestjs:nodejs prisma ./prisma
+COPY --chown=nestjs:nodejs assets/templates ./assets/templates
 COPY --chown=nestjs:nodejs --from=builder /app/node_modules ./node_modules
 COPY --chown=nestjs:nodejs --from=builder /app/dist ./dist
 COPY --chown=nestjs:nodejs docker-entrypoint.sh ./
