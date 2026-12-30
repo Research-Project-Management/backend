@@ -267,7 +267,7 @@ export class DuplicateMergerService {
         await recordMergedAssetSyncEventsInTx({
           tx,
           helpers,
-          eventScope: { userId: String(userId), projectId: effectiveProjectId },
+          eventScope: { userId: String(userId), spaceId: effectiveProjectId },
           initialNotes,
           initialAttachments,
         });
@@ -491,7 +491,7 @@ export class DuplicateMergerService {
         await softDeleteDuplicatesAndRecordOutboxInTx({
           tx,
           helpers,
-          eventScope: { userId: String(userId), projectId: effectiveProjectId },
+          eventScope: { userId: String(userId), spaceId: effectiveProjectId },
           primaryId: activePrimary.id,
           duplicates: activeDuplicates,
           userId: String(userId),
