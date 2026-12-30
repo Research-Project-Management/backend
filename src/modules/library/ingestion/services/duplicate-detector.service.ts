@@ -421,7 +421,7 @@ export class DuplicateDetectorService {
         async (tx: Prisma.TransactionClient, helpers?: TransactionHelpers) => {
           const eventScope = {
             userId: String(userId),
-            projectId: effectiveProjectId,
+            spaceId: effectiveProjectId,
           };
           const updatedResults = await Promise.all(
             items.map(async (item) => {

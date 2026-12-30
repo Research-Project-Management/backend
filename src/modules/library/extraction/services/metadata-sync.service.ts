@@ -449,7 +449,7 @@ export class ExtractionMetadataSynchronizer {
         );
         const eventScope = {
           userId: resolvedOwnerUserId,
-          projectId: ownerProjectId,
+          spaceId: ownerProjectId,
         };
 
         const invalidateSyncedItemCache = async () => {

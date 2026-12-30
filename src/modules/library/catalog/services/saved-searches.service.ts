@@ -157,7 +157,7 @@ export class SavedSearchesService {
             createdRecord.cachedCount = initialCount;
             createdRecord.lastEvaluatedAt = new Date();
           }
-          const eventScope = { userId, projectId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveProjectId };
           await helpers.appendChange(eventScope, {
             entityType: 'SavedSearch',
             entityId: createdRecord.id,
@@ -357,7 +357,7 @@ export class SavedSearchesService {
           if (!updatedRecord) {
             throw new NotFoundException(`Saved search ${id} not found`);
           }
-          const eventScope = { userId, projectId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveProjectId };
           await Promise.all([
             helpers.appendChange(eventScope, {
               entityType: 'SavedSearch',
@@ -419,7 +419,7 @@ export class SavedSearchesService {
             tx,
             expectedVersion,
           );
-          const eventScope = { userId, projectId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveProjectId };
           await helpers.recordTombstone(eventScope, {
             entityType: 'SavedSearch',
             entityId: id,

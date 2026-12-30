@@ -176,7 +176,7 @@ export class AnnotationsService {
             : undefined);
         const effectiveProjectId = projectId || itemProjectId || undefined;
         resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
 
         const normalized = this.normalizer.normalizeCreateData({
           ...data,
@@ -264,7 +264,7 @@ export class AnnotationsService {
             : undefined);
         const effectiveProjectId = projectId || itemProjectId || undefined;
         resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
 
         await this.assertCanModifyAnnotation(
           userId,
@@ -363,7 +363,7 @@ export class AnnotationsService {
             : undefined);
         const effectiveProjectId = projectId || itemProjectId || undefined;
         resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
 
         await this.assertCanModifyAnnotation(
           userId,
@@ -471,7 +471,7 @@ export class AnnotationsService {
             : undefined);
         const effectiveProjectId = projectId || itemProjectId || undefined;
         resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
 
         const normalizedUpserts: UpsertAnnotationItem[] = data.upserts.map(
           (item) => {

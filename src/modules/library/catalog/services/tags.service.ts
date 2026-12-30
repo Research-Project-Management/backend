@@ -130,7 +130,7 @@ export class TagsService {
           shortcut,
         );
 
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
         const isExistingUpdate =
           typeof tag.version === 'number' && tag.version > 1;
 
@@ -190,7 +190,7 @@ export class TagsService {
     }
 
     const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     let affectedItemIds: string[] = [];
     let ranPostCommitHook = false;
@@ -270,7 +270,7 @@ export class TagsService {
     projectId?: ProjectId | string,
   ) {
     const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     let affectedItemIds: string[] = [];
     let ranPostCommitHook = false;
@@ -330,7 +330,7 @@ export class TagsService {
     projectId?: ProjectId | string,
   ) {
     const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     let ranPostCommitHook = false;
     let affectedItemIds: string[] = [];
@@ -455,7 +455,7 @@ export class TagsService {
         await this.repo.assignToItem(tagId, itemId, tx);
       }
 
-      const eventScope = { userId, projectId: effectiveProjectId };
+      const eventScope = { userId, spaceId: effectiveProjectId };
 
       await helpers.appendChange(eventScope, {
         entityType: 'ItemTag',
@@ -533,7 +533,7 @@ export class TagsService {
         await this.repo.removeFromItem(tagId, itemId, tx);
       }
 
-      const eventScope = { userId, projectId: effectiveProjectId };
+      const eventScope = { userId, spaceId: effectiveProjectId };
       await helpers.recordTombstone(eventScope, {
         entityType: 'ItemTag',
         entityId: `${tagId}:${itemId}`,
@@ -623,7 +623,7 @@ export class TagsService {
     }
 
     const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
     let affectedItemIds: string[] = [];
     let ranPostCommitHook = false;
 

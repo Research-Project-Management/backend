@@ -247,7 +247,7 @@ export class StateService {
       ('projectId' in item && typeof item.projectId === 'string'
         ? item.projectId
         : undefined);
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     const execute = async (
       tx: Prisma.TransactionClient,
@@ -432,7 +432,7 @@ export class StateService {
   ): Promise<StateData> {
     const item = await this.assertItemExists(userId, itemId, projectId);
     const effectiveProjectId = projectId || item.projectId || undefined;
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     const execute = async (
       tx: Prisma.TransactionClient,

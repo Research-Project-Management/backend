@@ -131,7 +131,7 @@ export class NotesService {
         };
         const note = await this.repo.create(userId, sanitizedData, tx);
         const effectiveProjectId = normalizeSpaceId(sanitizedData.projectId);
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
 
         await helpers.appendChange(eventScope, {
           entityType: 'Note',
@@ -239,7 +239,7 @@ export class NotesService {
           (updatedRec.spaceId && updatedRec.spaceId !== userId
             ? updatedRec.spaceId
             : undefined);
-        const eventScope = { userId, projectId: noteProjectId };
+        const eventScope = { userId, spaceId: noteProjectId };
 
         await helpers.appendChange(eventScope, {
           entityType: 'Note',
@@ -318,7 +318,7 @@ export class NotesService {
         );
 
         if (isDeleted) {
-          const eventScope = { userId, projectId: deletedProjectId };
+          const eventScope = { userId, spaceId: deletedProjectId };
 
           await helpers.appendChange(eventScope, {
             entityType: 'Note',

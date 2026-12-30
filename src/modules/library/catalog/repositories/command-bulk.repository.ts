@@ -791,7 +791,7 @@ export async function executeBulkSoftDeleteInTx(params: {
   const { command, userId, itemIds, tx, helpers, validProjectId } = params;
   const res = await command.softDeleteMany(userId, itemIds, tx, validProjectId);
   if (res.succeededIds.length > 0) {
-    const eventScope = { userId, projectId: validProjectId };
+    const eventScope = { userId, spaceId: validProjectId };
     const deletedAt = new Date();
     const deletedIso = deletedAt.toISOString();
     await helpers.recordTombstonesBatch(
@@ -941,7 +941,7 @@ async function emitPurgeChangeAndOutbox(
   helpers: TransactionHelpers,
 ) {
   if (res.succeededIds.length === 0) return;
-  const eventScope = { userId, projectId: validProjectId };
+  const eventScope = { userId, spaceId: validProjectId };
   const purgedAt = new Date().toISOString();
   await helpers.recordTombstonesBatch(
     eventScope,

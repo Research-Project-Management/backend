@@ -150,7 +150,7 @@ export async function executeAssignItemsToCollection(
           tx,
           validProjectId,
         );
-        const eventScope = { userId, projectId: validProjectId };
+        const eventScope = { userId, spaceId: validProjectId };
         if (helpers.appendChangesBatch) {
           await helpers.appendChangesBatch(
             eventScope,
@@ -380,7 +380,7 @@ export async function executeDeleteCollectionWithCascade(
         } else {
           await repo.delete(userId, collectionId, strategy, tx, projectId);
         }
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
         if (
           deletedCollectionIds.length > 1 &&
           helpers.recordTombstonesBatch &&
@@ -633,7 +633,7 @@ export async function executeCopyCollectionSubtree(
 
     const affectedItemIdSet = new Set<string>();
     let copiedCount = 0;
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     const cloneNode = async (
       source: NonNullable<typeof root> | (typeof allCollections)[number],

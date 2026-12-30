@@ -160,7 +160,7 @@ export class AttachmentRenamerService {
             attachment.fileId ?? undefined,
             tx,
           );
-          const eventScope = { userId, projectId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveProjectId };
           await helpers.appendChange(eventScope, {
             entityType: 'Attachment',
             entityId: attachmentId,
@@ -364,7 +364,7 @@ export class AttachmentRenamerService {
           async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
             ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
             await this.attachmentsRepo.batchRename(updatesToPersist, tx);
-            const eventScope = { userId, projectId: validProjectId };
+            const eventScope = { userId, spaceId: validProjectId };
             const changeEntries = updatesToPersist.map((u) => ({
               userId,
               projectId: u.projectId || validProjectId,
@@ -385,7 +385,7 @@ export class AttachmentRenamerService {
               for (const u of updatesToPersist) {
                 const scope = {
                   userId,
-                  projectId: u.projectId || validProjectId,
+                  spaceId: u.projectId || validProjectId,
                 };
                 await helpers.appendChange(scope, {
                   entityType: 'Attachment',
@@ -407,7 +407,7 @@ export class AttachmentRenamerService {
             const outboxEvents = [
               ...updatesToPersist.map((u) => ({
                 userId,
-                projectId: u.projectId || validProjectId,
+                spaceId: u.projectId || validProjectId,
                 aggregateId: u.id,
                 eventType: LIBRARY_EVENT_TYPES.ATTACHMENT_UPDATED,
                 payload: {
@@ -418,7 +418,7 @@ export class AttachmentRenamerService {
               })),
               ...uniqueItems.map((itemId) => ({
                 userId,
-                projectId: validProjectId,
+                spaceId: validProjectId,
                 aggregateId: itemId,
                 eventType: LIBRARY_EVENT_TYPES.ITEM_UPDATED,
                 payload: { id: itemId },
@@ -431,7 +431,7 @@ export class AttachmentRenamerService {
               for (const u of updatesToPersist) {
                 const scope = {
                   userId,
-                  projectId: u.projectId || validProjectId,
+                  spaceId: u.projectId || validProjectId,
                 };
                 await helpers.publishOutbox(
                   scope,

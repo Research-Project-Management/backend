@@ -574,7 +574,7 @@ export class ItemCurationService {
         );
         const eventScope = {
           userId: existingUserId,
-          projectId: validProjectId,
+          spaceId: validProjectId,
         };
         await helpers.appendChange(eventScope, {
           entityType: 'Item',

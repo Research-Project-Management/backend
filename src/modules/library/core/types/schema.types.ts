@@ -278,32 +278,36 @@ export interface PublishOutboxInput {
   dedupeKey?: string | null;
 }
 
+export interface SyncScope {
+  userId?: string;
+  spaceId?: string | null;
+  projectId?: never;
+}
+
 export interface TransactionHelpers {
   appendChange(
-    scope: { userId?: string; spaceId?: string | null },
+    scope: SyncScope,
     entry: AppendChangeEntry,
   ): Promise<LibraryChange>;
   appendChangesBatch(
-    scopeOrEntries:
-      { userId?: string; spaceId?: string | null } | AppendChangeInput[],
+    scopeOrEntries: SyncScope | AppendChangeInput[],
     entries?: AppendChangeEntry[],
   ): Promise<number>;
   recordTombstone(
-    scope: { userId?: string; spaceId?: string | null },
+    scope: SyncScope,
     entry: RecordTombstoneEntry,
   ): Promise<Tombstone>;
   recordTombstonesBatch(
-    scopeOrEntries:
-      { userId?: string; spaceId?: string | null } | RecordTombstoneInput[],
+    scopeOrEntries: SyncScope | RecordTombstoneInput[],
     entries?: RecordTombstoneEntry[],
   ): Promise<number>;
   removeTombstone(
-    scope: { userId?: string; spaceId?: string | null },
+    scope: SyncScope,
     entityType: string,
     entityId: string,
   ): Promise<number>;
   removeTombstonesBatch(
-    scope: { userId?: string; spaceId?: string | null },
+    scope: SyncScope,
     entityType: string,
     entityIds: string[],
   ): Promise<number>;
@@ -312,6 +316,7 @@ export interface TransactionHelpers {
       userId: string;
       spaceId?: string | null;
       dedupeKey?: string | null;
+      projectId?: never;
     },
     aggregateId: string,
     eventType: string,

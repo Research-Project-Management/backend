@@ -255,7 +255,7 @@ export class CollectionsService {
             const created = await this.repo.create(userId, createPayload, tx);
             const eventScope = {
               userId,
-              projectId: effectiveProjectId || undefined,
+              spaceId: effectiveProjectId || undefined,
             };
             await helpers.appendChange(eventScope, {
               entityType: 'Collection',
@@ -399,7 +399,7 @@ export class CollectionsService {
               projectId,
               expectedVersion,
             );
-            const eventScope = { userId, projectId: effectiveProjectId };
+            const eventScope = { userId, spaceId: effectiveProjectId };
             await helpers.appendChange(eventScope, {
               entityType: 'Collection',
               entityId: collectionId,
@@ -534,7 +534,7 @@ export class CollectionsService {
             sourceCollectionId,
           );
           const detachedLinks = moveRes?.detached ?? [];
-          const eventScope = { userId, projectId: validProjectId };
+          const eventScope = { userId, spaceId: validProjectId };
           const eventType =
             destinationCollectionId === null
               ? LIBRARY_EVENT_TYPES.COLLECTION_ITEMS_DETACHED
@@ -693,7 +693,7 @@ export class CollectionsService {
             (await this.repo.findAll(userId, projectId, tx)) || [];
           updated = refreshed;
           const refreshedMap = new Map(refreshed.map((c) => [c.id, c]));
-          const eventScope = { userId, projectId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveProjectId };
           const orderedList = collections || [];
           if (
             orderedList.length > 1 &&
@@ -812,7 +812,7 @@ export class CollectionsService {
             itemId,
             tx,
           );
-          const eventScope = { userId, projectId: validProjectId };
+          const eventScope = { userId, spaceId: validProjectId };
           await helpers.recordTombstone(eventScope, {
             entityType: 'CollectionItem',
             entityId: `${collectionId}:${itemId}`,
@@ -898,7 +898,7 @@ export class CollectionsService {
           );
           removedIds = Array.isArray(res) ? res : normalizedIds;
           if (removedIds.length === 0) return;
-          const eventScope = { userId, projectId: validProjectId };
+          const eventScope = { userId, spaceId: validProjectId };
           if (helpers.recordTombstonesBatch) {
             await helpers.recordTombstonesBatch(
               eventScope,

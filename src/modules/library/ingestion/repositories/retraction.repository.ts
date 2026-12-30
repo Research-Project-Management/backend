@@ -416,7 +416,7 @@ export class RetractionRepository {
       if (statusChanged && updated && effectiveUserId && helpers) {
         const eventScope = {
           userId: effectiveUserId,
-          projectId: effectiveProjectId ?? null,
+          spaceId: effectiveProjectId ?? null,
         };
         await helpers.appendChange(eventScope, {
           entityType: 'Item',

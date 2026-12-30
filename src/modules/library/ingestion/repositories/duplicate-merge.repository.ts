@@ -848,7 +848,7 @@ export async function executeDuplicateMergePipeline(
 export async function recordMergedAssetSyncEventsInTx(params: {
   tx: Prisma.TransactionClient;
   helpers: TransactionHelpers;
-  eventScope: { userId: string; projectId?: string };
+  eventScope: { userId: string; spaceId?: string };
   initialNotes: Array<{ id: string; itemId: string }>;
   initialAttachments: Array<{
     id: string;
@@ -1011,7 +1011,7 @@ export async function updateAndReloadMergedPrimaryInTx(params: {
 export async function softDeleteDuplicatesAndRecordOutboxInTx(params: {
   tx: Prisma.TransactionClient;
   helpers: TransactionHelpers;
-  eventScope: { userId: string; projectId?: string };
+  eventScope: { userId: string; spaceId?: string };
   primaryId: string;
   duplicates: Array<{ id: string; metadata?: unknown }>;
   userId: string;

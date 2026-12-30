@@ -216,7 +216,7 @@ export class ItemRelationsService {
 
     const effectiveProjectId =
       normalizeSpaceId(projectId ?? sourceItem.projectId) ?? undefined;
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     let ranPostCommitHook = false;
     if (this.libraryTx) {
@@ -327,7 +327,7 @@ export class ItemRelationsService {
 
     const effectiveProjectId =
       normalizeSpaceId(projectId ?? sourceItem.projectId) ?? undefined;
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
 
     let ranPostCommitHook = false;
     if (this.libraryTx) {

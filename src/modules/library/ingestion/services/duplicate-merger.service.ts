@@ -227,7 +227,7 @@ export class DuplicateMergerService {
           }
         }
 
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
 
         const [rawInitialNotes, rawInitialAttachments] = await Promise.all([
           tx.libraryNote?.findMany?.({

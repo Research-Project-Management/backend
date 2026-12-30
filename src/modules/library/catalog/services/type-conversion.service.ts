@@ -110,7 +110,7 @@ export class ItemTypeConversionService {
       normalizeSpaceId(projectId ?? existing.projectId) ?? undefined;
     const eventScope = {
       userId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveProjectId,
     };
 
     const recordConversionEvents = async (

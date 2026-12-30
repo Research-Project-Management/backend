@@ -352,7 +352,7 @@ export class AttachmentsService {
             tx,
           );
 
-          const eventScope = { userId, projectId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveProjectId };
 
           const serializedAttachment = {
             ...attachment,
@@ -557,7 +557,7 @@ export class AttachmentsService {
     let postCommitRegistered = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
         await this.attachmentsRepo.delete(attachment.id, tx);
         await helpers.appendChange(eventScope, {
           entityType: 'Attachment',
@@ -785,7 +785,7 @@ export class AttachmentsService {
           attachmentId,
           tx,
         );
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
         const payload = {
           id: attachmentId,
           itemId,
@@ -980,7 +980,7 @@ export class AttachmentsService {
       );
     }
     const eventScope = effectiveProjectId
-      ? { projectId: effectiveProjectId, userId }
+      ? { spaceId: effectiveProjectId, userId }
       : { userId };
 
     return this.libraryTx.executeInTransaction(

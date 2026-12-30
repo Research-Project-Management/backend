@@ -447,10 +447,10 @@ export class ExtractionHandler implements OutboxDispatchHandler {
     ) {
       const eventScope =
         typeof scope === 'string'
-          ? { userId: scope, projectId: null }
+          ? { userId: scope, spaceId: null }
           : {
               userId: scope.userId || 'system',
-              projectId: normalizeSpaceId(scope.projectId),
+              spaceId: normalizeSpaceId(scope.projectId),
             };
       try {
         await this.libraryTx.executeInTransaction(async (_tx, helpers) => {

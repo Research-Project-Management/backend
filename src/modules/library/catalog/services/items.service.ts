@@ -385,7 +385,7 @@ export class ItemService {
           ? updatedRec.spaceId
           : undefined);
       resolvedProjectId = effectiveProjectId;
-      const eventScope = { userId, projectId: effectiveProjectId };
+      const eventScope = { userId, spaceId: effectiveProjectId };
       const domainUpdated = (ItemsMapper.mapFlattenedState(updated, userId) ??
         ItemsMapper.toDomain(updated)) as ItemDetail;
       const sharedUpdatedData = this.stripPersonalOverlayForSharedScope(
@@ -465,8 +465,8 @@ export class ItemService {
         const isSharedProjectItem = Boolean(effectiveProjectId);
         // Personal UserPublication in a shared project must emit to the user's personal sync stream
         const eventScope = isSharedProjectItem
-          ? { userId, projectId: undefined }
-          : { userId, projectId: effectiveProjectId };
+          ? { userId, spaceId: undefined }
+          : { userId, spaceId: effectiveProjectId };
         const domainItem = (ItemsMapper.mapFlattenedState(updated, userId) ??
           ItemsMapper.toDomain(updated)) as ItemDetail;
         await helpers.appendChange(eventScope, {
@@ -501,7 +501,7 @@ export class ItemService {
     }
     const effectiveProjectId =
       normalizeSpaceId(projectId) ?? item.projectId ?? undefined;
-    const eventScope = { userId, projectId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveProjectId };
     await this.libraryTx.executeInTransaction(async (_tx, helpers) => {
       await helpers.publishOutbox(
         eventScope,
@@ -550,7 +550,7 @@ export class ItemService {
         validProjectId,
       );
       if (deleted) {
-        const eventScope = { userId, projectId: validProjectId };
+        const eventScope = { userId, spaceId: validProjectId };
         const deletedAt = new Date();
         await helpers.recordTombstone(eventScope, {
           entityType: 'Item',
@@ -628,7 +628,7 @@ export class ItemService {
           (restoredRec.spaceId && restoredRec.spaceId !== userId
             ? restoredRec.spaceId
             : undefined);
-        const eventScope = { userId, projectId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveProjectId };
         const domainItem = (ItemsMapper.mapFlattenedState(restored, userId) ??
           ItemsMapper.toDomain(restored)) as ItemDetail;
         const sharedRestoredData = {
@@ -692,7 +692,7 @@ export class ItemService {
             };
         if (purgeRes.purged) {
           storagePathsToDelete = purgeRes.storagePaths;
-          const eventScope = { userId, projectId: validProjectId };
+          const eventScope = { userId, spaceId: validProjectId };
           await helpers.recordTombstone(eventScope, {
             entityType: 'Item',
             entityId: id,
