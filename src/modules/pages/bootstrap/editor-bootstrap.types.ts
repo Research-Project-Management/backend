@@ -29,7 +29,7 @@ export interface EditorBootstrapWorkspaceDto {
   spaceType?: 'personal' | 'project';
   pageId: string;
   rootDocId: string;
-  projectName: string | null;
+  spaceName: string | null;
   title: string;
   description?: string | null;
   status?: string;
@@ -43,8 +43,7 @@ export interface EditorBootstrapWorkspaceDto {
 
 export interface EditorBootstrapTreeNodeDto {
   id: string;
-  spaceId?: string;
-  projectId: string;
+  spaceId: string;
   pageId: string | null;
   parentId: string | null;
   type: 'FOLDER' | 'DOC' | 'FILE';
@@ -107,10 +106,10 @@ export interface EditorBootstrapResponseDto {
 }
 
 export interface BootstrapEditorParams {
-  pageOrProjectId: string;
+  pageOrSpaceId: string;
   userId: string;
   requestedFileId?: string;
-  authorizedProjectId?: string | { id?: string } | null;
+  authorizedSpaceId?: string | { id?: string } | null;
   role?: string | null;
   softBranchDeadlineMs?: number;
 }

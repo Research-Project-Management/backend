@@ -611,9 +611,9 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
       );
 
       const res = await bootstrapService.bootstrapEditor({
-        pageOrProjectId: SPACE_ID,
+        pageOrSpaceId: SPACE_ID,
         userId: SPACE_ID,
-        authorizedProjectId: SPACE_ID,
+        authorizedSpaceId: SPACE_ID,
         role: 'owner',
       });
 

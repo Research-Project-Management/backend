@@ -55,8 +55,8 @@ export interface BffEnvelope<TData> {
 export interface WebSpaceShellData {
   projects: {
     items: EnrichedProject[];
-    myProjectIds: string[];
-    sharedProjectIds: string[];
+    mySpaceIds: string[];
+    sharedSpaceIds: string[];
     total: number;
   };
   yourWork: YourWorkSummaryDto | null;
@@ -78,7 +78,7 @@ export interface WebProjectChannelSummary {
   updatedAt: string;
 }
 
-export interface WebProjectBootstrapData {
+export interface WebSpaceBootstrapData {
   overview: ProjectOverviewResponseDto;
   channels: WebProjectChannelSummary[];
 }
@@ -271,8 +271,8 @@ export class BffService {
           data: {
             projects: {
               items: projectsResult.projects,
-              myProjectIds: projectsResult.myProjects.map((p) => p.id),
-              sharedProjectIds: projectsResult.sharedProjects.map((p) => p.id),
+              mySpaceIds: projectsResult.myProjects.map((p) => p.id),
+              sharedSpaceIds: projectsResult.sharedProjects.map((p) => p.id),
               total: projectsResult.total,
             },
             yourWork: yourWorkSection.value,
@@ -284,29 +284,29 @@ export class BffService {
     );
   }
 
-  getProjectBootstrap(
+  getSpaceBootstrap(
     spaceId: string,
-    projectId: string,
+    resolvedSpaceId: string,
     userId: string,
     options?: { bypassCache?: boolean },
-  ): Promise<BffEnvelope<WebProjectBootstrapData>> {
-    return this.executeScreen<WebProjectBootstrapData>(
+  ): Promise<BffEnvelope<WebSpaceBootstrapData>> {
+    return this.executeScreen<WebSpaceBootstrapData>(
       {
         spaceId,
         buildKey: (epoch) =>
           BFF_CACHE_KEYS.spaceBootstrap(spaceId, epoch, userId),
       },
-      BFF_CACHE_TTL_SECONDS.projectBootstrap,
+      BFF_CACHE_TTL_SECONDS.spaceBootstrap,
       Boolean(options?.bypassCache),
       async () => {
         const [overview, channelsSection] = await Promise.all([
-          this.overviewService.getProjectOverview(projectId),
+          this.overviewService.getProjectOverview(resolvedSpaceId),
           settleOptionalSection<WebProjectChannelSummary[]>(
             'channels',
             async () => {
               const channels =
                 await this.projectChannelService.getProjectChannels(
-                  projectId,
+                  resolvedSpaceId,
                   userId,
                 );
               return channels.map((ch) => ({

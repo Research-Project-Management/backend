@@ -38,7 +38,7 @@ import {
   BffService,
   type BffEnvelope,
   type WebExperimentsBootstrapData,
-  type WebProjectBootstrapData,
+  type WebSpaceBootstrapData,
   type WebSpaceShellData,
 } from './bff.service';
 
@@ -84,27 +84,26 @@ export class BffController {
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
-    summary:
-      'Hydrate Web project screen (project overview + shaped chat channels)',
+    summary: 'Hydrate Web space screen (space overview + shaped chat channels)',
   })
   @ApiOkResponse({
     type: BffEnvelopeResponseDto,
-    description: 'Hydrated Web project bootstrap payload',
+    description: 'Hydrated Web space bootstrap payload',
   })
   @ApiParam({ name: 'spaceId', description: 'Canonical Space UUID' })
   @ApiQuery({ name: 'refresh', required: false })
-  getProjectBootstrap(
+  getSpaceBootstrap(
     @Param('spaceId') spaceId: string,
     @CurrentUser('id') userId: string,
-    @ResolvedSpace() projectId: string | null,
+    @ResolvedSpace() resolvedSpaceId: string | null,
     @Query('refresh') refresh?: string,
-  ): Promise<BffEnvelope<WebProjectBootstrapData>> {
-    if (!projectId) {
+  ): Promise<BffEnvelope<WebSpaceBootstrapData>> {
+    if (!resolvedSpaceId) {
       throw new BadRequestException(
-        'Project bootstrap requires a project-backed space',
+        'Space bootstrap requires a resolved space',
       );
     }
-    return this.bffService.getProjectBootstrap(spaceId, projectId, userId, {
+    return this.bffService.getSpaceBootstrap(spaceId, resolvedSpaceId, userId, {
       bypassCache: refresh === 'true',
     });
   }
@@ -120,7 +119,7 @@ export class BffController {
   })
   @ApiParam({
     name: 'spaceId',
-    description: 'Project/Space UUID or "personal" alias',
+    description: 'Canonical Space UUID',
   })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'refresh', required: false })
@@ -159,10 +158,10 @@ export class BffController {
     @CurrentAuthz() authz?: AuthzContext | null,
   ): Promise<BffEnvelope<EditorBootstrapResponseDto>> {
     return this.bffService.getEditorBootstrap({
-      pageOrProjectId: req?.resolvedPageId || pageId || spaceId || '',
+      pageOrSpaceId: req?.resolvedPageId || pageId || spaceId || '',
       userId: userId || '',
       requestedFileId: fileId,
-      authorizedProjectId: resolvedSpace,
+      authorizedSpaceId: resolvedSpace,
       role: authz?.role ?? null,
     });
   }

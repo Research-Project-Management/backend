@@ -13,7 +13,7 @@ import { RedisCacheService, Singleflight } from '@/core';
 
 export const BFF_CACHE_TTL_SECONDS = {
   spaceShell: 20,
-  projectBootstrap: 15,
+  spaceBootstrap: 15,
   experimentsBootstrap: 15,
   spaceEpoch: 86_400,
 } as const;
@@ -51,7 +51,6 @@ export interface BffCachedResult<T> {
 
 export interface BffDomainChangeEvent {
   entityId?: string;
-  projectId?: string;
   spaceId?: string;
   verb?: string;
   actorId?: string;
@@ -169,7 +168,7 @@ export class BffCacheService {
     try {
       // Scope is authoritative for cache invalidation. `entityId` may be an
       // item/member ID and must never be used as a space epoch key.
-      const spaceId = event.spaceId || event.projectId || event.entityId;
+      const spaceId = event.spaceId || event.entityId;
       const affectedUsers = new Set<string>(
         [
           event.actorId,
@@ -193,7 +192,7 @@ export class BffCacheService {
       await Promise.all(tasks);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`BFF project cache invalidation failed: ${msg}`);
+      this.logger.warn(`BFF space cache invalidation failed: ${msg}`);
     }
   }
 
@@ -203,7 +202,7 @@ export class BffCacheService {
 
     try {
       const tasks: Promise<unknown>[] = [];
-      const spaceId = event.spaceId || event.projectId;
+      const spaceId = event.spaceId;
       if (spaceId) {
         tasks.push(this.bumpSpaceEpoch(spaceId));
       }

@@ -725,9 +725,9 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
         }),
       );
       const bootRes = await bootstrap.bootstrapEditor({
-        pageOrProjectId: SPACE_ID,
+        pageOrSpaceId: SPACE_ID,
         userId: SPACE_ID,
-        authorizedProjectId: SPACE_ID,
+        authorizedSpaceId: SPACE_ID,
         role: 'owner',
       });
       expect(bootRes.tree).toHaveLength(1);

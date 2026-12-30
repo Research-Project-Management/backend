@@ -68,7 +68,13 @@ export class ExportsService {
       deletedAt: null,
     };
 
-    const effectiveProjectId = normalizeSpaceId(dto.spaceId);
+    const effectiveSpaceId = normalizeSpaceId(dto.spaceId);
+    // The route is space-first. A personal space is the authenticated user's
+    // canonical Space.id; only a different space needs project membership.
+    const effectiveProjectId =
+      effectiveSpaceId && effectiveSpaceId !== userId
+        ? effectiveSpaceId
+        : undefined;
     if (effectiveProjectId) {
       const [member, collection] = await Promise.all([
         this.exportsRepo.findProjectMember(effectiveProjectId, userId),

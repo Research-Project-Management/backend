@@ -110,8 +110,8 @@ describe('BffService Seam', () => {
           { id: 'p1', name: 'Flux' },
           { id: 'p2', name: 'Shared' },
         ],
-        myProjectIds: ['p1'],
-        sharedProjectIds: ['p2'],
+        mySpaceIds: ['p1'],
+        sharedSpaceIds: ['p2'],
         total: 2,
       });
       expect(first.data.chat).toEqual({
@@ -236,7 +236,7 @@ describe('BffService Seam', () => {
     });
   });
 
-  describe('getProjectBootstrap & getEditorBootstrap', () => {
+  describe('getSpaceBootstrap & getEditorBootstrap', () => {
     it('aggregates project overview + shaped channels, propagates NotFoundException, and wraps EditorBootstrap envelope', async () => {
       overviewService.getProjectOverview.mockResolvedValue({
         id: 'proj-1',
@@ -259,7 +259,7 @@ describe('BffService Seam', () => {
         },
       ]);
 
-      const projBootstrap = await service.getProjectBootstrap(
+      const projBootstrap = await service.getSpaceBootstrap(
         'space-1',
         'proj-1',
         'user-1',
@@ -287,7 +287,7 @@ describe('BffService Seam', () => {
         new NotFoundException('Project not found'),
       );
       await expect(
-        service.getProjectBootstrap('space-missing', 'missing-proj', 'user-1'),
+        service.getSpaceBootstrap('space-missing', 'missing-proj', 'user-1'),
       ).rejects.toThrow(NotFoundException);
 
       editorBootstrapService.bootstrapEditor.mockResolvedValue({
@@ -297,7 +297,7 @@ describe('BffService Seam', () => {
         serverTimestamp: '2026-11-25T07:00:00.000Z',
       });
       const editorRes = await service.getEditorBootstrap({
-        pageOrProjectId: 'page-1',
+        pageOrSpaceId: 'page-1',
         userId: 'user-1',
       });
       expect(editorRes.meta).toMatchObject({

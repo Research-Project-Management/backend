@@ -123,8 +123,8 @@ export async function resolveBootstrapWorkspaceRows(
         select: { id: true, name: true },
       }),
     ).catch(() => null),
-    findPageRecordWithNode(prisma, params.pageOrProjectId, spaceId),
-    params.pageOrProjectId === spaceId
+    findPageRecordWithNode(prisma, params.pageOrSpaceId, spaceId),
+    params.pageOrSpaceId === spaceId
       ? Promise.resolve(
           prisma.page?.findFirst?.({
             where: { spaceId, deletedAt: null },
@@ -132,17 +132,17 @@ export async function resolveBootstrapWorkspaceRows(
             select: PAGE_ROW_SELECT,
           }),
         ).catch(() => null)
-      : isUuid(params.pageOrProjectId)
+      : isUuid(params.pageOrSpaceId)
         ? Promise.resolve(
             prisma.page?.findUnique?.({
-              where: { id: params.pageOrProjectId },
+              where: { id: params.pageOrSpaceId },
               select: PAGE_ROW_SELECT,
             }),
           ).catch(() => null)
         : Promise.resolve(null),
   ]);
 
-  if (params.pageOrProjectId !== spaceId) {
+  if (params.pageOrSpaceId !== spaceId) {
     if (
       initialPageRow &&
       (isRecordDeleted(initialPageRow) || initialPageRow.spaceId !== spaceId)
@@ -150,28 +150,29 @@ export async function resolveBootstrapWorkspaceRows(
       throw new NotFoundException({
         statusCode: 404,
         code: 'RESOURCE_NOT_FOUND',
-        message: `Document ${params.pageOrProjectId} not found`,
+        message: `Document ${params.pageOrSpaceId} not found`,
       });
     }
-    if (!initialPageRow && isUuid(params.pageOrProjectId)) {
+    if (!initialPageRow && isUuid(params.pageOrSpaceId)) {
       const entryMatchesParam =
         entryRecord &&
         !isRecordDeleted(entryRecord) &&
-        (entryRecord.id === params.pageOrProjectId ||
-          entryRecord.node?.id === params.pageOrProjectId ||
+        (entryRecord.id === params.pageOrSpaceId ||
+          entryRecord.node?.id === params.pageOrSpaceId ||
           (entryRecord as { pageId?: string | null }).pageId ===
-            params.pageOrProjectId);
+            params.pageOrSpaceId);
       if (!entryMatchesParam) {
         throw new NotFoundException({
           statusCode: 404,
           code: 'RESOURCE_NOT_FOUND',
-          message: `Document ${params.pageOrProjectId} not found`,
+          message: `Document ${params.pageOrSpaceId} not found`,
         });
       }
     }
   }
 
-  const entryPageId = (entryRecord as { pageId?: string | null } | null)?.pageId;
+  const entryPageId = (entryRecord as { pageId?: string | null } | null)
+    ?.pageId;
   const pageRow =
     initialPageRow &&
     !isRecordDeleted(initialPageRow) &&
@@ -306,35 +307,31 @@ export function buildBootstrapTreeDto(
   rootRecordPath: string,
 ): EditorBootstrapTreeNodeDto[] {
   if (validNodes.length > 0) {
-    return validNodes.map(
-      (n): EditorBootstrapTreeNodeDto => ({
-        id: n.id,
-        spaceId: n.spaceId,
-        projectId: n.projectId,
-        pageId: n.pageId ?? canonicalPageId,
-        parentId: n.parentId,
-        type: n.type,
-        name: n.name,
-        path: n.path,
-        depth: n.depth,
-        docId: n.docId,
-        fileId: n.fileId,
-        isRootDoc: n.isRootDoc,
-        sizeBytes: n.sizeBytes,
-        hash: n.hash,
-        rev: n.rev,
-        sortOrder: n.sortOrder,
-        createdAt: n.createdAt.toISOString(),
-        updatedAt: n.updatedAt.toISOString(),
-      }),
-    );
+    return validNodes.map((n): EditorBootstrapTreeNodeDto => ({
+      id: n.id,
+      spaceId: n.spaceId,
+      pageId: n.pageId ?? canonicalPageId,
+      parentId: n.parentId,
+      type: n.type,
+      name: n.name,
+      path: n.path,
+      depth: n.depth,
+      docId: n.docId,
+      fileId: n.fileId,
+      isRootDoc: n.isRootDoc,
+      sizeBytes: n.sizeBytes,
+      hash: n.hash,
+      rev: n.rev,
+      sortOrder: n.sortOrder,
+      createdAt: n.createdAt.toISOString(),
+      updatedAt: n.updatedAt.toISOString(),
+    }));
   }
 
   return [
     {
       id: rootRecord.node?.id || rootRecord.id,
       spaceId,
-      projectId: spaceId,
       pageId: canonicalPageId,
       parentId: null,
       type: 'DOC',

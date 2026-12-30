@@ -158,31 +158,22 @@ async function ensureNewProject(
     },
   });
 
-  const memberSpecs: Array<{ userId: string; role: Role }> = [
-    { userId: actors.ownerId, role: Role.owner },
-    { userId: actors.piId, role: Role.coordinator },
-    { userId: actors.fellowId, role: Role.contributor },
-    { userId: actors.reviewerId, role: Role.reviewer },
-  ];
-  const seenUsers = new Set<string>();
-  for (const m of memberSpecs) {
-    if (seenUsers.has(m.userId)) continue;
-    seenUsers.add(m.userId);
-    await prisma.projectMember.upsert({
-      where: {
-        projectId_userId: {
-          projectId: project.id,
-          userId: m.userId,
-        },
-      },
-      update: {},
-      create: {
+  // A user-created showcase project starts with only its owner. The experiment
+  // seed must not manufacture collaborator accounts or fake team membership.
+  await prisma.projectMember.upsert({
+    where: {
+      projectId_userId: {
         projectId: project.id,
-        userId: m.userId,
-        role: m.role,
+        userId: actors.ownerId,
       },
-    });
-  }
+    },
+    update: { role: Role.owner },
+    create: {
+      projectId: project.id,
+      userId: actors.ownerId,
+      role: Role.owner,
+    },
+  });
 
   const stateDefs: Array<{
     name: string;

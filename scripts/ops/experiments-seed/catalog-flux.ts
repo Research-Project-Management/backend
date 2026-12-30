@@ -9,7 +9,7 @@ const THREE_SEEDS = [
 export const FLUX_SEED_PACK: SpaceSeedPack = {
   targetKind: 'existing_project',
   projectIdentifier: 'FLUX',
-  label: 'Project flux (Adaptive Second-Order & Quantized Optimizers)',
+  label: 'Flux',
   protocols: [
     {
       code: 'PROTO-CHINCHILLA-1B',

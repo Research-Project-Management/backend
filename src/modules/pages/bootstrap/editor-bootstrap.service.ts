@@ -69,31 +69,31 @@ export class EditorBootstrapService {
     params: BootstrapEditorParams,
   ): Promise<EditorBootstrapResponseDto> {
     const requestedFileKey = params.requestedFileId?.trim() || 'root';
-    const resolvedAuthProjectId = this.pageService.resolveActiveProjectId(
-      params.authorizedProjectId as string | { id: string } | null | undefined,
+    const resolvedAuthSpaceId = this.pageService.resolveActiveProjectId(
+      params.authorizedSpaceId as string | { id: string } | null | undefined,
     );
     if (!params.userId) {
-      return this.executeBootstrap(params, resolvedAuthProjectId);
+      return this.executeBootstrap(params, resolvedAuthSpaceId);
     }
     const roleKey = String(params.role || 'reviewer').toLowerCase();
-    const coalesceKey = `editor-boot:${resolvedAuthProjectId || 'auto'}:${params.userId}:${roleKey}:${params.pageOrProjectId}:${requestedFileKey}`;
+    const coalesceKey = `editor-boot:${resolvedAuthSpaceId || 'auto'}:${params.userId}:${roleKey}:${params.pageOrSpaceId}:${requestedFileKey}`;
     return this.coalescer.run(coalesceKey, () =>
-      this.executeBootstrap(params, resolvedAuthProjectId),
+      this.executeBootstrap(params, resolvedAuthSpaceId),
     );
   }
 
   private async executeBootstrap(
     params: BootstrapEditorParams,
-    resolvedAuthProjectId?: string,
+    resolvedAuthSpaceId?: string,
   ): Promise<EditorBootstrapResponseDto> {
     const spaceId =
-      resolvedAuthProjectId ||
-      (await this.pageService.resolveProjectId(params.pageOrProjectId));
+      resolvedAuthSpaceId ||
+      (await this.pageService.resolveProjectId(params.pageOrSpaceId));
     if (!spaceId) {
       throw new NotFoundException({
         statusCode: 404,
         code: 'RESOURCE_NOT_FOUND',
-        message: `Workspace or document ${params.pageOrProjectId} not found`,
+        message: `Workspace or document ${params.pageOrSpaceId} not found`,
       });
     }
 
@@ -149,7 +149,7 @@ export class EditorBootstrapService {
       throw new NotFoundException({
         statusCode: 404,
         code: 'RESOURCE_NOT_FOUND',
-        message: `Document ${params.pageOrProjectId} not found`,
+        message: `Document ${params.pageOrSpaceId} not found`,
       });
     }
 
@@ -175,7 +175,7 @@ export class EditorBootstrapService {
       throw new NotFoundException({
         statusCode: 404,
         code: 'RESOURCE_NOT_FOUND',
-        message: `Document ${params.pageOrProjectId} not found`,
+        message: `Document ${params.pageOrSpaceId} not found`,
       });
     }
 
@@ -373,7 +373,7 @@ export class EditorBootstrapService {
         spaceType: projectRow ? 'project' : 'personal',
         pageId: canonicalPageId,
         rootDocId: rootRecord.id,
-        projectName: projectRow?.name ?? null,
+        spaceName: projectRow?.name ?? null,
         title: workspaceTitle,
         ...(validPageRow?.description !== undefined
           ? { description: validPageRow.description }
