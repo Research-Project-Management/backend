@@ -202,10 +202,14 @@ export class PageArchiveHydratorAdapter {
         },
       });
       if (compensationError) {
-        throw new Error(
+        const rollbackFailure = new Error(
           `Page archive hydration failed and rollback was incomplete: ${String(compensationError)}`,
-          { cause: error },
         );
+        Object.defineProperty(rollbackFailure, 'cause', {
+          value: error,
+          enumerable: false,
+        });
+        throw rollbackFailure;
       }
       throw error;
     }
@@ -397,7 +401,6 @@ export class PageArchiveHydratorAdapter {
       );
     }
   }
-
   private async hydrateDocEntry(
     session: HydrationSession,
     task: PlannedHydrationTask,
@@ -407,7 +410,6 @@ export class PageArchiveHydratorAdapter {
     const initialTitle = task.isCandidateRoot
       ? session.preExtractedTitle
       : null;
-
     if (existingNode && existingNode.type === 'DOC' && existingNode.docId) {
       const existingDocId = existingNode.docId;
       const current = await this.docstoreService.getDoc(
@@ -452,14 +454,12 @@ export class PageArchiveHydratorAdapter {
       session.totalDocs += 1;
       return;
     }
-
     if (existingNode)
       await this.removeConflictingNode(
         session,
         existingNode,
         task.normalizedPath,
       );
-
     const assignPageId =
       session.isNewPage &&
       Boolean(session.pageId && isUuid(session.pageId)) &&

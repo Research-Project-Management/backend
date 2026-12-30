@@ -416,10 +416,14 @@ export class GithubPageSyncService {
       try {
         await this.rollbackImportedPage(createdPageId);
       } catch (rollbackError) {
-        throw new Error(
+        const rollbackFailure = new Error(
           `GitHub repository import failed and page rollback was incomplete: ${String(rollbackError)}`,
-          { cause: rollbackError },
         );
+        Object.defineProperty(rollbackFailure, 'cause', {
+          value: rollbackError,
+          enumerable: false,
+        });
+        throw rollbackFailure;
       }
       throw error;
     }
