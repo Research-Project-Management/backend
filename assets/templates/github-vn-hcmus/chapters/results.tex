@@ -1,0 +1,44 @@
+\chapter{Kết quả thực nghiệm}
+
+Trong chương này, sinh viên trình bày các kết quả nghiên cứu thực nghiệm, bao gồm: mô phỏng, phân tích dữ liệu, theo các Phần tương ứng (có thể tách chương nếu cần thiết).
+
+Đối với mô phỏng, sinh viên cần mô tả rõ các mô hình/kịch bản mô phỏng dữ liệu, môi trường chạy, tiêu chí đánh giá và các bước kiểm chứng kết quả. Các tham số quan trọng cần được ghi rõ để đảm bảo tính tái lập.
+
+Đối với phân tích dữ liệu, sinh viên cần mô tả rõ dữ liệu (thông tin về nguồn thu thập, đặc trưng của dữ liệu, ...), mục đích phân tích, phương án phân tích, kết quả phân tích (có kèm nhận xét và đánh giá).
+
+Tất cả các kết quả cần phải được trình bày trực quan bằng bảng, biểu đồ hoặc mô tả định lượng. Ví dụ, kết quả được biểu diễn bởi Bảng~\ref{tab:evaluation-example}.
+
+\begin{table}[htbp]
+\centering
+\caption{Ví dụ trình bày kết quả đánh giá}
+\label{tab:evaluation-example}
+\begin{tabular}{lcc}
+\toprule
+Phương pháp & Độ chính xác & Thời gian xử lý \\
+\midrule
+Đường cơ sở & 0.82 & 1.00s \\
+Đề xuất & 0.89 & 1.12s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Ví dụ, Hình~\ref{fig:architecture-example} thể hiện kết quả phân tích.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width = 0.5\textwidth]{figures/MOA_anova.pdf}
+\caption{Ví dụ khung minh họa kiến trúc hệ thống.}
+\label{fig:architecture-example}
+\end{figure}
+
+Trong trường hợp muốn trình bày nhiều hình nhỏ trong một hình, ta dùng cấu trúc \texttt{tabular}, kết quả thu được như trong Hình~\ref{fig:architecture-example-2}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tabular}{@{}c @{}c @{}c}
+\includegraphics[width = 0.45\textwidth]{figures/MOA_anova.pdf} & \hspace{0.2cm} & \includegraphics[width = 0.45\textwidth]{figures/MOA_anova.pdf} \\
+(a) & & (b)
+\end{tabular}
+\caption{Ví dụ khung minh họa biểu diễn hai hình con trong một khung hình. Hình (a) ..., Hình (b) ....}
+\label{fig:architecture-example-2}
+\end{figure}

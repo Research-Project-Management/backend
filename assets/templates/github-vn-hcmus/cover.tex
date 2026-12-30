@@ -1,0 +1,73 @@
+\ThesisRequireMetadata{school,faculty,author,title,degree,program,city,year}
+
+\pagenumbering{Alph}
+
+\begingroup
+\newgeometry{margin=2cm}
+%\pagecolor{HCMUSCoverBlue}
+%\color{HCMUSCoverGold}
+
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\bfseries
+
+\vspace*{-0.8cm}
+{\fontsize{18pt}{22pt}\selectfont \MakeUppercase{\ThesisSchool}\par}
+\vspace{-0.1cm}
+{\fontsize{18pt}{22pt}\selectfont \MakeUppercase{\ThesisFaculty}\par}
+
+\begin{center}
+\centering
+\includegraphics[width = 0.2\textwidth]{logo/logo_hcmus.png}
+\hspace{1.5cm}
+\includegraphics[width = 0.14\textwidth]{logo/logo_maths.png}
+\end{center}
+
+\vspace{2.0cm}
+{\fontsize{18pt}{22pt}\selectfont \MakeUppercase{\ThesisAuthor}\par}
+
+\vspace{3.5cm}
+\begin{minipage}{0.82\textwidth}
+\centering
+{\fontsize{22pt}{26pt}\selectfont \MakeUppercase{\ThesisTitle}\par}
+\end{minipage}
+
+\vfill
+\vspace{2cm}
+{\fontsize{16pt}{20pt}\selectfont \MakeUppercase{\ThesisDegree}\par}
+\vspace{0.35cm}
+{\fontsize{16pt}{20pt}\selectfont \MakeUppercase{\ThesisProgram}\par}
+
+\vspace{2.5cm}
+{\fontsize{12pt}{16pt}\selectfont \MakeUppercase{\ThesisCity}, \ThesisYear\par}
+\vspace*{0.2cm}
+
+\begin{tikzpicture}[remember picture,overlay]
+% Outer border
+\draw[
+    HCMUSBlue,
+    line width=2pt
+]
+($(current page.north west)+(2.0cm,-1.2cm)$)
+rectangle
+($(current page.south east)+(-1.2cm,1.2cm)$);
+
+% Inner border
+\draw[
+    HCMUSBlue,
+    line width=0.8pt
+]
+($(current page.north west)+(2.25cm,-1.45cm)$)
+rectangle
+($(current page.south east)+(-1.45cm,1.45cm)$);
+
+\end{tikzpicture}
+
+\end{titlepage}
+
+\nopagecolor
+\restoregeometry
+\endgroup
+\clearpage
+\pagenumbering{roman}

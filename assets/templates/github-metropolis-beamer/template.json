@@ -1,0 +1,15 @@
+{
+  "id": "10000000-0000-0000-0000-000000000102",
+  "slug": "github-metropolis-beamer",
+  "name": "Metropolis Beamer Theme (GitHub)",
+  "category": "presentation",
+  "compiler": "xelatex",
+  "texlive": "2025",
+  "mainFile": "demo/demo.tex",
+  "author": "Matthias Vogelgesang",
+  "description": "Public Metropolis Beamer demo from the upstream matze/mtheme repository.",
+  "tags": ["beamer", "metropolis", "presentation", "github"],
+  "sourceUrl": "https://github.com/matze/mtheme",
+  "sourceCommit": "master",
+  "license": "CC BY-SA 4.0"
+}

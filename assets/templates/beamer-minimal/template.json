@@ -1,0 +1,17 @@
+{
+  "id": "10000000-0000-0000-0000-000000000019",
+  "slug": "beamer-minimal",
+  "name": "Minimal Beamer Slides",
+  "category": "presentation",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "slides.tex",
+  "author": "Flux Community",
+  "description": "Minimalist 16:9 Beamer presentation with simple headers and footlines.",
+  "tags": [
+    "beamer",
+    "minimal",
+    "slides",
+    "clean"
+  ]
+}

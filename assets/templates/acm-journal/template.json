@@ -1,0 +1,15 @@
+{
+  "id": "10000000-0000-0000-0000-000000000014",
+  "slug": "acm-journal",
+  "name": "ACM Journal Article",
+  "category": "journal",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "ACM",
+  "description": "ACM Transactions journal article using the official acmart acmsmall class.",
+  "tags": ["acm", "journal", "acmart", "computing"],
+  "sourceUrl": "https://github.com/borisveytsman/acmart",
+  "sourceCommit": "main",
+  "license": "LPPL-1.3c"
+}

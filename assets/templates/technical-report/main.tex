@@ -1,0 +1,35 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\title{\textbf{Technical Architecture Report}}
+\author{Engineering Team}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive Summary}
+This report documents system architecture, benchmark findings, and operational recommendations.
+
+\section{System Evaluation}
+\begin{table}[h]
+\centering
+\caption{Service Level Objectives}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Metric & Target & Measured \\
+\midrule
+Availability & 99.9\% & 99.95\% \\
+p95 API Latency & $<$ 150 ms & 82 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

@@ -1,0 +1,32 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\title{\textbf{Two-Column Scientific Article Template}}
+\author{Author One$^{1}$, Author Two$^{2}$ \\ \small $^{1}$University A \quad $^{2}$Research Lab B}
+\date{\today}
+
+\begin{document}
+\twocolumn[
+  \begin{@twocolumnfalse}
+    \maketitle
+    \begin{abstract}
+    A balanced two-column layout suitable for interdisciplinary journals, technical notes, and workshop papers.
+    \end{abstract}
+    \vspace{1em}
+  \end{@twocolumnfalse}
+]
+
+\section{Background}
+Prior work~\cite{knuth1984texbook} established rigorous standards for mathematical typography.
+
+\section{Results}
+\begin{equation}
+  E = mc^2, \qquad \nabla \cdot \mathbf{E} = \frac{\rho}{\varepsilon_0}.
+\end{equation}
+
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

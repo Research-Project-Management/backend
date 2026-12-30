@@ -1,0 +1,100 @@
+\DeclareRobustCommand{\HCMUS}{Trường Đại học Khoa học tự nhiên}
+\DeclareRobustCommand{\VNUHCM}{Đại học Quốc gia Thành phố Hồ Chí Minh}
+
+\newcommand{\term}[1]{\textit{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\abbr}[1]{\textsc{#1}}
+\newcommand{\email}[1]{\href{mailto:#1}{#1}}
+
+%%----------------- Macro Toán học -------------
+%% marco tập hợp
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\C}{\mathbb{C}}
+
+%% xác suất - thống kê
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\Corr}{\operatorname{Corr}}
+\newcommand{\Bias}{\operatorname{Bias}}
+\newcommand{\MSE}{\operatorname{MSE}}
+\newcommand{\SE}{\operatorname{SE}}
+\newcommand{\RMSE}{\operatorname{RMSE}}
+
+\newcommand{\Ber}{\operatorname{Ber}}
+\newcommand{\Bin}{\operatorname{Bin}}
+\newcommand{\Poi}{\operatorname{Poi}}
+\newcommand{\Geo}{\operatorname{Geo}}
+\newcommand{\NegBin}{\operatorname{NegBin}}
+\newcommand{\Hyp}{\operatorname{Hyp}}
+
+\newcommand{\Unif}{\operatorname{Unif}}
+\newcommand{\Norm}{\mathcal{N}}
+\newcommand{\Exp}{\operatorname{Exp}}
+\newcommand{\Gam}{\operatorname{Gamma}}
+\newcommand{\BetaDist}{\operatorname{Beta}}
+\newcommand{\ChiSq}{\chi^2}
+\newcommand{\Student}{t}
+\newcommand{\Fdist}{F}
+
+\newcommand{\MLE}{\operatorname{MLE}}
+\newcommand{\MAP}{\operatorname{MAP}}
+\newcommand{\Ind}{\mathrm{I}}
+
+%% Ký hiệu vector, ma trận
+\newcommand{\bx}{\mathbf{x}}
+\newcommand{\by}{\mathbf{y}}
+\newcommand{\bz}{\mathbf{z}}
+
+\newcommand{\bX}{\mathbf{X}}
+\newcommand{\bY}{\mathbf{Y}}
+
+\newcommand{\bbeta}{\boldsymbol{\beta}}
+\newcommand{\btheta}{\boldsymbol{\theta}}
+\newcommand{\bmu}{\boldsymbol{\mu}}
+\newcommand{\bSigma}{\boldsymbol{\Sigma}}
+
+%% vi phân
+\newcommand{\ud}{\,\mathrm{d}}
+
+%% Big O - probability
+\newcommand{\op}{o_p}
+\newcommand{\Op}{O_p}
+
+
+%% Toán tử
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\rank}{rank}
+
+%% hội tụ
+\newcommand{\asto}{\xrightarrow{\mathrm{a.s.}}}
+\newcommand{\pto}{\xrightarrow{P}}
+\newcommand{\dto}{\xrightarrow{d}}
+\newcommand{\Ltwo}{\xrightarrow{L^2}}
+
+
+% --- Dạng 1: Plain (Tiêu đề in đậm, nội dung in nghiêng) ---
+% Dùng cho các phát biểu toán học quan trọng
+\theoremstyle{plain}
+\newtheorem{theorem}{Định lý}[chapter]
+\newtheorem{lemma}[theorem]{Bổ đề}
+\newtheorem{corollary}[theorem]{Hệ quả}
+
+% --- Dạng 2: Definition (Tiêu đề in đậm, nội dung chữ thường đứng) ---
+% Dùng cho các định nghĩa, ví dụ, bài tập
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Định nghĩa}
+%\newtheorem*{proof}{Chứng minh}
+\newtheorem{example}{Ví dụ}[chapter]
+\newtheorem{exercise}{Bài tập}[chapter]
+
+% --- Dạng 3: Remark (Tiêu đề in nghiêng, nội dung chữ thường đứng) ---
+% Dùng cho các chú giải, ghi nhớ, nhận xét
+\newtheorem{remark}[theorem]{Ghi nhớ}
+\theoremstyle{remark}
+\newtheorem{note}{Lưu ý}

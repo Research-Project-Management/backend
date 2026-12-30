@@ -59,6 +59,11 @@ export class ClientTurnContextDto {
   search_mode?: string;
 
   @NormalizeNull()
+  @IsString()
+  @IsOptional()
+  scope_type?: string;
+
+  @NormalizeNull()
   @IsArray()
   @IsString({ each: true })
   @IsOptional()

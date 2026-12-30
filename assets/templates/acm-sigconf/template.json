@@ -1,0 +1,15 @@
+{
+  "id": "10000000-0000-0000-0000-000000000002",
+  "slug": "acm-sigconf",
+  "name": "ACM SIGCONF Conference Paper",
+  "category": "conference",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "sample-sigconf.tex",
+  "author": "ACM",
+  "description": "Two-column ACM SIGCONF conference proceedings paper using acmart.",
+  "tags": ["acm", "sigconf", "conference", "computer-science"],
+  "sourceUrl": "https://github.com/borisveytsman/acmart",
+  "sourceCommit": "main",
+  "license": "LPPL-1.3c"
+}

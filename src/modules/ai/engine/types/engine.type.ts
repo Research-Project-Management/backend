@@ -8,7 +8,6 @@ export interface EngineMessage {
 export interface EngineChatRequest {
   messages: EngineMessage[];
   space_id: string;
-  space_type: 'personal' | 'project';
   chat_id?: string | null;
   stateless?: boolean;
   page_id?: string | null;
@@ -23,7 +22,6 @@ export interface EngineChatRequest {
 export interface EngineResumeRequest {
   decision: unknown;
   space_id: string;
-  space_type: 'personal' | 'project';
   chat_id: string;
   page_id?: string | null;
   document_ids?: string[];

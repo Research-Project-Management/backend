@@ -1,0 +1,26 @@
+\documentclass[12pt,a4paper]{report}
+\usepackage[top=2.5cm,bottom=2.5cm,left=3.0cm,right=2.0cm]{geometry}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{setspace}
+\usepackage[hidelinks]{hyperref}
+
+\onehalfspacing
+\renewcommand{\contentsname}{Mục lục}
+\renewcommand{\chaptername}{Chương}
+\renewcommand{\bibname}{Tài liệu tham khảo}
+
+\title{\textbf{KHÓA LUẬN TỐT NGHIỆP}\\[0.5em]\large Thiết kế hệ thống hỗ trợ nghiên cứu khoa học cộng tác}
+\author{Sinh viên thực hiện: Nguyễn Văn A \\ Giảng viên hướng dẫn: TS. Trần Văn B}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\include{chapters/chuong1}
+
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

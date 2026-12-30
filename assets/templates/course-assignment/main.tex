@@ -1,0 +1,23 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+
+\newenvironment{solution}{\par\noindent\textbf{Solution.}\ }{\hfill$\square$\par\medskip}
+
+\title{\textbf{CS 101 -- Problem Set 1}}
+\author{Student Name (ID: 20260001)}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Problem 1}
+Prove that for all integers $n \ge 1$,
+\[
+  \sum_{k=1}^{n} k = \frac{n(n+1)}{2}.
+\]
+
+\begin{solution}
+We proceed by mathematical induction on $n$. For $n = 1$, both sides equal $1$. Assuming the identity holds for $n$, adding $n+1$ gives $\frac{n(n+1)}{2} + (n+1) = \frac{(n+1)(n+2)}{2}$.
+\end{solution}
+\end{document}

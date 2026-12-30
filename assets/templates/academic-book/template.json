@@ -1,0 +1,16 @@
+{
+  "id": "10000000-0000-0000-0000-000000000008",
+  "slug": "academic-book",
+  "name": "Academic Book",
+  "category": "book",
+  "compiler": "pdflatex",
+  "texlive": "2025",
+  "mainFile": "main.tex",
+  "author": "Flux Academic Team",
+  "description": "Multi-chapter book template with frontmatter, mainmatter, and BibTeX bibliography.",
+  "tags": [
+    "book",
+    "monograph",
+    "multi-chapter"
+  ]
+}

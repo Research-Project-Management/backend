@@ -108,6 +108,9 @@ export function extractClientTurnOptions(
   if (typeof raw.search_mode === 'string' && raw.search_mode.trim()) {
     out.search_mode = raw.search_mode.trim();
   }
+  if (typeof raw.scope_type === 'string' && raw.scope_type.trim()) {
+    out.scope_type = raw.scope_type.trim();
+  }
   const sourceTypes = cleanStringList(raw.source_types);
   if (sourceTypes) out.source_types = sourceTypes;
   const allowedDomains = cleanStringList(raw.allowed_domains);
@@ -310,6 +313,9 @@ export function buildEngineChatRequest(params: {
   const context: Record<string, unknown> = {
     ...clientTurnOptions,
     user_id: params.userId,
+    // Scope is derived from the authenticated canonical space. A client-supplied
+    // scope_type is presentation metadata and must not override this decision.
+    scope_type: params.spaceType,
   };
   if (params.enrichedSources && params.enrichedSources.length > 0) {
     context.attached_sources = params.enrichedSources;
@@ -380,7 +386,6 @@ export function buildEngineChatRequest(params: {
   return {
     messages: engineMessages,
     space_id: params.spaceId,
-    space_type: params.spaceType,
     chat_id: params.chatId || null,
     stateless: !params.chatId,
     page_id: pageId,
@@ -408,6 +413,7 @@ export function buildEngineResumeRequest(params: {
 }): EngineResumeRequest {
   const context: Record<string, unknown> = {
     user_id: params.userId,
+    scope_type: params.spaceType,
   };
   const safeLlmOverride = sanitizeLlmOverride(params.llmOverride);
   if (safeLlmOverride) {
@@ -421,7 +427,6 @@ export function buildEngineResumeRequest(params: {
   return {
     decision: params.dto.decision,
     space_id: params.spaceId,
-    space_type: params.spaceType,
     chat_id: params.chatId,
     page_id: params.pageId ?? null,
     document_ids: params.documentIds,

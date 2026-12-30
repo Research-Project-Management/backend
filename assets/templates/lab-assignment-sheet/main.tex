@@ -1,0 +1,31 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+\title{\textbf{Laboratory Exercise 1: Empirical Benchmarking}}
+\author{Student Name \quad | \quad Lab Section A}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Objectives}
+Measure execution latency across input sizes and compare against asymptotic bounds.
+
+\section{Observations}
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}rrr@{}}
+\toprule
+Input Size ($N$) & Trial 1 (ms) & Trial 2 (ms) \\
+\midrule
+1,000 & 1.2 & 1.1 \\
+10,000 & 14.5 & 14.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+Explain how measured runtimes align with theoretical complexity.
+\end{document}

@@ -1,0 +1,31 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=0.6in]{geometry}
+\usepackage{xcolor}
+\usepackage{paracol}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\pagestyle{empty}
+\definecolor{accent}{HTML}{1D4ED8}
+\columnratio{0.32}
+\setlist[itemize]{noitemsep,topsep=2pt,leftmargin=1.2em}
+
+\begin{document}
+\begin{paracol}{2}
+  {\Large\bfseries\color{accent} Taylor Nguyen}\\[4pt]
+  {\small Research Engineer}\\[10pt]
+  {\bfseries\color{accent} CONTACT}\\[2pt]
+  {\small taylor@lab.org \\ github.com/taylor}\\[10pt]
+  {\bfseries\color{accent} SKILLS}\\[2pt]
+  {\small Python, PyTorch, TypeScript, \LaTeX{}, Distributed Systems}
+
+\switchcolumn
+  {\bfseries\color{accent} PROFILE}\\[3pt]
+  Research engineer focused on reproducible ML pipelines and scientific publishing tools.\\[10pt]
+  {\bfseries\color{accent} EXPERIENCE}\\[3pt]
+  \textbf{ML Research Engineer} -- Lab Name \hfill \textit{2023--Present}
+  \begin{itemize}
+    \item Built automated citation verification and document parsing workflows.
+  \end{itemize}
+\end{paracol}
+\end{document}

@@ -44,7 +44,6 @@ export class AiFacade {
       );
       return {
         spaceId: pageScope.spaceId,
-        spaceType: pageScope.spaceType,
         pageId: pageScope.canonicalPageId,
       };
     }
@@ -56,17 +55,11 @@ export class AiFacade {
       );
       return {
         spaceId: spaceScope.spaceId,
-        spaceType: spaceScope.spaceType,
         pageId: undefined,
       };
     }
 
-    const personalSpace = await this.accessService.resolveSpace(params.userId);
-    return {
-      spaceId: personalSpace.spaceId,
-      spaceType: personalSpace.spaceType,
-      pageId: undefined,
-    };
+    return { spaceId: undefined, pageId: undefined };
   }
 
   async generate(params: AiGenerateParams): Promise<AiGenerateResult> {
@@ -85,7 +78,6 @@ export class AiFacade {
     const response = await this.engine.chatSync({
       messages,
       space_id: params.spaceId || params.userId || 'personal',
-      space_type: params.spaceType,
       page_id: params.pageId ?? null,
       stateless: true,
       intent_hint: 'direct',

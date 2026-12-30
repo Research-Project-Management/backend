@@ -1,0 +1,126 @@
+\usepackage{geometry}
+\geometry{
+  inner=2.5cm,
+  outer=2.5cm,
+  top=2.5cm,
+  bottom=2.5cm
+}
+
+\usepackage{setspace}
+\onehalfspacing
+
+\usepackage{indentfirst}
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0pt}
+\emergencystretch=2em
+
+\usepackage{graphicx}
+\graphicspath{{figures/}{logo/}}
+
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[unicode,hidelinks]{hyperref}
+\usepackage{bookmark}
+
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage{xcolor}
+
+% Màu xanh của HCMUS (có thể thay đổi)
+% \definecolor{HCMUSBlue}{RGB}{0,82,155}
+
+\bibliographystyle{unsrtnat}
+
+\definecolor{HCMUSBlue}{HTML}{005BAA}
+\definecolor{HCMUSCoverBlue}{HTML}{0000CC}
+\definecolor{HCMUSCoverGold}{HTML}{FFFF00}
+
+\renewcommand{\contentsname}{Mục lục}
+\renewcommand{\listfigurename}{Danh mục hình vẽ}
+\renewcommand{\listtablename}{Danh mục bảng}
+\renewcommand{\chaptername}{Chương}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\renewcommand{\bibname}{Tài liệu tham khảo}
+\renewcommand{\appendixname}{Phụ lục}
+
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+
+%\titleformat{\chapter}[display]
+%  {\normalfont\bfseries} % \centering
+%  {\fontsize{16pt}{18pt}\selectfont \chaptername\ \thechapter}
+%  {0.5em}
+%  {\fontsize{18pt}{22pt}\selectfont}
+%\titlespacing*{\chapter}{0pt}{-0.5cm}{1.2cm}
+
+%\titleformat{\section}
+%  {\normalfont\bfseries\fontsize{13pt}{15pt}\selectfont}
+%  {\thesection}
+%  {0.75em}
+%  {}
+%\titleformat{\subsection}
+%  {\normalfont\bfseries\fontsize{12pt}{14pt}\selectfont}
+%  {\thesubsection}
+%  {0.75em}
+%  {}
+%\titleformat{\subsubsection}
+%  {\normalfont\itshape\fontsize{12pt}{14pt}\selectfont}
+%  {\thesubsubsection}
+%  {0.75em}
+%  {}
+
+\captionsetup{
+  font=small,
+  labelfont=bf,
+  labelsep=period,
+  justification=centering
+}
+
+\setlist{
+  topsep=0.25\baselineskip,
+  itemsep=0pt,
+  parsep=0pt,
+  leftmargin=*
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+  \renewcommand{\footrulewidth}{0pt}
+}
+
+\renewcommand{\chaptermark}[1]{\markboth{\chaptername\ \thechapter.\ #1}{}}
+
+\AtBeginDocument{
+  \hypersetup{
+    pdftitle={\ThesisTitle},
+    pdfauthor={\ThesisAuthor},
+    pdfsubject={\ThesisDegree},
+    pdfkeywords={\ThesisKeywords},
+    bookmarksnumbered=true
+  }
+}
+
+\makeatletter
+\renewcommand{\backmatter}{%
+  \cleardoublepage
+}
+\makeatother

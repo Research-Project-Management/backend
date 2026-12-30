@@ -442,7 +442,6 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
       await engine.chatSync({
         messages: [{ role: 'user', content: 'List my tasks' }],
         space_id: 'sp-1',
-        space_type: 'project',
         trace_id: 'trace-deleg',
         delegation_token: 'user-jwt-token',
       });
@@ -506,7 +505,6 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
         {
           messages: [{ role: 'user', content: 'Hi' }],
           space_id: 'sp-1',
-          space_type: 'project',
           chat_id: 'chat-1',
         },
         reply,
@@ -556,7 +554,6 @@ describe('AI Engine Transport, SSE Mapper & Cancellation Suite', () => {
         {
           messages: [{ role: 'user', content: 'Long run' }],
           space_id: 'sp-1',
-          space_type: 'project',
           chat_id: 'chat-detach-1',
         },
         detachedReply,
