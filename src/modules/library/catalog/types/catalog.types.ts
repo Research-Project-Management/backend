@@ -344,9 +344,7 @@ export interface CreateSavedSearchInput {
   sortBy?: SavedSearchSortBy;
   sortOrder?: 'asc' | 'desc';
   isPinned?: boolean;
-  projectId?: string;
-  targetScope?: string;
-  scope?: string;
+  spaceId?: string;
   expectedVersion?: number;
   version?: number;
 }
@@ -466,8 +464,6 @@ export interface UpdateSavedSearchInput {
   sortBy?: SavedSearchSortBy;
   sortOrder?: 'asc' | 'desc';
   isPinned?: boolean;
-  targetScope?: string;
-  scope?: string;
   expectedVersion?: number;
   version?: number;
 }

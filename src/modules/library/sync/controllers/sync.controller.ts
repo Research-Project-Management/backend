@@ -128,12 +128,12 @@ export class SyncController {
       routeProjectId,
       queryProjectId,
     );
-    const scope = projectId ? { projectId } : { userId };
+    const scope = projectId ? { spaceId: projectId } : { userId };
     const latestSeq = await this.transactionService.getLatestSequence(scope);
 
     return {
       version: latestSeq.toString(),
-      scope: projectId ? 'project' : 'personal',
+      spaceType: projectId ? 'project' : 'personal',
       spaceId: projectId ?? userId,
     };
   }
@@ -157,7 +157,7 @@ export class SyncController {
       routeProjectId,
       queryProjectId,
     );
-    const scope = projectId ? { projectId, userId } : { userId };
+    const scope = projectId ? { spaceId: projectId, userId } : { userId };
     const sinceSeq = parseSafeBigInt(query.since) ?? 0n;
     const limit = query.limit ?? 100;
 
@@ -258,7 +258,7 @@ export class SyncController {
       routeProjectId,
       queryProjectId,
     );
-    const scope = projectId ? { projectId, userId } : { userId };
+    const scope = projectId ? { spaceId: projectId, userId } : { userId };
     const sinceSeq = parseSafeBigInt(query.since);
     const limit = query.limit ?? 100;
 

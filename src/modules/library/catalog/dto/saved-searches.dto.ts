@@ -66,16 +66,6 @@ export class CreateSavedSearchDto {
   spaceId?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  targetScope?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  scope?: string;
-
-  @IsOptional()
   @Type(() => Number)
   @IsInt()
   expectedVersion?: number;
@@ -130,16 +120,6 @@ export class UpdateSavedSearchDto {
   @IsOptional()
   @IsBoolean()
   isPinned?: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  targetScope?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  scope?: string;
 
   @IsOptional()
   @Type(() => Number)

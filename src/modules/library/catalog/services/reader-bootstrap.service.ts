@@ -282,7 +282,9 @@ export class ReaderBootstrapService {
       const resolvedItem: ItemDetail = itemRec;
 
       return {
-        scope: validProjectId ? ('project' as const) : ('personal' as const),
+        spaceType: validProjectId
+          ? ('project' as const)
+          : ('personal' as const),
         spaceId: validProjectId ?? userId,
         ...(degradedBranches.length > 0
           ? { degraded: true, degradedBranches }

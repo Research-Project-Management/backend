@@ -345,10 +345,7 @@ export class UrlMetadataScraperService {
       (async () => {
         if (!this.filesPort) return;
         try {
-          const targetSpaceId =
-            options?.spaceId && options.spaceId !== 'user'
-              ? options.spaceId
-              : options?.userId;
+          const targetSpaceId = options?.spaceId || options?.userId;
           const uploadRes = await this.filesPort.uploadFile({
             userId: options?.userId || SYSTEM_INGESTION_USER_ID,
             spaceId: targetSpaceId,

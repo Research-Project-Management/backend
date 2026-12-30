@@ -5,9 +5,9 @@ export class SyncVersionResponseDto {
   version!: string;
 
   @ApiProperty({ enum: ['project', 'personal'], example: 'personal' })
-  scope!: string;
+  spaceType!: 'personal' | 'project';
 
-  @ApiProperty({ example: 'user:123' })
+  @ApiProperty({ format: 'uuid' })
   spaceId!: string;
 }
 

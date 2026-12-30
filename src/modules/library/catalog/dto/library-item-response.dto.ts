@@ -37,7 +37,7 @@ export class LibraryPermissionsDto {
 
 export class LibraryScopeAccessResponseDto {
   @ApiProperty({ enum: ['personal', 'project'] })
-  scope!: 'personal' | 'project';
+  spaceType!: 'personal' | 'project';
 
   @ApiProperty({ enum: ['owner', 'coordinator', 'contributor', 'reviewer'] })
   role!: 'owner' | 'coordinator' | 'contributor' | 'reviewer';

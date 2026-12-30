@@ -1004,7 +1004,8 @@ export function buildImportItemPayload(
   const resolvedFileHash =
     primaryAttachment?.fileHash || source.fileHash || undefined;
 
-  const normalizedSpaceSegment = normalizeSpaceId(projectId) || 'user';
+  const normalizedSpaceSegment =
+    normalizeSpaceId(projectId) || normalizeSpaceId(userId);
   const clonedAttachments = (source.attachments || []).map((att) => {
     const attRec = asRecord(att);
     return {

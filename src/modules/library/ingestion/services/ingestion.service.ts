@@ -122,6 +122,7 @@ export class IngestionService {
     existingRun: IngestionRun,
     requestHash: string,
     effectiveProjectId?: string | null,
+    personalSpaceId?: string,
   ): IngestionAcceptedResult {
     if (existingRun.inputHash !== requestHash) {
       throw new UnprocessableEntityException(
@@ -129,10 +130,11 @@ export class IngestionService {
       );
     }
 
-    const resolvedProjectId = normalizeSpaceId(effectiveProjectId);
+    const resolvedProjectId =
+      normalizeSpaceId(effectiveProjectId) || normalizeSpaceId(personalSpaceId);
     return {
       runId: existingRun.id,
-      statusUrl: `/api/v1/spaces/${resolvedProjectId || 'user'}/library/ingestion/runs/${existingRun.id}`,
+      statusUrl: `/api/v1/spaces/${resolvedProjectId || personalSpaceId}/library/ingestion/runs/${existingRun.id}`,
       acceptedAt: existingRun.startedAt
         ? existingRun.startedAt.toISOString()
         : new Date().toISOString(),
@@ -203,6 +205,7 @@ export class IngestionService {
               existingRun,
               this.computeRequestHash(envelope),
               envelope.projectId,
+              envelope.userId,
             );
           }
         } else {
@@ -258,6 +261,7 @@ export class IngestionService {
           existingRun,
           requestHash,
           envelope.projectId,
+          envelope.userId,
         );
       }
     }
@@ -346,6 +350,7 @@ export class IngestionService {
             raceRun,
             requestHash,
             envelope.projectId,
+            envelope.userId,
           );
         }
       }
@@ -359,7 +364,7 @@ export class IngestionService {
 
     const runId = run?.id || randomUUID();
     const resolvedProjectId = normalizeSpaceId(envelope.projectId);
-    const statusUrl = `/api/v1/spaces/${resolvedProjectId || 'user'}/library/ingestion/runs/${runId}`;
+    const statusUrl = `/api/v1/spaces/${resolvedProjectId || envelope.userId}/library/ingestion/runs/${runId}`;
 
     // 3. Return the durable run immediately and dispatch to IngestionQueueService
     // for bounded concurrency and worker resilience (unless direct synchronous execution is requested).

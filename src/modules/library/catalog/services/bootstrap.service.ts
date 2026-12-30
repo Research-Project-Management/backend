@@ -202,9 +202,8 @@ export class LibraryBootstrapService {
       const itemTypesList = this.typesService.getAllItemTypes();
 
       return {
-        scope: validProjectId ? 'project' : 'personal',
+        spaceType: validProjectId ? 'project' : 'personal',
         spaceId: validProjectId ?? userId,
-        projectId: validProjectId ?? null,
         ...(degradedBranches.length > 0
           ? { degraded: true, degradedBranches }
           : {}),
@@ -218,7 +217,7 @@ export class LibraryBootstrapService {
           ? {
               syncVersion: {
                 version: latestSeq.toString(),
-                scope: validProjectId ? 'project' : 'personal',
+                spaceType: validProjectId ? 'project' : 'personal',
                 spaceId: validProjectId ?? userId,
               },
             }

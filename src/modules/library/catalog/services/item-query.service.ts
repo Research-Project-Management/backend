@@ -39,7 +39,7 @@ export interface LibraryPermissionsContract {
 }
 
 export interface LibraryScopeAccessContract {
-  scope: 'personal' | 'project';
+  spaceType: 'personal' | 'project';
   role: `${Role}`;
   permissions: LibraryPermissionsContract;
 }
@@ -148,7 +148,7 @@ export class ItemQueryService {
 
     if (!validProjectId) {
       return {
-        scope: 'personal',
+        spaceType: 'personal',
         role: 'owner',
         permissions: { ...PERSONAL_LIBRARY_PERMISSIONS },
       };
@@ -196,7 +196,7 @@ export class ItemQueryService {
 
     if (!resolvedRole) {
       return {
-        scope: 'project',
+        spaceType: 'project',
         role: 'reviewer',
         permissions: {
           canRead: false,
@@ -253,7 +253,7 @@ export class ItemQueryService {
     const canAnnotate = (mask & PERM_BIT[Permission.LIBRARY_ANNOTATE]) !== 0;
 
     return {
-      scope: 'project',
+      spaceType: 'project',
       role: normalizedRole,
       permissions: {
         canRead,

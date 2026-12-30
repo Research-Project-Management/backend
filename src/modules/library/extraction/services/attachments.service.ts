@@ -220,7 +220,7 @@ export class AttachmentsService {
     }
 
     const canonicalFileUrl = resolvedFileId
-      ? `/api/v1/spaces/${effectiveProjectId || 'user'}/library/files/${resolvedFileId}/content`
+      ? `/api/v1/spaces/${effectiveProjectId || targetSpaceId}/library/files/${resolvedFileId}/content`
       : '';
     const trimmedInputUrl = input.url?.trim() || '';
     const isInternalFileApiUrl =
