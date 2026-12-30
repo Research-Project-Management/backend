@@ -216,9 +216,10 @@ export async function uploadMultipartAttachmentHelper(
   } catch (error: unknown) {
     if (fileId && deps.filesPort?.deleteFile) {
       try {
-        await deps.filesPort.deleteFile(fileId, {
-          ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
-        });
+        await deps.filesPort.deleteFile(
+          fileId,
+          resolvedSpaceId ? { spaceId: resolvedSpaceId } : undefined,
+        );
       } catch (cleanupError: unknown) {
         deps.logger.warn(
           `Failed to release uploaded attachment blob ${fileId} after metadata persistence failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,

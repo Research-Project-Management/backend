@@ -507,11 +507,17 @@ export class FeedsRepository {
     }
     if ((nonUuids.length === 0 && !spaceId) || !this.prisma) return directUuids;
     const doiValues = Array.from(
-      new Set(uniqueRaw.map((value) => normalizeDoi(value)).filter(Boolean)),
+      new Set(
+        uniqueRaw
+          .map((value) => normalizeDoi(value))
+          .filter((v): v is string => typeof v === 'string' && v.length > 0),
+      ),
     );
     const arxivValues = Array.from(
       new Set(
-        uniqueRaw.map((value) => normalizeArxivId(value)).filter(Boolean),
+        uniqueRaw
+          .map((value) => normalizeArxivId(value))
+          .filter((v): v is string => typeof v === 'string' && v.length > 0),
       ),
     );
     const orFilters: Prisma.FeedItemWhereInput[] = [
