@@ -12,6 +12,7 @@ export interface AiGenerateParams {
   temperature?: number;
   userId?: string;
   spaceId?: string;
+  spaceType: 'personal' | 'project';
   pageId?: string;
 }
 
@@ -27,5 +28,6 @@ export interface AiAuthorizeScopeParams {
 
 export interface AiAuthorizedScope {
   spaceId?: string;
+  spaceType?: 'personal' | 'project';
   pageId?: string;
 }
