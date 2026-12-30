@@ -139,6 +139,10 @@ jobs:
             echo "Starting deployment on VPS..."
             cd /opt/flux/backend
 
+            # Compose validates all service interpolations, including the optional
+            # coturn call profile. Non-call rollouts do not need the TURN secret.
+            export TURN_SECRET="${TURN_SECRET:-non-call-deploy-placeholder}"
+
             # Synchronize git repository on VPS if tracked
             if [ -d .git ]; then
               git checkout .
