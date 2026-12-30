@@ -70,6 +70,7 @@ export class YourWorkRepository {
         ],
       },
       include: {
+        state: { select: { group: true } },
         createdBy: { select: USER_SELECT },
         assignee: { select: USER_SELECT },
         assignees: {
@@ -101,6 +102,7 @@ export class YourWorkRepository {
         ...rest,
         authorId: item.createdById,
         columnId: item.stateId,
+        completed: item.state.group === 'completed',
         assigneeIds: item.assignees.map((a) => a.userId),
         author: mapUserMinimal(item.createdBy)!,
         assignee: mapUserMinimal(item.assignee),

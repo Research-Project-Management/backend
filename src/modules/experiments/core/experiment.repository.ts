@@ -130,44 +130,57 @@ export class ExperimentRepository {
   }
 
   findWorkItemInProject(spaceId: string, workItemId: string) {
-    return this.prisma.workItem.findFirst({
-      where: { id: workItemId, spaceId, deletedAt: null },
-      select: {
-        id: true,
-        title: true,
-        identifier: true,
-        priority: true,
-        completed: true,
-      },
-    });
+    return this.prisma.workItem
+      .findFirst({
+        where: { id: workItemId, spaceId, deletedAt: null },
+        select: {
+          id: true,
+          title: true,
+          identifier: true,
+          priority: true,
+          state: { select: { group: true } },
+        },
+      })
+      .then((item) =>
+        item ? { ...item, completed: item.state.group === 'completed' } : null,
+      );
   }
 
   listProjectWorkItems(spaceId: string, search?: string) {
     const cleanSearch = search?.trim();
-    return this.prisma.workItem.findMany({
-      where: {
-        spaceId,
-        deletedAt: null,
-        archivedAt: null,
-        ...(cleanSearch
-          ? {
-              OR: [
-                { title: { contains: cleanSearch, mode: 'insensitive' } },
-                { identifier: { contains: cleanSearch, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
-      },
-      select: {
-        id: true,
-        title: true,
-        identifier: true,
-        priority: true,
-        completed: true,
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: 50,
-    });
+    return this.prisma.workItem
+      .findMany({
+        where: {
+          spaceId,
+          deletedAt: null,
+          archivedAt: null,
+          ...(cleanSearch
+            ? {
+                OR: [
+                  { title: { contains: cleanSearch, mode: 'insensitive' } },
+                  {
+                    identifier: { contains: cleanSearch, mode: 'insensitive' },
+                  },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          title: true,
+          identifier: true,
+          priority: true,
+          state: { select: { group: true } },
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: 50,
+      })
+      .then((items) =>
+        items.map((item) => ({
+          ...item,
+          completed: item.state.group === 'completed',
+        })),
+      );
   }
 
   async listWorkItemLinks(params: {
@@ -189,7 +202,7 @@ export class ExperimentRepository {
             title: true,
             identifier: true,
             priority: true,
-            completed: true,
+            state: { select: { group: true } },
           },
         },
       },
@@ -228,6 +241,10 @@ export class ExperimentRepository {
 
     return links.map((link) => ({
       ...link,
+      workItem: {
+        ...link.workItem,
+        completed: link.workItem.state.group === 'completed',
+      },
       linkedRun: runById.get(link.entityId) ?? null,
       linkedExperiment: expById.get(link.entityId) ?? null,
     }));

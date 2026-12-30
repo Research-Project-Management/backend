@@ -59,7 +59,7 @@ export function mapArchivedWorkItemSummary(raw: {
   title: string;
   priority: string | null;
   stateId: string | null;
-  completed: boolean;
+  completed?: boolean;
   archivedAt: Date | null;
   updatedAt: Date;
   spaceId: string;
@@ -77,7 +77,7 @@ export function mapArchivedWorkItemSummary(raw: {
     priority: raw.priority,
     stateId: raw.stateId,
     stateGroup: raw.state?.group ?? null,
-    completed: Boolean(raw.completed),
+    completed: raw.state?.group === 'completed',
     archivedAt: raw.archivedAt ? raw.archivedAt.toISOString() : null,
     updatedAt: raw.updatedAt.toISOString(),
     spaceId: raw.spaceId,

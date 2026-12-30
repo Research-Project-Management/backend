@@ -7,6 +7,7 @@ import {
 } from '@/modules/project/work-item/common/types/shared.types';
 
 export type WorkItemWithRelationalLinks = WorkItem & {
+  completed: boolean;
   columnId: string;
   authorId: string;
   outgoingRelations?: Array<{
@@ -49,6 +50,7 @@ export class RelationRepository {
         archivedAt: null,
       },
       include: {
+        state: { select: { group: true } },
         outgoingRelations: {
           where: { targetWorkItem: { deletedAt: null } },
           select: {
@@ -74,6 +76,7 @@ export class RelationRepository {
     });
     return items.map((item) => ({
       ...item,
+      completed: item.state.group === 'completed',
       columnId: item.stateId,
       authorId: item.createdById,
     }));
@@ -85,6 +88,7 @@ export class RelationRepository {
     const item = await this.prismaService.workItem.findFirst({
       where: buildWorkItemIdOrIdentifierWhere(workItemId),
       include: {
+        state: { select: { group: true } },
         outgoingRelations: {
           where: { targetWorkItem: { deletedAt: null } },
           select: {
@@ -110,6 +114,7 @@ export class RelationRepository {
     if (!item) return null;
     return {
       ...item,
+      completed: item.state.group === 'completed',
       columnId: item.stateId,
       authorId: item.createdById,
     };
@@ -117,16 +122,20 @@ export class RelationRepository {
 
   async findWorkItemsByIds(
     workItemIds: string[],
-  ): Promise<Array<WorkItem & { columnId: string; authorId: string }>> {
+  ): Promise<
+    Array<WorkItem & { columnId: string; authorId: string; completed: boolean }>
+  > {
     if (!workItemIds || workItemIds.length === 0) return [];
     const items = await this.prismaService.workItem.findMany({
       where: {
         id: { in: workItemIds },
         deletedAt: null,
       },
+      include: { state: { select: { group: true } } },
     });
     return items.map((item) => ({
       ...item,
+      completed: item.state.group === 'completed',
       columnId: item.stateId,
       authorId: item.createdById,
     }));

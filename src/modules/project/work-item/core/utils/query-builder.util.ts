@@ -38,7 +38,7 @@ const DATE_TOKEN_STRATEGIES: Readonly<Record<string, DateTokenBuilder>> = {
   }),
   overdue: (field, _now, todayStart) =>
     field === 'dueDate'
-      ? { dueDate: { lt: todayStart }, completed: false }
+      ? { dueDate: { lt: todayStart }, state: { group: { not: 'completed' } } }
       : null,
   this_week: (field, now, todayStart) => {
     const dayOfWeek = now.getDay() || 7;
@@ -220,7 +220,7 @@ function applyDateFilter(
       single.dueDate
     ) {
       where.dueDate = single.dueDate;
-      where.completed = false;
+      where.state = { group: { not: 'completed' } };
     } else if (single[field] !== undefined) {
       (where as Record<string, unknown>)[field] = single[field];
     }
@@ -660,7 +660,9 @@ export async function buildWorkItemQuery(
     }
 
     if (filter.completed !== undefined) {
-      where.completed = filter.completed;
+      where.state = {
+        group: filter.completed ? 'completed' : { not: 'completed' },
+      };
     }
     if (filter.search?.trim()) {
       const query = filter.search.trim();

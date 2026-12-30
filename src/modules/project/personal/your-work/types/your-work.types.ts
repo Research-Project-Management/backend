@@ -57,6 +57,7 @@ export interface YourWorkRecentItem {
 }
 
 export interface UserWorkItem extends WorkItem {
+  completed: boolean;
   authorId: string;
   columnId: string;
   assigneeIds: string[];

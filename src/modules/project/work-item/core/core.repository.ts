@@ -219,12 +219,15 @@ export class CoreRepository {
         id: true,
         stateId: true,
         rank: true,
-        completed: true,
+        state: { select: { group: true } },
       },
       orderBy: { rank: 'asc' },
     });
     return items.map((item) => ({
-      ...item,
+      id: item.id,
+      stateId: item.stateId,
+      rank: item.rank,
+      completed: item.state.group === 'completed',
       columnId: item.stateId,
     }));
   }

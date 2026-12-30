@@ -114,12 +114,17 @@ export class OverviewRepository {
         status: true,
         workItems: {
           where: { deletedAt: null, archivedAt: null },
-          select: { completed: true },
+          select: { state: { select: { group: true } } },
         },
       },
     });
 
-    return rows;
+    return rows.map((row) => ({
+      ...row,
+      workItems: row.workItems.map((item) => ({
+        completed: item.state.group === 'completed',
+      })),
+    }));
   }
 
   async findLatestProjectUpdate(
@@ -169,7 +174,7 @@ export class OverviewRepository {
           spaceId: projectId,
           deletedAt: null,
           archivedAt: null,
-          completed: true,
+          state: { group: 'completed' },
         },
       }),
       this.prisma.workItem.count({
@@ -177,7 +182,7 @@ export class OverviewRepository {
           spaceId: projectId,
           deletedAt: null,
           archivedAt: null,
-          completed: false,
+          state: { group: { not: 'completed' } },
           dueDate: { lt: today },
         },
       }),

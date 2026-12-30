@@ -224,7 +224,6 @@ export class BulkHandler {
         );
       }
       data.columnId = targetState.id;
-      data.completed = isStateCompleted(targetState);
     } else if (payload.completed !== undefined) {
       if (payload.completed) {
         const completedState = rawProject?.states?.find((s) =>
@@ -233,7 +232,6 @@ export class BulkHandler {
         if (completedState) {
           data.columnId = completedState.id;
         }
-        data.completed = true;
       } else {
         const defaultState =
           rawProject?.states?.find((s) => s.isDefault) ||
@@ -242,7 +240,6 @@ export class BulkHandler {
         if (defaultState) {
           data.columnId = defaultState.id;
         }
-        data.completed = false;
       }
     }
 

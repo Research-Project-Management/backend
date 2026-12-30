@@ -39,14 +39,13 @@ export async function executeCreateWorkItem(
     );
   }
 
-  const { columnId: resolvedCol, isCompleted } =
-    await deps.resolveStateAndCompletion({
-      projectId: rawProject.id,
-      states: rawProject.states,
-      columnId: createWorkItemDto.columnId,
-      completed: createWorkItemDto.completed,
-      isCreate: true,
-    });
+  const { columnId: resolvedCol } = await deps.resolveStateAndCompletion({
+    projectId: rawProject.id,
+    states: rawProject.states,
+    columnId: createWorkItemDto.columnId,
+    completed: createWorkItemDto.completed,
+    isCreate: true,
+  });
   const targetColumn = resolvedCol || rawProject.states?.[0]?.id || 'backlog';
 
   const columnCount = await deps.coreRepository.countStateWorkItems(
@@ -123,7 +122,6 @@ export async function executeCreateWorkItem(
         identifier,
         sequenceNumber,
         labels: resolvedCreateLabels,
-        completed: Boolean(isCompleted),
         relations:
           createWorkItemDto.relations !== undefined
             ? (toPrismaInputJson(createWorkItemDto.relations) ?? [])
@@ -243,16 +241,14 @@ export async function executeUpdateWorkItem(
 
   const parentId = updateWorkItemDto.parentWorkItemId;
 
-  const { columnId: targetColumnId, isCompleted: targetIsCompleted } =
-    await deps.resolveStateAndCompletion({
-      projectId: existing.spaceId,
-      columnId: updateWorkItemDto.columnId,
-      completed: updateWorkItemDto.completed,
-      isCreate: false,
-      existingStateGroup: existing.state?.group,
-      existingColumnId: existing.columnId,
-      existingCompleted: existing.completed,
-    });
+  const { columnId: targetColumnId } = await deps.resolveStateAndCompletion({
+    projectId: existing.spaceId,
+    columnId: updateWorkItemDto.columnId,
+    isCreate: false,
+    existingStateGroup: existing.state?.group,
+    existingColumnId: existing.columnId,
+    existingCompleted: existing.completed,
+  });
 
   if (
     userId &&
@@ -448,7 +444,6 @@ export async function executeUpdateWorkItem(
     }),
     ...(targetColumnId !== undefined && {
       state: { connect: { id: targetColumnId } },
-      completed: targetIsCompleted,
     }),
     ...(updateWorkItemDto.priority !== undefined && {
       priority: mapPriority(updateWorkItemDto.priority),

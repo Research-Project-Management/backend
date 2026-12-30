@@ -108,6 +108,7 @@ export function mapWorkItemRelationRecord(
       : [];
   return {
     ...record,
+    completed: record.state?.group === 'completed',
     columnId: record.stateId,
     authorId: record.createdById,
     labels: labelNames,
@@ -163,6 +164,7 @@ function normalizeWorkItemMutationPayload(
     labels: _labels,
     assigneeIds: _assigneeIds,
     relations: _relations,
+    completed: _completed,
     ...restData
   } = rawData as {
     columnId?: string;
@@ -171,6 +173,7 @@ function normalizeWorkItemMutationPayload(
     labels?: unknown;
     assigneeIds?: unknown;
     relations?: unknown;
+    completed?: unknown;
     [key: string]: unknown;
   };
   const normalized: Record<string, unknown> = { ...restData };

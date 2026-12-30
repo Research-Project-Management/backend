@@ -89,7 +89,6 @@ export class WorkItemArchiveStrategy implements ArchiveEntityStrategy<ArchivedWo
         title: true,
         priority: true,
         stateId: true,
-        completed: true,
         archivedAt: true,
         updatedAt: true,
         spaceId: true,

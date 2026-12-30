@@ -111,7 +111,6 @@ export class AnalyticsRepository {
         id: true,
         identifier: true,
         title: true,
-        completed: true,
         dueDate: true,
         updatedAt: true,
         milestoneId: true,
@@ -133,7 +132,7 @@ export class AnalyticsRepository {
       identifier: row.identifier ?? null,
       title: row.title,
       stateGroup: row.state.group,
-      completed: row.completed,
+      completed: row.state.group === 'completed',
       dueDate: row.dueDate,
       updatedAt: row.updatedAt,
       milestoneId: row.milestoneId,
@@ -190,7 +189,6 @@ export class AnalyticsRepository {
       select: {
         createdAt: true,
         updatedAt: true,
-        completed: true,
         state: { select: { group: true } },
       },
     });
@@ -198,7 +196,7 @@ export class AnalyticsRepository {
     return rows.map((row) => ({
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      isCompleted: row.completed || row.state.group === 'completed',
+      isCompleted: row.state.group === 'completed',
     }));
   }
 
@@ -215,7 +213,6 @@ export class AnalyticsRepository {
       },
       select: {
         id: true,
-        completed: true,
         priority: true,
         dueDate: true,
         milestoneId: true,
@@ -282,7 +279,7 @@ export class AnalyticsRepository {
       return {
         id: row.id,
         stateGroup: row.state.group,
-        completed: row.completed,
+        completed: row.state.group === 'completed',
         priority: row.priority,
         dueDate: row.dueDate,
         milestoneId: row.milestoneId ?? null,
@@ -445,7 +442,7 @@ export class AnalyticsRepository {
             deletedAt: null,
             archivedAt: null,
             updatedAt: { gte: fromDate },
-            OR: [{ completed: true }, { state: { group: 'completed' } }],
+            state: { group: 'completed' },
           },
           orderBy: { updatedAt: 'desc' },
           take: 15,

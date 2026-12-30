@@ -389,7 +389,7 @@ export class ActivityRepository {
         title: true,
         spaceId: true,
         stateId: true,
-        completed: true,
+        state: { select: { group: true } },
         createdAt: true,
         updatedAt: true,
         space: {
@@ -413,7 +413,7 @@ export class ActivityRepository {
       spaceId: item.spaceId,
       stateId: item.stateId,
       columnId: item.stateId,
-      completed: item.completed,
+      completed: item.state.group === 'completed',
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
       project: item.space?.project

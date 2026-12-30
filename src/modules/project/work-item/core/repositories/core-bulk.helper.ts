@@ -50,9 +50,6 @@ export async function updateWorkItemsRankTx(
         data: {
           rank: updateItem.rank,
           ...(updateItem.columnId && { stateId: updateItem.columnId }),
-          ...(updateItem.completed !== undefined && {
-            completed: updateItem.completed,
-          }),
         },
       }),
     ),
@@ -63,7 +60,14 @@ export async function findWorkItemsByIdsQuery(
   prismaService: PrismaService,
   workItemIds: string[],
 ): Promise<
-  Array<WorkItem & { columnId: string; authorId: string; labels: string[] }>
+  Array<
+    WorkItem & {
+      columnId: string;
+      authorId: string;
+      labels: string[];
+      completed: boolean;
+    }
+  >
 > {
   const validIds = workItemIds.filter(isUuid);
   if (validIds.length === 0) return [];
@@ -75,10 +79,12 @@ export async function findWorkItemsByIdsQuery(
           label: { select: { name: true } },
         },
       },
+      state: { select: { group: true } },
     },
   });
   return items.map((item) => ({
     ...item,
+    completed: item.state.group === 'completed',
     columnId: item.stateId,
     authorId: item.createdById,
     labels: Array.isArray(item.labelAssignments)

@@ -20,7 +20,6 @@ export class CloneHandler {
     const isSameProject = targetProjectId === sourceWorkItem.spaceId;
 
     let targetColumnId = sourceWorkItem.columnId || sourceWorkItem.stateId;
-    let isCompleted = sourceWorkItem.completed;
 
     if (!isSameProject) {
       const sourceState =
@@ -44,9 +43,6 @@ export class CloneHandler {
 
       if (matchedState) {
         targetColumnId = matchedState.id;
-        isCompleted = matchedState.group === 'completed';
-      } else if (sourceState) {
-        isCompleted = sourceState.group === 'completed';
       }
     }
 
@@ -85,7 +81,6 @@ export class CloneHandler {
       identifier,
       sequenceNumber,
       labels: isSameProject ? sourceLabels : [],
-      completed: isCompleted,
       startDate: sourceWorkItem.startDate,
       dueDate: sourceWorkItem.dueDate,
       spaceId: targetProjectId,

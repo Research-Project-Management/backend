@@ -28,7 +28,6 @@ export const CHILD_WORK_ITEM_SELECT = {
   title: true,
   identifier: true,
   stateId: true,
-  completed: true,
   rank: true,
   assigneeId: true,
   assignee: { select: USER_MINIMAL_SELECT },
@@ -162,6 +161,7 @@ export type WorkItemWithRelations = Prisma.WorkItemGetPayload<{
 }> & {
   columnId: string;
   authorId: string;
+  completed: boolean;
   labels?: string[];
   assigneeIds?: string[];
   relations?: Prisma.JsonValue;

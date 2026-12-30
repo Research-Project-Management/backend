@@ -168,7 +168,6 @@ export class ApprovalRepository {
           where: { id: request.workItemId, stateId: request.fromStateId },
           data: {
             stateId: request.toStateId,
-            completed: targetState?.group === 'completed',
           },
         });
       }

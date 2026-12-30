@@ -53,7 +53,6 @@ model WorkItem {
   identifier       String?           @map("identifier")
   sequenceNumber   Int?              @map("sequence_number")
   timeSpent        Float?            @default(0) @map("time_spent")
-  completed        Boolean           @default(false)
   archivedAt       DateTime?         @map("archived_at") @db.Timestamptz(6)
   spaceId          String            @map("space_id") @db.Uuid
   space            Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -91,7 +90,6 @@ model WorkItem {
   @@index([spaceId, deletedAt, updatedAt(sort: Desc)])
   @@index([spaceId, deletedAt, dueDate])
   @@index([spaceId, parentWorkItemId, rank])
-  @@index([spaceId, completed, deletedAt])
   @@index([spaceId, identifier])
   @@index([spaceId, sequenceNumber(sort: Desc)])
   @@index([assigneeId, deletedAt, archivedAt, updatedAt(sort: Desc)])

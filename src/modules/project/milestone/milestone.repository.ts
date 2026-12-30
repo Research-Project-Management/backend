@@ -17,25 +17,20 @@ export class MilestoneRepository {
     milestoneId: string,
     spaceId?: string,
   ): Promise<{ totalItems: number; completedItems: number }> {
-    const groups = await this.prisma.workItem.groupBy({
-      by: ['completed'],
+    const items = await this.prisma.workItem.findMany({
       where: {
         milestoneId,
         ...(spaceId ? { spaceId } : {}),
         deletedAt: null,
         archivedAt: null,
       },
-      _count: { id: true },
+      select: { state: { select: { group: true } } },
     });
-
-    let totalItems = 0;
-    let completedItems = 0;
-    for (const g of groups) {
-      const { _count: groupCount } = g;
-      totalItems += groupCount.id;
-      if (g.completed) completedItems += groupCount.id;
-    }
-    return { totalItems, completedItems };
+    return {
+      totalItems: items.length,
+      completedItems: items.filter((item) => item.state.group === 'completed')
+        .length,
+    };
   }
 
   async findAllByProject(
@@ -59,31 +54,32 @@ export class MilestoneRepository {
     }
 
     const milestoneIds = rows.map((r) => r.id);
-    const countGroups = await this.prisma.workItem.groupBy({
-      by: ['milestoneId', 'completed'],
+    const countItems = await this.prisma.workItem.findMany({
       where: {
         spaceId,
         milestoneId: { in: milestoneIds },
         deletedAt: null,
         archivedAt: null,
       },
-      _count: { id: true },
+      select: {
+        milestoneId: true,
+        state: { select: { group: true } },
+      },
     });
 
     const statsByMilestone = new Map<
       string,
       { totalItems: number; completedItems: number }
     >();
-    for (const g of countGroups) {
-      if (!g.milestoneId) continue;
-      const { _count: groupCount } = g;
-      const entry = statsByMilestone.get(g.milestoneId) ?? {
+    for (const item of countItems) {
+      if (!item.milestoneId) continue;
+      const entry = statsByMilestone.get(item.milestoneId) ?? {
         totalItems: 0,
         completedItems: 0,
       };
-      entry.totalItems += groupCount.id;
-      if (g.completed) entry.completedItems += groupCount.id;
-      statsByMilestone.set(g.milestoneId, entry);
+      entry.totalItems += 1;
+      if (item.state.group === 'completed') entry.completedItems += 1;
+      statsByMilestone.set(item.milestoneId, entry);
     }
 
     return rows.map((row) => {
@@ -113,7 +109,6 @@ export class MilestoneRepository {
               id: true,
               identifier: true,
               title: true,
-              completed: true,
               priority: true,
               dueDate: true,
               state: {
@@ -133,7 +128,18 @@ export class MilestoneRepository {
       this.countActiveItemsForMilestone(milestoneId, spaceId),
     ]);
 
-    return row ? milestoneMapper.toDetail(row, counts) : null;
+    return row
+      ? milestoneMapper.toDetail(
+          {
+            ...row,
+            workItems: row.workItems.map((item) => ({
+              ...item,
+              completed: item.state.group === 'completed',
+            })),
+          },
+          counts,
+        )
+      : null;
   }
 
   async nextSequence(spaceId: string): Promise<number> {

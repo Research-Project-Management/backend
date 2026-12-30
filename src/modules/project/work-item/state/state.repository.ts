@@ -170,7 +170,7 @@ export class StateRepository {
     spaceId: string,
     fromStateId: string,
     toStateId: string,
-    isToCompleted: boolean,
+    _isToCompleted: boolean,
   ): Promise<number> {
     const result = await this.prismaService.workItem.updateMany({
       where: {
@@ -180,7 +180,6 @@ export class StateRepository {
       },
       data: {
         stateId: toStateId,
-        completed: isToCompleted,
       },
     });
     return result.count;
@@ -191,7 +190,7 @@ export class StateRepository {
     deletedStateId: string,
     targetStateId: string,
     updatedStates: WorkItemState[],
-    isFallbackCompleted: boolean,
+    _isFallbackCompleted: boolean,
   ): Promise<void> {
     await this.prismaService.$transaction(async (transaction) => {
       // 1. Migrate ALL work items referencing this state (including soft-deleted/archived)
@@ -204,7 +203,6 @@ export class StateRepository {
           },
           data: {
             stateId: targetStateId,
-            completed: isFallbackCompleted,
           },
         });
       }
@@ -283,7 +281,6 @@ export class StateRepository {
           where: { spaceId, stateId: oldState.id },
           data: {
             stateId: matched.id,
-            completed: matched.group === 'completed',
           },
         });
       }
