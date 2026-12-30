@@ -156,6 +156,46 @@ describe('Library Space-Scoped Feeds Isolation', () => {
       ).rejects.toThrow(NotFoundException);
     });
 
+    it('resolves canonical DOI and arXiv feed identifiers inside the subscribed space', async () => {
+      const findFirst = jest.fn().mockResolvedValue({ id: ITEM_ID });
+      const repo = new FeedsRepository(
+        fromPartial({
+          feedItem: { findFirst },
+        }),
+      );
+
+      await expect(
+        repo.resolveFeedItemUuid('doi:10.1000/test-1', PROJECT_SPACE),
+      ).resolves.toBe(ITEM_ID);
+      await expect(
+        repo.resolveFeedItemUuid(
+          'https://doi.org/10.1000/test-1',
+          PROJECT_SPACE,
+        ),
+      ).resolves.toBe(ITEM_ID);
+      await expect(
+        repo.resolveFeedItemUuid('arxiv:2401.12345v2', PROJECT_SPACE),
+      ).resolves.toBe(ITEM_ID);
+
+      expect(findFirst).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          where: expect.objectContaining({
+            feed: { subscriptions: { some: { spaceId: PROJECT_SPACE } } },
+            OR: expect.arrayContaining([{ doi: '10.1000/test-1' }]),
+          }),
+        }),
+      );
+      expect(findFirst).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: expect.arrayContaining([{ arxivId: '2401.12345v2' }]),
+          }),
+        }),
+      );
+    });
+
     it('only persists feed etag/lastModified after feedItem.createMany succeeds (E-13)', async () => {
       const feedUpdate = jest.fn().mockResolvedValue({ id: FEED_ID });
       const createMany = jest

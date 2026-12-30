@@ -283,7 +283,7 @@ describe('WorkItemsGateway, Bridge & WorkItemsWsGuard Unit Tests', () => {
       });
 
       await bridge.handleMemberRemoved({
-        projectId: 'proj-1',
+        spaceId: 'proj-1',
         userId: 'u-removed',
       });
 

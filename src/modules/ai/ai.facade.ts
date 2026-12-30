@@ -70,6 +70,20 @@ export class AiFacade {
   }
 
   async generate(params: AiGenerateParams): Promise<AiGenerateResult> {
+    const scope = params.userId
+      ? await this.authorizeScope({
+          userId: params.userId,
+          spaceId: params.spaceId,
+          pageId: params.pageId,
+        })
+      : {
+          spaceId: params.spaceId,
+          spaceType: params.spaceType,
+          pageId: params.pageId,
+        };
+    if (!scope.spaceId || !scope.spaceType) {
+      throw new ForbiddenException('AI scope requires a canonical spaceId');
+    }
     const messages: EngineMessage[] = [];
     if (params.systemInstruction) {
       messages.push({
@@ -84,9 +98,9 @@ export class AiFacade {
 
     const response = await this.engine.chatSync({
       messages,
-      space_id: params.spaceId || params.userId || 'personal',
-      space_type: params.spaceType,
-      page_id: params.pageId ?? null,
+      space_id: scope.spaceId,
+      space_type: scope.spaceType,
+      page_id: scope.pageId ?? null,
       stateless: true,
       intent_hint: 'direct',
       context:

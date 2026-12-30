@@ -288,6 +288,7 @@ export interface EngineRunAcceptedResponse {
   run_id: string;
   chat_id: string;
   space_id: string;
+  space_type: 'personal' | 'project';
   trace_id: string;
   status: string;
 }

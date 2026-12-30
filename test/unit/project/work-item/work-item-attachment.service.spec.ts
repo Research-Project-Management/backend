@@ -130,6 +130,14 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
       }),
     );
 
+    mockRepo.create.mockRejectedValueOnce(new Error('attachment row failed'));
+    await expect(
+      service.uploadMultipart(paramReq, 'user-param-1'),
+    ).rejects.toThrow('attachment row failed');
+    expect(mockFilesPort.deleteFile).toHaveBeenCalledWith('cas-file-999', {
+      spaceId: 'proj-resolved-1',
+    });
+
     // Missing storage provider throws
     const noStorageService = new AttachmentService(
       mockRepo,
@@ -229,6 +237,10 @@ describe('Work-Item AttachmentService & FilesPort Integration', () => {
   });
 
   it('generates presigned upload URLs and rejects when presignUpload is unavailable', async () => {
+    mockWorkItemFindUnique.mockResolvedValue({
+      id: '11111111-1111-1111-1111-111111111111',
+      spaceId: 'proj-resolved-1',
+    });
     const res = await service.generatePresignedUpload(
       {
         entityType: EntityType.work_item,

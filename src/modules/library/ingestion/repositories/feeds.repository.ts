@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, isUuid } from '@/core';
-import { parseCreatorString } from '@/modules/library/core';
+import {
+  normalizeArxivId,
+  normalizeDoi,
+  parseCreatorString,
+} from '@/modules/library/core';
 import {
   isRecord,
   toStringArray,
@@ -464,6 +468,8 @@ export class FeedsRepository {
     const trimmed = rawItemId.trim();
     if (!this.prisma?.feedItem?.findFirst)
       return isUuid(trimmed) ? trimmed : null;
+    const normalizedDoi = normalizeDoi(trimmed);
+    const normalizedArxiv = normalizeArxivId(trimmed);
     const found = await this.prisma.feedItem.findFirst({
       where: {
         ...(spaceId ? { feed: { subscriptions: { some: { spaceId } } } } : {}),
@@ -471,8 +477,8 @@ export class FeedsRepository {
           ...(isUuid(trimmed) ? [{ id: trimmed }] : []),
           { guid: trimmed },
           { url: trimmed },
-          { doi: trimmed },
-          { arxivId: trimmed },
+          ...(normalizedDoi ? [{ doi: normalizedDoi }] : []),
+          ...(normalizedArxiv ? [{ arxivId: normalizedArxiv }] : []),
         ],
       },
       select: { id: true },
@@ -500,14 +506,24 @@ export class FeedsRepository {
       else nonUuids.push(id);
     }
     if ((nonUuids.length === 0 && !spaceId) || !this.prisma) return directUuids;
+    const doiValues = Array.from(
+      new Set(uniqueRaw.map((value) => normalizeDoi(value)).filter(Boolean)),
+    );
+    const arxivValues = Array.from(
+      new Set(
+        uniqueRaw.map((value) => normalizeArxivId(value)).filter(Boolean),
+      ),
+    );
     const orFilters: Prisma.FeedItemWhereInput[] = [
       ...(directUuids.length > 0 ? [{ id: { in: directUuids } }] : []),
       ...(nonUuids.length > 0
         ? [
             { guid: { in: nonUuids } },
             { url: { in: nonUuids } },
-            { doi: { in: nonUuids } },
-            { arxivId: { in: nonUuids } },
+            ...(doiValues.length > 0 ? [{ doi: { in: doiValues } }] : []),
+            ...(arxivValues.length > 0
+              ? [{ arxivId: { in: arxivValues } }]
+              : []),
           ]
         : []),
     ];

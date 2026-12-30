@@ -31,6 +31,9 @@ export class MemoryListResponseDto {
   @ApiProperty()
   space_id!: string;
 
+  @ApiProperty({ enum: ['personal', 'project'] })
+  space_type!: 'personal' | 'project';
+
   @ApiProperty({ type: [MemoryEntryResponseDto] })
   entries!: MemoryEntryResponseDto[];
 }
@@ -103,6 +106,9 @@ export class RunAcceptedResponseDto {
 
   @ApiProperty()
   space_id!: string;
+
+  @ApiProperty({ enum: ['personal', 'project'] })
+  space_type!: 'personal' | 'project';
 
   @ApiProperty()
   trace_id!: string;

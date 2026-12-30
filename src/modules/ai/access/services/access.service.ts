@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { AccessRepository } from '../access.repository';
 import type {
   ChatOwnershipRecord,
@@ -75,7 +75,8 @@ export class AccessService {
 
   async authorizeChatTurn(params: {
     userId: string;
-    spaceId?: string | null;
+    spaceId: string;
+    spaceType: 'personal' | 'project';
     chatId?: string;
     pageId?: string;
     documentIds?: string[];
@@ -130,6 +131,12 @@ export class AccessService {
             enrichedSources: [],
           }),
     ]);
+
+    if (params.spaceType !== scope.spaceType) {
+      throw new BadRequestException(
+        `AI space scope mismatch: expected ${scope.spaceType}, received ${params.spaceType}`,
+      );
+    }
 
     const pageScope =
       params.pageId &&

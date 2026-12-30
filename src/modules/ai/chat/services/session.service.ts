@@ -76,22 +76,20 @@ export class SessionService {
     spaceId?: string | null,
   ): Promise<void> {
     if (!this.cache) return;
-    let resolvedSpaceId: string | undefined;
+    let resolvedSpaceId: string;
     try {
       const resolved = await this.spaceAccess.resolveSpace(userId, spaceId);
       resolvedSpaceId = resolved.spaceId;
-    } catch (_err) {
-      // Cache cleanup must not invent a foreign-key identity when scope resolution fails.
-      resolvedSpaceId = spaceId || undefined;
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Skipping AI session cache invalidation: ${getErrorMessage(error)}`,
+      );
+      return;
     }
 
     const keySet = new Set<string>([
       AI_REDIS_KEYS.userChats(userId, resolvedSpaceId),
-      AI_REDIS_KEYS.userChats(userId, null),
     ]);
-    if (spaceId) {
-      keySet.add(AI_REDIS_KEYS.userChats(userId, spaceId));
-    }
     if (chatId) {
       keySet.add(`${AI_REDIS_KEYS.chatSession(chatId)}:${userId}`);
     }

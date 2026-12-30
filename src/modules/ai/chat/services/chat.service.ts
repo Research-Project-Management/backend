@@ -14,7 +14,6 @@ import type { IAiEnginePort } from '../../engine/engine.port';
 import { encodeSseEvent } from '../../engine/domain/stream.mapper';
 import type {
   EngineChatRequest,
-  EngineChatResponse,
   EngineResumeRequest,
   AIResponse,
   StreamCompletionResult,
@@ -260,6 +259,7 @@ export class ChatService {
     const turnAccess = await this.accessService.authorizeChatTurn({
       userId,
       spaceId: dto.spaceId,
+      spaceType: dto.spaceType,
       chatId: isEphemeral ? undefined : dto.chatId,
       pageId: dto.pageId,
       documentIds: dto.documentIds ?? [],
@@ -351,6 +351,7 @@ export class ChatService {
     const turnAccess = await this.accessService.authorizeChatTurn({
       userId,
       spaceId: dto.spaceId,
+      spaceType: dto.spaceType,
       chatId,
       pageId: dto.pageId,
       documentIds: dto.documentIds ?? [],
@@ -396,6 +397,7 @@ export class ChatService {
     const turnAccess = await this.accessService.authorizeChatTurn({
       userId,
       spaceId: dto.spaceId,
+      spaceType: dto.spaceType,
       chatId: dto.chatId,
       pageId: dto.pageId,
       documentIds: dto.documentIds,

@@ -194,10 +194,18 @@ export class ChatAttachmentService {
     // A presigned PUT is only a reservation.  Finalization must verify the
     // object that actually landed in storage; otherwise callers can register
     // arbitrary/missing blobs by submitting metadata alone.
-    let stored;
+    let stored: Awaited<ReturnType<IStorageAdapter['stat']>> | null = null;
     try {
       stored = await this.storageAdapter.stat(dto.storageKey);
-    } catch {
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Chat attachment storage verification failed for ${dto.storageKey}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new BadRequestException(
+        'Presigned attachment is not present in storage',
+      );
+    }
+    if (!stored) {
       throw new BadRequestException(
         'Presigned attachment is not present in storage',
       );

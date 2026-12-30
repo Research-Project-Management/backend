@@ -631,25 +631,25 @@ describe('Realtime Platform & Standalone Service Seam', () => {
       const publisher = new PagesEventsPublisher(bus);
 
       await publisher.handleFileTreeChangeEvent({
-        projectId: 'proj-1',
+        spaceId: 'space-1',
         change: { action: 'rename', node: { id: 'f1' } },
       });
       await publisher.handleProjectEvent({
-        projectId: 'proj-1',
+        spaceId: 'space-1',
         event: PAGES_EVENTS.HISTORY_NEW_VERSION,
         payload: { version: 3 },
       });
       await publisher.handleMemberUpdated({
-        projectId: 'proj-1',
+        spaceId: 'space-1',
         targetUserId: 'user-2',
         newRole: 'reviewer',
       });
       await publisher.handleOwnershipTransferred({
-        projectId: 'proj-1',
+        spaceId: 'space-1',
         previousOwnerId: 'user-1',
         newOwnerId: 'user-2',
       });
-      await publisher.handleProjectDeleted({ entityId: 'proj-1' });
+      await publisher.handleProjectDeleted({ spaceId: 'space-1' });
       expect(publish).toHaveBeenCalledTimes(5);
       expect(PAGES_DOMAIN_EVENTS.PROJECT_EVENT).toBe('pages.project.event');
 

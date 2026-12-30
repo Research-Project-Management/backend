@@ -417,7 +417,15 @@ export class DocumentAccessService {
 
       // Scope is authoritative on the file. A linked Project aggregate is
       // not a substitute for its canonical Space relation.
-      const spaceId = file.spaceId || userId;
+      const personalSpace = file.spaceId
+        ? null
+        : await this.repo.ensurePersonalSpace(userId);
+      const spaceId = file.spaceId ?? personalSpace?.id;
+      if (!spaceId) {
+        throw new ForbiddenException(
+          'File is not assigned to a canonical Space',
+        );
+      }
 
       const authors = Array.isArray(meta.authors)
         ? meta.authors.filter((a): a is string => typeof a === 'string')

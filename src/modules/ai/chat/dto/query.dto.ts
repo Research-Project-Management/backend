@@ -129,8 +129,12 @@ export class QueryDto {
 
   @FromSnake('space_id')
   @IsString()
-  @IsOptional()
-  spaceId?: string;
+  @IsNotEmpty()
+  spaceId!: string;
+
+  @FromSnake('space_type')
+  @IsIn(['personal', 'project'])
+  spaceType!: 'personal' | 'project';
 
   @FromSnake('chat_id')
   @IsString()
@@ -287,8 +291,12 @@ export class ResumeDto {
 
   @FromSnake('space_id')
   @IsString()
-  @IsOptional()
-  spaceId?: string;
+  @IsNotEmpty()
+  spaceId!: string;
+
+  @FromSnake('space_type')
+  @IsIn(['personal', 'project'])
+  spaceType!: 'personal' | 'project';
 
   @FromSnake('chat_id')
   @IsString()

@@ -192,25 +192,41 @@ export async function uploadMultipartAttachmentHelper(
   const finalKey = uploadRes.path;
   const fileId = uploadRes.fileId;
 
-  const attachment = await deps.attachmentRepository.create(
-    {
-      entityType,
-      entityId: resolvedEntityId,
-      filename,
-      url,
-      storageKey: finalKey,
-      size: buffer.length,
-      mimeType,
-      spaceId: resolvedSpaceId,
-      metadata: {
-        ...(fileId ? { fileId } : {}),
-        source: 'work-item',
-        category: 'file',
-        name: filename,
+  let attachment;
+  try {
+    attachment = await deps.attachmentRepository.create(
+      {
+        entityType,
+        entityId: resolvedEntityId,
+        filename,
+        url,
+        storageKey: finalKey,
+        size: buffer.length,
+        mimeType,
+        spaceId: resolvedSpaceId,
+        metadata: {
+          ...(fileId ? { fileId } : {}),
+          source: 'work-item',
+          category: 'file',
+          name: filename,
+        },
       },
-    },
-    authorId,
-  );
+      authorId,
+    );
+  } catch (error: unknown) {
+    if (fileId && deps.filesPort?.deleteFile) {
+      try {
+        await deps.filesPort.deleteFile(fileId, {
+          ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
+        });
+      } catch (cleanupError: unknown) {
+        deps.logger.warn(
+          `Failed to release uploaded attachment blob ${fileId} after metadata persistence failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+        );
+      }
+    }
+    throw error;
+  }
 
   if (entityType === EntityType.work_item) {
     await deps.invalidateCache(resolvedSpaceId, resolvedEntityId);

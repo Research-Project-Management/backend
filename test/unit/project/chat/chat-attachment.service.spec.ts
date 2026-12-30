@@ -137,6 +137,12 @@ describe('ChatAttachmentService Unit Tests', () => {
     ).rejects.toThrow(ForbiddenException);
 
     const storageKey = 'chat/conv-101/2026/11/abc-quantum.pdf';
+    mockStorageAdapter.stat.mockResolvedValue({
+      key: storageKey,
+      size: 10240,
+      mimeType: 'application/pdf',
+      lastModified: new Date(),
+    });
     const completed = await service.completePresignedUpload(
       'conv-101',
       'user-42',
@@ -148,6 +154,16 @@ describe('ChatAttachmentService Unit Tests', () => {
       },
     );
     expect(completed.url).toBe('https://cdn.flux.local/' + storageKey);
+
+    mockStorageAdapter.stat.mockRejectedValueOnce(new Error('NoSuchKey'));
+    await expect(
+      service.completePresignedUpload('conv-101', 'user-42', {
+        storageKey,
+        filename: 'quantum.pdf',
+        sizeBytes: 10240,
+        mimeType: 'application/pdf',
+      }),
+    ).rejects.toThrow(BadRequestException);
 
     mockStorageAdapter.put.mockResolvedValue(undefined);
     const buffer = Buffer.from('PDF_DUMMY_CONTENT');

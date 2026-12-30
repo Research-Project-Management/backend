@@ -8,6 +8,7 @@ import { EvaluationsService } from './evaluations.service';
 import { PageMacrosService } from './page-macros.service';
 import { MetricChunksRepository } from './metric-chunks.service';
 import { RunFacetsRepository } from './run-facets.repository';
+import { RunMetricsRepository } from './run-metrics.repository';
 import { RunQueryRepository } from './run-query.service';
 import { RunRepository } from './run.repository';
 import { RunService } from './run.service';
@@ -19,6 +20,7 @@ import { RunsController } from './runs.controller';
   providers: [
     RunRepository,
     RunFacetsRepository,
+    RunMetricsRepository,
     RunQueryRepository,
     MetricChunksRepository,
     EvaluationsRepository,
