@@ -104,8 +104,8 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       expect(req.model_id).toBe('deepseek-v4-flash');
       expect(req.context).toEqual({
         user_id: mockUserId,
-        scope_type: 'personal',
       });
+      expect(req.space_type).toBe('personal');
 
       expect(isSafeByokBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
       expect(isSafeByokBaseUrl('https://api.openai.com/v1')).toBe(true);

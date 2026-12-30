@@ -27,6 +27,7 @@ export class TitleService {
     chatId: string;
     userId: string;
     spaceId: string;
+    spaceType: 'personal' | 'project';
     userText: string;
     assistantText: string;
     currentTitle?: string;
@@ -57,6 +58,7 @@ export class TitleService {
         const res = await this.engine.chatSync({
           messages: [{ role: 'user', content: prompt }],
           space_id: params.spaceId,
+          space_type: params.spaceType,
           stateless: true,
           intent_hint: 'direct',
         });

@@ -191,6 +191,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
         temperature: 0.2,
         userId: mockUserId,
         spaceId: mockPersonalSpaceId,
+        spaceType: 'personal',
       });
 
       expect(res).toEqual({ text: 'Authoritative AI response' });
@@ -296,7 +297,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       const sentReq = chatSyncCalls[chatSyncCalls.length - 1]?.[0];
       expect(sentReq?.intent_hint).toBe('project_agent');
       expect(sentReq?.context?.project_id).toBeUndefined();
-      expect(sentReq?.context?.scope_type).toBe('project');
+      expect(sentReq?.space_type).toBe('project');
     });
 
     it('encrypts BYOK API key at rest, masks client view, and decrypts llm_override for AI Engine', () => {

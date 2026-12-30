@@ -39,6 +39,7 @@ interface PreparedChatTurn {
   chatId: string;
   title: string;
   spaceId: string;
+  spaceType: 'personal' | 'project';
   ephemeral: boolean;
   userQuery: string;
   resolvedDocumentIds: string[];
@@ -91,6 +92,7 @@ export class ChatService {
         chatId: turn.chatId,
         userId,
         spaceId: turn.spaceId,
+        spaceType: turn.spaceType,
         userText: turn.userQuery,
         assistantText: this.resolveFallbackAssistantText(
           result.content,
@@ -132,6 +134,7 @@ export class ChatService {
         chatId: turn.chatId,
         userId,
         spaceId: turn.spaceId,
+        spaceType: turn.spaceType,
         userText: turn.userQuery,
         assistantText: this.resolveFallbackAssistantText(
           responseText,
@@ -174,6 +177,7 @@ export class ChatService {
           chatId: dto.chatId,
           userId,
           spaceId: engineRequest.space_id,
+          spaceType: engineRequest.space_type,
           content: result.content,
           sources: result.sources,
           response: result.response,
@@ -207,6 +211,7 @@ export class ChatService {
       chatId: dto.chatId,
       userId,
       spaceId: engineRequest.space_id,
+      spaceType: engineRequest.space_type,
       content: responseText,
       sources: response.sources,
       response: response.response,
@@ -328,6 +333,7 @@ export class ChatService {
       chatId,
       title,
       spaceId: turnAccess.spaceId,
+      spaceType: turnAccess.spaceType,
       ephemeral: isEphemeral,
       userQuery: lastUserMsg.content,
       resolvedDocumentIds: scopedDocumentIds,
@@ -413,6 +419,7 @@ export class ChatService {
     chatId: string;
     userId: string;
     spaceId: string;
+    spaceType: 'personal' | 'project';
     content: string;
     sources: unknown[];
     response?: unknown;
@@ -448,6 +455,7 @@ export class ChatService {
     chatId: string;
     userId: string;
     spaceId: string;
+    spaceType: 'personal' | 'project';
     userText: string;
     assistantText: string;
     sources: unknown[];
@@ -486,6 +494,7 @@ export class ChatService {
       chatId: params.chatId,
       userId: params.userId,
       spaceId: params.spaceId,
+      spaceType: params.spaceType,
       userText: params.userText,
       assistantText: params.assistantText,
       currentTitle: params.currentTitle,
