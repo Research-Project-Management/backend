@@ -273,7 +273,6 @@ export class StructureController {
   }
 
   @Patch('nodes/:nodeId/move')
-  @Post('nodes/:nodeId/move')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({
     summary: 'Move node to destination folder or path (with cycle detection)',
@@ -306,7 +305,6 @@ export class StructureController {
   }
 
   @Patch('nodes/:nodeId/rename')
-  @Post('nodes/:nodeId/rename')
   @RequirePermission(Permission.DOCUMENT_UPDATE)
   @ApiOperation({
     summary: 'Rename node (cascades path updates to all children if folder)',

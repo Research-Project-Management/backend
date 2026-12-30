@@ -116,7 +116,7 @@ export class LibrarySyncVersionSnapshotDto {
   @ApiProperty()
   version!: string;
 
-  @ApiProperty({ enum: ['personal', 'project', 'user'] })
+  @ApiProperty({ enum: ['personal', 'project'] })
   scope!: string;
 
   @ApiProperty()
@@ -124,8 +124,8 @@ export class LibrarySyncVersionSnapshotDto {
 }
 
 export class LibraryBootstrapDataDto {
-  @ApiProperty({ enum: ['project', 'user'] })
-  scope!: 'project' | 'user';
+  @ApiProperty({ enum: ['project', 'personal'] })
+  scope!: 'project' | 'personal';
 
   @ApiProperty()
   spaceId!: string;
@@ -194,8 +194,8 @@ export class LibraryBootstrapEnvelopeDto {
 }
 
 export class ReaderBootstrapResponseDto {
-  @ApiProperty({ enum: ['project', 'user'] })
-  scope!: 'project' | 'user';
+  @ApiProperty({ enum: ['project', 'personal'] })
+  scope!: 'project' | 'personal';
 
   @ApiProperty()
   spaceId!: string;

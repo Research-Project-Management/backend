@@ -186,7 +186,7 @@ describe('PDF Annotations — Normalizer, DTO Pipe, Scoping & /Annots Importer',
         quoteText: 'Deep neural networks',
       });
       expect(helpers.appendChange).toHaveBeenCalledWith(
-        { userId, projectId },
+        { userId, spaceId: projectId },
         expect.objectContaining({
           entityType: 'Annotation',
           entityId: annotationId,
@@ -196,7 +196,7 @@ describe('PDF Annotations — Normalizer, DTO Pipe, Scoping & /Annots Importer',
 
       await service.deleteAnnotation(userId, annotationId);
       expect(helpers.recordTombstone).toHaveBeenCalledWith(
-        { userId, projectId },
+        { userId, spaceId: projectId },
         expect.objectContaining({
           entityType: 'Annotation',
           entityId: annotationId,

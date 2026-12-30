@@ -208,7 +208,30 @@ export function isProjectSpaceId(spaceId?: string | null): spaceId is string {
 }
 
 export function normalizeSpaceId(spaceId?: string | null): string | undefined {
-  return isProjectSpaceId(spaceId) ? spaceId.trim() : undefined;
+  if (!isProjectSpaceId(spaceId)) return undefined;
+
+  const normalized = spaceId.trim();
+  // Personal traffic uses the single stable `user` route alias. Legacy aliases
+  // are intentionally not accepted as scope values anymore.
+  if (normalized.toLowerCase() === 'user') {
+    return undefined;
+  }
+  return normalized;
+}
+
+/**
+ * Resolves an API space parameter to a project scope at the HTTP boundary.
+ * The personal space may be represented by the authenticated user's UUID;
+ * that UUID must never be forwarded as a projectId.
+ */
+export function resolveProjectSpaceId(
+  spaceId: string | null | undefined,
+  userId: string,
+): string | undefined {
+  const normalized = normalizeSpaceId(spaceId);
+  return normalized && normalized.toLowerCase() !== userId.trim().toLowerCase()
+    ? normalized
+    : undefined;
 }
 
 export function resolveSpaceId(scope: {
@@ -280,13 +303,13 @@ export function collectDescendantCollectionIds(
 }
 
 /**
- * ScopeSpecification: Enforces user & project scope isolation.
- * Resolves to projectId for user projects, or userId for personal user library.
+ * ScopeSpecification: Enforces user and project scope isolation.
+ * The domain receives one `spaceId`; Personal is resolved from `userId`.
  */
 export class ScopeSpecification extends CompositeSpecification {
   constructor(
     public readonly userId: string,
-    public readonly projectId?: string | null,
+    public readonly spaceId?: string | null,
   ) {
     super();
   }
@@ -295,7 +318,7 @@ export class ScopeSpecification extends CompositeSpecification {
     return {
       spaceId: resolveSpaceId({
         userId: this.userId,
-        spaceId: this.projectId,
+        spaceId: this.spaceId,
       }),
     };
   }
@@ -304,13 +327,13 @@ export class ScopeSpecification extends CompositeSpecification {
     if (!isRecord(item)) return false;
     const expectedSpaceId = resolveSpaceId({
       userId: this.userId,
-      spaceId: this.projectId,
+      spaceId: this.spaceId,
     });
     if (typeof item.spaceId === 'string') {
       return item.spaceId === expectedSpaceId;
     }
-    if (isProjectSpaceId(this.projectId)) {
-      return item.projectId === this.projectId.trim();
+    if (isProjectSpaceId(this.spaceId)) {
+      return item.projectId === this.spaceId.trim();
     }
     return (
       item.userId === this.userId &&

@@ -416,7 +416,7 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
       );
       expect(updated.readStatus).toBe(ReadingStatus.READING);
       expect(helpers.publishOutbox).toHaveBeenCalledWith(
-        { userId: mockUserId, projectId: mockProjectId },
+        { userId: mockUserId, spaceId: mockProjectId },
         mockItemId,
         'library.reading.updated',
         expect.objectContaining({
@@ -615,13 +615,13 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
         createdById: mockUserId,
       });
       expect(helpers.appendChange).toHaveBeenCalledWith(
-        { userId: mockUserId, projectId: mockProjectId },
+        { userId: mockUserId, spaceId: mockProjectId },
         expect.objectContaining({ entityType: 'Note', action: 'create' }),
       );
 
       await notesService.deleteNote(mockUserId, 'note-1', 1, mockProjectId);
       expect(helpers.recordTombstone).toHaveBeenCalledWith(
-        { userId: mockUserId, projectId: mockProjectId },
+        { userId: mockUserId, spaceId: mockProjectId },
         expect.objectContaining({ entityType: 'Note', entityId: 'note-1' }),
       );
 
@@ -662,14 +662,14 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
       );
 
       expect(helpers.appendChange).toHaveBeenCalledWith(
-        { userId: mockUserId, projectId: mockProjectId },
+        { userId: mockUserId, spaceId: mockProjectId },
         expect.objectContaining({
           entityType: 'ItemTag',
           entityId: `tag-1:${mockItemId}`,
         }),
       );
       expect(helpers.recordTombstone).toHaveBeenCalledWith(
-        { userId: mockUserId, projectId: mockProjectId },
+        { userId: mockUserId, spaceId: mockProjectId },
         expect.objectContaining({
           entityType: 'ItemTag',
           entityId: `tag-1:${mockItemId}`,

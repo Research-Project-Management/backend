@@ -357,11 +357,22 @@ describe('BffService Seam', () => {
         'flux:bff:web:space-shell:member-2',
       );
 
+      redisCacheMock.incr.mockClear();
+      await bffCache.handleProjectChanged({
+        entityId: 'item-should-not-be-a-space',
+        spaceId: 'space-42',
+        actorId: 'owner-1',
+      });
+      expect(redisCacheMock.incr).toHaveBeenCalledWith(
+        'flux:bff:web:epoch:space-42',
+      );
+
       redisCacheMock.incr.mockRejectedValueOnce(new Error('redis incr down'));
       redisCacheMock.set.mockRejectedValueOnce(new Error('redis down'));
       await expect(
         bffCache.handleWorkItemChanged({
           projectId: 'proj-99',
+          spaceId: 'space-99',
           actorId: 'actor-7',
         }),
       ).resolves.toBeUndefined();

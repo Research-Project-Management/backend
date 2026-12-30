@@ -28,7 +28,11 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeSpaceId, isUuid } from '@/modules/library/core';
+import {
+  normalizeSpaceId,
+  resolveProjectSpaceId,
+  isUuid,
+} from '@/modules/library/core';
 import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
 import { transformOptionalBoolean } from '@/modules/library/catalog/dto/item-query.dto';
@@ -178,8 +182,9 @@ export class LibraryWorkspaceController {
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: RequestWithAccessHint,
   ) {
-    const projectId = normalizeSpaceId(
+    const projectId = resolveProjectSpaceId(
       paramProjectId || queryProjectId || query?.spaceId,
+      userId,
     );
     const includeItems = query?.includeItems !== false;
     const baseOptions = buildGetItemsOptions(query, projectId);
@@ -217,7 +222,10 @@ export class LibraryWorkspaceController {
     if (!isUuid(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
     }
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const projectId = resolveProjectSpaceId(
+      paramProjectId || queryProjectId,
+      userId,
+    );
     const result = await this.readerBootstrapService?.getReaderBootstrap(
       userId,
       id,
@@ -243,7 +251,10 @@ export class LibraryWorkspaceController {
     @Query('spaceId') queryProjectId?: string,
     @Req() req?: RequestWithAccessHint,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const projectId = resolveProjectSpaceId(
+      paramProjectId || queryProjectId,
+      userId,
+    );
     return this.queryService.getPermissions(
       userId,
       projectId,

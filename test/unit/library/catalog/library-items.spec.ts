@@ -284,7 +284,7 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
       await facade.updateItemAiMetadata(mockItemId, { aiSummary: 'Summary' });
 
       expect(mockAppendChange).toHaveBeenCalledWith(
-        { userId: mockUserId, projectId: mockProjectId },
+        { userId: mockUserId, spaceId: mockProjectId },
         expect.objectContaining({
           entityType: 'Item',
           entityId: mockItemId,
@@ -293,7 +293,7 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
         }),
       );
       expect(mockPublishOutbox).toHaveBeenCalledWith(
-        { userId: mockUserId, projectId: mockProjectId },
+        { userId: mockUserId, spaceId: mockProjectId },
         mockItemId,
         LIBRARY_EVENT_TYPES.ITEM_UPDATED,
         expect.objectContaining({ id: mockItemId, version: 2 }),

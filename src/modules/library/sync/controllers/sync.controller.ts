@@ -35,7 +35,7 @@ import { SyncQueryDto } from '@/modules/library/sync/dto/sync.dto';
 import {
   getStringField,
   isRecord,
-  normalizeSpaceId,
+  resolveProjectSpaceId,
 } from '@/modules/library/core';
 
 export { SyncQueryDto };
@@ -103,10 +103,11 @@ export class SyncController {
   ) {}
 
   private resolveProjectId(
+    userId: string,
     routeProjectId?: string,
     queryProjectId?: string,
   ): string | undefined {
-    return normalizeSpaceId(routeProjectId ?? queryProjectId);
+    return resolveProjectSpaceId(routeProjectId ?? queryProjectId, userId);
   }
 
   @Get('version')
@@ -122,13 +123,17 @@ export class SyncController {
     @Param('spaceId') routeProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
-    const projectId = this.resolveProjectId(routeProjectId, queryProjectId);
+    const projectId = this.resolveProjectId(
+      userId,
+      routeProjectId,
+      queryProjectId,
+    );
     const scope = projectId ? { projectId } : { userId };
     const latestSeq = await this.transactionService.getLatestSequence(scope);
 
     return {
       version: latestSeq.toString(),
-      scope: projectId ? 'project' : 'user',
+      scope: projectId ? 'project' : 'personal',
       spaceId: projectId ?? userId,
     };
   }
@@ -147,7 +152,11 @@ export class SyncController {
     @Param('spaceId') routeProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
-    const projectId = this.resolveProjectId(routeProjectId, queryProjectId);
+    const projectId = this.resolveProjectId(
+      userId,
+      routeProjectId,
+      queryProjectId,
+    );
     const scope = projectId ? { projectId, userId } : { userId };
     const sinceSeq = parseSafeBigInt(query.since) ?? 0n;
     const limit = query.limit ?? 100;
@@ -244,7 +253,11 @@ export class SyncController {
     @Param('spaceId') routeProjectId?: string,
     @Query('spaceId') queryProjectId?: string,
   ) {
-    const projectId = this.resolveProjectId(routeProjectId, queryProjectId);
+    const projectId = this.resolveProjectId(
+      userId,
+      routeProjectId,
+      queryProjectId,
+    );
     const scope = projectId ? { projectId, userId } : { userId };
     const sinceSeq = parseSafeBigInt(query.since);
     const limit = query.limit ?? 100;

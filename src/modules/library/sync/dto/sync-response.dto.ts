@@ -4,7 +4,7 @@ export class SyncVersionResponseDto {
   @ApiProperty({ example: '1042' })
   version!: string;
 
-  @ApiProperty({ enum: ['project', 'user'], example: 'user' })
+  @ApiProperty({ enum: ['project', 'personal'], example: 'personal' })
   scope!: string;
 
   @ApiProperty({ example: 'user:123' })

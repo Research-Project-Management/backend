@@ -167,7 +167,9 @@ export class BffCacheService {
     if (!this.cache) return;
 
     try {
-      const spaceId = event.entityId || event.projectId || event.spaceId;
+      // Scope is authoritative for cache invalidation. `entityId` may be an
+      // item/member ID and must never be used as a space epoch key.
+      const spaceId = event.spaceId || event.projectId || event.entityId;
       const affectedUsers = new Set<string>(
         [
           event.actorId,
@@ -201,8 +203,9 @@ export class BffCacheService {
 
     try {
       const tasks: Promise<unknown>[] = [];
-      if (event.projectId) {
-        tasks.push(this.bumpSpaceEpoch(event.projectId));
+      const spaceId = event.spaceId || event.projectId;
+      if (spaceId) {
+        tasks.push(this.bumpSpaceEpoch(spaceId));
       }
       const actorId = event.actorId || event.userId;
       if (actorId) {
