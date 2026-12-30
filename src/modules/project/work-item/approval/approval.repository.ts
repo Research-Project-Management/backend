@@ -160,10 +160,6 @@ export class ApprovalRepository {
 
       const now = new Date();
       if (status === 'approved') {
-        const targetState = await tx.workItemState.findUnique({
-          where: { id: request.toStateId },
-          select: { group: true },
-        });
         await tx.workItem.updateMany({
           where: { id: request.workItemId, stateId: request.fromStateId },
           data: {
