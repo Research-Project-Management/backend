@@ -41,7 +41,6 @@ import { IngestionRepository } from './ingestion.repository';
 @Injectable()
 export class IngestionService {
   private readonly sdkZipCache = new LRUCache<string, Buffer>({ max: 32 });
-
   constructor(
     private readonly governanceRepo: GovernanceRepository,
     private readonly runService: RunService,
@@ -59,7 +58,6 @@ export class IngestionService {
     @Optional()
     private readonly accessService?: ExperimentsAccessService,
   ) {}
-
   getSdkBundle(filename: string, baseUrl: string) {
     const clean = filename.trim().toLowerCase();
     if (clean === 'flux-exp-sdk-python.zip') {
@@ -90,7 +88,6 @@ export class IngestionService {
     }
     throw new NotFoundException(`Unknown SDK bundle: ${filename}`);
   }
-
   async authenticateToken(rawToken: string | undefined) {
     if (!rawToken || !rawToken.startsWith('flx_exp_')) {
       throw new UnauthorizedException(
@@ -123,7 +120,6 @@ export class IngestionService {
     await this.governanceRepo.touchTokenLastUsed(token.id);
     return { spaceId: token.spaceId, userId: token.createdById };
   }
-
   /** Rejects ingestion into frozen runs (and, optionally, non-running runs). */
   private async assertRunIngestible(
     spaceId: string,
@@ -139,7 +135,6 @@ export class IngestionService {
     }
     return run;
   }
-
   async startRun(
     rawToken: string | undefined,
     payload: Omit<CreateRunInput, 'spaceId' | 'userId'>,
@@ -147,7 +142,6 @@ export class IngestionService {
     const ctx = await this.authenticateToken(rawToken);
     return this.runService.create({ ...payload, ...ctx, status: 'running' });
   }
-
   async heartbeatRun(rawToken: string | undefined, runId: string) {
     const ctx = await this.authenticateToken(rawToken);
     await this.assertRunIngestible(ctx.spaceId, runId, {
@@ -155,7 +149,6 @@ export class IngestionService {
     });
     return this.runService.heartbeat(ctx.spaceId, runId);
   }
-
   async pushMetrics(
     rawToken: string | undefined,
     runId: string,

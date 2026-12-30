@@ -43,6 +43,8 @@ export class CommentsService {
     private readonly scopeRepo: ScopeRepository,
     private readonly userResolver: UserResolverService,
     @Optional() private readonly eventEmitter?: EventEmitter2,
+    // Keep accepting the pre-refactor constructor shape used by integrations/tests.
+    @Optional() private readonly legacyEventEmitter?: EventEmitter2,
   ) {}
 
   private get context(): CommentServiceContext {
@@ -50,7 +52,9 @@ export class CommentsService {
       repo: this.repo,
       scopeRepo: this.scopeRepo,
       userResolver: this.userResolver,
-      eventEmitter: this.eventEmitter,
+      eventEmitter: this.eventEmitter?.emit
+        ? this.eventEmitter
+        : this.legacyEventEmitter,
     };
   }
 

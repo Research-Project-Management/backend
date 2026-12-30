@@ -178,7 +178,7 @@ export class ExperimentRepository {
       .then((items) =>
         items.map((item) => ({
           ...item,
-          completed: item.state.group === 'completed',
+          completed: item.state?.group === 'completed',
         })),
       );
   }

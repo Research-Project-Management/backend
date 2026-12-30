@@ -210,6 +210,7 @@ export class BulkHandler {
     const data: Prisma.WorkItemUpdateManyMutationInput & {
       assigneeId?: string | null;
       columnId?: string;
+      completed?: boolean;
       labels?: string[];
     } = {};
     if (payload.columnId !== undefined) {
@@ -224,6 +225,7 @@ export class BulkHandler {
         );
       }
       data.columnId = targetState.id;
+      data.completed = isStateCompleted(targetState);
     } else if (payload.completed !== undefined) {
       if (payload.completed) {
         const completedState = rawProject?.states?.find((s) =>

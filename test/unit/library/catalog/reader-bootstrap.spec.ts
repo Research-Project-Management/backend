@@ -121,7 +121,7 @@ describe('ReaderBootstrapService & LibraryBootstrapService (BFF Bootstraps)', ()
       });
 
       expect(res).not.toBeNull();
-      expect(res?.scope).toBe('project');
+      expect(res?.spaceType).toBe('project');
       expect(res?.spaceId).toBe(PROJECT_ID);
       expect(res?.activeAttachmentId).toBe(ATT_PRIMARY_ID);
       expect(res?.annotations).toHaveLength(2);
@@ -245,7 +245,9 @@ describe('ReaderBootstrapService & LibraryBootstrapService (BFF Bootstraps)', ()
         new TypesService(),
         { getLatestSequence: jest.fn(async () => 42n) } as never,
         {
-          getTags: jest.fn(async () => [{ id: 'tag-1', name: 'llm', count: 2 }]),
+          getTags: jest.fn(async () => [
+            { id: 'tag-1', name: 'llm', count: 2 },
+          ]),
         } as never,
       );
 

@@ -30,7 +30,7 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
       txMock.getLatestSequence.mockResolvedValueOnce(42n);
       expect(await controller.getSyncVersion('user-123')).toEqual({
         version: '42',
-        scope: 'user',
+        spaceType: 'personal',
         spaceId: 'user-123',
       });
 
@@ -39,7 +39,7 @@ describe('Library Sync — SyncController, TransactionService, ChangeLog Purging
         await controller.getSyncVersion('user-123', 'proj-456', undefined),
       ).toEqual({
         version: '105',
-        scope: 'project',
+        spaceType: 'project',
         spaceId: 'proj-456',
       });
 
