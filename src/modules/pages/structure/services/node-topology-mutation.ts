@@ -40,8 +40,7 @@ export async function moveNodeHelper(
 
   const nodePageId = targetNode.pageId || undefined;
 
-  const targetParentId =
-    dto.destParentId !== undefined ? dto.destParentId : dto.parentId;
+  const targetParentId = dto.destParentId;
   if (!targetParentId && dto.destPath) {
     const parsedCandidate = NodePathVo.parse(dto.destPath);
     targetNode.validateMoveTo(parsedCandidate.normalizedPath);

@@ -263,13 +263,30 @@ export class UserRateLimitGuard implements CanActivate {
       const currentKey = `ratelimit:${bucket}:${actorKey}:${currentWindowIndex}`;
       const prevKey = `ratelimit:${bucket}:${actorKey}:${currentWindowIndex - 1}`;
 
-      const rawResult = await this.redisCommand.evalScript<
-        [number, number, number]
-      >(
-        UserRateLimitGuard.SLIDING_WINDOW_LUA,
-        [currentKey, prevKey],
-        [String(limit), String(windowSeconds), String(nowMs)],
-      );
+      let rawResult: [number, number, number] | null = null;
+      try {
+        rawResult = await this.redisCommand.evalScript<
+          [number, number, number]
+        >(
+          UserRateLimitGuard.SLIDING_WINDOW_LUA,
+          [currentKey, prevKey],
+          [String(limit), String(windowSeconds), String(nowMs)],
+        );
+      } catch (err: unknown) {
+        this.logger.error(
+          `Distributed rate limiter failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (process.env.NODE_ENV === 'production') {
+          throw new HttpException(
+            {
+              statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+              code: 'RATE_LIMITER_UNAVAILABLE',
+              message: 'Distributed rate limiter is unavailable',
+            },
+            HttpStatus.SERVICE_UNAVAILABLE,
+          );
+        }
+      }
 
       if (rawResult) {
         const allowed = rawResult[0] === 1;
@@ -277,6 +294,17 @@ export class UserRateLimitGuard implements CanActivate {
         const retryAfter = Number(rawResult[2]);
         return { allowed, count, limit, retryAfter };
       }
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+          code: 'RATE_LIMITER_UNAVAILABLE',
+          message: 'Distributed rate limiter is unavailable',
+        },
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     }
 
     return this.evaluateLimitMemory(bucket, actorKey, limit, windowSeconds);

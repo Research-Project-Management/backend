@@ -19,20 +19,23 @@ export function isRedisDisabled(): boolean {
 
 /**
  * Resolves the Redis URL for a specific infrastructure lane,
- * falling back to shared `REDIS_URL` when a lane-specific URL is not set.
+ * falling back to shared `REDIS_URL` only outside production.
  */
 export function resolveLaneRedisUrl(
   config: ConfigService | undefined,
   lane: RedisLane,
 ): string {
   const envKey = LANE_ENV_KEY[lane];
-  const rawUrl =
-    config?.get<string>(envKey) ||
-    config?.get<string>('REDIS_URL') ||
-    process.env[envKey] ||
-    process.env.REDIS_URL;
+  const laneUrl = config?.get<string>(envKey) || process.env[envKey];
+  const sharedUrl = config?.get<string>('REDIS_URL') || process.env.REDIS_URL;
 
-  return resolveRedisUrl(rawUrl, envKey);
+  if (process.env.NODE_ENV === 'production' && !laneUrl) {
+    throw new Error(
+      `${envKey} is required in production; shared REDIS_URL is not a lane configuration`,
+    );
+  }
+
+  return resolveRedisUrl(laneUrl || sharedUrl, envKey);
 }
 
 export interface CreateRedisClientOptions {

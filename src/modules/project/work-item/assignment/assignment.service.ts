@@ -176,10 +176,7 @@ export class AssignmentService {
     bulkAssignWorkItemDto: BulkAssignWorkItemDto,
     _actorId?: string,
   ): Promise<BulkAssignResult> {
-    const rawTargetId =
-      bulkAssignWorkItemDto.assigneeId !== undefined
-        ? bulkAssignWorkItemDto.assigneeId
-        : bulkAssignWorkItemDto.assignee;
+    const rawTargetId = bulkAssignWorkItemDto.assigneeId;
     const normalizedAssigneeId = rawTargetId ? rawTargetId.trim() : null;
 
     if (normalizedAssigneeId) {

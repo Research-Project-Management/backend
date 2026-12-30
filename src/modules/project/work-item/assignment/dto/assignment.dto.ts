@@ -28,13 +28,6 @@ export class AssignWorkItemDto {
   @IsOptional()
   @IsUUID('all')
   assigneeId?: string | null;
-
-  @ApiPropertyOptional({
-    description: 'Alias for assigneeId',
-  })
-  @IsOptional()
-  @IsUUID('all')
-  assignee?: string | null;
 }
 
 export class BulkAssignWorkItemDto {
@@ -54,13 +47,6 @@ export class BulkAssignWorkItemDto {
   @IsOptional()
   @IsUUID('all')
   assigneeId?: string | null;
-
-  @ApiPropertyOptional({
-    description: 'Alias for assigneeId',
-  })
-  @IsOptional()
-  @IsUUID('all')
-  assignee?: string | null;
 }
 
 /**

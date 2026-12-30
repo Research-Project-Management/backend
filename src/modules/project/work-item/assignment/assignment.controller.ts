@@ -74,7 +74,7 @@ export class AssignmentController {
     return this.assignmentService.assignWorkItem(
       spaceId,
       workItemId,
-      assignWorkItemDto.assigneeId ?? assignWorkItemDto.assignee ?? null,
+      assignWorkItemDto.assigneeId ?? null,
       userId,
     );
   }

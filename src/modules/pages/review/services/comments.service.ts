@@ -10,7 +10,6 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AuthenticatedRequest, isUuid } from '@/core';
 import { UserResolverService, getRecordSpaceId } from '@/modules/pages/core';
 import { ScopeRepository } from '@/modules/pages/docstore';
-import { PageService } from '@/modules/pages/page';
 import { RolePolicy, Role } from '@/modules/identity/authz';
 import { CommentThread } from '../domain/comment.domain';
 import { validateCommentLines } from '../domain/review.policy';
@@ -43,7 +42,6 @@ export class CommentsService {
     private readonly repo: ReviewRepository,
     private readonly scopeRepo: ScopeRepository,
     private readonly userResolver: UserResolverService,
-    private readonly pageService: PageService,
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
@@ -52,7 +50,6 @@ export class CommentsService {
       repo: this.repo,
       scopeRepo: this.scopeRepo,
       userResolver: this.userResolver,
-      pageService: this.pageService,
       eventEmitter: this.eventEmitter,
     };
   }
@@ -61,16 +58,12 @@ export class CommentsService {
     targetId: string,
     routeSpaceId?: string,
     authSpace?: string | { id: string } | null,
-    bodySpaceId?: string,
   ) {
     return resolveReviewTarget({
       scopeRepo: this.scopeRepo,
-      pageService: this.pageService,
       targetId,
       authSpace,
       routeSpaceId,
-      bodySpaceId,
-      fallbackPrisma: this.repo.getPrisma?.(),
     });
   }
 
@@ -149,19 +142,13 @@ export class CommentsService {
       anchorStart?: string;
       anchorEnd?: string;
       baseDocRev?: number;
-      spaceId?: string;
     },
     req: AuthenticatedRequest,
     routeSpaceId?: string,
     authSpace?: string | { id: string } | null,
   ) {
     const { docId, spaceId, pageId, crossSpaceMismatch } =
-      await this.resolveTarget(
-        targetId,
-        routeSpaceId,
-        authSpace,
-        body?.spaceId,
-      );
+      await this.resolveTarget(targetId, routeSpaceId, authSpace);
     if (crossSpaceMismatch)
       throw new NotFoundException(`Document ${targetId} not found`);
     const docTargetId = docId || targetId;

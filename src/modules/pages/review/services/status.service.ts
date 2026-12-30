@@ -47,11 +47,9 @@ export class ReviewStatusService {
   ) {
     return resolveReviewTarget({
       scopeRepo: this.scopeRepo,
-      pageService: this.pageService,
       targetId,
       authSpace,
       routeSpaceId,
-      fallbackPrisma: this.repo.getPrisma(),
     });
   }
 

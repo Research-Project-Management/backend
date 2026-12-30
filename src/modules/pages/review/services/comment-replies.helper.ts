@@ -8,7 +8,6 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AuthenticatedRequest, isUuid } from '@/core';
 import { UserResolverService, getRecordSpaceId } from '@/modules/pages/core';
 import { ScopeRepository } from '@/modules/pages/docstore';
-import { PageService } from '@/modules/pages/page';
 import {
   Permission,
   PermissionBitmaskUtil,
@@ -25,7 +24,6 @@ export interface CommentServiceContext {
   readonly repo: ReviewRepository;
   readonly scopeRepo: ScopeRepository;
   readonly userResolver: UserResolverService;
-  readonly pageService: PageService;
   readonly eventEmitter?: EventEmitter2;
 }
 
@@ -131,11 +129,9 @@ export async function loadUnlockedThreadOrThrow(
   }
   const { docId, spaceId, crossSpaceMismatch } = await resolveReviewTarget({
     scopeRepo: ctx.scopeRepo,
-    pageService: ctx.pageService,
     targetId,
     authSpace,
     routeSpaceId,
-    fallbackPrisma: ctx.repo.getPrisma?.(),
   });
   if (!spaceId || crossSpaceMismatch)
     throw new NotFoundException(notFoundMessage);

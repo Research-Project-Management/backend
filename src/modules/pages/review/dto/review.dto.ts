@@ -50,11 +50,6 @@ export class CreateCommentDto {
   @IsInt()
   @Min(0)
   baseDocRev?: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  spaceId?: string;
 }
 
 export class UpdateCommentDto {
@@ -155,11 +150,6 @@ export class CreateSuggestionDto {
   @IsInt()
   @Min(0)
   baseDocRev?: number;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  spaceId?: string;
 }
 
 export class BatchResolveDto {

@@ -12,12 +12,16 @@ import { ChangeType } from '@prisma/client';
 import { AuthenticatedRequest, isUuid } from '@/core';
 import { UserResolverService } from '@/modules/pages/core';
 import { ScopeRepository } from '@/modules/pages/docstore';
-import { PageService } from '@/modules/pages/page';
 import { DocPatcher } from '../adapters/doc-patcher.adapter';
 import { TrackChange } from '../domain/change.domain';
 import { LinePatcher } from '../domain/patcher.domain';
 import { PatchConflictError, StaleAnchorError } from '../domain/review.errors';
-import { ReviewMapper, decodeAnchorBase64, encodeAnchorBase64, toSuggestionDto } from '../mappers/review.mapper';
+import {
+  ReviewMapper,
+  decodeAnchorBase64,
+  encodeAnchorBase64,
+  toSuggestionDto,
+} from '../mappers/review.mapper';
 import { validateSuggestionRange } from '../domain/review.policy';
 import { TextRange } from '../domain/text-range.domain';
 import { REVIEW_EVENTS, emitReviewEvent } from '../review.events';
@@ -47,7 +51,6 @@ export class SuggestionsService {
     private readonly docPatcher: DocPatcher,
     private readonly scopeRepo: ScopeRepository,
     private readonly userResolver: UserResolverService,
-    private readonly pageService: PageService,
     @Optional() private readonly eventEmitter?: EventEmitter2,
   ) {}
 
@@ -55,16 +58,12 @@ export class SuggestionsService {
     targetId: string,
     routeSpaceId?: string,
     authSpace?: string | { id: string } | null,
-    bodySpaceId?: string,
   ) {
     return resolveReviewTarget({
       scopeRepo: this.scopeRepo,
-      pageService: this.pageService,
       targetId,
       authSpace,
       routeSpaceId,
-      bodySpaceId,
-      fallbackPrisma: this.repo.getPrisma?.(),
     });
   }
 
@@ -119,7 +118,7 @@ export class SuggestionsService {
   ) {
     const userId = req?.user?.id || req?.user?.sub || null;
     const { docId, spaceId, pageId, crossSpaceMismatch } =
-      await this.resolveTarget(targetId, routeSpaceId, authSpace, body?.spaceId);
+      await this.resolveTarget(targetId, routeSpaceId, authSpace);
     if (crossSpaceMismatch) {
       throw new NotFoundException(`Document ${targetId} not found`);
     }
@@ -210,7 +209,14 @@ export class SuggestionsService {
     authSpace?: string | { id: string } | null,
     userId?: string,
   ) {
-    return this.resolveSingle(true, targetId, suggestionId, routeSpaceId, authSpace, userId);
+    return this.resolveSingle(
+      true,
+      targetId,
+      suggestionId,
+      routeSpaceId,
+      authSpace,
+      userId,
+    );
   }
 
   public reject(
@@ -220,7 +226,14 @@ export class SuggestionsService {
     authSpace?: string | { id: string } | null,
     userId?: string,
   ) {
-    return this.resolveSingle(false, targetId, suggestionId, routeSpaceId, authSpace, userId);
+    return this.resolveSingle(
+      false,
+      targetId,
+      suggestionId,
+      routeSpaceId,
+      authSpace,
+      userId,
+    );
   }
 
   private async assertDocNotLocked(docId: string): Promise<void> {
@@ -243,7 +256,9 @@ export class SuggestionsService {
     userId?: string,
   ) {
     if (!isUuid(suggestionId)) {
-      throw new BadRequestException('A valid UUID is required for suggestionId');
+      throw new BadRequestException(
+        'A valid UUID is required for suggestionId',
+      );
     }
 
     const { docId, spaceId, crossSpaceMismatch } = await this.resolveTarget(
@@ -386,7 +401,11 @@ export class SuggestionsService {
     try {
       const patchOutcome = isAccept
         ? await this.docPatcher.applyChange(spaceId, record.docId, domainChange)
-        : await this.docPatcher.revertChange(spaceId, record.docId, domainChange);
+        : await this.docPatcher.revertChange(
+            spaceId,
+            record.docId,
+            domainChange,
+          );
       if (patchOutcome) {
         broadcastSpaceId = patchOutcome.spaceId;
         updatedPage = {
@@ -448,7 +467,11 @@ export class SuggestionsService {
     const targetDocId = docId || targetId;
     await this.assertDocNotLocked(targetDocId);
 
-    const pending = await this.repo.listChanges(spaceId, targetDocId, 'pending');
+    const pending = await this.repo.listChanges(
+      spaceId,
+      targetDocId,
+      'pending',
+    );
     const requestedSet =
       suggestionIds && suggestionIds.length > 0 ? new Set(suggestionIds) : null;
     const filtered = requestedSet

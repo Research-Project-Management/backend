@@ -61,8 +61,7 @@ export class CreateNodeDto {
   isRootDoc?: boolean;
 
   @ApiPropertyOptional({
-    description:
-      'Optional parent Page UUID isolating VFS tree within a Space',
+    description: 'Optional parent Page UUID isolating VFS tree within a Space',
   })
   @IsUUID()
   @IsOptional()
@@ -81,14 +80,6 @@ export class MoveNodeDto {
   @IsUUID()
   @IsOptional()
   destParentId?: string | null;
-
-  @ApiPropertyOptional({
-    description:
-      'Target destination parent folder UUID (alias for destParentId)',
-  })
-  @IsUUID()
-  @IsOptional()
-  parentId?: string | null;
 
   @ApiPropertyOptional({
     description: 'Target destination virtual path (e.g. /archive/intro.tex)',

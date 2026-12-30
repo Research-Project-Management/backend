@@ -110,6 +110,10 @@ export class RealtimeEventBus implements OnModuleInit, OnModuleDestroy {
     return this.mode;
   }
 
+  private isProduction(): boolean {
+    return process.env.NODE_ENV === 'production';
+  }
+
   private handleIncomingRaw(raw: string): void {
     try {
       const parsed = JSON.parse(raw) as RealtimeBusEnvelope;
@@ -142,11 +146,17 @@ export class RealtimeEventBus implements OnModuleInit, OnModuleDestroy {
 
     if (!this.redis || !this.redis.isReady()) {
       this.subscriberReady = false;
+      if (this.isProduction()) {
+        throw new Error('Realtime Redis subscriber is required in production');
+      }
       return;
     }
 
     const baseClient = this.redis.getClient?.();
     if (!baseClient || typeof baseClient.duplicate !== 'function') {
+      if (this.isProduction()) {
+        throw new Error('Realtime Redis subscriber client is unavailable');
+      }
       return;
     }
 
@@ -184,10 +194,11 @@ export class RealtimeEventBus implements OnModuleInit, OnModuleDestroy {
     } catch (err: unknown) {
       this.subscriberReady = false;
       this.logger.warn(
-        `Failed to initialize Redis realtime bus subscriber (using in-process fallback): ${
+        `Failed to initialize Redis realtime bus subscriber: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
+      if (this.isProduction()) throw err;
     }
   }
 
@@ -248,12 +259,16 @@ export class RealtimeEventBus implements OnModuleInit, OnModuleDestroy {
           return;
         } catch (err: unknown) {
           this.logger.warn(
-            `Redis realtime bus publish failed, falling back to local dispatch: ${
+            `Redis realtime bus publish failed: ${
               err instanceof Error ? err.message : String(err)
             }`,
           );
         }
       }
+    }
+
+    if (this.isProduction()) {
+      throw new Error('Realtime Redis transport is unavailable in production');
     }
 
     await this.dispatchLocal(envelope);
