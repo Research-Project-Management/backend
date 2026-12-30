@@ -15,6 +15,7 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 import {
   GetEntityActivityQueryDto,
@@ -60,7 +61,7 @@ export class ActivityController {
     description: 'Paginated project activity feed',
   })
   getProjectActivityFeed(
-    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Query() query: GetProjectActivityQueryDto,
   ) {
     return this.activityService.getProjectFeed(spaceId, {

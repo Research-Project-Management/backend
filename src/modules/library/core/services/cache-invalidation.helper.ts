@@ -11,9 +11,9 @@ interface IRawLibraryCache {
 
 interface StandardLibraryCacheInvalidationParams {
   userId?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   itemIds?: string[];
-  additionalProjectIds?: Array<string | null | undefined>;
+  additionalSpaceIds?: Array<string | null | undefined>;
   extraKeys?: string[];
   skipScopeInvalidation?: boolean;
   onlyUserStateOverlay?: boolean;
@@ -25,9 +25,9 @@ type CacheInvalidatorOrGateway =
   | {
       invalidateForWrite?: (params: {
         userId: string;
-        projectId?: string | null;
+        spaceId?: string | null;
         itemIds?: string[];
-        additionalProjectIds?: Array<string | null | undefined>;
+        additionalSpaceIds?: Array<string | null | undefined>;
         skipScopeInvalidation?: boolean;
         onlyUserStateOverlay?: boolean;
         preserveContentCaches?: boolean;
@@ -46,9 +46,9 @@ export async function invalidateLibraryScopeCaches(
   if (!rawCache) return;
   const {
     userId,
-    projectId,
+    spaceId,
     itemIds,
-    additionalProjectIds,
+    additionalSpaceIds,
     skipScopeInvalidation,
     onlyUserStateOverlay,
     preserveContentCaches,
@@ -69,8 +69,8 @@ export async function invalidateLibraryScopeCaches(
         tasks.push(
           rawCache.del(LIBRARY_REDIS_KEYS.itemUserOverlay(id, userId)),
           rawCache.del(LIBRARY_REDIS_KEYS.counts(userId)),
-          ...(projectId
-            ? [rawCache.del(LIBRARY_REDIS_KEYS.counts(userId, projectId))]
+          ...(spaceId
+            ? [rawCache.del(LIBRARY_REDIS_KEYS.counts(userId, spaceId))]
             : []),
         );
       }
@@ -146,26 +146,26 @@ export async function invalidateLibraryScopeCaches(
     }
 
     const projectScopes = new Set<string>();
-    const validBaseProject = normalizeSpaceId(projectId ?? undefined);
+    const validBaseProject = normalizeSpaceId(spaceId ?? undefined);
     if (validBaseProject) projectScopes.add(validBaseProject);
-    if (additionalProjectIds) {
-      for (const pid of additionalProjectIds) {
+    if (additionalSpaceIds) {
+      for (const pid of additionalSpaceIds) {
         const norm = normalizeSpaceId(pid ?? undefined);
         if (norm) projectScopes.add(norm);
       }
     }
 
-    for (const validProjectId of projectScopes) {
-      const projScope = `proj:${validProjectId}`;
+    for (const validSpaceId of projectScopes) {
+      const projScope = `proj:${validSpaceId}`;
       tasks.push(
-        rawCache.del(LIBRARY_REDIS_KEYS.savedSearches(validProjectId)),
-        rawCache.del(LIBRARY_REDIS_KEYS.searchVersion(validProjectId)),
+        rawCache.del(LIBRARY_REDIS_KEYS.savedSearches(validSpaceId)),
+        rawCache.del(LIBRARY_REDIS_KEYS.searchVersion(validSpaceId)),
         rawCache.del(LIBRARY_REDIS_KEYS.searchVersion(projScope)),
         rawCache.del(LIBRARY_REDIS_KEYS.counts(projScope)),
         ...(userId
-          ? [rawCache.del(LIBRARY_REDIS_KEYS.counts(userId, validProjectId))]
+          ? [rawCache.del(LIBRARY_REDIS_KEYS.counts(userId, validSpaceId))]
           : []),
-        rawCache.del(LIBRARY_REDIS_KEYS.tags(validProjectId)),
+        rawCache.del(LIBRARY_REDIS_KEYS.tags(validSpaceId)),
         rawCache.del(LIBRARY_REDIS_KEYS.tags(projScope)),
         rawCache.del(LIBRARY_REDIS_KEYS.syncSequence(projScope)),
         rawCache.del(LIBRARY_REDIS_KEYS.minRetainedSequence(projScope)),
@@ -173,15 +173,15 @@ export async function invalidateLibraryScopeCaches(
       if (typeof rawCache.incr === 'function') {
         // Atomic O(1) version invalidation for project scope
         tasks.push(
-          rawCache.incr(LIBRARY_REDIS_KEYS.scopeVersion(validProjectId)),
+          rawCache.incr(LIBRARY_REDIS_KEYS.scopeVersion(validSpaceId)),
           rawCache.incr(LIBRARY_REDIS_KEYS.scopeVersion(projScope)),
         );
       } else if (hasDelPattern) {
         tasks.push(
-          rawCache.delPattern!(LIBRARY_REDIS_KEYS.tagsPattern(validProjectId)),
+          rawCache.delPattern!(LIBRARY_REDIS_KEYS.tagsPattern(validSpaceId)),
           rawCache.delPattern!(LIBRARY_REDIS_KEYS.tagsPattern(projScope)),
           rawCache.delPattern!(
-            LIBRARY_REDIS_KEYS.collectionsPattern(validProjectId),
+            LIBRARY_REDIS_KEYS.collectionsPattern(validSpaceId),
           ),
           rawCache.delPattern!(
             LIBRARY_REDIS_KEYS.collectionsPattern(projScope),
@@ -190,16 +190,14 @@ export async function invalidateLibraryScopeCaches(
       }
       if (hasDelPattern) {
         tasks.push(
-          rawCache.delPattern!(LIBRARY_REDIS_KEYS.itemsPattern(validProjectId)),
+          rawCache.delPattern!(LIBRARY_REDIS_KEYS.itemsPattern(validSpaceId)),
           rawCache.delPattern!(LIBRARY_REDIS_KEYS.itemsPattern(projScope)),
+          rawCache.delPattern!(LIBRARY_REDIS_KEYS.countsPattern(validSpaceId)),
           rawCache.delPattern!(
-            LIBRARY_REDIS_KEYS.countsPattern(validProjectId),
+            LIBRARY_REDIS_KEYS.searchFacetsPattern(validSpaceId),
           ),
           rawCache.delPattern!(
-            LIBRARY_REDIS_KEYS.searchFacetsPattern(validProjectId),
-          ),
-          rawCache.delPattern!(
-            LIBRARY_REDIS_KEYS.searchItemsPattern(validProjectId),
+            LIBRARY_REDIS_KEYS.searchItemsPattern(validSpaceId),
           ),
         );
       }
@@ -218,8 +216,7 @@ export async function executeStandardLibraryCacheInvalidation(
   params: StandardLibraryCacheInvalidationParams,
   onWarning?: (message: string) => void,
 ): Promise<void> {
-  const { userId, projectId, itemIds, additionalProjectIds, extraKeys } =
-    params;
+  const { userId, spaceId, itemIds, additionalSpaceIds, extraKeys } = params;
   const uniqueIds = itemIds
     ? Array.from(new Set(itemIds.filter(Boolean).map(String)))
     : [];
@@ -244,9 +241,9 @@ export async function executeStandardLibraryCacheInvalidation(
     try {
       await coordinatorOrGateway.invalidateForWrite({
         userId,
-        projectId: projectId || undefined,
+        spaceId: spaceId || undefined,
         itemIds: uniqueIds.length > 0 ? uniqueIds : undefined,
-        additionalProjectIds,
+        additionalSpaceIds,
       });
       return;
     } catch (err: unknown) {
@@ -276,9 +273,9 @@ export async function executeStandardLibraryCacheInvalidation(
     try {
       await coordinatorOrGateway.invalidateForWrite({
         userId,
-        projectId: projectId || undefined,
+        spaceId: spaceId || undefined,
         itemIds: uniqueIds.length > 0 ? uniqueIds : undefined,
-        additionalProjectIds,
+        additionalSpaceIds,
         skipScopeInvalidation: params.skipScopeInvalidation,
         onlyUserStateOverlay: params.onlyUserStateOverlay,
         preserveContentCaches: params.preserveContentCaches,

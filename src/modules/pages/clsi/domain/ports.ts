@@ -13,7 +13,8 @@ export type CompileOutcome =
   | 'timedout'
   | 'terminated'
   | 'validation-problems'
-  | 'clsi-unavailable';
+  | 'clsi-unavailable'
+  | 'rate-limited';
 
 export interface CompileLogMeta {
   sizeBytes: number;

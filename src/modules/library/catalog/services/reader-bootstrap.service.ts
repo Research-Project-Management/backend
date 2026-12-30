@@ -15,7 +15,7 @@ function isItemDetailRecord(v: Record<string, unknown>): v is ItemDetail {
 }
 
 interface ReaderBootstrapOptions {
-  projectId?: string;
+  spaceId?: string;
   attachmentId?: string;
 }
 
@@ -83,11 +83,11 @@ export class ReaderBootstrapService {
       effectivePermissions?: readonly string[];
     },
   ) {
-    const validProjectId = normalizeSpaceId(options.projectId);
+    const validSpaceId = normalizeSpaceId(options.spaceId);
     const requestedAttachmentId = options.attachmentId?.trim() || undefined;
     const flightKey = [
       'reader-bootstrap',
-      validProjectId ? `proj:${validProjectId}` : `user:${userId}`,
+      validSpaceId ? `proj:${validSpaceId}` : `user:${userId}`,
       userId,
       itemId,
       requestedAttachmentId || 'primary',
@@ -96,13 +96,13 @@ export class ReaderBootstrapService {
     return this.singleFlight.execute(flightKey, async () => {
       const [rawItem, fulltextResult, accessContract, bufferedProgress] =
         await Promise.all([
-          this.itemQueryService.getItem(userId, itemId, validProjectId),
+          this.itemQueryService.getItem(userId, itemId, validSpaceId),
           this.fulltextService?.getFulltext
             ? this.withBranchDeadline(
                 this.fulltextService.getFulltext(
                   userId,
                   itemId,
-                  validProjectId,
+                  validSpaceId,
                   requestedAttachmentId,
                 ),
               )
@@ -110,7 +110,7 @@ export class ReaderBootstrapService {
           this.withBranchDeadline(
             this.itemQueryService.getPermissions(
               userId,
-              validProjectId,
+              validSpaceId,
               accessHint,
             ),
           ),
@@ -282,10 +282,8 @@ export class ReaderBootstrapService {
       const resolvedItem: ItemDetail = itemRec;
 
       return {
-        spaceType: validProjectId
-          ? ('project' as const)
-          : ('personal' as const),
-        spaceId: validProjectId ?? userId,
+        spaceType: validSpaceId ? ('project' as const) : ('personal' as const),
+        spaceId: validSpaceId ?? userId,
         ...(degradedBranches.length > 0
           ? { degraded: true, degradedBranches }
           : {}),

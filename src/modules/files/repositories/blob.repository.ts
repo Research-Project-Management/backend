@@ -319,13 +319,6 @@ export class BlobRepository {
         SELECT 1 FROM file_uploads fu
         JOIN accessible_spaces sp ON sp.id = fu.space_id
         WHERE fu.result_blob_id = ${blobId}::uuid
-        UNION ALL
-        SELECT 1 FROM file_blobs b
-        WHERE b.id = ${blobId}::uuid
-          AND (
-            b.storage_key LIKE ('uploads/staging/' || ${userId}::text || '/%')
-            OR b.storage_key LIKE ('uploads/' || ${userId}::text || '/%')
-          )
       ) AS allowed
     `;
 

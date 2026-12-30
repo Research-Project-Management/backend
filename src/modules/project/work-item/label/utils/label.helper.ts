@@ -8,6 +8,24 @@ import {
   WORK_ITEM_REDIS_KEYS,
   invalidateWorkItemCache,
 } from '@/modules/project/work-item/common/constants/redis.constant';
+import type { LabelWithChildren } from '../dto/label.dto';
+
+type LabelLookup = {
+  findById(labelId: string): Promise<LabelWithChildren | null>;
+};
+
+export async function requireProjectLabel(
+  repository: LabelLookup,
+  projectId: string,
+  labelId: string,
+): Promise<LabelWithChildren> {
+  const label = await repository.findById(labelId);
+  if (!label) throw new NotFoundException('Label not found');
+  if (label.spaceId && label.spaceId !== projectId) {
+    throw new ForbiddenException('Label does not belong to this project');
+  }
+  return label;
+}
 
 export const DEFAULT_LABEL_PALETTE = [
   '#ef4444', // Red

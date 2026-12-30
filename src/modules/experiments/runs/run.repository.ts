@@ -185,7 +185,12 @@ export class RunRepository {
 
   findById(spaceId: string, id: string) {
     return this.prisma.experimentRun.findFirst({
-      where: { id, spaceId, deletedAt: null },
+      where: {
+        id,
+        spaceId,
+        deletedAt: null,
+        experiment: { deletedAt: null },
+      },
       include: RUN_DETAIL_INCLUDE,
     });
   }
@@ -218,7 +223,11 @@ export class RunRepository {
 
   findSweepInSpace(spaceId: string, sweepId: string) {
     return this.prisma.experimentSweep.findFirst({
-      where: { id: sweepId, spaceId },
+      where: {
+        id: sweepId,
+        spaceId,
+        experiment: { deletedAt: null },
+      },
       select: { id: true, experimentId: true },
     });
   }

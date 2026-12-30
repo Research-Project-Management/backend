@@ -64,30 +64,30 @@ export class NotesService {
 
   private async invalidateNoteItemCaches(
     userId?: string,
-    projectId?: string | null,
+    spaceId?: string | null,
     itemId?: string | null,
   ): Promise<void> {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     if (itemId) {
       await this.cacheCoordinator.invalidateItemCache(
         itemId,
         userId,
-        validProjectId,
+        validSpaceId,
       );
     } else if (userId) {
       await this.cacheCoordinator.invalidateScopeListCache(
         userId,
-        validProjectId,
+        validSpaceId,
       );
     }
   }
 
-  async listNotes(userId: string, itemId?: string, projectId?: string) {
-    return this.repo.findMany(userId, itemId, projectId);
+  async listNotes(userId: string, itemId?: string, spaceId?: string) {
+    return this.repo.findMany(userId, itemId, spaceId);
   }
 
-  async getNote(userId: string, id: string, projectId?: string) {
-    return this.repo.findById(userId, id, undefined, projectId);
+  async getNote(userId: string, id: string, spaceId?: string) {
+    return this.repo.findById(userId, id, undefined, spaceId);
   }
 
   async createNote(userId: string, data: CreateNoteData) {
@@ -111,7 +111,7 @@ export class NotesService {
       const exists = await this.itemQuery.exists(
         userId,
         data.itemId,
-        data.projectId,
+        data.spaceId,
       );
       if (!exists) {
         throw new NotFoundException(`Item not found`);
@@ -130,8 +130,8 @@ export class NotesService {
               : '',
         };
         const note = await this.repo.create(userId, sanitizedData, tx);
-        const effectiveProjectId = normalizeSpaceId(sanitizedData.projectId);
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const effectiveSpaceId = normalizeSpaceId(sanitizedData.spaceId);
+        const eventScope = { userId, spaceId: effectiveSpaceId };
 
         await helpers.appendChange(eventScope, {
           entityType: 'Note',
@@ -148,17 +148,16 @@ export class NotesService {
           note,
         );
 
-        const noteRec = note as
-          { projectId?: string | null; spaceId?: string } | null | undefined;
-        const noteProjectId =
-          noteRec?.projectId ??
+        const noteRec = note as { spaceId?: string | null } | null | undefined;
+        const noteSpaceId =
+          noteRec?.spaceId ??
           (noteRec?.spaceId && noteRec.spaceId !== userId
             ? noteRec.spaceId
-            : data.projectId);
+            : data.spaceId);
         helpers?.onAfterCommit?.(() =>
           this.invalidateNoteItemCaches(
             userId,
-            noteProjectId,
+            noteSpaceId,
             note?.itemId ?? data.itemId,
           ),
         );
@@ -169,13 +168,13 @@ export class NotesService {
 
     if (!ranPostCommitHook) {
       const createdNoteRec = createdNote as
-        { projectId?: string | null; spaceId?: string } | null | undefined;
+        { spaceId?: string | null } | null | undefined;
       await this.invalidateNoteItemCaches(
         userId,
-        createdNoteRec?.projectId ??
+        createdNoteRec?.spaceId ??
           (createdNoteRec?.spaceId && createdNoteRec.spaceId !== userId
             ? createdNoteRec.spaceId
-            : data.projectId),
+            : data.spaceId),
         createdNote?.itemId ?? data.itemId,
       );
     }
@@ -186,7 +185,7 @@ export class NotesService {
     userId: string,
     id: string,
     data: UpdateNoteData,
-    projectId?: string,
+    spaceId?: string,
   ) {
     if (data.contentJson !== undefined && data.contentJson !== null) {
       if (
@@ -205,7 +204,7 @@ export class NotesService {
       }
     }
     const resolvedVersion = data?.expectedVersion;
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
 
     let ranPostCommitHook = false;
     const updatedNote = await this.libraryTx.executeInTransaction(
@@ -226,20 +225,19 @@ export class NotesService {
           resolvedVersion,
           sanitizedData,
           tx,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
 
         const updatedRec = updated as {
-          projectId?: string | null;
-          spaceId?: string;
+          spaceId?: string | null;
         };
-        const noteProjectId =
-          effectiveProjectId ||
-          updatedRec.projectId ||
+        const noteSpaceId =
+          effectiveSpaceId ||
+          updatedRec.spaceId ||
           (updatedRec.spaceId && updatedRec.spaceId !== userId
             ? updatedRec.spaceId
             : undefined);
-        const eventScope = { userId, spaceId: noteProjectId };
+        const eventScope = { userId, spaceId: noteSpaceId };
 
         await helpers.appendChange(eventScope, {
           entityType: 'Note',
@@ -257,7 +255,7 @@ export class NotesService {
         );
 
         helpers?.onAfterCommit?.(() =>
-          this.invalidateNoteItemCaches(userId, noteProjectId, updated?.itemId),
+          this.invalidateNoteItemCaches(userId, noteSpaceId, updated?.itemId),
         );
 
         return updated;
@@ -266,13 +264,13 @@ export class NotesService {
 
     if (!ranPostCommitHook) {
       const updatedNoteRec = updatedNote as
-        { projectId?: string | null; spaceId?: string } | null | undefined;
+        { spaceId?: string | null } | null | undefined;
       await this.invalidateNoteItemCaches(
         userId,
-        updatedNoteRec?.projectId ??
+        updatedNoteRec?.spaceId ??
           (updatedNoteRec?.spaceId && updatedNoteRec.spaceId !== userId
             ? updatedNoteRec.spaceId
-            : effectiveProjectId),
+            : effectiveSpaceId),
         updatedNote?.itemId,
       );
     }
@@ -283,28 +281,23 @@ export class NotesService {
     userId: string,
     id: string,
     expectedVersion?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     let deletedItemId: string | null | undefined;
-    let deletedProjectId: string | undefined = validProjectId;
+    let deletedSpaceId: string | undefined = validSpaceId;
     let ranPostCommitHook = false;
 
     const deleted = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
         ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
-        const existing = await this.repo.findById(
-          userId,
-          id,
-          tx,
-          validProjectId,
-        );
+        const existing = await this.repo.findById(userId, id, tx, validSpaceId);
         const existingRec = existing as
-          { projectId?: string | null; spaceId?: string } | null | undefined;
+          { spaceId?: string | null } | null | undefined;
         deletedItemId = existing?.itemId;
-        deletedProjectId =
-          validProjectId ||
-          existingRec?.projectId ||
+        deletedSpaceId =
+          validSpaceId ||
+          existingRec?.spaceId ||
           (existingRec?.spaceId && existingRec.spaceId !== userId
             ? existingRec.spaceId
             : undefined);
@@ -314,11 +307,11 @@ export class NotesService {
           id,
           expectedVersion,
           tx,
-          validProjectId,
+          validSpaceId,
         );
 
         if (isDeleted) {
-          const eventScope = { userId, spaceId: deletedProjectId };
+          const eventScope = { userId, spaceId: deletedSpaceId };
 
           await helpers.appendChange(eventScope, {
             entityType: 'Note',
@@ -347,7 +340,7 @@ export class NotesService {
           helpers?.onAfterCommit?.(() =>
             this.invalidateNoteItemCaches(
               userId,
-              deletedProjectId,
+              deletedSpaceId,
               deletedItemId,
             ),
           );
@@ -360,7 +353,7 @@ export class NotesService {
     if (deleted && !ranPostCommitHook) {
       await this.invalidateNoteItemCaches(
         userId,
-        deletedProjectId,
+        deletedSpaceId,
         deletedItemId,
       );
     }
@@ -382,7 +375,7 @@ export class NotesService {
     content: string,
     source?: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string | null,
+    spaceId?: string | null,
   ): Promise<void> {
     return this.repo.createLiteratureNote(
       userId,
@@ -390,7 +383,7 @@ export class NotesService {
       content,
       source,
       tx,
-      projectId,
+      spaceId,
     );
   }
 
@@ -398,26 +391,26 @@ export class NotesService {
     userId: string,
     itemId: string,
     options?: FormatNoteOptions,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const opts: FormatNoteOptions = {
       ...options,
-      ...(projectId ? { projectId } : {}),
+      ...(spaceId ? { spaceId } : {}),
     };
     if (!this.itemQuery) {
       throw new ConfigurationException(
         'ItemQueryService is required to extract notes from annotations',
       );
     }
-    const item = await this.itemQuery.findById(userId, itemId, opts.projectId);
+    const item = await this.itemQuery.findById(userId, itemId, opts.spaceId);
     if (!item) {
       throw new NotFoundException(`Item ${itemId} not found`);
     }
 
-    const effectiveProjectId = normalizeSpaceId(
-      opts.projectId ||
-        ('projectId' in item && typeof item.projectId === 'string'
-          ? item.projectId
+    const effectiveSpaceId = normalizeSpaceId(
+      opts.spaceId ||
+        ('spaceId' in item && typeof item.spaceId === 'string'
+          ? item.spaceId
           : undefined),
     );
 
@@ -429,11 +422,11 @@ export class NotesService {
           attachmentId: opts.attachmentId,
           annotationIds: opts.annotationIds,
           userId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
         })
       : await this.repo.findItemAnnotations(itemId, {
           userId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
         });
 
     if (typeof opts.tagColor === 'string' && opts.tagColor.trim()) {
@@ -504,7 +497,7 @@ export class NotesService {
                 ? preloadedCandidate.version
                 : undefined,
           }
-        : await this.getNote(userId, candidateNoteId, effectiveProjectId).catch(
+        : await this.getNote(userId, candidateNoteId, effectiveSpaceId).catch(
             () => null,
           );
       if (existingNote) {
@@ -537,7 +530,7 @@ export class NotesService {
                   contentMd: nextMarkdown,
                   tags: mergedTags,
                 },
-                effectiveProjectId,
+                effectiveSpaceId,
               )
             : existingNote;
         return {
@@ -554,7 +547,7 @@ export class NotesService {
     const markdown = formatLiteratureNoteMarkdown(item, annotations, opts);
     const note = await this.createNote(userId, {
       itemId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
       title: `Literature Notes — ${item.title?.slice(0, 50) || 'Untitled'}`,
       contentMd: markdown,
       createdById: userId,

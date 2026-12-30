@@ -2,7 +2,6 @@ import {
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
   BadRequestException,
   ForbiddenException,
   PayloadTooLargeException,
@@ -191,6 +190,28 @@ export class ChatAttachmentService {
     // 3. Validate limits
     const { cleanFilename, isImage, resolvedMime } =
       this.validateAttachmentLimits(dto.filename, dto.sizeBytes, dto.mimeType);
+
+    // A presigned PUT is only a reservation.  Finalization must verify the
+    // object that actually landed in storage; otherwise callers can register
+    // arbitrary/missing blobs by submitting metadata alone.
+    let stored;
+    try {
+      stored = await this.storageAdapter.stat(dto.storageKey);
+    } catch {
+      throw new BadRequestException(
+        'Presigned attachment is not present in storage',
+      );
+    }
+    if (stored.size !== dto.sizeBytes) {
+      throw new BadRequestException(
+        'Presigned attachment size does not match metadata',
+      );
+    }
+    if (stored.mimeType && stored.mimeType !== resolvedMime) {
+      throw new BadRequestException(
+        'Presigned attachment MIME type does not match metadata',
+      );
+    }
 
     // 4. Resolve download/access URL
     const url = this.publicBaseUrl

@@ -70,7 +70,7 @@ export class AnnotationsService {
       this.cache,
       {
         userId,
-        projectId,
+        spaceId: projectId,
         itemIds: itemId ? [itemId] : undefined,
         extraKeys: [annotationKey],
         preserveContentCaches: true,

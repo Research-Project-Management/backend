@@ -283,13 +283,14 @@ export class HistoryController {
   async flushHistory(
     @Param('spaceId') routeSpaceId: string,
     @Query('pageId') pageId?: string,
+    @Body() body?: { pageId?: string },
     @ResolvedSpace() resolvedSpace?: string | { id?: string },
     @Req() req?: AuthenticatedRequest,
   ) {
     const coords = this.resolveCoordinates(
       routeSpaceId,
       resolvedSpace,
-      pageId,
+      pageId ?? body?.pageId,
       req,
     );
     return await this.snapshots.flushHistory(

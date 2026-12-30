@@ -20,7 +20,7 @@ export class ItemCacheCoordinator {
   async invalidateItemCache(
     id: string,
     userId?: string,
-    projectId?: string,
+    spaceId?: string,
     options?: {
       skipScopeInvalidation?: boolean;
       onlyUserStateOverlay?: boolean;
@@ -31,7 +31,7 @@ export class ItemCacheCoordinator {
     try {
       await invalidateLibraryScopeCaches(this.cache, {
         userId,
-        projectId,
+        spaceId,
         itemIds: [id],
         skipScopeInvalidation:
           options?.skipScopeInvalidation === true || !userId,
@@ -46,11 +46,11 @@ export class ItemCacheCoordinator {
 
   async invalidateScopeListCache(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     if (!this.cache) return;
     try {
-      await invalidateLibraryScopeCaches(this.cache, { userId, projectId });
+      await invalidateLibraryScopeCaches(this.cache, { userId, spaceId });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Failed to invalidate scope caches: ${message}`);
@@ -60,8 +60,8 @@ export class ItemCacheCoordinator {
   async invalidateBulkItemsCache(
     itemIds: string[],
     userId: string,
-    projectId?: string,
-    additionalProjectIds?: Array<string | null | undefined>,
+    spaceId?: string,
+    additionalSpaceIds?: Array<string | null | undefined>,
     options?: {
       skipScopeInvalidation?: boolean;
       onlyUserStateOverlay?: boolean;
@@ -72,9 +72,9 @@ export class ItemCacheCoordinator {
     try {
       await invalidateLibraryScopeCaches(this.cache, {
         userId,
-        projectId,
+        spaceId,
         itemIds,
-        additionalProjectIds,
+        additionalSpaceIds,
         skipScopeInvalidation: options?.skipScopeInvalidation,
         onlyUserStateOverlay: options?.onlyUserStateOverlay,
         preserveContentCaches: options?.preserveContentCaches,
@@ -89,20 +89,20 @@ export class ItemCacheCoordinator {
 
   async invalidateForWrite(params: {
     userId: string;
-    projectId?: string | null;
+    spaceId?: string | null;
     itemIds?: string[];
-    additionalProjectIds?: Array<string | null | undefined>;
+    additionalSpaceIds?: Array<string | null | undefined>;
     skipScopeInvalidation?: boolean;
     onlyUserStateOverlay?: boolean;
     preserveContentCaches?: boolean;
   }): Promise<void> {
-    const validProjectId = normalizeSpaceId(params.projectId ?? undefined);
+    const validSpaceId = normalizeSpaceId(params.spaceId ?? undefined);
     if (params.itemIds && params.itemIds.length > 0) {
       await this.invalidateBulkItemsCache(
         params.itemIds,
         params.userId,
-        validProjectId,
-        params.additionalProjectIds,
+        validSpaceId,
+        params.additionalSpaceIds,
         {
           skipScopeInvalidation: params.skipScopeInvalidation,
           onlyUserStateOverlay: params.onlyUserStateOverlay,
@@ -112,7 +112,7 @@ export class ItemCacheCoordinator {
       return;
     }
     if (!params.skipScopeInvalidation) {
-      await this.invalidateScopeListCache(params.userId, validProjectId);
+      await this.invalidateScopeListCache(params.userId, validSpaceId);
     }
   }
 }

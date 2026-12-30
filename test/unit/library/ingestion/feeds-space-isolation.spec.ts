@@ -152,7 +152,7 @@ describe('Library Space-Scoped Feeds Isolation', () => {
 
       // Unsubscribed space cannot mark arbitrary feed item as read
       await expect(
-        feedsController.markItemRead(USER_B, ITEM_ID, { isRead: true }, 'user'),
+        feedsController.markItemRead(USER_B, ITEM_ID, { isRead: true }, USER_A),
       ).rejects.toThrow(NotFoundException);
     });
 

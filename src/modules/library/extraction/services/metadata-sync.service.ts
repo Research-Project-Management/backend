@@ -145,18 +145,13 @@ export class ExtractionMetadataSynchronizer {
         // Claim Check Pattern: Offload heavy full-text tree to Object Storage
         let uploadedFileId: string | undefined;
         let uploadedByteSize: number | undefined;
-        const resolvedOwnerSpaceId =
-          attachment.item?.spaceId ??
-          attachment.item?.projectId ??
-          attachment.item?.createdById ??
-          attachment.item?.userId ??
-          undefined;
+        const resolvedOwnerSpaceId = attachment.item?.spaceId;
         const resolvedOwnerUserId =
           attachment.item?.createdById ??
           attachment.item?.userId ??
           resolvedOwnerSpaceId ??
           'system';
-        if (this.filesPort?.uploadFile) {
+        if (this.filesPort?.uploadFile && resolvedOwnerSpaceId) {
           try {
             const jsonBuffer = Buffer.from(
               JSON.stringify(fulltextTree),

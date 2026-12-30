@@ -34,36 +34,40 @@ export type RealtimeBusEnvelope =
     }
   | {
       type: 'work-item:event';
-      projectId: string;
+      spaceId: string;
       event: string;
       payload: Record<string, unknown>;
     }
   | {
       type: 'member:removed';
-      projectId: string;
+      spaceId: string;
+      projectId?: string;
       userId: string;
     }
   | {
       type: 'pages:project-event';
-      projectId: string;
+      spaceId: string;
       event: string;
       payload: unknown;
     }
   | {
       type: 'member:updated';
-      projectId: string;
+      spaceId: string;
+      projectId?: string;
       userId: string;
       role?: string;
     }
   | {
       type: 'ownership:transferred';
-      projectId: string;
+      spaceId: string;
+      projectId?: string;
       previousOwnerId?: string;
       newOwnerId?: string;
     }
   | {
       type: 'project:deleted';
-      projectId: string;
+      spaceId: string;
+      projectId?: string;
     }
   | {
       type: 'experiments:space-event';

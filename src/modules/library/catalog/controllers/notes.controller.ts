@@ -51,17 +51,13 @@ export class NoteController {
   @ApiEnvelopeResponse(LibraryNoteResponseDto, { isArray: true })
   async listNotes(
     @CurrentUser('id') currentUserId: string,
+    @Param('spaceId') spaceId: string,
     @Query('itemId') itemId?: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
-    );
     return this.notesService.listNotes(
       currentUserId,
       itemId,
-      effectiveProjectId,
+      normalizeSpaceId(spaceId),
     );
   }
 
@@ -72,19 +68,15 @@ export class NoteController {
   async getNote(
     @CurrentUser('id') currentUserId: string,
     @Param('id') id: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new BadRequestException(`Invalid note UUID: ${id}`);
     }
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
-    );
     const note = await this.notesService.getNote(
       currentUserId,
       id,
-      effectiveProjectId,
+      normalizeSpaceId(spaceId),
     );
     if (!note) {
       throw new NotFoundException(`Note with ID ${id} not found`);
@@ -99,12 +91,9 @@ export class NoteController {
   async createNote(
     @CurrentUser('id') currentUserId: string,
     @Body() dto: CreateNoteDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto.spaceId,
-    );
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     return this.notesService.createNote(currentUserId, {
       ...(dto.itemId !== undefined ? { itemId: dto.itemId } : {}),
       ...(dto.title !== undefined ? { title: dto.title } : {}),
@@ -114,7 +103,7 @@ export class NoteController {
       ...(dto.contentMd !== undefined ? { contentMd: dto.contentMd } : {}),
       ...(dto.tags !== undefined ? { tags: dto.tags } : {}),
       createdById: currentUserId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
     });
   }
 
@@ -126,20 +115,17 @@ export class NoteController {
     @CurrentUser('id') currentUserId: string,
     @Param('id') id: string,
     @Body() dto: UpdateNoteDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new BadRequestException(`Invalid note UUID: ${id}`);
     }
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
-    );
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     return this.notesService.updateNote(
       currentUserId,
       id,
       dto,
-      effectiveProjectId,
+      effectiveSpaceId,
     );
   }
 
@@ -161,16 +147,13 @@ export class NoteController {
   async deleteNote(
     @CurrentUser('id') currentUserId: string,
     @Param('id') id: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
     @Query('expectedVersion') rawExpectedVersion?: string | number,
   ) {
     if (!isUUID(id)) {
       throw new BadRequestException(`Invalid note UUID: ${id}`);
     }
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
-    );
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     let expectedVersion: number | undefined;
     if (rawExpectedVersion !== undefined && rawExpectedVersion !== '') {
       const parsedVersion = Number(rawExpectedVersion);
@@ -183,7 +166,7 @@ export class NoteController {
       currentUserId,
       id,
       expectedVersion,
-      effectiveProjectId,
+      effectiveSpaceId,
     );
   }
 
@@ -196,16 +179,13 @@ export class NoteController {
   async extractNotes(
     @CurrentUser('id') currentUserId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
     @Body() body?: ExtractNotesFromAnnotationsDto,
   ) {
     if (!isUUID(itemId)) {
       throw new BadRequestException(`Invalid item UUID: ${itemId}`);
     }
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || body?.spaceId,
-    );
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const hasOptions =
       body &&
       (body.noteId !== undefined ||
@@ -226,7 +206,7 @@ export class NoteController {
           includeComments: body.includeComments,
           protocol: body.protocol,
           webBaseUrl: body.webBaseUrl,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
         }
       : undefined;
 
@@ -234,7 +214,7 @@ export class NoteController {
       currentUserId,
       itemId,
       options,
-      effectiveProjectId,
+      effectiveSpaceId,
     );
   }
 }

@@ -1436,10 +1436,6 @@
       },
       "AssignWorkItemDto": {
         "properties": {
-          "assignee": {
-            "description": "Alias for assigneeId",
-            "type": "object"
-          },
           "assigneeId": {
             "description": "User ID of the eligible project member, or null to unassign",
             "example": "d3b07384-d113-4678-831e-4eeea6608930",
@@ -2632,10 +2628,6 @@
       },
       "BulkAssignWorkItemDto": {
         "properties": {
-          "assignee": {
-            "description": "Alias for assigneeId",
-            "type": "object"
-          },
           "assigneeId": {
             "description": "Target assignee user ID (or null to unassign in bulk)",
             "example": "d3b07384-d113-4678-831e-4eeea6608930",
@@ -5100,7 +5092,8 @@
               "timedout",
               "terminated",
               "validation-problems",
-              "clsi-unavailable"
+              "clsi-unavailable",
+              "rate-limited"
             ],
             "type": "string"
           },
@@ -5510,9 +5503,6 @@
           },
           "lineEnd": {
             "type": "number"
-          },
-          "spaceId": {
-            "type": "string"
           }
         },
         "required": ["content"],
@@ -6167,9 +6157,6 @@
             "type": "string"
           },
           "originalText": {
-            "type": "string"
-          },
-          "spaceId": {
             "type": "string"
           },
           "suggestedText": {
@@ -10032,9 +10019,6 @@
           "pageId": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rootDocId": {
             "type": "string"
           },
@@ -10047,6 +10031,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "spaceId": {
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -10066,7 +10053,7 @@
         },
         "required": [
           "pageId",
-          "projectId",
+          "spaceId",
           "rootDocId",
           "title",
           "totalEntries",
@@ -11464,10 +11451,6 @@
             "additionalProperties": true,
             "type": "object"
           },
-          "projectId": {
-            "nullable": true,
-            "type": "string"
-          },
           "savedSearches": {
             "items": {
               "additionalProperties": true,
@@ -11475,11 +11458,11 @@
             },
             "type": "array"
           },
-          "scope": {
-            "enum": ["project", "user"],
+          "spaceId": {
             "type": "string"
           },
-          "spaceId": {
+          "spaceType": {
+            "enum": ["project", "personal"],
             "type": "string"
           },
           "syncVersion": {
@@ -11493,7 +11476,7 @@
             "type": "array"
           }
         },
-        "required": ["scope", "spaceId", "projectId", "itemTypes"],
+        "required": ["spaceType", "spaceId", "itemTypes"],
         "type": "object"
       },
       "LibraryBootstrapEnvelopeDto": {
@@ -12207,28 +12190,28 @@
             "enum": ["owner", "coordinator", "contributor", "reviewer"],
             "type": "string"
           },
-          "scope": {
+          "spaceType": {
             "enum": ["personal", "project"],
             "type": "string"
           }
         },
-        "required": ["scope", "role", "permissions"],
+        "required": ["spaceType", "role", "permissions"],
         "type": "object"
       },
       "LibrarySyncVersionSnapshotDto": {
         "properties": {
-          "scope": {
-            "enum": ["personal", "project", "user"],
+          "spaceId": {
             "type": "string"
           },
-          "spaceId": {
+          "spaceType": {
+            "enum": ["personal", "project"],
             "type": "string"
           },
           "version": {
             "type": "string"
           }
         },
-        "required": ["version", "scope", "spaceId"],
+        "required": ["version", "spaceType", "spaceId"],
         "type": "object"
       },
       "LibraryTagResponseDto": {
@@ -12853,6 +12836,14 @@
             "nullable": true,
             "type": "string"
           },
+          "backlog": {
+            "default": 0,
+            "type": "number"
+          },
+          "cancelled": {
+            "default": 0,
+            "type": "number"
+          },
           "completed": {
             "type": "number"
           },
@@ -12889,6 +12880,10 @@
           "total": {
             "type": "number"
           },
+          "unstarted": {
+            "default": 0,
+            "type": "number"
+          },
           "userId": {
             "type": "string"
           }
@@ -12898,8 +12893,11 @@
           "name",
           "avatarUrl",
           "total",
+          "backlog",
+          "unstarted",
           "inProgress",
           "completed",
+          "cancelled",
           "fractionalCompleted",
           "highPriorityCompleted",
           "overdue",
@@ -13474,10 +13472,6 @@
           "destPath": {
             "description": "Target destination virtual path (e.g. /archive/intro.tex)",
             "type": "string"
-          },
-          "parentId": {
-            "description": "Target destination parent folder UUID (alias for destParentId)",
-            "type": "object"
           }
         },
         "type": "object"
@@ -16943,16 +16937,16 @@
           "role": {
             "type": "string"
           },
-          "scope": {
-            "enum": ["project", "user"],
+          "spaceId": {
             "type": "string"
           },
-          "spaceId": {
+          "spaceType": {
+            "enum": ["project", "personal"],
             "type": "string"
           }
         },
         "required": [
-          "scope",
+          "spaceType",
           "spaceId",
           "item",
           "activeAttachmentId",
@@ -17018,9 +17012,12 @@
           "name": {
             "nullable": true,
             "type": "string"
+          },
+          "spaceId": {
+            "type": "string"
           }
         },
-        "required": ["id"],
+        "required": ["id", "spaceId"],
         "type": "object"
       },
       "RecentItemResponse": {
@@ -18522,6 +18519,10 @@
           "space_id": {
             "type": "string"
           },
+          "space_type": {
+            "enum": ["personal", "project"],
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
@@ -18529,7 +18530,14 @@
             "type": "string"
           }
         },
-        "required": ["run_id", "chat_id", "space_id", "trace_id", "status"],
+        "required": [
+          "run_id",
+          "chat_id",
+          "space_id",
+          "space_type",
+          "trace_id",
+          "status"
+        ],
         "type": "object"
       },
       "RunComparisonDeltaRowDto": {
@@ -21018,13 +21026,13 @@
       },
       "SyncVersionResponseDto": {
         "properties": {
-          "scope": {
-            "enum": ["project", "user"],
-            "example": "user",
+          "spaceId": {
+            "format": "uuid",
             "type": "string"
           },
-          "spaceId": {
-            "example": "user:123",
+          "spaceType": {
+            "enum": ["project", "personal"],
+            "example": "personal",
             "type": "string"
           },
           "version": {
@@ -21032,7 +21040,7 @@
             "type": "string"
           }
         },
-        "required": ["version", "scope", "spaceId"],
+        "required": ["version", "spaceType", "spaceId"],
         "type": "object"
       },
       "TagItemResponseDto": {
@@ -27891,7 +27899,7 @@
     },
     "/api/v1/bff/web/spaces/{spaceId}/bootstrap": {
       "get": {
-        "operationId": "BffController_getProjectBootstrap",
+        "operationId": "BffController_getSpaceBootstrap",
         "parameters": [
           {
             "description": "Canonical Space UUID",
@@ -27920,7 +27928,7 @@
                 }
               }
             },
-            "description": "Hydrated Web project bootstrap payload"
+            "description": "Hydrated Web space bootstrap payload"
           }
         },
         "security": [
@@ -27928,7 +27936,7 @@
             "JWT-auth": []
           }
         ],
-        "summary": "Hydrate Web project screen (project overview + shaped chat channels)",
+        "summary": "Hydrate Web space screen (space overview + shaped chat channels)",
         "tags": ["BFF - Web"]
       }
     },
@@ -27987,7 +27995,7 @@
         "operationId": "BffController_getExperimentsBootstrap",
         "parameters": [
           {
-            "description": "Project/Space UUID or \"personal\" alias",
+            "description": "Canonical Space UUID",
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -29441,6 +29449,18 @@
         "tags": ["Experiment Ingestion (SDK)"]
       }
     },
+    "/api/v1/experiments/ingest/connection": {
+      "get": {
+        "operationId": "IngestionController_checkConnection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Validate an experiment ingestion token"
+          }
+        },
+        "tags": ["Experiment Ingestion (SDK)"]
+      }
+    },
     "/api/v1/experiments/ingest/runs": {
       "post": {
         "operationId": "IngestionController_startRun",
@@ -30027,281 +30047,6 @@
         "tags": ["Files"]
       }
     },
-    "/api/v1/files/multipart/complete": {
-      "post": {
-        "operationId": "FilesController_completeMultipart",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FilesCompleteMultipartDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileCompleteResultResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Complete a multipart upload session and finalize CAS blob",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/multipart/initiate": {
-      "post": {
-        "operationId": "FilesController_initiateMultipart",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FilesInitiateMultipartDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileMultipartInitiateResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Initiate a resumable multipart upload session for FilesModule",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/multipart/{sessionId}": {
-      "delete": {
-        "operationId": "FilesController_abortMultipart",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sessionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileMultipartAbortResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Abort an active multipart upload session",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/multipart/{sessionId}/part-url": {
-      "get": {
-        "operationId": "FilesController_getMultipartPartUrl",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sessionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "partNumber",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileMultipartPartUrlResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Generate presigned part URL via query parameter",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/multipart/{sessionId}/part-urls": {
-      "post": {
-        "operationId": "FilesController_batchMultipartPartUrls",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sessionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FilesBatchPartUrlsDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileMultipartPartUrlsResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Batch generate presigned upload URLs for multiple parts",
-        "tags": ["Files"]
-      }
-    },
     "/api/v1/files/objects/{path}": {
       "get": {
         "operationId": "FilesController_streamObjectByKey",
@@ -30317,110 +30062,6 @@
           }
         ],
         "summary": "Stream public platform assets or signed derivative thumbnails",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/presign": {
-      "post": {
-        "operationId": "FilesController_presign",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FilesPresignDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FilePresignResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Generate presigned upload URL for FilesModule",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/presign/complete": {
-      "post": {
-        "operationId": "FilesController_completePresigned",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FilesCompletePresignDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileCompleteResultResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Complete and finalize a presigned upload",
         "tags": ["Files"]
       }
     },
@@ -30463,99 +30104,6 @@
           }
         ],
         "summary": "Upload a public image asset (avatar, cover, icon)",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/quota": {
-      "get": {
-        "operationId": "FilesController_getQuota",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileQuotaResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Get storage quota usage metrics for personal or project space",
-        "tags": ["Files"]
-      }
-    },
-    "/api/v1/files/upload": {
-      "post": {
-        "operationId": "FilesController_uploadDirect",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/FileUploadResultResponseDto"
-                    },
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "enum": [true],
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": ["success", "data", "timestamp"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "JWT-auth": []
-          }
-        ],
-        "summary": "Upload a platform binary asset directly via multipart/form-data",
         "tags": ["Files"]
       }
     },
@@ -33177,14 +32725,6 @@
         "operationId": "ActivityController_getProjectActivityFeed",
         "parameters": [
           {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "query",
             "name": "page",
             "required": false,
@@ -33335,14 +32875,6 @@
         "operationId": "AnalyticsController_getBreakdown",
         "parameters": [
           {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "description": "Filter breakdown by milestone UUID",
             "in": "query",
             "name": "milestoneId",
@@ -33394,14 +32926,6 @@
       "get": {
         "operationId": "AnalyticsController_getWeeklyReport",
         "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "days",
@@ -33455,16 +32979,7 @@
     "/api/v1/spaces/{spaceId}/analytics/summary": {
       "get": {
         "operationId": "AnalyticsController_getSummary",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -33507,14 +33022,6 @@
       "get": {
         "operationId": "AnalyticsController_getThroughput",
         "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "range",
@@ -38992,6 +38499,547 @@
         "tags": ["Experiments"]
       }
     },
+    "/api/v1/spaces/{spaceId}/files/multipart/complete": {
+      "post": {
+        "operationId": "FilesController_completeMultipart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesCompleteMultipartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileCompleteResultResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Complete a multipart upload session and finalize CAS blob",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/multipart/initiate": {
+      "post": {
+        "operationId": "FilesController_initiateMultipart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesInitiateMultipartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileMultipartInitiateResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Initiate a resumable multipart upload session for FilesModule",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/multipart/{sessionId}": {
+      "delete": {
+        "operationId": "FilesController_abortMultipart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileMultipartAbortResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Abort an active multipart upload session",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/multipart/{sessionId}/part-url": {
+      "get": {
+        "operationId": "FilesController_getMultipartPartUrl",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "partNumber",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileMultipartPartUrlResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Generate presigned part URL via query parameter",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/multipart/{sessionId}/part-urls": {
+      "post": {
+        "operationId": "FilesController_batchMultipartPartUrls",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesBatchPartUrlsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileMultipartPartUrlsResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Batch generate presigned upload URLs for multiple parts",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/presign": {
+      "post": {
+        "operationId": "FilesController_presign",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesPresignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FilePresignResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Generate presigned upload URL for FilesModule",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/presign/complete": {
+      "post": {
+        "operationId": "FilesController_completePresigned",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesCompletePresignDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileCompleteResultResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Complete and finalize a presigned upload",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/quota": {
+      "get": {
+        "operationId": "FilesController_getQuota",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileQuotaResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Get storage quota usage metrics for personal or project space",
+        "tags": ["Files"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/files/upload": {
+      "post": {
+        "operationId": "FilesController_uploadDirect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FileUploadResultResponseDto"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Upload a platform binary asset directly via multipart/form-data",
+        "tags": ["Files"]
+      }
+    },
     "/api/v1/spaces/{spaceId}/invitations": {
       "get": {
         "operationId": "InvitationController_getProjectInvitations",
@@ -39683,24 +39731,7 @@
     "/api/v1/spaces/{spaceId}/library/attachments/multipart/complete": {
       "post": {
         "operationId": "AttachmentStorageController_completeMultipart",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -39752,24 +39783,7 @@
     "/api/v1/spaces/{spaceId}/library/attachments/multipart/initiate": {
       "post": {
         "operationId": "AttachmentStorageController_initiateMultipart",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -39825,22 +39839,6 @@
           {
             "in": "path",
             "name": "sessionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -39904,22 +39902,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -39967,22 +39949,6 @@
           {
             "in": "path",
             "name": "sessionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -40040,24 +40006,7 @@
     "/api/v1/spaces/{spaceId}/library/attachments/presign": {
       "post": {
         "operationId": "AttachmentStorageController_presignUpload",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -40109,24 +40058,7 @@
     "/api/v1/spaces/{spaceId}/library/attachments/presign/complete": {
       "post": {
         "operationId": "AttachmentStorageController_completePresignedUpload",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -40900,22 +40832,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -40939,22 +40855,6 @@
           {
             "in": "path",
             "name": "attachmentId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -41192,14 +41092,6 @@
         "parameters": [
           {
             "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "spaceId",
             "required": true,
             "schema": {
@@ -41852,14 +41744,6 @@
         "operationId": "CollectionsController_getCollections",
         "parameters": [
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -41908,14 +41792,6 @@
       "post": {
         "operationId": "CollectionsController_createCollection",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -41978,14 +41854,6 @@
         "operationId": "CollectionsController_reorderCollections",
         "parameters": [
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -42047,14 +41915,6 @@
         "operationId": "CollectionsController_getCollectionTree",
         "parameters": [
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -42114,24 +41974,16 @@
             }
           },
           {
-            "in": "query",
-            "name": "strategy",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strategy",
             "required": true,
             "schema": {
               "type": "string"
@@ -42181,14 +42033,6 @@
           {
             "in": "path",
             "name": "collectionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -42246,14 +42090,6 @@
           {
             "in": "path",
             "name": "collectionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -42329,14 +42165,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -42406,14 +42234,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -42477,14 +42297,6 @@
           {
             "in": "path",
             "name": "collectionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -42568,14 +42380,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -42629,14 +42433,6 @@
           {
             "in": "path",
             "name": "collectionId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -42702,24 +42498,7 @@
     "/api/v1/spaces/{spaceId}/library/curation/duplicates": {
       "get": {
         "operationId": "CurationController_getDuplicates",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -42764,24 +42543,7 @@
     "/api/v1/spaces/{spaceId}/library/curation/duplicates/dismiss": {
       "post": {
         "operationId": "CurationController_dismissDuplicates",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -42833,24 +42595,7 @@
     "/api/v1/spaces/{spaceId}/library/curation/merge": {
       "post": {
         "operationId": "CurationController_mergeDuplicates",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -42902,24 +42647,7 @@
     "/api/v1/spaces/{spaceId}/library/curation/merge-batch": {
       "post": {
         "operationId": "CurationController_mergeDuplicatesBatch",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -42971,24 +42699,7 @@
     "/api/v1/spaces/{spaceId}/library/curation/quality": {
       "get": {
         "operationId": "CurationController_getQualityAudit",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -43046,22 +42757,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -43112,22 +42807,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -43650,24 +43329,7 @@
     "/api/v1/spaces/{spaceId}/library/feeds/items/mark-all-read": {
       "post": {
         "operationId": "FeedsController_markAllRead",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -43727,22 +43389,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "requestBody": {
@@ -43796,24 +43442,7 @@
     "/api/v1/spaces/{spaceId}/library/feeds/opml/export": {
       "get": {
         "operationId": "FeedsController_exportOpml",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -43855,24 +43484,7 @@
     "/api/v1/spaces/{spaceId}/library/feeds/opml/import": {
       "post": {
         "operationId": "FeedsController_importOpml",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -43924,24 +43536,7 @@
     "/api/v1/spaces/{spaceId}/library/feeds/subscriptions": {
       "get": {
         "operationId": "FeedsController_getSubscriptions",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -43981,24 +43576,7 @@
       },
       "post": {
         "operationId": "FeedsController_subscribe",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -44058,22 +43636,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -44095,22 +43657,6 @@
           {
             "in": "path",
             "name": "feedId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -44176,22 +43722,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -44239,22 +43769,6 @@
           {
             "in": "path",
             "name": "feedId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -44310,22 +43824,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -44345,24 +43843,7 @@
     "/api/v1/spaces/{spaceId}/library/ingestion": {
       "post": {
         "operationId": "IngestionController_ingestUnified",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -44414,24 +43895,7 @@
     "/api/v1/spaces/{spaceId}/library/ingestion/capture-url": {
       "post": {
         "operationId": "IngestionController_captureUrl",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -44483,24 +43947,7 @@
     "/api/v1/spaces/{spaceId}/library/ingestion/confirm-url": {
       "post": {
         "operationId": "IngestionController_confirmUrl",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -44612,22 +44059,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -44675,22 +44106,6 @@
           {
             "in": "path",
             "name": "runId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -44746,22 +44161,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -44813,22 +44212,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -44876,7 +44259,7 @@
           {
             "in": "path",
             "name": "spaceId",
-            "required": false,
+            "required": true,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -44935,14 +44318,6 @@
       "get": {
         "operationId": "ItemsController_listItems",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -45031,6 +44406,14 @@
         "operationId": "ItemsController_createItem",
         "parameters": [
           {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "x-idempotency-key",
             "required": true,
@@ -45041,14 +44424,6 @@
           {
             "in": "header",
             "name": "x-correlation-id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -45107,14 +44482,6 @@
       "post": {
         "operationId": "ItemsController_bulkPurgeItems",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -45177,14 +44544,6 @@
         "operationId": "ItemsController_bulkRestoreItems",
         "parameters": [
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -45245,14 +44604,6 @@
       "post": {
         "operationId": "ItemsController_bulkTrashItems",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -45367,14 +44718,6 @@
         "operationId": "ItemsController_getCounts",
         "parameters": [
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -45424,24 +44767,7 @@
     "/api/v1/spaces/{spaceId}/library/items/import": {
       "post": {
         "operationId": "ItemsController_importItems",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -45494,14 +44820,6 @@
       "delete": {
         "operationId": "ItemsController_emptyTrash",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -45562,24 +44880,16 @@
             }
           },
           {
-            "in": "header",
-            "name": "if-match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
             "required": true,
             "schema": {
               "type": "string"
@@ -45629,14 +44939,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -45694,14 +44996,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -45767,14 +45061,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -45817,24 +45103,16 @@
             }
           },
           {
-            "in": "header",
-            "name": "if-match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
             "required": true,
             "schema": {
               "type": "string"
@@ -45879,14 +45157,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -45945,14 +45215,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -45997,14 +45259,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -46070,14 +45324,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -46112,14 +45358,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -46172,14 +45410,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -46239,14 +45469,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -46322,14 +45544,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "attachmentId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -46339,7 +45553,7 @@
           },
           {
             "in": "query",
-            "name": "spaceId",
+            "name": "attachmentId",
             "required": true,
             "schema": {
               "type": "string"
@@ -46391,14 +45605,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -46464,14 +45670,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -46523,14 +45721,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -46614,14 +45804,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -46681,6 +45863,14 @@
             }
           },
           {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "expectedVersion",
             "required": true,
@@ -46691,22 +45881,6 @@
           {
             "in": "header",
             "name": "if-match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -47041,14 +46215,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -47100,14 +46266,6 @@
           {
             "in": "path",
             "name": "itemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -47175,14 +46333,6 @@
           {
             "in": "path",
             "name": "itemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -47258,14 +46408,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -47317,24 +46459,16 @@
         "operationId": "NoteController_listNotes",
         "parameters": [
           {
-            "in": "query",
-            "name": "itemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "itemId",
             "required": true,
             "schema": {
               "type": "string"
@@ -47384,14 +46518,6 @@
       "post": {
         "operationId": "NoteController_createNote",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -47456,14 +46582,6 @@
           {
             "in": "path",
             "name": "itemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -47539,14 +46657,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -47595,14 +46705,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -47660,14 +46762,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -47741,14 +46835,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -47792,24 +46878,7 @@
     "/api/v1/spaces/{spaceId}/library/retraction/check-all": {
       "post": {
         "operationId": "RetractionController_checkLibrary",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -47945,24 +47014,7 @@
     "/api/v1/spaces/{spaceId}/library/retraction/items": {
       "get": {
         "operationId": "RetractionController_getRetractedItems",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -48011,22 +47063,6 @@
           {
             "in": "path",
             "name": "itemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -48082,22 +47118,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -48143,22 +47163,6 @@
           {
             "in": "path",
             "name": "itemId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -48216,24 +47220,7 @@
     "/api/v1/spaces/{spaceId}/library/retraction/stats": {
       "get": {
         "operationId": "RetractionController_getStats",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -48275,24 +47262,7 @@
     "/api/v1/spaces/{spaceId}/library/retraction/sync": {
       "post": {
         "operationId": "RetractionController_syncLibrary",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
@@ -48346,14 +47316,6 @@
         "operationId": "SavedSearchesController_findAll",
         "parameters": [
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -48405,14 +47367,6 @@
       "post": {
         "operationId": "SavedSearchesController_create",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -48474,14 +47428,6 @@
       "post": {
         "operationId": "SavedSearchesController_preview",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -48552,14 +47498,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -48617,14 +47555,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -48676,14 +47606,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -48757,14 +47679,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -48828,14 +47742,6 @@
           {
             "in": "path",
             "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -48958,14 +47864,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -49013,14 +47911,6 @@
       "post": {
         "operationId": "StateBatchController_getBatchStates",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -49372,24 +48262,16 @@
         "operationId": "TagController_getTags",
         "parameters": [
           {
-            "in": "query",
-            "name": "includeInactive",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeInactive",
             "required": true,
             "schema": {
               "type": "string"
@@ -49436,14 +48318,6 @@
       "post": {
         "operationId": "TagController_createTag",
         "parameters": [
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "in": "path",
             "name": "spaceId",
@@ -49506,14 +48380,6 @@
         "operationId": "TagController_deleteAutomaticTags",
         "parameters": [
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -49573,14 +48439,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -49632,14 +48490,6 @@
           {
             "in": "path",
             "name": "tagId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -49707,14 +48557,6 @@
           {
             "in": "path",
             "name": "tagId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -49798,14 +48640,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -49871,14 +48705,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "in": "path",
             "name": "spaceId",
             "required": true,
@@ -49932,14 +48758,6 @@
           {
             "in": "path",
             "name": "tagId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
             "required": true,
             "schema": {
               "type": "string"
@@ -50124,24 +48942,7 @@
     "/api/v1/spaces/{spaceId}/library/upload": {
       "post": {
         "operationId": "AttachmentStorageController_uploadLibraryFile",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "spaceId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
             "content": {

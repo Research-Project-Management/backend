@@ -2,7 +2,6 @@ import {
   Controller,
   Get,
   Param,
-  Query,
   UseGuards,
   Post,
   Body,
@@ -26,7 +25,6 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeSpaceId } from '@/modules/library/core';
 import { StateService } from '@/modules/library/catalog/services/state.service';
 import {
   UpdateStateDto,
@@ -48,11 +46,9 @@ export class StateController {
   async getState(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.stateService.getState(userId, itemId, projectId);
+    return this.stateService.getState(userId, itemId, spaceId);
   }
 
   @Put()
@@ -63,11 +59,9 @@ export class StateController {
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
     @Body() dto: UpdateStateDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.stateService.updateState(userId, itemId, dto, projectId);
+    return this.stateService.updateState(userId, itemId, dto, spaceId);
   }
 
   @Patch()
@@ -78,16 +72,9 @@ export class StateController {
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
     @Body() dto: UpdateStateDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    return this.updateState(
-      userId,
-      itemId,
-      dto,
-      queryProjectId,
-      paramProjectId,
-    );
+    return this.updateState(userId, itemId, dto, spaceId);
   }
 
   @Post('mark-read')
@@ -98,11 +85,9 @@ export class StateController {
   async markAsRead(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.stateService.markAsRead(userId, itemId, projectId);
+    return this.stateService.markAsRead(userId, itemId, spaceId);
   }
 }
 
@@ -137,15 +122,13 @@ export class StateBatchController {
   })
   async getBatchStates(
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Body() dto?: GetBatchStatesDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.stateService.getBatchStates(
       userId,
       dto?.itemIds || [],
-      projectId,
+      spaceId,
     );
   }
 }

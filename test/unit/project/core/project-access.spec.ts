@@ -21,6 +21,7 @@ import {
   PermissionBitmaskUtil,
   ROLE_BASE_BITMASKS,
   ROLE_PERMISSIONS,
+  PROJECT_SPACE_ONLY_KEY,
   Role,
 } from '@/modules/identity/authz';
 import type { SpaceScopeService } from '@/core';
@@ -320,6 +321,52 @@ describe('Project Access Control: Bitmask RBAC, ABAC Policies, Guard & Cache Evi
         spaceId: 'personal-space-id',
         isPersonalSpace: true,
         role: Role.OWNER,
+      });
+    });
+
+    it('rejects personal space requests for project-only routes before service access', async () => {
+      const guard = new AuthzGuard(
+        fromPartial<Reflector>({
+          getAllAndOverride: jest.fn((key: string) => {
+            if (key === PROJECT_SPACE_ONLY_KEY) return true;
+            if (key === 'permissions') return [Permission.PROJECT_READ];
+            if (key === 'no_project_context') return false;
+            return undefined;
+          }),
+        }),
+        fromPartial<AuthzService>({
+          getMemberAccessContext: jest.fn().mockResolvedValue({
+            projectId: userAId,
+            userId: userAId,
+            role: Role.OWNER,
+            permissionOverrides: {},
+            effectivePermissions: ROLE_PERMISSIONS[Role.OWNER],
+            permissionBitmask:
+              PermissionBitmaskUtil.toHex(ALL_PERMISSIONS_MASK),
+          }),
+        }),
+        fromPartial<SpaceScopeService>({
+          resolveContext: jest.fn().mockResolvedValue({
+            spaceId: userAId,
+            spaceType: 'personal',
+          }),
+        }),
+        fromPartial<AuthzConfigService>({ enforcementMode: 'enforce' }),
+      );
+
+      const ctx = fromPartial<ExecutionContext>({
+        getHandler: () => (() => undefined) as never,
+        getClass: () => class Dummy {} as never,
+        switchToHttp: () => ({
+          getRequest: () => ({
+            user: { sub: userAId },
+            params: { spaceId: userAId },
+          }),
+        }),
+      });
+
+      await expect(guard.canActivate(ctx)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'PROJECT_SPACE_REQUIRED' }),
       });
     });
   });

@@ -66,20 +66,20 @@ export class ItemRelationsService {
   private async invalidateRelationCaches(
     itemIds: string[],
     userId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     if (itemIds.length === 0) return;
     await executeStandardLibraryCacheInvalidation(
       this.cacheCoordinator,
       this.cache,
-      { userId, projectId, itemIds },
+      { userId, spaceId, itemIds },
       (msg) => this.logger.warn(`Failed to invalidate relation caches: ${msg}`),
     );
   }
 
-  async getRelatedItems(userId: string, itemId: string, projectId?: string) {
+  async getRelatedItems(userId: string, itemId: string, spaceId?: string) {
     const [item, relations] = await Promise.all([
-      this.queryRepo.findById(userId, itemId, projectId),
+      this.queryRepo.findById(userId, itemId, spaceId),
       this.queryRepo.getRelations(itemId),
     ]);
     if (!item) {
@@ -101,18 +101,18 @@ export class ItemRelationsService {
       relationType?: string;
       note?: string;
     },
-    projectId?: string,
+    spaceId?: string,
   ) {
-    return this.linkItems(userId, sourceItemId, data, projectId);
+    return this.linkItems(userId, sourceItemId, data, spaceId);
   }
 
   async removeRelation(
     userId: string,
     sourceItemId: string,
     targetItemId: string,
-    projectId?: string,
+    spaceId?: string,
   ) {
-    return this.unlinkItems(userId, sourceItemId, targetItemId, projectId);
+    return this.unlinkItems(userId, sourceItemId, targetItemId, spaceId);
   }
 
   async linkItems(
@@ -124,12 +124,12 @@ export class ItemRelationsService {
       relationType?: string;
       note?: string;
     },
-    projectId?: string,
+    spaceId?: string,
   ) {
     const sourceItem = await this.queryRepo.findById(
       userId,
       sourceItemId,
-      projectId,
+      spaceId,
     );
     if (!sourceItem) {
       throw new NotFoundException(`Source item ${sourceItemId} not found`);
@@ -164,7 +164,7 @@ export class ItemRelationsService {
     // Batch fetch target items before opening transaction (zero N+1 fallback queries)
     const targetItemMap = new Map<string, ItemDetail>();
     const batchTargets = this.queryRepo.findByIds
-      ? await this.queryRepo.findByIds(userId, targetIds, projectId)
+      ? await this.queryRepo.findByIds(userId, targetIds, spaceId)
       : undefined;
     if (Array.isArray(batchTargets)) {
       for (const item of batchTargets) {
@@ -173,7 +173,7 @@ export class ItemRelationsService {
     } else {
       const fallbackTargets = await Promise.all(
         targetIds.map((targetId) =>
-          this.queryRepo.findById(userId, targetId, projectId),
+          this.queryRepo.findById(userId, targetId, spaceId),
         ),
       );
       for (const item of fallbackTargets) {
@@ -214,9 +214,9 @@ export class ItemRelationsService {
       );
     }
 
-    const effectiveProjectId =
-      normalizeSpaceId(projectId ?? sourceItem.projectId) ?? undefined;
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const effectiveSpaceId =
+      normalizeSpaceId(spaceId ?? sourceItem.spaceId) ?? undefined;
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     let ranPostCommitHook = false;
     if (this.libraryTx) {
@@ -257,14 +257,14 @@ export class ItemRelationsService {
               itemId: sourceItemId,
               relatedItemIds: resolvedTargets.map((r) => r.targetItem.id),
               userId,
-              projectId: effectiveProjectId,
+              spaceId: effectiveSpaceId,
             },
           );
           helpers?.onAfterCommit?.(() =>
             this.invalidateRelationCaches(
               [sourceItemId, ...linkedRelations.map((r) => r.targetItemId)],
               userId,
-              effectiveProjectId,
+              effectiveSpaceId,
             ),
           );
         },
@@ -294,7 +294,7 @@ export class ItemRelationsService {
       await this.invalidateRelationCaches(
         [sourceItemId, ...linkedRelations.map((r) => r.targetItemId)],
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     }
 
@@ -314,20 +314,20 @@ export class ItemRelationsService {
     userId: string,
     sourceItemId: string,
     targetItemId: string,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const sourceItem = await this.queryRepo.findById(
       userId,
       sourceItemId,
-      projectId,
+      spaceId,
     );
     if (!sourceItem) {
       throw new NotFoundException(`Source item ${sourceItemId} not found`);
     }
 
-    const effectiveProjectId =
-      normalizeSpaceId(projectId ?? sourceItem.projectId) ?? undefined;
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const effectiveSpaceId =
+      normalizeSpaceId(spaceId ?? sourceItem.spaceId) ?? undefined;
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     let ranPostCommitHook = false;
     if (this.libraryTx) {
@@ -350,14 +350,14 @@ export class ItemRelationsService {
               itemId: sourceItemId,
               relatedItemId: targetItemId,
               userId,
-              projectId: effectiveProjectId,
+              spaceId: effectiveSpaceId,
             },
           );
           helpers?.onAfterCommit?.(() =>
             this.invalidateRelationCaches(
               [sourceItemId, targetItemId],
               userId,
-              effectiveProjectId,
+              effectiveSpaceId,
             ),
           );
         },
@@ -370,7 +370,7 @@ export class ItemRelationsService {
       await this.invalidateRelationCaches(
         [sourceItemId, targetItemId],
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     }
 
@@ -411,11 +411,11 @@ export class ItemFulltextService {
   async getFulltext(
     userId: string,
     id: string,
-    projectId?: string,
+    spaceId?: string,
     attachmentId?: string,
   ): Promise<DocumentFulltextResponse> {
     const trimmedAttachmentId = attachmentId?.trim() || undefined;
-    const normalizedProj = normalizeSpaceId(projectId);
+    const normalizedProj = normalizeSpaceId(spaceId);
     const baseCacheKey = LIBRARY_REDIS_KEYS.itemFulltext(id);
     const cacheKey = trimmedAttachmentId
       ? `${baseCacheKey}:att:${trimmedAttachmentId}`
@@ -425,17 +425,17 @@ export class ItemFulltextService {
         const cached = await this.cache.get<
           DocumentFulltextResponse & {
             userId?: string;
-            projectId?: string | null;
+            spaceId?: string | null;
           }
         >(cacheKey);
         const isAuthorizedCached =
           cached &&
           (normalizedProj
-            ? cached.projectId === normalizedProj
-            : !cached.projectId && cached.userId === userId);
+            ? cached.spaceId === normalizedProj
+            : !cached.spaceId && cached.userId === userId);
         if (isAuthorizedCached) {
-          if ('projectId' in cached && cached.projectId !== undefined) {
-            const { projectId: _p, userId: _u, ...cleanCached } = cached;
+          if ('spaceId' in cached && cached.spaceId !== undefined) {
+            const { spaceId: _p, userId: _u, ...cleanCached } = cached;
             return cleanCached;
           }
           return cached;
@@ -447,15 +447,15 @@ export class ItemFulltextService {
     }
 
     const item = this.queryRepo.findSummaryById
-      ? await this.queryRepo.findSummaryById(userId, id, undefined, projectId)
-      : await this.queryRepo.findById(userId, id, projectId, undefined, false);
+      ? await this.queryRepo.findSummaryById(userId, id, undefined, spaceId)
+      : await this.queryRepo.findById(userId, id, spaceId, undefined, false);
     if (!item) {
       throw new NotFoundException(`Item ${id} not found or access denied`);
     }
 
-    const effectiveProjectId =
-      normalizedProj ?? normalizeSpaceId(item.projectId) ?? null;
-    const coalescingKey = `${cacheKey}:${effectiveProjectId || `user:${item.userId}`}`;
+    const effectiveSpaceId =
+      normalizedProj ?? normalizeSpaceId(item.spaceId) ?? null;
+    const coalescingKey = `${cacheKey}:${effectiveSpaceId || `user:${item.userId}`}`;
 
     return this.singleFlight.execute(coalescingKey, async () => {
       // 1. Look for authoritative full-text or header extraction record in a single query via QueryRepository
@@ -466,7 +466,7 @@ export class ItemFulltextService {
             undefined,
             {
               userId: item.userId,
-              projectId: item.projectId ?? null,
+              spaceId: item.spaceId ?? null,
             },
             trimmedAttachmentId,
           )
@@ -476,7 +476,7 @@ export class ItemFulltextService {
             undefined,
             {
               userId: item.userId,
-              projectId: item.projectId ?? null,
+              spaceId: item.spaceId ?? null,
             },
           );
 
@@ -490,7 +490,7 @@ export class ItemFulltextService {
           this.filesPort,
           {
             userId: item.userId,
-            projectId: item.projectId ?? undefined,
+            spaceId: item.spaceId ?? undefined,
           },
           (msg) =>
             this.logger.warn(
@@ -591,15 +591,15 @@ export class ItemFulltextService {
 
       if (this.cache) {
         try {
-          const cachedPayload = effectiveProjectId
+          const cachedPayload = effectiveSpaceId
             ? {
                 ...result,
-                projectId: effectiveProjectId,
+                spaceId: effectiveSpaceId,
               }
             : {
                 ...result,
                 userId: item.userId,
-                projectId: null,
+                spaceId: null,
               };
           const jitteredTtl = applyJitter(600);
           await this.cache.set(cacheKey, cachedPayload, jitteredTtl); // 10 min TTL with jitter

@@ -28,6 +28,8 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  RequireProjectSpace,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 import { normalizeSpaceId } from '@/modules/library/core';
 import {
@@ -87,15 +89,10 @@ export class ItemsController {
   @ApiPaginatedResponse(LibraryItemResponseDto)
   async listItems(
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Query() query?: ItemsListQuery,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || query?.spaceId,
-    );
-
-    const listOptions = buildGetItemsOptions(query, projectId);
+    const listOptions = buildGetItemsOptions(query, spaceId);
 
     const result = await this.queryService.listItems(userId, listOptions);
     return { items: result.items, pagination: result.meta, meta: result.meta };
@@ -107,32 +104,29 @@ export class ItemsController {
   @ApiEnvelopeResponse(LibraryItemCountsResponseDto)
   async getCounts(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') spaceId: string,
     @Req() req?: RequestWithAccessHint,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.queryService.getCounts(
       userId,
-      projectId,
+      normalizeSpaceId(spaceId),
       this.extractAccessHint(req),
     );
   }
 
   @Post('import')
   @RequirePermission(Permission.LIBRARY_UPLOAD)
+  @RequireProjectSpace()
   @ApiOperation({ summary: 'Import items from user library into project' })
   @ApiEnvelopeResponse(LibraryImportItemsResponseDto, {
     status: HttpStatus.CREATED,
   })
   async importItems(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') paramProjectId: string,
+    @ResolvedSpace() spaceId: string,
     @Body() body: ImportItemIdsDto,
-    @Query('spaceId') queryProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    if (!projectId) {
+    if (!spaceId) {
       throw new BadRequestException(
         'Project ID is required in URL parameter to import items',
       );
@@ -148,7 +142,7 @@ export class ItemsController {
     }
     return this.curationService.importItemsToProject(
       userId,
-      projectId,
+      spaceId,
       body.itemIds,
     );
   }
@@ -160,14 +154,12 @@ export class ItemsController {
   async getItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
     }
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const item = await this.queryService.getItem(userId, id, projectId);
+    const item = await this.queryService.getItem(userId, id, spaceId);
     if (!item) {
       throw new NotFoundException(`Item ${id} not found in library`);
     }
@@ -181,11 +173,9 @@ export class ItemsController {
   async getItemCollections(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const item = await this.itemService.getItem(userId, id, projectId);
+    const item = await this.itemService.getItem(userId, id, spaceId);
     if (!item) {
       throw new NotFoundException(`Item with ID ${id} not found`);
     }
@@ -211,14 +201,12 @@ export class ItemsController {
   async getMetadataSources(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
     }
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.curationService.getMetadataSources(userId, id, projectId);
+    return this.curationService.getMetadataSources(userId, id, spaceId);
   }
 
   @Post()
@@ -227,25 +215,22 @@ export class ItemsController {
   @ApiEnvelopeResponse(LibraryItemResponseDto, { status: HttpStatus.CREATED })
   async createItem(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId: string | undefined,
+    @Param('spaceId') spaceId: string,
     @Body() body: CreateItemDto,
     @Headers('x-idempotency-key') idempotencyKey?: string,
     @Headers('x-correlation-id') correlationId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || body?.spaceId,
-    );
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     return this.itemService.createItem(
       userId,
       { ...asRecord(body), title: body.title },
       {
-        projectId: effectiveProjectId,
+        spaceId: effectiveSpaceId,
         source: 'manual',
         idempotencyKey,
         correlationId,
       },
-      effectiveProjectId,
+      effectiveSpaceId,
     );
   }
 
@@ -258,11 +243,8 @@ export class ItemsController {
     @CurrentUser('id') userId: string,
     @Headers('if-match') ifMatch: string | undefined,
     @Body() body: UpdateItemDto | undefined,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-
     const parsedHeaderVersion = ifMatch
       ? parseInt(ifMatch.replace(/["']/g, ''), 10)
       : undefined;
@@ -286,7 +268,7 @@ export class ItemsController {
       expectedVersion,
       updateData,
       undefined,
-      projectId,
+      spaceId,
     );
   }
 
@@ -296,11 +278,9 @@ export class ItemsController {
   @ApiEnvelopeResponse(LibraryBulkPurgeResponseDto)
   async emptyTrash(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.itemService.emptyTrash(userId, projectId);
+    return this.itemService.emptyTrash(userId, normalizeSpaceId(spaceId));
   }
 
   @Delete(':id')
@@ -310,9 +290,8 @@ export class ItemsController {
   async deleteItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Headers('if-match') ifMatch?: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException('Invalid item ID format');
@@ -326,14 +305,13 @@ export class ItemsController {
     ) {
       throw new BadRequestException('Invalid expectedVersion');
     }
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
 
     const deleted = await this.itemService.deleteItem(
       userId,
       id,
       expectedVersion,
       undefined,
-      projectId,
+      spaceId,
     );
     return { success: true, deleted, id };
   }
@@ -348,10 +326,9 @@ export class ItemsController {
   async restoreItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Query('expectedVersion') expectedVersionQuery?: string,
     @Headers('if-match') ifMatch?: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException(`Trashed item ${id} not found`);
@@ -368,13 +345,11 @@ export class ItemsController {
     ) {
       throw new BadRequestException('Invalid expectedVersion');
     }
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-
     const restored = await this.itemService.restoreItem(
       userId,
       id,
       expectedVersion,
-      projectId,
+      normalizeSpaceId(spaceId),
     );
     return { success: true, data: restored, item: restored };
   }
@@ -386,14 +361,16 @@ export class ItemsController {
   async purgeItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException(`Item ${id} not found`);
     }
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const purged = await this.itemService.purgeItem(userId, id, projectId);
+    const purged = await this.itemService.purgeItem(
+      userId,
+      id,
+      normalizeSpaceId(spaceId),
+    );
     return { success: true, purged, id };
   }
 
@@ -408,11 +385,13 @@ export class ItemsController {
   async bulkPurgeItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkPurgeItemsDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.itemService.bulkPurge(userId, body?.itemIds || [], projectId);
+    return this.itemService.bulkPurge(
+      userId,
+      body?.itemIds || [],
+      normalizeSpaceId(spaceId),
+    );
   }
 
   @Post('bulk-trash')
@@ -424,11 +403,13 @@ export class ItemsController {
   async bulkTrashItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkTrashItemsDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.itemService.bulkTrash(userId, body?.itemIds || [], projectId);
+    return this.itemService.bulkTrash(
+      userId,
+      body?.itemIds || [],
+      normalizeSpaceId(spaceId),
+    );
   }
 
   @Post('bulk-restore')
@@ -442,10 +423,12 @@ export class ItemsController {
   async bulkRestoreItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkRestoreItemsDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.itemService.bulkRestore(userId, body?.itemIds || [], projectId);
+    return this.itemService.bulkRestore(
+      userId,
+      body?.itemIds || [],
+      normalizeSpaceId(spaceId),
+    );
   }
 }

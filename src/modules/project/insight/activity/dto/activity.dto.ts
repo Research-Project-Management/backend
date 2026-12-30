@@ -5,6 +5,9 @@ export class RecentItemProjectDto {
   @ApiProperty()
   id!: string;
 
+  @ApiProperty()
+  spaceId!: string;
+
   @ApiPropertyOptional({ type: String, nullable: true })
   name?: string | null;
 

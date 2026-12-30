@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -358,8 +359,11 @@ export class FilesFacade implements IFilesPort {
   async assertSpaceAccess(
     userId: string,
     spaceId?: string | null,
-  ): Promise<string | undefined> {
-    const resolvedSpaceId = cleanUuid(spaceId) ?? undefined;
+  ): Promise<string> {
+    const resolvedSpaceId = spaceId?.trim();
+    if (!resolvedSpaceId) {
+      throw new BadRequestException('spaceId is required');
+    }
     await this.accessService?.assertSpaceAccess(userId, resolvedSpaceId);
     return resolvedSpaceId;
   }
@@ -368,10 +372,9 @@ export class FilesFacade implements IFilesPort {
     userId: string,
     rawSpaceId?: string,
   ): Promise<QuotaSummaryOutput> {
-    const explicitSpaceId = cleanUuid(rawSpaceId) ?? null;
-    await this.accessService?.assertSpaceAccess(userId, explicitSpaceId);
-    const targetSpaceId = explicitSpaceId ?? userId;
-    const isProject = Boolean(explicitSpaceId && explicitSpaceId !== userId);
+    const targetSpaceId = cleanUuid(rawSpaceId) ?? userId;
+    await this.accessService?.assertSpaceAccess(userId, targetSpaceId);
+    const isProject = targetSpaceId !== userId;
     const quota = await this.quotaRepo.findBySpaceId(targetSpaceId);
     const usedBytes = Number(quota?.usedBytes ?? 0n);
     const maxBytes = Number(quota?.maxBytes ?? DEFAULT_STORAGE_QUOTA_BYTES);

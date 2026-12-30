@@ -134,7 +134,7 @@ export interface DeleteFileTarget {
 
 export interface PresignFileUploadInput {
   userId: string;
-  spaceId?: string | null;
+  spaceId: string;
   filename: string;
   mimeType: string;
   sizeBytes: number;
@@ -158,7 +158,7 @@ export interface PresignFileUploadOutput {
 
 export interface CompletePresignedFileInput {
   userId: string;
-  spaceId?: string | null;
+  spaceId: string;
   storageKey: string;
   filename: string;
   sizeBytes?: number;
@@ -181,7 +181,7 @@ export interface CompletePresignedFileOutput {
 
 export interface InitiateFileMultipartInput {
   userId: string;
-  spaceId?: string | null;
+  spaceId: string;
   parentId?: string | null;
   filename: string;
   mimeType: string;
@@ -259,10 +259,10 @@ export interface StreamKeyOutput {
 
 export interface UploadFilesInput {
   userId: string;
+  spaceId: string;
   filename: string;
   buffer: Buffer;
   mimeType: string;
-  spaceId?: string | null;
   ownerType?: string;
   ownerId?: string;
 }

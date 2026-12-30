@@ -42,7 +42,7 @@ export async function resolveOrCreateTags(
   userId: string,
   rawTagList: (TagInput | null | undefined)[],
   defaultTagType: TagType = TagType.manual,
-  projectId?: string | null,
+  spaceId?: string | null,
   existingItemTags?: ReadonlyArray<{
     tagId?: string;
     type?: LooseTagTypeValue;
@@ -55,7 +55,7 @@ export async function resolveOrCreateTags(
     userId,
     rawTagList,
     defaultTagType,
-    projectId,
+    spaceId,
     {
       allowManualAcademicTerms: defaultTagType !== TagType.automatic,
       tagTypeMap: buildTagTypeMap(rawTagList),
@@ -70,7 +70,7 @@ export async function syncTagsForCatalogItem(
   itemId: string,
   rawTags: (TagInput | null | undefined)[],
   defaultTagType: TagType = TagType.manual,
-  projectId?: string | null,
+  spaceId?: string | null,
   existingItemTags?: ReadonlyArray<{
     tagId?: string;
     type?: LooseTagTypeValue;
@@ -90,7 +90,7 @@ export async function syncTagsForCatalogItem(
     userId,
     rawTags,
     defaultTagType,
-    projectId,
+    spaceId,
     existingItemTags,
   );
   if (resolvedTags.length === 0) {
@@ -265,11 +265,11 @@ export async function syncUpdatedIdentifiers(
 export async function sanitizeUpdateCollectionIds(params: {
   client: Prisma.TransactionClient | PrismaService;
   userId: string;
-  validProjectId?: string;
-  existingProjectId?: string | null;
+  validSpaceId?: string;
+  existingSpaceId?: string | null;
   data: UpdateItemData;
 }): Promise<UpdateItemData> {
-  const { client, userId, validProjectId, existingProjectId, data } = params;
+  const { client, userId, validSpaceId, existingSpaceId, data } = params;
   const rawCollections = asRecord(data).collections;
   if (
     data.collectionIds === undefined &&
@@ -297,8 +297,8 @@ export async function sanitizeUpdateCollectionIds(params: {
     return data;
   }
 
-  const targetProjectId = validProjectId ?? existingProjectId;
-  const spaceId = resolveSpaceId({ userId, spaceId: targetProjectId });
+  const targetSpaceId = validSpaceId ?? existingSpaceId;
+  const spaceId = resolveSpaceId({ userId, spaceId: targetSpaceId });
   const validCols = await client.libraryCollection.findMany({
     where: {
       id: { in: candidateColIds },
@@ -367,9 +367,9 @@ export async function putItemRelationInClient(
   const sameScope =
     typeof source.spaceId === 'string' && typeof target.spaceId === 'string'
       ? source.spaceId === target.spaceId
-      : srcRec.projectId
-        ? tgtRec.projectId === srcRec.projectId
-        : !tgtRec.projectId && tgtRec.userId === srcRec.userId;
+      : srcRec.spaceId
+        ? tgtRec.spaceId === srcRec.spaceId
+        : !tgtRec.spaceId && tgtRec.userId === srcRec.userId;
   if (!sameScope) return undefined;
   const rawType = (relation.relationType ?? '').trim().toLowerCase();
   const validRelationTypes = new Set<string>([
@@ -434,9 +434,9 @@ export async function removeItemRelationInClient(
     const sameScope =
       typeof source.spaceId === 'string' && typeof target.spaceId === 'string'
         ? source.spaceId === target.spaceId
-        : srcRec.projectId
-          ? tgtRec.projectId === srcRec.projectId
-          : !tgtRec.projectId && tgtRec.userId === srcRec.userId;
+        : srcRec.spaceId
+          ? tgtRec.spaceId === srcRec.spaceId
+          : !tgtRec.spaceId && tgtRec.userId === srcRec.userId;
     if (!sameScope) return;
   }
   await client.itemRelation.deleteMany({
@@ -494,16 +494,16 @@ export async function setMyPublicationInClient(
     includeAttachments?: boolean;
     includeNotes?: boolean;
     authorshipConfirmed?: boolean;
-    projectId?: string;
+    spaceId?: string;
     stripSharedPublicationFlag?: boolean;
   },
 ) {
   if (!isUuid(id) || !isUuid(userId)) {
     throw new NotFoundException(`CatalogItem ${id} not found`);
   }
-  const validProjectId = normalizeSpaceId(options?.projectId);
+  const validSpaceId = normalizeSpaceId(options?.spaceId);
   const scopeWhere = {
-    spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+    spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
   };
   const existing = await client.libraryItem.findFirst({
     where: { id, ...scopeWhere, deletedAt: null },
@@ -552,8 +552,8 @@ export async function setMyPublicationInClient(
     await client.userPublication.deleteMany({ where: { userId, itemId: id } });
   }
   const isSharedProjectItem = Boolean(
-    validProjectId ||
-    getStringField(asRecord(existing), 'projectId') ||
+    validSpaceId ||
+    getStringField(asRecord(existing), 'spaceId') ||
     (existing.spaceId && existing.spaceId !== userId) ||
     options?.stripSharedPublicationFlag,
   );
@@ -613,13 +613,13 @@ export async function resolveCreateItemRelations(
   client: Prisma.TransactionClient | PrismaService,
   userId: string,
   data: CreateItemData,
-  projectId?: string,
+  requestedSpaceId?: string,
 ) {
-  const effectiveProjectId =
-    (projectId && projectId !== 'user' && isUuid(projectId)
-      ? projectId
+  const effectiveSpaceId =
+    (requestedSpaceId && requestedSpaceId !== 'user' && isUuid(requestedSpaceId)
+      ? requestedSpaceId
       : undefined) ||
-    (data.projectId && isUuid(data.projectId) ? data.projectId : null);
+    (data.spaceId && isUuid(data.spaceId) ? data.spaceId : null);
   const rawTagList = [
     ...(data.tags || []),
     ...(data.keywords || []),
@@ -627,14 +627,14 @@ export async function resolveCreateItemRelations(
   ];
   const defaultTagType = resolveCreateDefaultTagType(data);
   const rawUniqueCollectionIds = extractUniqueCreateCollectionIds(data);
-  const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
+  const spaceId = resolveSpaceId({ userId, spaceId: effectiveSpaceId });
   const [resolvedTags, validCollections] = await Promise.all([
     resolveOrCreateTags(
       client,
       userId,
       rawTagList,
       defaultTagType,
-      effectiveProjectId,
+      effectiveSpaceId,
     ),
     rawUniqueCollectionIds.length > 0 && client.libraryCollection
       ? client.libraryCollection.findMany({
@@ -654,7 +654,7 @@ export async function resolveCreateItemRelations(
     userId,
     data,
     { resolvedTags, validCollectionIds },
-    projectId,
+    spaceId,
   );
   if (built.rawCitationKey) {
     built.createData.citationKey = await disambiguateCitationKey(
@@ -662,7 +662,7 @@ export async function resolveCreateItemRelations(
       built.rawCitationKey,
       {
         userId,
-        spaceId: effectiveProjectId,
+        spaceId: effectiveSpaceId,
       },
     );
   }

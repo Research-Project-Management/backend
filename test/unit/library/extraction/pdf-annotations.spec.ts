@@ -340,5 +340,133 @@ describe('PDF Annotations — Normalizer, DTO Pipe, Scoping & /Annots Importer',
         mockAnnotationsService.batchUpsertAnnotations,
       ).not.toHaveBeenCalled();
     });
+
+    it('submits all extracted annotations in one transactional batch', async () => {
+      const mockAnnotationsRepo = {
+        findExistingForImport: jest.fn().mockResolvedValue([]),
+      };
+      const mockAttachmentsRepo = {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'att-transactional',
+          fileId: 'file-transactional',
+        }),
+      };
+      const mockStoragePort = {
+        readOwnedFile: jest.fn().mockResolvedValue({
+          buffer: Buffer.from('%PDF-1.4 mock'),
+        }),
+      };
+      const mockBatchUpsert = jest.fn().mockResolvedValue({
+        created: [],
+        updated: [],
+        deleted: [],
+      });
+      const mockAnnotationsService = {
+        batchUpsertAnnotations: mockBatchUpsert,
+      };
+      const page = {
+        getViewport: () => ({ width: 1000, height: 1000 }),
+        getAnnotations: jest.fn().mockResolvedValue(
+          Array.from({ length: 201 }, (_, index) => {
+            const column = index % 15;
+            const row = Math.floor(index / 15);
+            const x = column * 60;
+            const y = row * 60;
+            return {
+              subtype: 'Highlight',
+              rect: [x, y, x + 20, y + 20],
+            };
+          }),
+        ),
+      };
+
+      const importer = new PdfAnnotationImporterService(
+        mockAnnotationsRepo as never,
+        mockAttachmentsRepo as never,
+        mockStoragePort as never,
+        mockAnnotationsService as never,
+      );
+
+      mockGetDocumentProxy.mockResolvedValue({
+        numPages: 1,
+        getPage: jest.fn().mockResolvedValue(page),
+      } as never);
+
+      const result = await importer.importFromAttachment(
+        'user-transactional',
+        'att-transactional',
+      );
+
+      expect(result.imported).toBe(201);
+      expect(mockBatchUpsert).toHaveBeenCalledTimes(1);
+      expect(mockBatchUpsert).toHaveBeenCalledWith(
+        'user-transactional',
+        'att-transactional',
+        expect.objectContaining({
+          upserts: expect.arrayContaining([
+            expect.objectContaining({ type: AnnotationType.highlight }),
+          ]),
+          deletes: [],
+        }),
+        undefined,
+      );
+      expect(mockBatchUpsert.mock.calls[0][2].upserts).toHaveLength(201);
+    });
+
+    it('does not persist annotations when any PDF page cannot be extracted', async () => {
+      const mockAnnotationsRepo = {
+        findExistingForImport: jest.fn().mockResolvedValue([]),
+      };
+      const mockAttachmentsRepo = {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'att-failed-page',
+          fileId: 'file-failed-page',
+        }),
+      };
+      const mockStoragePort = {
+        readOwnedFile: jest.fn().mockResolvedValue({
+          buffer: Buffer.from('%PDF-1.4 mock'),
+        }),
+      };
+      const mockBatchUpsert = jest.fn();
+      const mockAnnotationsService = {
+        batchUpsertAnnotations: mockBatchUpsert,
+      };
+      const pageWithAnnotations = {
+        getViewport: () => ({ width: 500, height: 1000 }),
+        getAnnotations: jest.fn().mockResolvedValue([
+          {
+            subtype: 'Highlight',
+            rect: [50, 700, 250, 750],
+          },
+        ]),
+      };
+      const failedPage = {
+        getViewport: () => ({ width: 500, height: 1000 }),
+        getAnnotations: jest
+          .fn()
+          .mockRejectedValue(new Error('malformed page annotations')),
+      };
+
+      const importer = new PdfAnnotationImporterService(
+        mockAnnotationsRepo as never,
+        mockAttachmentsRepo as never,
+        mockStoragePort as never,
+        mockAnnotationsService as never,
+      );
+
+      mockGetDocumentProxy.mockResolvedValue({
+        numPages: 2,
+        getPage: jest
+          .fn()
+          .mockResolvedValueOnce(pageWithAnnotations)
+          .mockResolvedValueOnce(failedPage),
+      } as never);
+
+      await expect(
+        importer.importFromAttachment('user-failed-page', 'att-failed-page'),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockBatchUpsert).not.toHaveBeenCalled();
+    });
   });
 });

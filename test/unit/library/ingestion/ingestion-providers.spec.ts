@@ -40,7 +40,9 @@ describe('Library Ingestion Providers, Micro-Batching, Metadata Cache, Scraper &
                 {
                   info: {
                     title: 'Attention is All you Need.',
-                    authors: { author: ['Ashish Vaswani 0001', 'Noam Shazeer'] },
+                    authors: {
+                      author: ['Ashish Vaswani 0001', 'Noam Shazeer'],
+                    },
                     venue: 'NeurIPS',
                     year: '2017',
                     pages: '5998-6008',
@@ -67,7 +69,9 @@ describe('Library Ingestion Providers, Micro-Batching, Metadata Cache, Scraper &
 
       global.fetch = jest
         .fn()
-        .mockRejectedValueOnce(new Error('ECONNRESET')) as unknown as typeof fetch;
+        .mockRejectedValueOnce(
+          new Error('ECONNRESET'),
+        ) as unknown as typeof fetch;
       expect(
         await dblp.resolve({ query: 'Offline', queryType: 'TITLE' }),
       ).toBeNull();
@@ -107,9 +111,10 @@ describe('Library Ingestion Providers, Micro-Batching, Metadata Cache, Scraper &
         url: 'https://nature.com/alphafold.pdf',
       });
 
-      global.fetch = jest
-        .fn()
-        .mockResolvedValueOnce({ ok: false, status: 404 }) as unknown as typeof fetch;
+      global.fetch = jest.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+      }) as unknown as typeof fetch;
       expect(
         await s2.resolve({ query: '10.9999/404', queryType: 'DOI' }),
       ).toBeNull();
@@ -323,6 +328,7 @@ describe('Library Ingestion Providers, Micro-Batching, Metadata Cache, Scraper &
 
       const pdfRes = await scraper.scrape(
         'https://proceedings.neurips.cc/paper/7181-attention-is-all-you-need.pdf',
+        { spaceId: 'space-1', userId: 'user-1' },
       );
       expect(pdfRes.fileId).toBe('file-storage-id');
       expect(pdfRes.title).toBe('Attention is all you need');

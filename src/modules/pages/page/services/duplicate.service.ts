@@ -173,7 +173,9 @@ export class PageDuplicateService {
               where: { spaceId, pageId: sourcePageId, deletedAt: null },
               select: { id: true },
             }),
-          ).catch(() => null)
+          ).catch((error) => {
+            throw error;
+          })
         : null;
       const docIdsToFlush = Array.from(
         new Set([
@@ -228,15 +230,19 @@ export class PageDuplicateService {
               where: { spaceId, pageId: sourcePageId, deletedAt: null },
               orderBy: { createdAt: 'asc' },
             }),
-          ).catch(() => null)
-        : Promise.resolve(null),
+          ).catch((error) => {
+            throw error;
+          })
+        : Promise.resolve(undefined),
       this.prisma.pageFile?.findMany
         ? Promise.resolve(
             this.prisma.pageFile.findMany({
               where: { spaceId, pageId: sourcePageId, deletedAt: null },
               orderBy: { createdAt: 'asc' },
             }),
-          ).catch(() => [])
+          ).catch((error) => {
+            throw error;
+          })
         : Promise.resolve([]),
       this.prisma.pageNode?.findMany
         ? Promise.resolve(
@@ -244,7 +250,9 @@ export class PageDuplicateService {
               where: { spaceId, pageId: sourcePageId },
               orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }],
             }),
-          ).catch(() => [])
+          ).catch((error) => {
+            throw error;
+          })
         : Promise.resolve([]),
     ]);
 
@@ -454,11 +462,8 @@ export class PageDuplicateService {
           acquireTargets.push(blobId);
         }
       }
-      await mapWithConcurrency(
-        acquireTargets,
-        CLONE_IO_CONCURRENCY,
-        (blobId) =>
-          Promise.resolve(this.filesPort!.acquireBlob(blobId)).catch(() => null),
+      await mapWithConcurrency(acquireTargets, CLONE_IO_CONCURRENCY, (blobId) =>
+        Promise.resolve(this.filesPort!.acquireBlob(blobId)).catch(() => null),
       );
     }
 

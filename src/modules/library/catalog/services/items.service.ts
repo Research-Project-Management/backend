@@ -73,9 +73,9 @@ export class ItemService {
   }
   private stripPersonalOverlayForSharedScope(
     item: ItemDetail | Record<string, unknown>,
-    projectId?: string | null,
+    spaceId?: string | null,
   ): ItemDetail | Record<string, unknown> {
-    if (!projectId || !item || typeof item !== 'object') return item;
+    if (!spaceId || !item || typeof item !== 'object') return item;
     const clone: Record<string, unknown> = { ...asRecord(item) };
     for (const k of [
       'isStarred',
@@ -100,35 +100,35 @@ export class ItemService {
   async invalidateItemCache(
     id: string,
     userId?: string,
-    projectId?: string,
+    spaceId?: string,
     options?: { skipScopeInvalidation?: boolean },
   ): Promise<void> {
     return this.cacheCoordinator.invalidateItemCache(
       id,
       userId,
-      projectId,
+      spaceId,
       options,
     );
   }
 
   async invalidateScopeListCache(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
-    return this.cacheCoordinator.invalidateScopeListCache(userId, projectId);
+    return this.cacheCoordinator.invalidateScopeListCache(userId, spaceId);
   }
 
   private async invalidateBulkItemsCache(
     itemIds: string[],
     userId: string,
-    projectId?: string,
-    additionalProjectIds?: Array<string | null | undefined>,
+    spaceId?: string,
+    additionalSpaceIds?: Array<string | null | undefined>,
   ): Promise<void> {
     return this.cacheCoordinator.invalidateBulkItemsCache(
       itemIds,
       userId,
-      projectId,
-      additionalProjectIds,
+      spaceId,
+      additionalSpaceIds,
     );
   }
 
@@ -136,8 +136,8 @@ export class ItemService {
   // 2. CATALOG READER ROLE (Item Lookup)
   // ===========================================================================
 
-  async getItem(userId: string, id: string, projectId?: string) {
-    const item = await this.queryRepo.findById(userId, id, projectId);
+  async getItem(userId: string, id: string, spaceId?: string) {
+    const item = await this.queryRepo.findById(userId, id, spaceId);
     return item
       ? (ItemsMapper.mapFlattenedState(item, userId) ??
           ItemsMapper.toDomain(item))
@@ -152,12 +152,12 @@ export class ItemService {
     userId: string,
     data: CreateItemData,
     context?: Partial<ItemTransactionContext> & {
-      projectId?: string;
+      spaceId?: string;
       source?: LibraryItemSource;
       idempotencyKey?: string;
       correlationId?: string;
     },
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ItemDetail> {
     const dataRec = asRecord(data);
     const dataEf = isRecord(data.extraFields) ? data.extraFields : {};
@@ -193,8 +193,8 @@ export class ItemService {
         configurable: true,
       });
     }
-    const effectiveProjectId = normalizeSpaceId(
-      projectId || context?.projectId || itemPayload.projectId,
+    const effectiveSpaceId = normalizeSpaceId(
+      spaceId || context?.spaceId || itemPayload.spaceId,
     );
     const execute = async (
       tx: Prisma.TransactionClient,
@@ -204,16 +204,16 @@ export class ItemService {
         userId,
         itemPayload,
         tx,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
       const domainCreated = (ItemsMapper.mapFlattenedState(item, userId) ??
         ItemsMapper.toDomain(item)) as ItemDetail;
       const sharedCreatedData = this.stripPersonalOverlayForSharedScope(
         domainCreated,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
       await helpers.appendChange(
-        { userId, spaceId: effectiveProjectId },
+        { userId, spaceId: effectiveSpaceId },
         {
           entityType: 'Item',
           entityId: item.id,
@@ -225,13 +225,13 @@ export class ItemService {
       const payload = buildItemCreatedOutboxPayload({
         itemId: item.id,
         userId,
-        projectId: effectiveProjectId,
+        spaceId: effectiveSpaceId,
         title: item.title,
         source: context?.source ?? 'manual',
         doi: item.doi,
       });
       await helpers.publishOutbox(
-        { userId, spaceId: effectiveProjectId },
+        { userId, spaceId: effectiveSpaceId },
         item.id,
         LIBRARY_EVENT_TYPES.ITEM_CREATED,
         payload,
@@ -281,14 +281,14 @@ export class ItemService {
             attachment.extractionStatus === 'PENDING')
         ) {
           await helpers.publishOutbox(
-            { userId, spaceId: effectiveProjectId },
+            { userId, spaceId: effectiveSpaceId },
             attachment.id,
             LIBRARY_EVENT_TYPES.ATTACHMENT_EXTRACTION_REQUESTED,
             {
               attachmentId: attachment.id,
               itemId: item.id,
               userId,
-              projectId: effectiveProjectId,
+              spaceId: effectiveSpaceId,
             },
           );
         }
@@ -298,12 +298,12 @@ export class ItemService {
     if (context?.tx && context?.helpers) {
       if (context.helpers.onAfterCommit) {
         context.helpers.onAfterCommit(() =>
-          this.invalidateScopeListCache(userId, effectiveProjectId),
+          this.invalidateScopeListCache(userId, effectiveSpaceId),
         );
         return execute(context.tx, context.helpers);
       }
       const res = await execute(context.tx, context.helpers);
-      await this.invalidateScopeListCache(userId, effectiveProjectId);
+      await this.invalidateScopeListCache(userId, effectiveSpaceId);
       return res;
     }
     if (context?.tx) {
@@ -314,7 +314,7 @@ export class ItemService {
     return executeWithPostCommit(
       this.libraryTx,
       (tx, helpers) => execute(tx, helpers),
-      () => this.invalidateScopeListCache(userId, effectiveProjectId),
+      () => this.invalidateScopeListCache(userId, effectiveSpaceId),
     );
   }
   async updateItem(
@@ -323,7 +323,7 @@ export class ItemService {
     expectedVersion: number | undefined,
     data: UpdateItemData,
     context?: ItemTransactionContext,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ItemDetail> {
     if (data.title !== undefined) {
       const cleanTitle = sanitizeItemTitle(data.title);
@@ -332,7 +332,7 @@ export class ItemService {
       }
       data.title = cleanTitle;
     }
-    let resolvedProjectId = normalizeSpaceId(projectId);
+    let resolvedSpaceId = normalizeSpaceId(spaceId);
     const effectiveExpectedVersion =
       expectedVersion ?? getNumberField(asRecord(data), 'expectedVersion');
     const executeUpdate = async (
@@ -342,11 +342,11 @@ export class ItemService {
       let targetItemType = data.itemType;
       if (!targetItemType && this.validator?.validateAndSanitizeItem) {
         const existing = this.queryRepo.findSummaryById
-          ? await this.queryRepo.findSummaryById(userId, id, tx, projectId)
+          ? await this.queryRepo.findSummaryById(userId, id, tx, spaceId)
           : await this.queryRepo.findById(
               userId,
               id,
-              projectId,
+              spaceId,
               tx,
               false,
               false,
@@ -371,26 +371,25 @@ export class ItemService {
         effectiveExpectedVersion,
         updatePayload,
         tx,
-        resolvedProjectId,
+        resolvedSpaceId,
       );
       const updatedRec = updated as {
-        projectId?: string | null;
-        spaceId?: string;
+        spaceId?: string | null;
         createdById?: string;
       };
-      const effectiveProjectId =
-        resolvedProjectId ||
-        updatedRec.projectId ||
+      const effectiveSpaceId =
+        resolvedSpaceId ||
+        updatedRec.spaceId ||
         (updatedRec.spaceId && updatedRec.spaceId !== userId
           ? updatedRec.spaceId
           : undefined);
-      resolvedProjectId = effectiveProjectId;
-      const eventScope = { userId, spaceId: effectiveProjectId };
+      resolvedSpaceId = effectiveSpaceId;
+      const eventScope = { userId, spaceId: effectiveSpaceId };
       const domainUpdated = (ItemsMapper.mapFlattenedState(updated, userId) ??
         ItemsMapper.toDomain(updated)) as ItemDetail;
       const sharedUpdatedData = this.stripPersonalOverlayForSharedScope(
         domainUpdated,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
       const updatedFields = Object.keys(data);
       await helpers.appendChange(eventScope, {
@@ -414,7 +413,7 @@ export class ItemService {
     if (context) {
       if (context.helpers?.onAfterCommit) {
         context.helpers.onAfterCommit(() =>
-          this.invalidateItemCache(id, userId, resolvedProjectId),
+          this.invalidateItemCache(id, userId, resolvedSpaceId),
         );
       }
       return executeUpdate(context.tx, context.helpers);
@@ -422,7 +421,7 @@ export class ItemService {
     return executeWithPostCommit(
       this.libraryTx,
       (tx, helpers) => executeUpdate(tx, helpers),
-      () => this.invalidateItemCache(id, userId, resolvedProjectId),
+      () => this.invalidateItemCache(id, userId, resolvedSpaceId),
     );
   }
   async setMyPublication(
@@ -436,10 +435,10 @@ export class ItemService {
       includeAttachments?: boolean;
       includeNotes?: boolean;
       authorshipConfirmed?: boolean;
-      projectId?: string;
+      spaceId?: string;
     },
   ): Promise<ItemDetail> {
-    let resolvedProjectId: string | undefined;
+    let resolvedSpaceId: string | undefined;
     return executeWithPostCommit(
       this.libraryTx,
       async (tx, helpers) => {
@@ -451,22 +450,21 @@ export class ItemService {
           tx,
         );
         const updatedRec = updated as {
-          projectId?: string | null;
-          spaceId?: string;
+          spaceId?: string | null;
           createdById?: string;
         };
-        const effectiveProjectId =
-          normalizeSpaceId(options?.projectId) ||
-          updatedRec.projectId ||
+        const effectiveSpaceId =
+          normalizeSpaceId(options?.spaceId) ||
+          updatedRec.spaceId ||
           (updatedRec.spaceId && updatedRec.spaceId !== userId
             ? updatedRec.spaceId
             : undefined);
-        resolvedProjectId = effectiveProjectId;
-        const isSharedProjectItem = Boolean(effectiveProjectId);
+        resolvedSpaceId = effectiveSpaceId;
+        const isSharedProjectItem = Boolean(effectiveSpaceId);
         // Personal UserPublication in a shared project must emit to the user's personal sync stream
         const eventScope = isSharedProjectItem
           ? { userId, spaceId: undefined }
-          : { userId, spaceId: effectiveProjectId };
+          : { userId, spaceId: effectiveSpaceId };
         const domainItem = (ItemsMapper.mapFlattenedState(updated, userId) ??
           ItemsMapper.toDomain(updated)) as ItemDetail;
         await helpers.appendChange(eventScope, {
@@ -478,7 +476,7 @@ export class ItemService {
             ? {
                 itemId: id,
                 userId,
-                projectId: effectiveProjectId,
+                spaceId: effectiveSpaceId,
                 isMyPublication,
               }
             : domainItem,
@@ -491,17 +489,17 @@ export class ItemService {
         );
         return domainItem;
       },
-      () => this.invalidateItemCache(id, userId, resolvedProjectId),
+      () => this.invalidateItemCache(id, userId, resolvedSpaceId),
     );
   }
-  async reindexItem(userId: string, id: string, projectId?: string) {
-    const item = await this.queryRepo.findById(userId, id, projectId);
+  async reindexItem(userId: string, id: string, spaceId?: string) {
+    const item = await this.queryRepo.findById(userId, id, spaceId);
     if (!item) {
       throw new NotFoundException(`Item ${id} not found in user library`);
     }
-    const effectiveProjectId =
-      normalizeSpaceId(projectId) ?? item.projectId ?? undefined;
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const effectiveSpaceId =
+      normalizeSpaceId(spaceId) ?? item.spaceId ?? undefined;
+    const eventScope = { userId, spaceId: effectiveSpaceId };
     await this.libraryTx.executeInTransaction(async (_tx, helpers) => {
       await helpers.publishOutbox(
         eventScope,
@@ -510,7 +508,7 @@ export class ItemService {
         {
           itemId: id,
           userId,
-          spaceId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
         },
       );
     });
@@ -519,7 +517,7 @@ export class ItemService {
         .reindexItem({
           id,
           userId,
-          spaceId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
         })
         .catch(() => {});
     }
@@ -534,10 +532,10 @@ export class ItemService {
     id: string,
     expectedVersion?: number,
     context?: ItemTransactionContext,
-    projectId?: string,
+    spaceId?: string,
     skipScopeInvalidation?: boolean,
   ): Promise<boolean> {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const executeDelete = async (
       tx: Prisma.TransactionClient,
       helpers: TransactionHelpers,
@@ -547,10 +545,10 @@ export class ItemService {
         id,
         expectedVersion,
         tx,
-        validProjectId,
+        validSpaceId,
       );
       if (deleted) {
-        const eventScope = { userId, spaceId: validProjectId };
+        const eventScope = { userId, spaceId: validSpaceId };
         const deletedAt = new Date();
         await helpers.recordTombstone(eventScope, {
           entityType: 'Item',
@@ -567,7 +565,7 @@ export class ItemService {
           eventScope,
           id,
           LIBRARY_EVENT_TYPES.ITEM_DELETED,
-          { id, deletedAt, projectId: validProjectId, cascadedInTx: true },
+          { id, deletedAt, spaceId: validSpaceId, cascadedInTx: true },
         );
       }
       return deleted;
@@ -576,7 +574,7 @@ export class ItemService {
       const deleted = await executeDelete(context.tx, context.helpers);
       if (deleted) {
         context.helpers?.onAfterCommit?.(() =>
-          this.invalidateItemCache(id, userId, validProjectId, {
+          this.invalidateItemCache(id, userId, validSpaceId, {
             skipScopeInvalidation,
           }),
         );
@@ -588,7 +586,7 @@ export class ItemService {
       (tx, helpers) => executeDelete(tx, helpers),
       async (deleted) => {
         if (deleted) {
-          await this.invalidateItemCache(id, userId, validProjectId, {
+          await this.invalidateItemCache(id, userId, validSpaceId, {
             skipScopeInvalidation,
           });
         }
@@ -603,10 +601,10 @@ export class ItemService {
     userId: string,
     id: string,
     expectedVersion?: number,
-    projectId?: string,
+    spaceId?: string,
     skipScopeInvalidation?: boolean,
   ) {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     return executeWithPostCommit(
       this.libraryTx,
       async (tx, helpers) => {
@@ -615,26 +613,25 @@ export class ItemService {
           id,
           expectedVersion,
           tx,
-          validProjectId,
+          validSpaceId,
         );
         const restoredRec = restored as {
-          projectId?: string | null;
-          spaceId?: string;
+          spaceId?: string | null;
           createdById?: string;
         };
-        const effectiveProjectId =
-          validProjectId ||
-          restoredRec.projectId ||
+        const effectiveSpaceId =
+          validSpaceId ||
+          restoredRec.spaceId ||
           (restoredRec.spaceId && restoredRec.spaceId !== userId
             ? restoredRec.spaceId
             : undefined);
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveSpaceId };
         const domainItem = (ItemsMapper.mapFlattenedState(restored, userId) ??
           ItemsMapper.toDomain(restored)) as ItemDetail;
         const sharedRestoredData = {
           ...this.stripPersonalOverlayForSharedScope(
             domainItem,
-            effectiveProjectId,
+            effectiveSpaceId,
           ),
           isRestored: true,
         };
@@ -653,7 +650,7 @@ export class ItemService {
           {
             itemId: id,
             userId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
             restoredAt: new Date().toISOString(),
             cascadedInTx: true,
           },
@@ -661,7 +658,7 @@ export class ItemService {
         return domainItem;
       },
       () =>
-        this.invalidateItemCache(id, userId, validProjectId, {
+        this.invalidateItemCache(id, userId, validSpaceId, {
           skipScopeInvalidation,
         }),
     );
@@ -670,10 +667,10 @@ export class ItemService {
   async purgeItem(
     userId: string,
     id: string,
-    projectId?: string,
+    spaceId?: string,
     skipScopeInvalidation?: boolean,
   ): Promise<boolean> {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     let storagePathsToDelete: string[] = [];
     const purged = await executeWithPostCommit(
       this.libraryTx,
@@ -683,16 +680,16 @@ export class ItemService {
               userId,
               id,
               tx,
-              validProjectId,
+              validSpaceId,
               { skipStorageDelete: true },
             )
           : {
-              purged: await this.command.purge(userId, id, tx, validProjectId),
+              purged: await this.command.purge(userId, id, tx, validSpaceId),
               storagePaths: [] as string[],
             };
         if (purgeRes.purged) {
           storagePathsToDelete = purgeRes.storagePaths;
-          const eventScope = { userId, spaceId: validProjectId };
+          const eventScope = { userId, spaceId: validSpaceId };
           await helpers.recordTombstone(eventScope, {
             entityType: 'Item',
             entityId: id,
@@ -711,7 +708,7 @@ export class ItemService {
               itemId: id,
               itemIds: [id],
               userId,
-              projectId: validProjectId,
+              spaceId: validSpaceId,
               filePaths: [],
               purgedAt: new Date().toISOString(),
               cascadedInTx: true,
@@ -723,7 +720,7 @@ export class ItemService {
       },
       async (wasPurged) => {
         if (wasPurged) {
-          await this.invalidateItemCache(id, userId, validProjectId, {
+          await this.invalidateItemCache(id, userId, validSpaceId, {
             skipScopeInvalidation,
           });
         }
@@ -731,13 +728,13 @@ export class ItemService {
     );
     if (storagePathsToDelete.length > 0) {
       await this.command.deleteStorageFilesBatch(storagePathsToDelete, {
-        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
       });
     }
     return purged;
   }
 
-  async bulkTrash(userId: string, itemIds: string[], projectId?: string) {
+  async bulkTrash(userId: string, itemIds: string[], spaceId?: string) {
     if (!Array.isArray(itemIds) || itemIds.length === 0) {
       return {
         success: true,
@@ -746,7 +743,7 @@ export class ItemService {
         failedIds: [] as string[],
       };
     }
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const { succeededIds, failedIds } = await executeWithPostCommit(
       this.libraryTx,
       (tx, helpers) =>
@@ -756,14 +753,14 @@ export class ItemService {
           itemIds,
           tx,
           helpers,
-          validProjectId,
+          validSpaceId,
         }),
       async (res) => {
         if (res.succeededIds.length > 0) {
           await this.invalidateBulkItemsCache(
             res.succeededIds,
             userId,
-            validProjectId,
+            validSpaceId,
           );
         }
       },
@@ -775,7 +772,7 @@ export class ItemService {
       failedIds,
     };
   }
-  async bulkRestore(userId: string, itemIds: string[], projectId?: string) {
+  async bulkRestore(userId: string, itemIds: string[], spaceId?: string) {
     if (!Array.isArray(itemIds) || itemIds.length === 0) {
       return {
         success: true,
@@ -784,7 +781,7 @@ export class ItemService {
         failedIds: [] as string[],
       };
     }
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const { succeededIds, failedIds } = await executeWithPostCommit(
       this.libraryTx,
       (tx, helpers) =>
@@ -795,15 +792,15 @@ export class ItemService {
           itemIds,
           tx,
           helpers,
-          validProjectId,
+          validSpaceId,
         }),
       async (res) => {
         if (res.succeededIds.length > 0) {
           await this.invalidateBulkItemsCache(
             res.succeededIds,
             userId,
-            validProjectId,
-            res.restoredItems.map((r) => r.projectId),
+            validSpaceId,
+            res.restoredItems.map((r) => r.spaceId),
           );
         }
       },
@@ -815,7 +812,7 @@ export class ItemService {
       failedIds,
     };
   }
-  async bulkPurge(userId: string, itemIds: string[], projectId?: string) {
+  async bulkPurge(userId: string, itemIds: string[], spaceId?: string) {
     if (!Array.isArray(itemIds) || itemIds.length === 0) {
       return {
         success: true,
@@ -824,7 +821,7 @@ export class ItemService {
         failedIds: [] as string[],
       };
     }
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const { succeededIds, failedIds, fileIdsToDelete } =
       await executeWithPostCommit(
         this.libraryTx,
@@ -835,21 +832,21 @@ export class ItemService {
             itemIds,
             tx,
             helpers,
-            validProjectId,
+            validSpaceId,
           }),
         async (res) => {
           if (res.succeededIds.length > 0) {
             await this.invalidateBulkItemsCache(
               res.succeededIds,
               userId,
-              validProjectId,
+              validSpaceId,
             );
           }
         },
       );
     if (fileIdsToDelete.length > 0) {
       await this.command.deleteStorageFilesBatch(fileIdsToDelete, {
-        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
       });
     }
     return {
@@ -859,8 +856,8 @@ export class ItemService {
       failedIds,
     };
   }
-  async emptyTrash(userId: string, projectId?: string) {
-    const validProjectId = normalizeSpaceId(projectId);
+  async emptyTrash(userId: string, spaceId?: string) {
+    const validSpaceId = normalizeSpaceId(spaceId);
     const { succeededIds, failedIds, fileIdsToDelete } =
       await executeWithPostCommit(
         this.libraryTx,
@@ -870,20 +867,20 @@ export class ItemService {
             userId,
             tx,
             helpers,
-            validProjectId,
+            validSpaceId,
           }),
         async (res) => {
           if (res.succeededIds.length > 0)
             await this.invalidateBulkItemsCache(
               res.succeededIds,
               userId,
-              validProjectId,
+              validSpaceId,
             );
         },
       );
     if (fileIdsToDelete.length > 0)
       await this.command.deleteStorageFilesBatch(fileIdsToDelete, {
-        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
       });
     return {
       success: true,
@@ -899,27 +896,27 @@ export class ItemService {
     let purgedItemsList: Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
     }> = [];
     const invalidatePurgedItems = async () => {
       if (purgedItemsList.length === 0) return;
       const itemsByUser = new Map<
         string,
-        { itemIds: string[]; projectIds: Array<string | null> }
+        { itemIds: string[]; spaceIds: Array<string | null> }
       >();
       for (const it of purgedItemsList) {
         const entry = itemsByUser.get(it.userId) ?? {
           itemIds: [],
-          projectIds: [],
+          spaceIds: [],
         };
         entry.itemIds.push(it.id);
-        entry.projectIds.push(it.projectId);
+        entry.spaceIds.push(it.spaceId);
         itemsByUser.set(it.userId, entry);
       }
       await Promise.all(
         Array.from(itemsByUser.entries()).map(
-          ([uid, { itemIds: ids, projectIds }]) =>
-            this.invalidateBulkItemsCache(ids, uid, undefined, projectIds),
+          ([uid, { itemIds: ids, spaceIds }]) =>
+            this.invalidateBulkItemsCache(ids, uid, undefined, spaceIds),
         ),
       );
     };

@@ -195,12 +195,12 @@ export class LibraryFacade implements ILibraryFacade {
   async searchItems(
     userId: string,
     query: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<LibraryItemSummary[]> {
     const searchRes = await this.searchFacade.search(userId, {
       query,
       limit: 20,
-      ...(projectId ? { projectId } : {}),
+      ...(spaceId ? { spaceId } : {}),
     });
     const rawItems = searchRes?.items ?? [];
 

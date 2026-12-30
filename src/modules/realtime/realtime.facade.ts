@@ -113,7 +113,7 @@ export class RealtimeFacade {
 
     void this.realtimeBus?.publish({
       type: 'pages:project-event',
-      projectId,
+      spaceId: projectId,
       event,
       payload,
     });
@@ -186,25 +186,25 @@ export class RealtimeFacade {
   }
 
   public async publishWorkItemEvent(
-    projectId: string,
+    spaceId: string,
     event: string,
     payload: Record<string, unknown>,
   ): Promise<void> {
     await this.realtimeBus?.publish({
       type: 'work-item:event',
-      projectId,
+      spaceId,
       event,
       payload,
     });
   }
 
   public async publishMemberRemoved(
-    projectId: string,
+    spaceId: string,
     userId: string,
   ): Promise<void> {
     await this.realtimeBus?.publish({
       type: 'member:removed',
-      projectId,
+      spaceId,
       userId,
     });
   }

@@ -222,7 +222,7 @@ export function normalizeSpaceId(spaceId?: string | null): string | undefined {
 /**
  * Resolves an API space parameter to a project scope at the HTTP boundary.
  * The personal space may be represented by the authenticated user's UUID;
- * that UUID must never be forwarded as a projectId.
+ * that UUID must never be reinterpreted as a different space scope.
  */
 export function resolveProjectSpaceId(
   spaceId: string | null | undefined,
@@ -332,13 +332,7 @@ export class ScopeSpecification extends CompositeSpecification {
     if (typeof item.spaceId === 'string') {
       return item.spaceId === expectedSpaceId;
     }
-    if (isProjectSpaceId(this.spaceId)) {
-      return item.projectId === this.spaceId.trim();
-    }
-    return (
-      item.userId === this.userId &&
-      (!item.projectId || item.projectId === null)
-    );
+    return item.spaceId === expectedSpaceId;
   }
 }
 

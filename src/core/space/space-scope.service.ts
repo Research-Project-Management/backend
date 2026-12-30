@@ -60,10 +60,22 @@ export class SpaceScopeService {
       });
     }
 
-    const space = await this.prisma.space.findUnique({
+    let space = await this.prisma.space.findUnique({
       where: { id: requestedSpaceId },
       select: { id: true, type: true, projectId: true, ownerUserId: true },
     });
+    if (
+      !space &&
+      requestedSpaceId.toLowerCase() === userId.trim().toLowerCase()
+    ) {
+      const ensured = await this.ensurePersonalSpace(userId);
+      space = {
+        id: ensured.id,
+        type: ensured.type,
+        projectId: null,
+        ownerUserId: ensured.ownerUserId,
+      };
+    }
     if (!space) {
       throw new NotFoundException({
         code: 'SPACE_NOT_FOUND',

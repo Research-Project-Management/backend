@@ -189,7 +189,7 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
       expect(
         queryRepo.buildWhereClause(mockUserId, {
           view: 'all',
-          projectId: mockProjectId,
+          spaceId: mockProjectId,
         }),
       ).toEqual(
         expect.objectContaining({ spaceId: mockProjectId, deletedAt: null }),
@@ -273,6 +273,50 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
   });
 
   describe('StateService & Reading Progress Domain', () => {
+    it('rejects a stale progress flush atomically when a newer request wins the timestamp guard', async () => {
+      const oldReadAt = new Date('2026-09-19T10:00:00.000Z');
+      const newReadAt = new Date('2026-09-19T10:00:01.000Z');
+      const existing = {
+        userId: mockUserId,
+        itemId: mockItemId,
+        readStatus: 'reading',
+        isStarred: false,
+        rating: 0,
+        currentPage: 8,
+        scrollPosition: null,
+        lastReadAt: oldReadAt,
+      };
+      const newer = { ...existing, currentPage: 12, lastReadAt: newReadAt };
+      const stateMock = {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(existing)
+          .mockResolvedValueOnce(newer),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        upsert: jest.fn(),
+      };
+
+      const repository = new StateRepository({
+        libraryItemState: stateMock,
+      } as never);
+
+      const result = await repository.upsertState(mockUserId, mockItemId, {
+        currentPage: 4,
+        lastReadAt: oldReadAt,
+      });
+
+      expect(result).toEqual(newer);
+      expect(stateMock.updateMany).toHaveBeenCalledWith({
+        where: {
+          userId: mockUserId,
+          itemId: mockItemId,
+          lastReadAt: { lte: oldReadAt },
+        },
+        data: { lastReadAt: oldReadAt },
+      });
+      expect(stateMock.upsert).not.toHaveBeenCalled();
+    });
+
     it('validates dates, ratings, pages, 16KB scroll cap, auto-advance, and monotonic state/scroll merging', () => {
       const iso = '2026-09-19T10:00:00.000Z';
       expect(formatStateDate(new Date(iso))).toBe(iso);
@@ -420,7 +464,7 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
         mockItemId,
         'library.reading.updated',
         expect.objectContaining({
-          projectId: mockProjectId,
+          spaceId: mockProjectId,
           readStatus: 'reading',
         }),
       );
@@ -610,7 +654,7 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
 
       await notesService.createNote(mockUserId, {
         title: 'Project Note',
-        projectId: mockProjectId,
+        spaceId: mockProjectId,
         itemId: mockItemId,
         createdById: mockUserId,
       });
@@ -737,7 +781,7 @@ describe('Library Catalog Queries — Filtering, Cache-Aside, Reading State, Not
 
       // 1. findMany must NOT sync from spaceLabel or mutate libraryTag
       await expect(
-        repo.findMany(mockUserId, { projectId: mockProjectId }),
+        repo.findMany(mockUserId, { spaceId: mockProjectId }),
       ).resolves.toEqual([]);
       expect(spaceLabelFindMany).not.toHaveBeenCalled();
       expect(libraryTagCreate).not.toHaveBeenCalled();

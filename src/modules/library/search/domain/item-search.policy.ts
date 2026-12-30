@@ -201,7 +201,7 @@ export const SearchSpecificationBuilder = {
    */
   baseFromOptions(userId: string, options: SearchOptions): ISpecification {
     const view = options.view ?? 'all';
-    const scopeSpec = new ScopeSpecification(userId, options.projectId);
+    const scopeSpec = new ScopeSpecification(userId, options.spaceId);
     const lifecycleSpec =
       view === 'trash'
         ? new TrashItemsSpecification()

@@ -24,6 +24,7 @@ import { RealtimeAccessService } from './access';
 import { RolePolicy, Role } from '@/modules/identity/authz';
 
 export interface MemberRemovedPayload {
+  spaceId?: string;
   projectId?: string;
   userId?: string;
   entityId?: string;
@@ -32,6 +33,7 @@ export interface MemberRemovedPayload {
 }
 
 export interface MemberUpdatedPayload {
+  spaceId?: string;
   projectId?: string;
   userId?: string;
   role?: string;
@@ -233,7 +235,7 @@ export class PagesDomainEventsListener
     this.unsubscribeBus = this.realtimeBus.subscribe((envelope) => {
       if (envelope.type === 'pages:project-event') {
         this.pagesGateway?.broadcastToProjectLocal(
-          envelope.projectId,
+          envelope.spaceId,
           envelope.event,
           envelope.payload,
         );
@@ -268,23 +270,29 @@ export class AccessRevocationListener implements OnModuleInit, OnModuleDestroy {
     this.unsubscribeBus = this.realtimeBus.subscribe(async (envelope) => {
       if (envelope.type === 'member:removed') {
         await this.handleMemberRemoved({
+          spaceId: envelope.spaceId,
           projectId: envelope.projectId,
           userId: envelope.userId,
         });
       } else if (envelope.type === 'member:updated') {
         await this.handleMemberUpdated({
+          spaceId: envelope.spaceId,
           projectId: envelope.projectId,
           userId: envelope.userId,
           role: envelope.role,
         });
       } else if (envelope.type === 'ownership:transferred') {
         this.handleOwnershipTransferred({
+          spaceId: envelope.spaceId,
           projectId: envelope.projectId,
           previousOwnerId: envelope.previousOwnerId,
           newOwnerId: envelope.newOwnerId,
         });
       } else if (envelope.type === 'project:deleted') {
-        await this.handleProjectDeleted({ projectId: envelope.projectId });
+        await this.handleProjectDeleted({
+          spaceId: envelope.spaceId,
+          projectId: envelope.projectId,
+        });
       }
     });
   }
@@ -312,7 +320,7 @@ export class AccessRevocationListener implements OnModuleInit, OnModuleDestroy {
   }
 
   public async handleMemberRemoved(event: MemberRemovedPayload): Promise<void> {
-    const projectId = event.projectId || event.entityId;
+    const projectId = event.spaceId || event.projectId || event.entityId;
     const userId = event.userId || event.targetUserId || event.oldValue;
 
     if (!projectId || !userId) {
@@ -405,7 +413,7 @@ export class AccessRevocationListener implements OnModuleInit, OnModuleDestroy {
   }
 
   public async handleMemberUpdated(event: MemberUpdatedPayload): Promise<void> {
-    const projectId = event.projectId || event.entityId;
+    const projectId = event.spaceId || event.projectId || event.entityId;
     const userId =
       event.userId || event.targetUserId || event.metadata?.targetId;
     const newRole =
@@ -464,24 +472,27 @@ export class AccessRevocationListener implements OnModuleInit, OnModuleDestroy {
   }
 
   public handleOwnershipTransferred(event: {
+    spaceId?: string;
     projectId?: string;
     previousOwnerId?: string;
     newOwnerId?: string;
   }): void {
-    if (!event?.projectId) return;
+    const scopeId = event?.spaceId || event?.projectId;
+    if (!scopeId) return;
     if (event.previousOwnerId) {
-      this.realtimeAccess.evictCache(event.projectId, event.previousOwnerId);
+      this.realtimeAccess.evictCache(scopeId, event.previousOwnerId);
     }
     if (event.newOwnerId) {
-      this.realtimeAccess.evictCache(event.projectId, event.newOwnerId);
+      this.realtimeAccess.evictCache(scopeId, event.newOwnerId);
     }
   }
 
   public async handleProjectDeleted(event: {
+    spaceId?: string;
     projectId?: string;
     entityId?: string;
   }): Promise<void> {
-    const projectId = event?.projectId || event?.entityId;
+    const projectId = event?.spaceId || event?.projectId || event?.entityId;
     if (!projectId) return;
     this.realtimeAccess.evictCache(projectId);
     try {

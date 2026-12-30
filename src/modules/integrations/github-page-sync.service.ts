@@ -4,11 +4,12 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { RedisCacheService, isUuid } from '@/core';
+import { PrismaService, RedisCacheService, isUuid } from '@/core';
 import {
   ArchiveEntryVo,
   ExportService,
   ImportService,
+  ImportSummaryVo,
 } from '@/modules/pages/export-import';
 import { IntegrationsRepository } from './integrations.repository';
 import { GithubProvider } from './providers/github.provider';
@@ -31,7 +32,25 @@ export class GithubPageSyncService {
     private readonly exportService: ExportService,
     private readonly importService: ImportService,
     @Optional() private readonly redis?: RedisCacheService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
+
+  private async rollbackImportedPage(pageId: string): Promise<void> {
+    if (!this.prisma?.page?.delete) {
+      throw new Error(
+        `Cannot roll back imported GitHub page ${pageId}: Prisma is unavailable.`,
+      );
+    }
+
+    if (this.prisma.$transaction) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.page.delete({ where: { id: pageId } });
+      });
+      return;
+    }
+
+    await this.prisma.page.delete({ where: { id: pageId } });
+  }
 
   private filesCacheKey(pageId: string, branch: string): string {
     return `integrations:github:files:${pageId}:${branch}`;
@@ -358,6 +377,7 @@ export class GithubPageSyncService {
       );
     }
 
+    let createdPageId: string | undefined;
     if (!targetPageId) {
       const createdPage = await this.repo.createPageInSpace({
         spaceId: targetSpaceId,
@@ -365,28 +385,44 @@ export class GithubPageSyncService {
         createdById: userId,
       });
       targetPageId = createdPage.id;
+      createdPageId = createdPage.id;
     }
 
     const archiveEntries = pulledFiles.map((file) =>
       ArchiveEntryVo.create(file.path, file.data),
     );
 
-    const summary = await this.importService.hydrateProjectEntries(
-      targetSpaceId,
-      archiveEntries,
-      userId,
-      { overwrite: true, defaultTitle },
-      targetPageId,
-    );
+    let summary: ImportSummaryVo;
+    try {
+      summary = await this.importService.hydrateProjectEntries(
+        targetSpaceId,
+        archiveEntries,
+        userId,
+        { overwrite: true, defaultTitle },
+        targetPageId,
+      );
 
-    const link = await this.repo.upsertGithubLink({
-      pageId: targetPageId,
-      userIntegrationId: connId,
-      repoFullName: dto.repoFullName,
-      branch,
-    });
-    await this.repo.updateGithubLinkLastSynced(link.id);
-    await this.invalidateFilesCache(targetPageId, branch);
+      const link = await this.repo.upsertGithubLink({
+        pageId: targetPageId,
+        userIntegrationId: connId,
+        repoFullName: dto.repoFullName,
+        branch,
+      });
+      await this.repo.updateGithubLinkLastSynced(link.id);
+      await this.invalidateFilesCache(targetPageId, branch);
+    } catch (error) {
+      if (!createdPageId) throw error;
+
+      try {
+        await this.rollbackImportedPage(createdPageId);
+      } catch (rollbackError) {
+        throw new Error(
+          `GitHub repository import failed and page rollback was incomplete: ${String(rollbackError)}`,
+          { cause: rollbackError },
+        );
+      }
+      throw error;
+    }
 
     const importedCount = pulledFiles.length;
     const rootDocId = summary.rootDocId || targetPageId;

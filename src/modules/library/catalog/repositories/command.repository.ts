@@ -133,7 +133,7 @@ export class CommandRepository {
     userId: string,
     data: CreateItemData,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const client = this.getClient(tx);
     const { createData, identifiersToCreate } =
@@ -141,7 +141,7 @@ export class CommandRepository {
         client,
         userId,
         data,
-        normalizeSpaceId(projectId),
+        normalizeSpaceId(spaceId),
       );
     const item = await client.libraryItem.create({
       data: createData,
@@ -154,12 +154,12 @@ export class CommandRepository {
       await syncCreatedIdentifiers(client, item.id, identifiersToCreate);
       (item as Record<string, unknown>).identifiers = identifiersToCreate;
     }
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
         spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
+          validSpaceId && isUuid(validSpaceId) ? validSpaceId : undefined,
       }),
     };
     const existingAttIds = Array.isArray(data.attachments)
@@ -217,18 +217,18 @@ export class CommandRepository {
     expectedVersion: number | undefined,
     data: UpdateItemData,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     if (!isUuid(id) || !isUuid(userId)) {
       throw new NotFoundException(`CatalogItem ${id} not found`);
     }
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
         spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
+          validSpaceId && isUuid(validSpaceId) ? validSpaceId : undefined,
       }),
     };
     const hasIncomingNotes = Array.isArray(data.notes) && data.notes.length > 0;
@@ -274,17 +274,17 @@ export class CommandRepository {
       });
     }
     const existingRec = existing as Record<string, unknown>;
-    const existingProjectId =
-      typeof existingRec.projectId === 'string'
-        ? existingRec.projectId
+    const existingSpaceId =
+      typeof existingRec.spaceId === 'string'
+        ? existingRec.spaceId
         : existing.spaceId && existing.spaceId !== userId
           ? existing.spaceId
           : null;
     const sanitizedData = await sanitizeUpdateCollectionIds({
       client,
       userId,
-      validProjectId,
-      existingProjectId,
+      validSpaceId,
+      existingSpaceId,
       data,
     });
     const { updateData, cleanIds, rawTags } = buildCommandUpdateInput(
@@ -376,7 +376,7 @@ export class CommandRepository {
         ? disambiguateCitationKey(
             client,
             rawUpdateCitationKey,
-            { userId, spaceId: validProjectId ?? existingProjectId },
+            { userId, spaceId: validSpaceId ?? existingSpaceId },
             id,
           )
         : Promise.resolve(undefined),
@@ -512,7 +512,7 @@ export class CommandRepository {
         updated.id,
         rawTags,
         isSystemTagUpdate ? TagType.automatic : TagType.manual,
-        validProjectId ?? existingProjectId,
+        validSpaceId ?? existingSpaceId,
         existingItemTags,
       );
       const reloaded = await client.libraryItem.findUnique({
@@ -548,18 +548,18 @@ export class CommandRepository {
     id: string,
     expectedVersion?: number,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
     if (!isUuid(id) || !isUuid(userId)) return false;
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       id,
       deletedAt: null,
       spaceId: resolveSpaceId({
         userId,
         spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
+          validSpaceId && isUuid(validSpaceId) ? validSpaceId : undefined,
       }),
     };
     const deletedDate = new Date();
@@ -613,28 +613,28 @@ export class CommandRepository {
     id: string,
     expectedVersion?: number,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     if (!isUuid(id) || !isUuid(userId))
       throw new NotFoundException(`Trashed item ${id} not found`);
     if (!tx && typeof this.prisma?.$transaction === 'function') {
       return this.prisma.$transaction((innerTx) =>
-        this.executeRestore(userId, id, expectedVersion, innerTx, projectId),
+        this.executeRestore(userId, id, expectedVersion, innerTx, spaceId),
       );
     }
-    return this.executeRestore(userId, id, expectedVersion, tx, projectId);
+    return this.executeRestore(userId, id, expectedVersion, tx, spaceId);
   }
   private async executeRestore(
     userId: string,
     id: string,
     expectedVersion?: number,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
     };
     const existing = await client.libraryItem.findFirst({
       where: { id, deletedAt: { not: null }, ...scopeFilter },
@@ -748,10 +748,10 @@ export class CommandRepository {
     userId: string,
     id: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
     options?: { skipStorageDelete?: boolean },
   ): Promise<boolean> {
-    const res = await this.purgeWithStoragePaths(userId, id, tx, projectId, {
+    const res = await this.purgeWithStoragePaths(userId, id, tx, spaceId, {
       skipStorageDelete: options?.skipStorageDelete ?? Boolean(tx),
     });
     return res.purged;
@@ -760,17 +760,17 @@ export class CommandRepository {
     userId: string,
     id: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
     options?: { skipStorageDelete?: boolean },
   ): Promise<{ purged: boolean; storagePaths: string[] }> {
     if (!isUuid(id) || !isUuid(userId))
       throw new NotFoundException(`Item ${id} not found`);
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const existing = await client.libraryItem.findFirst({
       where: {
         id,
-        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
       },
     });
     if (!existing) throw new NotFoundException(`Item ${id} not found`);
@@ -792,50 +792,50 @@ export class CommandRepository {
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     return CommandBulkOperations.softDeleteMany(
       this.getClient(tx),
       userId,
       itemIds,
-      projectId,
+      spaceId,
     );
   }
   async restoreMany(
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     return CommandBulkOperations.restoreMany(
       this.getClient(tx),
       userId,
       itemIds,
-      projectId,
+      spaceId,
     );
   }
   async purgeMany(
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     return CommandBulkOperations.purgeMany(
       this.getClient(tx),
       userId,
       itemIds,
-      projectId,
+      spaceId,
     );
   }
   async emptyTrash(
     userId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     return CommandBulkOperations.emptyTrash(
       this.getClient(tx),
       userId,
-      projectId,
+      spaceId,
     );
   }
   async purgeExpiredTrash(
@@ -950,7 +950,7 @@ export class CommandRepository {
       includeAttachments?: boolean;
       includeNotes?: boolean;
       authorshipConfirmed?: boolean;
-      projectId?: string;
+      spaceId?: string;
     },
     tx?: Prisma.TransactionClient,
   ) {

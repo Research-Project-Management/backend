@@ -33,16 +33,16 @@ export function mergeConditionGroupOptions(
   };
 }
 
-export function resolveSavedSearchProjectId(
+export function resolveSavedSearchSpaceId(
   record: { spaceId?: string; createdById?: string },
-  explicitProjectId?: string,
+  explicitSpaceId?: string,
 ): string | undefined {
   const recordProjId =
-    getStringField(asRecord(record), 'projectId') ??
+    getStringField(asRecord(record), 'spaceId') ??
     (record.spaceId && record.spaceId !== record.createdById
       ? record.spaceId
       : undefined);
-  return normalizeSpaceId(explicitProjectId || recordProjId);
+  return normalizeSpaceId(explicitSpaceId || recordProjId);
 }
 
 export function resolveUpdatedSavedSearchConditions(

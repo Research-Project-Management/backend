@@ -14,10 +14,6 @@ export class UpdateReviewCaseStatusDto {
   @IsIn(['OPEN', 'PENDING', 'APPROVED', 'REJECTED', 'DISMISSED', 'RESOLVED'])
   status!:
     'OPEN' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'DISMISSED' | 'RESOLVED';
-
-  @IsOptional()
-  @IsUUID(undefined, { message: 'spaceId must be a valid UUID' })
-  spaceId?: string;
 }
 
 export class MergeDuplicatesDto {
@@ -35,10 +31,6 @@ export class MergeDuplicatesDto {
   @IsOptional()
   @IsObject()
   fieldSelections?: Record<string, unknown>;
-
-  @IsOptional()
-  @IsUUID(undefined, { message: 'spaceId must be a valid UUID' })
-  spaceId?: string;
 }
 
 export class DismissDuplicatesDto {
@@ -49,10 +41,6 @@ export class DismissDuplicatesDto {
     message: 'Each itemId must be a valid UUID',
   })
   itemIds!: string[];
-
-  @IsOptional()
-  @IsUUID(undefined, { message: 'spaceId must be a valid UUID' })
-  spaceId?: string;
 }
 
 export class BatchMergeDuplicatesDto {
@@ -62,8 +50,4 @@ export class BatchMergeDuplicatesDto {
   @ValidateNested({ each: true })
   @Type(() => MergeDuplicatesDto)
   merges!: MergeDuplicatesDto[];
-
-  @IsOptional()
-  @IsUUID(undefined, { message: 'spaceId must be a valid UUID' })
-  spaceId?: string;
 }

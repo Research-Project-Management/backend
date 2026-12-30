@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { SpaceScopeService } from '@/core';
 import { type ILibraryFacade, LIBRARY_FACADE } from '@/modules/library';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import { EXPERIMENTS_REDIS_KEYS } from './types/redis-keys.type';
@@ -21,6 +22,7 @@ import type { AcmDomain, ConclusionStatus } from './types/experiments.type';
 export class ExperimentService {
   constructor(
     private readonly repo: ExperimentRepository,
+    private readonly spaceScope: SpaceScopeService,
     @Optional()
     @Inject(LIBRARY_FACADE)
     private readonly libraryFacade?: ILibraryFacade,
@@ -245,7 +247,9 @@ export class ExperimentService {
 
   async searchLibraryPapers(userId: string, spaceId: string, query?: string) {
     if (!this.libraryFacade) return [];
-    const projectId = spaceId !== userId ? spaceId : undefined;
+    const context = await this.spaceScope.resolveContext(spaceId, userId);
+    const projectId =
+      context.spaceType === 'project' ? context.projectId : undefined;
     return this.libraryFacade.searchItems(
       userId,
       query?.trim() ?? '',
@@ -259,7 +263,7 @@ export class ExperimentService {
 
   listWorkItemLinks(spaceId: string, workItemId?: string, entityId?: string) {
     return this.repo.listWorkItemLinks({
-      projectId: spaceId,
+      spaceId,
       workItemId: workItemId?.trim() || undefined,
       entityId: entityId?.trim() || undefined,
     });
@@ -286,23 +290,25 @@ export class ExperimentService {
     }
 
     let resolvedKind: 'run' | 'experiment' = input.runId ? 'run' : 'experiment';
-    if (typeof this.repo.findExperimentOrRunInSpace === 'function') {
-      const target = await this.repo.findExperimentOrRunInSpace(
-        spaceId,
-        input.entityId,
+    const target = await this.repo.findExperimentOrRunInSpace(
+      spaceId,
+      input.entityId,
+    );
+    if (!target) {
+      throw new NotFoundException(
+        `Experiment entity ${input.entityId} not found in space`,
       );
-      if (!target) {
-        throw new NotFoundException(
-          `Experiment entity ${input.entityId} not found in space`,
-        );
-      }
-      if (target.kind === 'run' && target.run.isFrozen) {
-        throw new BadRequestException(
-          'Cannot modify work-item links on a camera-ready frozen run',
-        );
-      }
-      resolvedKind = target.kind;
     }
+    if (target.kind === 'run' && target.run.isFrozen) {
+      throw new BadRequestException(
+        'Cannot modify work-item links on a camera-ready frozen run',
+      );
+    }
+    resolvedKind = target.kind;
+
+    const canonicalExperimentId =
+      target.kind === 'run' ? target.run.experimentId : target.exp.id;
+    const canonicalRunId = target.kind === 'run' ? target.run.id : null;
 
     return this.repo.upsertWorkItemLink({
       workItemId: workItem.id,
@@ -310,8 +316,8 @@ export class ExperimentService {
       title: input.title.trim(),
       metadata: {
         kind: resolvedKind,
-        experimentId: input.experimentId ?? null,
-        runId: input.runId ?? (resolvedKind === 'run' ? input.entityId : null),
+        experimentId: canonicalExperimentId,
+        runId: canonicalRunId,
         title: input.title.trim(),
       },
     });
@@ -329,16 +335,19 @@ export class ExperimentService {
         `Work item ${workItemId} not found in project`,
       );
     }
-    if (typeof this.repo.findExperimentOrRunInSpace === 'function') {
-      const target = await this.repo.findExperimentOrRunInSpace(
-        spaceId,
-        entityId,
+    const target = await this.repo.findExperimentOrRunInSpace(
+      spaceId,
+      entityId,
+    );
+    if (!target) {
+      throw new NotFoundException(
+        `Experiment entity ${entityId} not found in space`,
       );
-      if (target?.kind === 'run' && target.run.isFrozen) {
-        throw new BadRequestException(
-          'Cannot unlink work item from a camera-ready frozen run',
-        );
-      }
+    }
+    if (target.kind === 'run' && target.run.isFrozen) {
+      throw new BadRequestException(
+        'Cannot unlink work item from a camera-ready frozen run',
+      );
     }
     await this.repo.deleteWorkItemLink(workItem.id, entityId);
     return { unlinked: true };

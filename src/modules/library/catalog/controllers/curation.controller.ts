@@ -88,22 +88,19 @@ export class ItemCurationController {
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
     @Body() body: ReResolveMetadataDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
     if (!this.ingestionFacade || !this.ingestionFacade.reResolveMetadata) {
       throw new BadRequestException(
         'Ingestion service is not available for metadata re-resolution',
       );
     }
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || body?.spaceId,
-    );
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     return this.ingestionFacade.reResolveMetadata(
       userId,
       id,
       body,
-      effectiveProjectId,
+      effectiveSpaceId,
     );
   }
 
@@ -134,19 +131,17 @@ export class ItemCurationController {
   async getFulltext(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
     @Query('attachmentId') attachmentId?: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const fulltext = attachmentId
       ? await this.fulltextService.getFulltext(
           userId,
           id,
-          projectId,
+          spaceId,
           attachmentId,
         )
-      : await this.fulltextService.getFulltext(userId, id, projectId);
+      : await this.fulltextService.getFulltext(userId, id, spaceId);
     const response = { success: true, ...fulltext, data: fulltext };
     Object.defineProperty(response, 'data', {
       value: fulltext,
@@ -163,11 +158,9 @@ export class ItemCurationController {
   async reindexItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.itemService.reindexItem(userId, id, projectId);
+    return this.itemService.reindexItem(userId, id, spaceId);
   }
 
   @Post(':id/convert-type/preview')
@@ -181,11 +174,9 @@ export class ItemCurationController {
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
     @Body() body: TypeConversionPreviewDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const item = await this.itemService.getItem(userId, id, projectId);
+    const item = await this.itemService.getItem(userId, id, spaceId);
     if (!item) {
       throw new NotFoundException(`Item ${id} not found in library`);
     }
@@ -211,10 +202,9 @@ export class ItemCurationController {
   async convertItemType(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Headers('if-match') ifMatch?: string,
     @Body() body?: TypeConversionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
     let expectedVersion: number | undefined;
     if (body?.expectedVersion !== undefined) {
@@ -234,7 +224,6 @@ export class ItemCurationController {
 
     const resolvedTargetType =
       body?.targetType || body?.targetItemType || 'journalArticle';
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const result = await this.typeConversionService.convertItemType(
       userId,
       id,
@@ -243,7 +232,7 @@ export class ItemCurationController {
         expectedVersion,
         retainUnmappedInExtra: body?.retainUnmappedInExtra ?? true,
       },
-      projectId,
+      spaceId,
     );
 
     return {
@@ -261,11 +250,9 @@ export class ItemCurationController {
   async getRelatedItems(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.relationsService.getRelatedItems(userId, id, projectId);
+    return this.relationsService.getRelatedItems(userId, id, spaceId);
   }
 
   @Post(':id/relations')
@@ -276,11 +263,9 @@ export class ItemCurationController {
     @Param('id') id: string,
     @Body() body: LinkItemsDto,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.relationsService.linkItems(userId, id, body, projectId);
+    return this.relationsService.linkItems(userId, id, body, spaceId);
   }
 
   @Delete(':id/relations/:targetId')
@@ -291,16 +276,9 @@ export class ItemCurationController {
     @Param('id') id: string,
     @Param('targetId') targetItemId: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.relationsService.unlinkItems(
-      userId,
-      id,
-      targetItemId,
-      projectId,
-    );
+    return this.relationsService.unlinkItems(userId, id, targetItemId, spaceId);
   }
 
   @Post(':id/my-publication')
@@ -313,13 +291,9 @@ export class ItemCurationController {
   async markMyPublication(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Body() body?: MarkMyPublicationDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || body?.spaceId,
-    );
     const options = {
       ...(body?.contributorId !== undefined
         ? { contributorId: body.contributorId }
@@ -337,7 +311,7 @@ export class ItemCurationController {
       ...(body?.authorshipConfirmed !== undefined
         ? { authorshipConfirmed: body.authorshipConfirmed }
         : {}),
-      ...(projectId ? { projectId } : {}),
+      ...(spaceId ? { spaceId } : {}),
     };
     const item =
       Object.keys(options).length > 0
@@ -353,13 +327,11 @@ export class ItemCurationController {
   async unmarkMyPublication(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const item = projectId
+    const item = spaceId
       ? await this.itemService.setMyPublication(userId, id, false, {
-          projectId,
+          spaceId,
         })
       : await this.itemService.setMyPublication(userId, id, false);
     return { success: true, data: item, item };

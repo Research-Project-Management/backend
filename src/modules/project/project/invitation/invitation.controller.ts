@@ -30,6 +30,7 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  RequireProjectSpace,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 
@@ -37,6 +38,7 @@ import {
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1')
 @UseGuards(JwtAuthGuard)
+@RequireProjectSpace()
 export class InvitationController {
   constructor(private readonly invitationService: InvitationService) {}
 

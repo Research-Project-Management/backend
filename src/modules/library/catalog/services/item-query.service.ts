@@ -137,23 +137,23 @@ export class ItemQueryService {
    */
   async getPermissions(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     accessHint?: {
       role?: string;
       permissionOverrides?: Record<string, boolean> | null;
       effectivePermissions?: readonly string[];
     },
   ): Promise<LibraryScopeAccessContract> {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
 
-    if (!validProjectId) {
+    if (!validSpaceId) {
       return {
         spaceType: 'personal',
         role: 'owner',
         permissions: { ...PERSONAL_LIBRARY_PERMISSIONS },
       };
     }
-    projectId = validProjectId;
+    spaceId = validSpaceId;
 
     let resolvedRole: string | null = accessHint?.role ?? null;
     let overrides: Record<string, boolean> | null | undefined =
@@ -164,7 +164,7 @@ export class ItemQueryService {
     if (!resolvedRole && this.accessService?.getMemberAccessContext) {
       try {
         const ctx = await this.accessService.getMemberAccessContext(
-          projectId,
+          spaceId,
           userId,
         );
         if (ctx) {
@@ -184,7 +184,7 @@ export class ItemQueryService {
       try {
         const memberRole = await this.queryRepo.getProjectMemberRole(
           userId,
-          projectId,
+          spaceId,
         );
         if (memberRole !== undefined) {
           resolvedRole = memberRole;
@@ -275,7 +275,7 @@ export class ItemQueryService {
    */
   async getCounts(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     accessHint?: {
       role?: string;
       permissionOverrides?: Record<string, boolean> | null;
@@ -290,21 +290,21 @@ export class ItemQueryService {
     role: 'owner' | 'coordinator' | 'contributor' | 'reviewer';
     permissions: LibraryPermissionsContract;
   }> {
-    const validProjectId = normalizeSpaceId(projectId);
-    const cacheKey = LIBRARY_REDIS_KEYS.counts(userId, projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
+    const cacheKey = LIBRARY_REDIS_KEYS.counts(userId, spaceId);
 
     const fetchProjectSharedCounts = async () => {
       const [unfiled, trash, rawItemTypes] = await Promise.all([
-        this.queryRepo.count(userId, { view: 'unfiled', projectId }),
-        this.queryRepo.count(userId, { view: 'trash', projectId }),
-        this.queryRepo.countByItemType?.(userId, projectId),
+        this.queryRepo.count(userId, { view: 'unfiled', spaceId }),
+        this.queryRepo.count(userId, { view: 'trash', spaceId }),
+        this.queryRepo.countByItemType?.(userId, spaceId),
       ]);
       const itemTypes = rawItemTypes || {};
       const typeCounts = Object.values(itemTypes);
       const total =
         rawItemTypes !== undefined && rawItemTypes !== null
           ? typeCounts.reduce((acc, count) => acc + count, 0)
-          : await this.queryRepo.count(userId, { view: 'all', projectId });
+          : await this.queryRepo.count(userId, { view: 'all', spaceId });
       return {
         total,
         unfiled,
@@ -314,13 +314,13 @@ export class ItemQueryService {
     };
 
     const fetchCountsData = async () => {
-      if (validProjectId) {
+      if (validSpaceId) {
         const sharedProjectKey = LIBRARY_REDIS_KEYS.counts(
-          `proj:${validProjectId}`,
+          `proj:${validSpaceId}`,
         );
         const [sharedCounts, starred] = await Promise.all([
           this.singleFlight.execute(sharedProjectKey, fetchProjectSharedCounts),
-          this.queryRepo.count(userId, { view: 'starred', projectId }),
+          this.queryRepo.count(userId, { view: 'starred', spaceId }),
         ]);
         return {
           ...sharedCounts,
@@ -330,7 +330,7 @@ export class ItemQueryService {
 
       const [sharedCounts, starred] = await Promise.all([
         fetchProjectSharedCounts(),
-        this.queryRepo.count(userId, { view: 'starred', projectId }),
+        this.queryRepo.count(userId, { view: 'starred', spaceId }),
       ]);
       return {
         ...sharedCounts,
@@ -344,7 +344,7 @@ export class ItemQueryService {
           ? this.cache.wrap(cacheKey, fetchCountsData, applyJitter(15))
           : fetchCountsData(),
       ),
-      this.getPermissions(userId, projectId, accessHint),
+      this.getPermissions(userId, spaceId, accessHint),
     ]);
 
     return {
@@ -355,12 +355,12 @@ export class ItemQueryService {
     };
   }
 
-  async getItem(userId: string, id: string, projectId?: string) {
-    const validProjectId = normalizeSpaceId(projectId);
-    const cacheKey = validProjectId
+  async getItem(userId: string, id: string, spaceId?: string) {
+    const validSpaceId = normalizeSpaceId(spaceId);
+    const cacheKey = validSpaceId
       ? `${LIBRARY_REDIS_KEYS.item(id)}:u:${userId}`
       : LIBRARY_REDIS_KEYS.item(id);
-    const fetchRaw = () => this.queryRepo.findById(userId, id, validProjectId);
+    const fetchRaw = () => this.queryRepo.findById(userId, id, validSpaceId);
 
     let item: ItemDetail | Record<string, unknown> | null = null;
 
@@ -374,11 +374,10 @@ export class ItemQueryService {
           const cachedSpaceId = getStringField(cachedRec, 'spaceId');
           const isOwner = cachedSpaceId
             ? cachedSpaceId === userId
-            : cached.userId === userId && !cached.projectId;
+            : cached.userId === userId && !cached.spaceId;
           const isProjectMatch = Boolean(
-            validProjectId &&
-            (cachedSpaceId === validProjectId ||
-              cached.projectId === validProjectId),
+            validSpaceId &&
+            (cachedSpaceId === validSpaceId || cached.spaceId === validSpaceId),
           );
           if (isOwner || isProjectMatch) {
             const cachedStates = Array.isArray(cachedRec.states)
@@ -422,11 +421,11 @@ export class ItemQueryService {
 
     const itemRec = asRecord(item);
     const itemSpaceId = getStringField(itemRec, 'spaceId');
-    const isAuthorized = validProjectId
-      ? itemSpaceId === validProjectId || item.projectId === validProjectId
+    const isAuthorized = validSpaceId
+      ? itemSpaceId === validSpaceId || item.spaceId === validSpaceId
       : itemSpaceId
         ? itemSpaceId === userId
-        : item.userId === userId && !item.projectId;
+        : item.userId === userId && !item.spaceId;
     if (!isAuthorized) {
       return null;
     }
@@ -467,24 +466,23 @@ export class ItemQueryService {
       readStatus?: string;
       hasFile?: boolean;
       hasNotes?: boolean;
-      projectId?: string;
+      spaceId?: string;
       include?: string;
       fields?: string;
       includeNotes?: boolean;
       isRetracted?: boolean;
       onlyFlagged?: boolean;
-      checkInProjectId?: string;
+      checkInSpaceId?: string;
       ids?: string[];
     },
   ): Promise<CursorPaginatedResult<ItemDetail | Record<string, unknown>>> {
     const limit = Math.min(options.limit ?? 50, 1000);
-    const validProjectId = normalizeSpaceId(options.projectId);
-    const validCheckInProjectId = normalizeSpaceId(options.checkInProjectId);
-    const scopeKey = validProjectId ? `proj:${validProjectId}` : userId;
-    const canCache =
-      !options.search && !options.cursor && !validCheckInProjectId;
+    const validSpaceId = normalizeSpaceId(options.spaceId);
+    const validCheckInSpaceId = normalizeSpaceId(options.checkInSpaceId);
+    const scopeKey = validSpaceId ? `proj:${validSpaceId}` : userId;
+    const canCache = !options.search && !options.cursor && !validCheckInSpaceId;
     const extraCacheParts = [
-      validProjectId ? `u=${userId}` : '',
+      validSpaceId ? `u=${userId}` : '',
       options.page !== undefined && options.page > 1 ? `p=${options.page}` : '',
       options.orderBy ? `ob=${options.orderBy}` : '',
       options.orderDirection ? `od=${options.orderDirection}` : '',
@@ -589,18 +587,18 @@ export class ItemQueryService {
         .map((it) => this.mapFlattenedState(it, userId))
         .filter((it): it is NonNullable<typeof it> => it !== null);
 
-      if (validCheckInProjectId && items.length > 0) {
+      if (validCheckInSpaceId && items.length > 0) {
         const memberRole = await this.queryRepo.getProjectMemberRole(
           userId,
-          validCheckInProjectId,
+          validCheckInSpaceId,
         );
         if (!memberRole) {
           throw new ForbiddenException(
-            `Access to project '${validCheckInProjectId}' denied`,
+            `Access to project '${validCheckInSpaceId}' denied`,
           );
         }
         const existingInProject = await this.queryRepo.findDuplicatesInProject(
-          validCheckInProjectId,
+          validCheckInSpaceId,
           items.map((it) => ({
             doi: typeof it.doi === 'string' ? it.doi : null,
             citationKey:
@@ -678,106 +676,101 @@ export class ItemQueryService {
   async getItemSnapshot(
     userId: string,
     itemId: string,
-    projectId?: string | null,
+    spaceId?: string | null,
   ) {
-    return this.queryRepo.getItemSnapshot(userId, itemId, undefined, projectId);
+    return this.queryRepo.getItemSnapshot(userId, itemId, undefined, spaceId);
   }
 
   async getItemSnapshots(
     userId: string,
     itemIds: string[],
-    projectId?: string | null,
+    spaceId?: string | null,
   ) {
-    return this.queryRepo.getItemSnapshots(
-      userId,
-      itemIds,
-      undefined,
-      projectId,
-    );
+    return this.queryRepo.getItemSnapshots(userId, itemIds, undefined, spaceId);
   }
 
   // IItemExistencePort Implementation
   async exists(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
-    return this.queryRepo.exists(userId, itemId, undefined, projectId);
+    return this.queryRepo.exists(userId, itemId, undefined, spaceId);
   }
 
   async assertExists(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
-    return this.queryRepo.assertExists(userId, itemId, undefined, projectId);
+    return this.queryRepo.assertExists(userId, itemId, undefined, spaceId);
   }
 
   async existMany(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<Map<string, boolean>> {
-    return this.queryRepo.existMany(userId, itemIds, undefined, projectId);
+    return this.queryRepo.existMany(userId, itemIds, undefined, spaceId);
   }
 
   // IItemReadPort Implementation
-  async findById(userId: string, itemId: string, projectId?: string) {
-    return this.queryRepo.findById(userId, itemId, projectId);
+  async findById(userId: string, itemId: string, spaceId?: string) {
+    return this.queryRepo.findById(userId, itemId, spaceId);
   }
 
   async findByIds(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     options?: { includeContent?: boolean },
   ) {
     return options?.includeContent !== undefined
       ? this.queryRepo.findByIds(
           userId,
           itemIds,
-          projectId,
+          spaceId,
           undefined,
           options.includeContent,
         )
-      : this.queryRepo.findByIds(userId, itemIds, projectId);
+      : this.queryRepo.findByIds(userId, itemIds, spaceId);
   }
 
-  async findByDoi(userId: string, doi: string, projectId?: string) {
-    return this.queryRepo.findByDoi(userId, doi, projectId);
+  async findByDoi(userId: string, doi: string, spaceId?: string) {
+    return this.queryRepo.findByDoi(userId, doi, spaceId);
   }
 
-  async findSummaryById(userId: string, itemId: string, projectId?: string) {
-    return this.queryRepo.findSummaryById(userId, itemId, undefined, projectId);
+  async findSummaryById(userId: string, itemId: string, spaceId?: string) {
+    return this.queryRepo.findSummaryById(userId, itemId, undefined, spaceId);
   }
 
   async findSummariesByIds(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ) {
-    return projectId !== undefined
-      ? this.queryRepo.findSummariesByIds(userId, itemIds, projectId)
+    return spaceId !== undefined
+      ? this.queryRepo.findSummariesByIds(userId, itemIds, spaceId)
       : this.queryRepo.findSummariesByIds(userId, itemIds);
   }
 
   async findQualityAuditItems(
     userId?: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<QualityAuditCandidateItem[]> {
-    return await this.queryRepo.findQualityAuditItems(userId, limit, projectId);
+    return await this.queryRepo.findQualityAuditItems(userId, limit, spaceId);
   }
 
   async findDuplicateCandidateItems(
     userId?: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<DuplicateCandidateItem[]> {
     const rows = await this.queryRepo.findDuplicateCandidateItems(
       userId,
       limit,
-      projectId,
+      spaceId,
     );
     return rows.map((row) => ({
       ...row,
@@ -800,7 +793,7 @@ export class ItemQueryService {
   }
 
   async findMatchCandidates(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     criteria: {
       doi?: string | null;
       arxivId?: string | null;

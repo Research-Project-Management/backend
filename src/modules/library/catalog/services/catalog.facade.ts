@@ -93,13 +93,13 @@ export class CatalogFacade implements ICatalogFacade {
   async getItem<T = ItemDetail>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null> {
     if (typeof this.queryService.getItem === 'function') {
-      const item = await this.queryService.getItem(userId, itemId, projectId);
+      const item = await this.queryService.getItem(userId, itemId, spaceId);
       return projectNullable<T>(item);
     }
-    const raw = await this.queryService.findById(userId, itemId, projectId);
+    const raw = await this.queryService.findById(userId, itemId, spaceId);
     return raw
       ? projectNullable<T>(ItemsMapper.mapFlattenedState(raw, userId))
       : null;
@@ -108,12 +108,12 @@ export class CatalogFacade implements ICatalogFacade {
   async getItemSummary<T = CatalogItemSummary>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null> {
     const summary = await this.queryService.findSummaryById(
       userId,
       itemId,
-      projectId,
+      spaceId,
     );
     return projectNullable<T>(summary);
   }
@@ -121,14 +121,14 @@ export class CatalogFacade implements ICatalogFacade {
   async itemExists(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
-    return this.queryService.exists(userId, itemId, projectId);
+    return this.queryService.exists(userId, itemId, spaceId);
   }
 
   async getTags<T = unknown>(
     userId: string,
-    options?: { includeInactive?: boolean; projectId?: string },
+    options?: { includeInactive?: boolean; spaceId?: string },
   ): Promise<T[]> {
     const tags = await this.tagsService.getTags(userId, options);
     return projectArray<T>(tags);
@@ -137,32 +137,32 @@ export class CatalogFacade implements ICatalogFacade {
   async getItemState<T = unknown>(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T | null> {
-    const state = await this.stateService.getState(userId, itemId, projectId);
+    const state = await this.stateService.getState(userId, itemId, spaceId);
     return projectNullable<T>(state);
   }
 
   async findByIds<T = ItemDetail>(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     options?: { includeContent?: boolean },
   ): Promise<T[]> {
     const raw =
       options?.includeContent !== undefined
-        ? await this.queryService.findByIds(userId, itemIds, projectId, options)
-        : await this.queryService.findByIds(userId, itemIds, projectId);
+        ? await this.queryService.findByIds(userId, itemIds, spaceId, options)
+        : await this.queryService.findByIds(userId, itemIds, spaceId);
     return projectArray<T>(ItemsMapper.toDomainList(raw, userId));
   }
 
   async getItemsByIds<T = ItemDetail>(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     options?: { includeContent?: boolean },
   ): Promise<T[]> {
-    return this.findByIds<T>(userId, itemIds, projectId, options);
+    return this.findByIds<T>(userId, itemIds, spaceId, options);
   }
 
   async countItems(
@@ -206,12 +206,12 @@ export class CatalogFacade implements ICatalogFacade {
   async findQualityAuditItems<T = QualityAuditCandidateItem>(
     userId: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]> {
     const items = await this.queryService.findQualityAuditItems(
       userId,
       limit,
-      projectId,
+      spaceId,
     );
     return projectArray<T>(items);
   }
@@ -219,12 +219,12 @@ export class CatalogFacade implements ICatalogFacade {
   async findDuplicateCandidateItems<T = DuplicateCandidateItem>(
     userId: string,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T[]> {
     const items = await this.queryService.findDuplicateCandidateItems(
       userId,
       limit,
-      projectId,
+      spaceId,
     );
     return projectArray<T>(items);
   }
@@ -232,13 +232,13 @@ export class CatalogFacade implements ICatalogFacade {
   async listNotes(
     userId: string,
     itemId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<NoteEntity[]> {
-    return this.notesService.listNotes(userId, itemId, projectId);
+    return this.notesService.listNotes(userId, itemId, spaceId);
   }
 
   async findMatchCandidates(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     criteria: {
       doi?: string | null;
       arxivId?: string | null;
@@ -254,7 +254,7 @@ export class CatalogFacade implements ICatalogFacade {
 
   async findAttachmentByFileId(
     fileId: string,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<{ id: string; itemId: string; metadata?: unknown } | null> {
     if (!this.curationService) return null;
     return this.curationService.findAttachmentByFileId(fileId, scope);
@@ -270,12 +270,12 @@ export class CatalogFacade implements ICatalogFacade {
     options?: {
       expectedVersion?: number;
       suppressIndexing?: boolean;
-      projectId?: string;
+      spaceId?: string;
       source?: LibraryItemSource;
       idempotencyKey?: string;
       correlationId?: string;
     },
-    projectId?: string,
+    spaceId?: string,
   ): Promise<T> {
     const createPayload: CreateItemData = isCreateItemDataRecord(data)
       ? data
@@ -284,7 +284,7 @@ export class CatalogFacade implements ICatalogFacade {
       userId,
       createPayload,
       options,
-      projectId,
+      spaceId,
     );
     if (!isFacadeProjection<T>(created)) {
       throw new Error('Unexpected catalog item creation projection failure');
@@ -296,7 +296,7 @@ export class CatalogFacade implements ICatalogFacade {
     userId: string,
     itemId: string,
     data: unknown,
-    options?: { expectedVersion?: number; projectId?: string },
+    options?: { expectedVersion?: number; spaceId?: string },
   ): Promise<T> {
     const updatePayload: UpdateItemData = isUpdateItemDataRecord(data)
       ? data
@@ -307,7 +307,7 @@ export class CatalogFacade implements ICatalogFacade {
       options?.expectedVersion,
       updatePayload,
       undefined,
-      options?.projectId,
+      options?.spaceId,
     );
     if (!isFacadeProjection<T>(updated)) {
       throw new Error('Unexpected catalog item update projection failure');
@@ -318,23 +318,23 @@ export class CatalogFacade implements ICatalogFacade {
   async deleteItem(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     await this.itemService.deleteItem(
       userId,
       itemId,
       undefined,
       undefined,
-      projectId,
+      spaceId,
     );
   }
 
   async bulkDeleteItems(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown> {
-    return this.itemService.bulkTrash(userId, itemIds, projectId);
+    return this.itemService.bulkTrash(userId, itemIds, spaceId);
   }
 
   async mergeItems(
@@ -368,7 +368,7 @@ export class CatalogFacade implements ICatalogFacade {
     attachmentId: string,
     status: string,
     metadataPatch?: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void> {
     if (!this.curationService) return;
     await this.curationService.updateAttachmentProcessingStatus(
@@ -382,7 +382,7 @@ export class CatalogFacade implements ICatalogFacade {
   async updateItemAiMetadata(
     itemId: string,
     aiMetadataPatch: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void> {
     if (!this.curationService) return;
     await this.curationService.updateItemAiMetadata(
@@ -394,9 +394,9 @@ export class CatalogFacade implements ICatalogFacade {
 
   async invalidateForWrite(params: {
     userId: string;
-    projectId?: string | null;
+    spaceId?: string | null;
     itemIds?: string[];
-    additionalProjectIds?: Array<string | null | undefined>;
+    additionalSpaceIds?: Array<string | null | undefined>;
     skipScopeInvalidation?: boolean;
     onlyUserStateOverlay?: boolean;
     preserveContentCaches?: boolean;
@@ -411,23 +411,23 @@ export class CatalogFacade implements ICatalogFacade {
 
   async listCollections(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<
     Awaited<ReturnType<CollectionsService['getCollections']>>['collections']
   > {
-    const res = await this.collectionsService.getCollections(userId, projectId);
+    const res = await this.collectionsService.getCollections(userId, spaceId);
     return res.collections;
   }
 
-  async getCollections(userId: string, projectId?: string): Promise<unknown> {
-    return this.collectionsService.getCollections(userId, projectId);
+  async getCollections(userId: string, spaceId?: string): Promise<unknown> {
+    return this.collectionsService.getCollections(userId, spaceId);
   }
 
   async assignItemsToCollection(
     userId: string,
     collectionId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown> {
     const dto = new AssignItemsToCollectionDto();
     dto.itemIds = itemIds;
@@ -435,7 +435,7 @@ export class CatalogFacade implements ICatalogFacade {
       userId,
       collectionId,
       dto,
-      projectId,
+      spaceId,
     );
   }
 
@@ -446,13 +446,13 @@ export class CatalogFacade implements ICatalogFacade {
   async restoreItems(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<unknown> {
-    return this.itemService.bulkRestore(userId, itemIds, projectId);
+    return this.itemService.bulkRestore(userId, itemIds, spaceId);
   }
 
-  async emptyTrash(userId: string, projectId?: string): Promise<unknown> {
-    return this.itemService.emptyTrash(userId, projectId);
+  async emptyTrash(userId: string, spaceId?: string): Promise<unknown> {
+    return this.itemService.emptyTrash(userId, spaceId);
   }
 
   async purgeOldTrash(

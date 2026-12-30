@@ -36,7 +36,7 @@ import { LIBRARY_REDIS_KEYS } from '@/modules/library/core/config/library.config
 import { asRecord } from '@/modules/library/core/domain/type-guards.domain';
 import {
   mergeConditionGroupOptions,
-  resolveSavedSearchProjectId,
+  resolveSavedSearchSpaceId,
   resolveUpdatedSavedSearchConditions,
 } from '@/modules/library/catalog/specifications/saved-search-options.helper';
 
@@ -58,10 +58,10 @@ export class SavedSearchesService {
     @Optional() private readonly cache?: RedisCacheService,
   ) {}
 
-  private async invalidateCache(userId: string, projectId?: string | null) {
+  private async invalidateCache(userId: string, spaceId?: string | null) {
     if (!this.cache) return;
-    const validProjectId = normalizeSpaceId(projectId || undefined);
-    const scopeKey = validProjectId || userId;
+    const validSpaceId = normalizeSpaceId(spaceId || undefined);
+    const scopeKey = validSpaceId || userId;
     await this.cache
       .del(LIBRARY_REDIS_KEYS.savedSearches(scopeKey))
       .catch(() => undefined);
@@ -70,7 +70,7 @@ export class SavedSearchesService {
   private async compileConditions(
     userId: string,
     group: SavedSearchConditionGroup,
-    projectId?: string,
+    spaceId?: string,
     precomputedDescendantMap?: Map<string, string[]>,
   ): Promise<Prisma.LibraryItemWhereInput> {
     const referencedColIds =
@@ -80,15 +80,15 @@ export class SavedSearchesService {
       (referencedColIds.length > 0 && this.repo.findCollectionDescendantsMap
         ? await this.repo.findCollectionDescendantsMap(
             userId,
-            projectId,
+            spaceId,
             referencedColIds,
           )
         : new Map<string, string[]>());
-    return this.evaluator.compile(userId, group, projectId, descendantMap);
+    return this.evaluator.compile(userId, group, spaceId, descendantMap);
   }
 
-  async create(userId: string, dto: CreateSavedSearchDto, projectId?: string) {
-    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
+  async create(userId: string, dto: CreateSavedSearchDto, spaceId?: string) {
+    const effectiveSpaceId = normalizeSpaceId(spaceId || dto.spaceId);
     if (
       !dto.conditions ||
       typeof dto.conditions !== 'object' ||
@@ -118,7 +118,7 @@ export class SavedSearchesService {
       where = await this.compileConditions(
         userId,
         effectiveConditions,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     } catch (err: unknown) {
       if (err instanceof BadRequestException) throw err;
@@ -145,7 +145,7 @@ export class SavedSearchesService {
           const createdRecord = await this.repo.create(
             userId,
             effectiveDto,
-            effectiveProjectId,
+            effectiveSpaceId,
             tx,
             initialCount,
           );
@@ -157,7 +157,7 @@ export class SavedSearchesService {
             createdRecord.cachedCount = initialCount;
             createdRecord.lastEvaluatedAt = new Date();
           }
-          const eventScope = { userId, spaceId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveSpaceId };
           await helpers.appendChange(eventScope, {
             entityType: 'SavedSearch',
             entityId: createdRecord.id,
@@ -172,13 +172,13 @@ export class SavedSearchesService {
             createdRecord,
           );
           helpers?.onAfterCommit?.(() =>
-            this.invalidateCache(userId, effectiveProjectId),
+            this.invalidateCache(userId, effectiveSpaceId),
           );
           return createdRecord;
         },
       );
       if (!ranPostCommitHook) {
-        await this.invalidateCache(userId, effectiveProjectId);
+        await this.invalidateCache(userId, effectiveSpaceId);
       }
       return created;
     }
@@ -186,7 +186,7 @@ export class SavedSearchesService {
     const created = await this.repo.create(
       userId,
       dto,
-      effectiveProjectId,
+      effectiveSpaceId,
       undefined,
       initialCount,
     );
@@ -197,7 +197,7 @@ export class SavedSearchesService {
       created.cachedCount = initialCount;
       created.lastEvaluatedAt = new Date();
     }
-    await this.invalidateCache(userId, effectiveProjectId);
+    await this.invalidateCache(userId, effectiveSpaceId);
     return created;
   }
 
@@ -206,11 +206,11 @@ export class SavedSearchesService {
       id: string;
       conditions?: unknown;
       conjunction?: string | null;
-      projectId?: string | null;
+      spaceId?: string | null;
       cachedCount?: number | null;
       lastEvaluatedAt?: Date | null;
     },
-  >(userId: string, searches: T[], fallbackProjectId?: string): Promise<T[]> {
+  >(userId: string, searches: T[], fallbackSpaceId?: string): Promise<T[]> {
     if (!Array.isArray(searches) || searches.length === 0) return searches;
     const uninitializedSearches = searches.filter(
       (saved) => saved.cachedCount == null && saved.lastEvaluatedAt == null,
@@ -228,7 +228,7 @@ export class SavedSearchesService {
       }
     }
     const sharedEffectiveProj = normalizeSpaceId(
-      fallbackProjectId || uninitializedSearches[0]?.projectId || undefined,
+      fallbackSpaceId || uninitializedSearches[0]?.spaceId || undefined,
     );
     const sharedDescendantMap =
       allReferencedColIds.size > 0 && this.repo.findCollectionDescendantsMap
@@ -246,7 +246,7 @@ export class SavedSearchesService {
         }
         try {
           const effectiveProj = normalizeSpaceId(
-            fallbackProjectId || saved.projectId || undefined,
+            fallbackSpaceId || saved.spaceId || undefined,
           );
           const effectiveConditions = mergeConditionGroupOptions(
             saved.conditions,
@@ -274,12 +274,12 @@ export class SavedSearchesService {
     return searches;
   }
 
-  async findAll(userId: string, projectId?: string) {
-    const validProjectId = normalizeSpaceId(projectId);
-    const scopeKey = validProjectId || userId;
+  async findAll(userId: string, spaceId?: string) {
+    const validSpaceId = normalizeSpaceId(spaceId);
+    const scopeKey = validSpaceId || userId;
     const cacheKey = LIBRARY_REDIS_KEYS.savedSearches(scopeKey);
     const loadSavedSearches = async () => {
-      return this.repo.findAll(userId, validProjectId);
+      return this.repo.findAll(userId, validSpaceId);
     };
     return this.singleFlight.execute(cacheKey, () =>
       this.cache
@@ -288,8 +288,8 @@ export class SavedSearchesService {
     );
   }
 
-  async findById(userId: string, id: string, projectId?: string) {
-    const record = await this.repo.findById(userId, id, projectId);
+  async findById(userId: string, id: string, spaceId?: string) {
+    const record = await this.repo.findById(userId, id, spaceId);
     if (!record) {
       throw new NotFoundException(`Saved search ${id} not found`);
     }
@@ -300,10 +300,10 @@ export class SavedSearchesService {
     userId: string,
     id: string,
     dto: UpdateSavedSearchDto,
-    projectId?: string,
+    spaceId?: string,
   ) {
-    const existing = await this.findById(userId, id, projectId);
-    const effectiveProjectId = resolveSavedSearchProjectId(existing, projectId);
+    const existing = await this.findById(userId, id, spaceId);
+    const effectiveSpaceId = resolveSavedSearchSpaceId(existing, spaceId);
 
     const { effectiveDto, effectiveConditions, invalidReason } =
       resolveUpdatedSavedSearchConditions(dto, existing);
@@ -318,7 +318,7 @@ export class SavedSearchesService {
         where = await this.compileConditions(
           userId,
           effectiveConditions,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
       } catch (err: unknown) {
         if (err instanceof BadRequestException) throw err;
@@ -344,20 +344,20 @@ export class SavedSearchesService {
             userId,
             id,
             effectiveDto,
-            projectId,
+            spaceId,
             tx,
             recalculatedCount,
           );
           const updatedRecord = await this.repo.findById(
             userId,
             id,
-            projectId,
+            spaceId,
             tx,
           );
           if (!updatedRecord) {
             throw new NotFoundException(`Saved search ${id} not found`);
           }
-          const eventScope = { userId, spaceId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveSpaceId };
           await Promise.all([
             helpers.appendChange(eventScope, {
               entityType: 'SavedSearch',
@@ -374,13 +374,13 @@ export class SavedSearchesService {
             ),
           ]);
           helpers?.onAfterCommit?.(() =>
-            this.invalidateCache(userId, effectiveProjectId),
+            this.invalidateCache(userId, effectiveSpaceId),
           );
           return updatedRecord;
         },
       );
       if (!ranPostCommitHook) {
-        await this.invalidateCache(userId, effectiveProjectId);
+        await this.invalidateCache(userId, effectiveSpaceId);
       }
       return updated;
     }
@@ -389,37 +389,31 @@ export class SavedSearchesService {
       userId,
       id,
       effectiveDto,
-      projectId,
+      spaceId,
       undefined,
       recalculatedCount,
     );
 
-    await this.invalidateCache(userId, effectiveProjectId);
-    return this.findById(userId, id, projectId);
+    await this.invalidateCache(userId, effectiveSpaceId);
+    return this.findById(userId, id, spaceId);
   }
 
   async delete(
     userId: string,
     id: string,
-    projectId?: string,
+    spaceId?: string,
     expectedVersion?: number,
   ) {
-    const existing = await this.findById(userId, id, projectId);
-    const effectiveProjectId = resolveSavedSearchProjectId(existing, projectId);
+    const existing = await this.findById(userId, id, spaceId);
+    const effectiveSpaceId = resolveSavedSearchSpaceId(existing, spaceId);
 
     if (this.libraryTx) {
       let ranPostCommitHook = false;
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
           ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
-          await this.repo.softDelete(
-            userId,
-            id,
-            projectId,
-            tx,
-            expectedVersion,
-          );
-          const eventScope = { userId, spaceId: effectiveProjectId };
+          await this.repo.softDelete(userId, id, spaceId, tx, expectedVersion);
+          const eventScope = { userId, spaceId: effectiveSpaceId };
           await helpers.recordTombstone(eventScope, {
             entityType: 'SavedSearch',
             entityId: id,
@@ -431,36 +425,32 @@ export class SavedSearchesService {
             {
               id,
               deletedAt: new Date(),
-              projectId: effectiveProjectId,
+              spaceId: effectiveSpaceId,
             },
           );
           helpers?.onAfterCommit?.(() =>
-            this.invalidateCache(userId, effectiveProjectId),
+            this.invalidateCache(userId, effectiveSpaceId),
           );
         },
       );
       if (!ranPostCommitHook) {
-        await this.invalidateCache(userId, effectiveProjectId);
+        await this.invalidateCache(userId, effectiveSpaceId);
       }
     } else {
       await this.repo.softDelete(
         userId,
         id,
-        projectId,
+        spaceId,
         undefined,
         expectedVersion,
       );
-      await this.invalidateCache(userId, effectiveProjectId);
+      await this.invalidateCache(userId, effectiveSpaceId);
     }
 
     return { success: true, id };
   }
 
-  async preview(
-    userId: string,
-    dto: PreviewSavedSearchDto,
-    projectId?: string,
-  ) {
+  async preview(userId: string, dto: PreviewSavedSearchDto, spaceId?: string) {
     if (!dto.conditions) {
       throw new BadRequestException('Conditions must be provided for preview');
     }
@@ -471,11 +461,11 @@ export class SavedSearchesService {
       dto.scopeOptions,
     );
 
-    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId || dto.spaceId);
     const where = await this.compileConditions(
       userId,
       effectiveConditions,
-      effectiveProjectId,
+      effectiveSpaceId,
     );
     const [count, sampleResult] = await Promise.all([
       this.repo.countMatchingItems(where),
@@ -505,10 +495,10 @@ export class SavedSearchesService {
     userId: string,
     id: string,
     dto: ExecuteSavedSearchQueryDto,
-    projectId?: string,
+    spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
-    const savedSearch = await this.findById(userId, id, effectiveProjectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId || dto.spaceId);
+    const savedSearch = await this.findById(userId, id, effectiveSpaceId);
     if (!isSavedSearchConditionGroupRecord(savedSearch.conditions)) {
       throw new BadRequestException(
         'Saved search conditions must be a valid condition group object',
@@ -519,14 +509,14 @@ export class SavedSearchesService {
       savedSearch.conditions.conjunction ? undefined : savedSearch.conjunction,
     );
 
-    const queryProjectId = resolveSavedSearchProjectId(
+    const querySpaceId = resolveSavedSearchSpaceId(
       savedSearch,
-      effectiveProjectId,
+      effectiveSpaceId,
     );
     const where = await this.compileConditions(
       userId,
       conditions,
-      queryProjectId,
+      querySpaceId,
     );
 
     let rawSortBy = dto.sortBy || savedSearch.sortBy || 'dateAdded';

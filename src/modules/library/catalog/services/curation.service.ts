@@ -163,7 +163,7 @@ export class ItemCurationService {
    */
   async importItemsToProject(
     userId: string,
-    projectId: string,
+    spaceId: string,
     itemIds: string[],
   ): Promise<{ success: boolean; importedCount: number }> {
     const uniqueItemIds = Array.from(new Set(itemIds)).slice(0, 100);
@@ -172,14 +172,14 @@ export class ItemCurationService {
     }
 
     const [project, perms] = await Promise.all([
-      this.queryRepo.findProjectWithMembers(projectId),
+      this.queryRepo.findProjectWithMembers(spaceId),
       this.itemQueryService
-        ? this.itemQueryService.getPermissions(userId, projectId)
+        ? this.itemQueryService.getPermissions(userId, spaceId)
         : Promise.resolve(null),
     ]);
 
     if (!project) {
-      throw new NotFoundException(`Project ${projectId} not found`);
+      throw new NotFoundException(`Project ${spaceId} not found`);
     }
 
     const isMember =
@@ -213,7 +213,7 @@ export class ItemCurationService {
 
     if (sourceItems.length > 0) {
       const existingItems = await this.queryRepo.findDuplicatesInProject(
-        projectId,
+        spaceId,
         sourceItems.map((item) => ({
           doi: item.doi,
           citationKey: item.citationKey,
@@ -255,7 +255,7 @@ export class ItemCurationService {
         continue;
       }
 
-      const createData = buildImportItemPayload(source, userId, projectId);
+      const createData = buildImportItemPayload(source, userId, spaceId);
       candidatesToImport.push({ source, createData });
 
       if (source.doi?.trim()) {
@@ -291,13 +291,13 @@ export class ItemCurationService {
             userId,
             createData,
             tx,
-            projectId,
+            spaceId,
           );
 
           const domainItem = ItemsMapper.toDomain(item);
           const sharedDomainItem = this.stripPersonalOverlayForSharedScope(
             domainItem,
-            projectId,
+            spaceId,
           );
           changeEntries.push({
             entityType: 'Item',
@@ -310,7 +310,7 @@ export class ItemCurationService {
           const payload = buildItemCreatedOutboxPayload({
             itemId: item.id,
             userId,
-            projectId,
+            spaceId,
             title: item.title,
             source: 'external_sync',
             doi: item.doi,
@@ -327,24 +327,24 @@ export class ItemCurationService {
 
         if (helpers.appendChangesBatch) {
           await helpers.appendChangesBatch(
-            { userId, spaceId: projectId },
+            { userId, spaceId: spaceId },
             changeEntries,
           );
         } else {
           for (const entry of changeEntries) {
-            await helpers.appendChange({ userId, spaceId: projectId }, entry);
+            await helpers.appendChange({ userId, spaceId: spaceId }, entry);
           }
         }
 
         if (helpers.publishOutboxBatch) {
           await helpers.publishOutboxBatch(
-            { userId, spaceId: projectId },
+            { userId, spaceId: spaceId },
             outboxEvents,
           );
         } else {
           for (const ev of outboxEvents) {
             await helpers.publishOutbox(
-              { userId, spaceId: projectId },
+              { userId, spaceId: spaceId },
               ev.aggregateId,
               ev.eventType,
               ev.payload,
@@ -353,14 +353,14 @@ export class ItemCurationService {
         }
         if (importedCount > 0) {
           helpers?.onAfterCommit?.(() =>
-            this.cacheCoordinator.invalidateScopeListCache(userId, projectId),
+            this.cacheCoordinator.invalidateScopeListCache(userId, spaceId),
           );
         }
       });
     }
 
     if (importedCount > 0 && !ranPostCommitHook) {
-      await this.cacheCoordinator.invalidateScopeListCache(userId, projectId);
+      await this.cacheCoordinator.invalidateScopeListCache(userId, spaceId);
     }
 
     return { success: true, importedCount };
@@ -369,9 +369,9 @@ export class ItemCurationService {
   /**
    * Retrieves raw provenance metadata records for an item across all providers (arXiv, pdf_metadata, CrossRef).
    */
-  async getMetadataSources(userId: string, itemId: string, projectId?: string) {
+  async getMetadataSources(userId: string, itemId: string, spaceId?: string) {
     const [item, sources] = await Promise.all([
-      this.queryRepo.findById(userId, itemId, projectId),
+      this.queryRepo.findById(userId, itemId, spaceId),
       this.queryRepo.findMetadataSources(itemId),
     ]);
     if (!item) {
@@ -394,9 +394,9 @@ export class ItemCurationService {
 
   private stripPersonalOverlayForSharedScope(
     item: ItemDetail | Record<string, unknown>,
-    projectId?: string | null,
+    spaceId?: string | null,
   ): ItemDetail | Record<string, unknown> {
-    if (!projectId || !item || typeof item !== 'object') return item;
+    if (!spaceId || !item || typeof item !== 'object') return item;
     const clone: Record<string, unknown> = { ...asRecord(item) };
     for (const k of [
       'isStarred',
@@ -428,22 +428,20 @@ export class ItemCurationService {
           spaceId?: string | null;
           createdById?: string | null;
           userId?: string | null;
-          projectId?: string | null;
         }
       | null
       | undefined,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): boolean {
-    if (!scope || (!scope.userId && !scope.projectId)) return false;
+    if (!scope || (!scope.userId && !scope.spaceId)) return false;
     if (!owner) return false;
-    if (scope.projectId) {
-      if (owner.projectId !== undefined)
-        return owner.projectId === scope.projectId;
-      return owner.spaceId === scope.projectId;
+    if (scope.spaceId) {
+      if (owner.spaceId !== undefined) return owner.spaceId === scope.spaceId;
+      return owner.spaceId === scope.spaceId;
     }
     if (scope.userId) {
       if (owner.userId !== undefined)
-        return owner.userId === scope.userId && !owner.projectId;
+        return owner.userId === scope.userId && !owner.spaceId;
       return owner.spaceId === scope.userId;
     }
     return false;
@@ -451,10 +449,10 @@ export class ItemCurationService {
 
   async findAttachmentByFileId(
     fileId: string,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<{ id: string; itemId: string; metadata?: unknown } | null> {
     if (!fileId) return null;
-    if (!scope || (!scope.userId && !scope.projectId)) return null;
+    if (!scope || (!scope.userId && !scope.spaceId)) return null;
     const result = await this.queryRepo.findAttachmentByFileId(
       fileId,
       undefined,
@@ -469,14 +467,14 @@ export class ItemCurationService {
     attachmentId: string,
     status: string,
     metadataPatch?: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void> {
     if (!attachmentId) return;
     const existing = await this.queryRepo.findAttachmentById(attachmentId);
     if (!existing) return;
     if (
       scope &&
-      (scope.userId || scope.projectId) &&
+      (scope.userId || scope.spaceId) &&
       !this.isOwnedWithinScope(existing.item, scope)
     )
       return;
@@ -507,14 +505,14 @@ export class ItemCurationService {
   async updateItemAiMetadata(
     itemId: string,
     aiMetadataPatch: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void> {
     if (!itemId) return;
     const existing = await this.queryRepo.findItemForAiMetadata(itemId);
     if (!existing) return;
     if (
       scope &&
-      (scope.userId || scope.projectId) &&
+      (scope.userId || scope.spaceId) &&
       !this.isOwnedWithinScope(existing, scope)
     )
       return;
@@ -522,14 +520,14 @@ export class ItemCurationService {
     const currentMeta = isRecord(existing.metadata) ? existing.metadata : {};
 
     const existingRec = asRecord(existing);
-    const existingProjectId =
-      getStringField(existingRec, 'projectId') ??
+    const existingSpaceId =
+      getStringField(existingRec, 'spaceId') ??
       (existing.spaceId !== existing.createdById ? existing.spaceId : null);
     const existingUserId =
       getStringField(existingRec, 'userId') ??
       existing.createdById ??
       existing.spaceId;
-    const validProjectId = normalizeSpaceId(existingProjectId);
+    const validSpaceId = normalizeSpaceId(existingSpaceId);
     const mergedMetadata = toInputJsonValue({
       ...currentMeta,
       ...aiMetadataPatch,
@@ -539,14 +537,14 @@ export class ItemCurationService {
       if (this.cacheCoordinator && existingUserId) {
         await this.cacheCoordinator.invalidateForWrite({
           userId: existingUserId,
-          projectId: validProjectId,
+          spaceId: validSpaceId,
           itemIds: [itemId],
         });
       } else if (this.cacheCoordinator) {
         await this.cacheCoordinator.invalidateItemCache(
           itemId,
           existingUserId,
-          validProjectId,
+          validSpaceId,
         );
       } else if (this.cache) {
         await this.cache.delPattern(LIBRARY_REDIS_KEYS.itemPattern(itemId));
@@ -570,11 +568,11 @@ export class ItemCurationService {
         const domainUpdated = ItemsMapper.toDomain(mergedUpdated);
         const sharedDomainUpdated = this.stripPersonalOverlayForSharedScope(
           domainUpdated,
-          validProjectId,
+          validSpaceId,
         );
         const eventScope = {
           userId: existingUserId,
-          spaceId: validProjectId,
+          spaceId: validSpaceId,
         };
         await helpers.appendChange(eventScope, {
           entityType: 'Item',
@@ -603,8 +601,8 @@ export class ItemCurationService {
     }
   }
 
-  async emptyTrash(userId: string, projectId?: string) {
-    const validProjectId = normalizeSpaceId(projectId);
+  async emptyTrash(userId: string, spaceId?: string) {
+    const validSpaceId = normalizeSpaceId(spaceId);
     let ranPostCommitHook = false;
     const { succeededIds, failedIds, fileIdsToDelete } =
       await this.libraryTx.executeInTransaction(async (tx, helpers) => {
@@ -614,14 +612,14 @@ export class ItemCurationService {
           userId,
           tx,
           helpers,
-          validProjectId,
+          validSpaceId,
         });
         if (res.succeededIds.length > 0) {
           helpers.onAfterCommit?.(() =>
             this.cacheCoordinator.invalidateBulkItemsCache(
               res.succeededIds,
               userId,
-              validProjectId,
+              validSpaceId,
             ),
           );
         }
@@ -631,12 +629,12 @@ export class ItemCurationService {
       await this.cacheCoordinator.invalidateBulkItemsCache(
         succeededIds,
         userId,
-        validProjectId,
+        validSpaceId,
       );
     }
     if (fileIdsToDelete.length > 0) {
       await this.command.deleteStorageFilesBatch(fileIdsToDelete, {
-        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
       });
     }
     return {

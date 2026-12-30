@@ -47,18 +47,18 @@ interface CommandBulkTarget {
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{ succeededIds: string[]; failedIds: string[] }>;
   restoreMany(
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     restoredItems: Array<{
       id: string;
       version: number;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
     succeededIds: string[];
     failedIds: string[];
@@ -67,7 +67,7 @@ interface CommandBulkTarget {
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     succeededIds: string[];
     failedIds: string[];
@@ -77,7 +77,7 @@ interface CommandBulkTarget {
   emptyTrash(
     userId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     succeededIds: string[];
     failedIds: string[];
@@ -97,17 +97,17 @@ interface CommandBulkTarget {
     expiredItems: Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
     expiredNotes: Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
     expiredCollections: Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
   }>;
 }
@@ -116,7 +116,7 @@ interface QueryBulkTarget {
   findByIds(
     userId: string,
     ids: string[],
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
     includeContent?: boolean,
   ): Promise<Array<{ id: string; [key: string]: unknown }>>;
@@ -224,19 +224,19 @@ export const CommandBulkOperations = {
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{ succeededIds: string[]; failedIds: string[] }> {
     const validUserId = isUuid(userId);
     const validIds = Array.from(new Set(itemIds.filter((id) => isUuid(id))));
     if (!validUserId || validIds.length === 0)
       return { succeededIds: [], failedIds: [...itemIds] };
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
         spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
+          validSpaceId && isUuid(validSpaceId) ? validSpaceId : undefined,
       }),
     };
 
@@ -291,12 +291,12 @@ export const CommandBulkOperations = {
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     restoredItems: Array<{
       id: string;
       version: number;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
     succeededIds: string[];
     failedIds: string[];
@@ -307,9 +307,9 @@ export const CommandBulkOperations = {
       return { restoredItems: [], succeededIds: [], failedIds: [...itemIds] };
     }
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
     };
 
     const existingItems = await client.libraryItem.findMany({
@@ -328,7 +328,7 @@ export const CommandBulkOperations = {
       {
         id: string;
         version: number;
-        projectId: string | null;
+        spaceId: string | null;
         deletedAt: Date | null;
         cleanedMetadata?: Prisma.InputJsonValue;
       }
@@ -350,16 +350,16 @@ export const CommandBulkOperations = {
         cleanedMetadata = toInputJsonValue(metadataObj);
       }
       const itemRec = item as Record<string, unknown>;
-      const resolvedProjectId =
-        typeof itemRec.projectId === 'string'
-          ? itemRec.projectId
+      const resolvedSpaceId =
+        typeof itemRec.spaceId === 'string'
+          ? itemRec.spaceId
           : item.spaceId && item.spaceId !== userId
             ? item.spaceId
-            : (validProjectId ?? null);
+            : (validSpaceId ?? null);
       restorableMap.set(item.id, {
         id: item.id,
         version: item.version + 1,
-        projectId: resolvedProjectId,
+        spaceId: resolvedSpaceId,
         deletedAt: item.deletedAt,
         cleanedMetadata,
       });
@@ -503,7 +503,7 @@ export const CommandBulkOperations = {
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     succeededIds: string[];
     failedIds: string[];
@@ -521,9 +521,9 @@ export const CommandBulkOperations = {
       };
     }
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
     };
 
     const existingItems = await client.libraryItem.findMany({
@@ -578,17 +578,17 @@ export const CommandBulkOperations = {
     expiredItems: Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
     expiredNotes: Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
     expiredCollections: Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
     }>;
   }> {
     const cutoff = new Date(Date.now() - retentionDays * 86400 * 1000);
@@ -616,19 +616,18 @@ export const CommandBulkOperations = {
       ]);
     const mapExpiredScope = (row: {
       id: string;
-      spaceId?: string;
       createdById?: string;
       userId?: string;
-      projectId?: string | null;
+      spaceId?: string | null;
     }) => {
       const userId = row.userId || row.createdById || row.spaceId || '';
-      const projectId =
-        row.projectId !== undefined
-          ? row.projectId
+      const spaceId =
+        row.spaceId !== undefined
+          ? row.spaceId
           : row.spaceId && row.createdById && row.spaceId !== row.createdById
             ? row.spaceId
             : null;
-      return { id: row.id, userId, projectId };
+      return { id: row.id, userId, spaceId };
     };
     const expiredItemSpaceMap = new Map<string, string>();
     for (const row of rawExpiredItems) {
@@ -702,7 +701,7 @@ export const CommandBulkOperations = {
   async emptyTrash(
     client: Prisma.TransactionClient | PrismaService,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     succeededIds: string[];
     failedIds: string[];
@@ -717,9 +716,9 @@ export const CommandBulkOperations = {
         storagePaths: [],
       };
     }
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeFilter: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
     };
 
     const trashedItems = await client.libraryItem.findMany({
@@ -763,7 +762,7 @@ export const CommandBulkOperations = {
         client,
         userId,
         chunk,
-        projectId,
+        spaceId,
       );
       allSucceeded.push(...res.succeededIds);
       allFailed.push(...res.failedIds);
@@ -786,12 +785,12 @@ export async function executeBulkSoftDeleteInTx(params: {
   itemIds: string[];
   tx: Prisma.TransactionClient;
   helpers: TransactionHelpers;
-  validProjectId?: string;
+  validSpaceId?: string;
 }) {
-  const { command, userId, itemIds, tx, helpers, validProjectId } = params;
-  const res = await command.softDeleteMany(userId, itemIds, tx, validProjectId);
+  const { command, userId, itemIds, tx, helpers, validSpaceId } = params;
+  const res = await command.softDeleteMany(userId, itemIds, tx, validSpaceId);
   if (res.succeededIds.length > 0) {
-    const eventScope = { userId, spaceId: validProjectId };
+    const eventScope = { userId, spaceId: validSpaceId };
     const deletedAt = new Date();
     const deletedIso = deletedAt.toISOString();
     await helpers.recordTombstonesBatch(
@@ -816,7 +815,7 @@ export async function executeBulkSoftDeleteInTx(params: {
         payload: {
           id,
           deletedAt,
-          projectId: validProjectId,
+          spaceId: validSpaceId,
           cascadedInTx: true,
         },
       })),
@@ -832,16 +831,15 @@ export async function executeBulkRestoreInTx(params: {
   itemIds: string[];
   tx: Prisma.TransactionClient;
   helpers: TransactionHelpers;
-  validProjectId?: string;
+  validSpaceId?: string;
 }) {
-  const { command, query, userId, itemIds, tx, helpers, validProjectId } =
-    params;
-  const res = await command.restoreMany(userId, itemIds, tx, validProjectId);
+  const { command, query, userId, itemIds, tx, helpers, validSpaceId } = params;
+  const res = await command.restoreMany(userId, itemIds, tx, validSpaceId);
   if (res.restoredItems.length > 0) {
     const restoredFullItems = await query.findByIds(
       userId,
       res.succeededIds,
-      validProjectId,
+      validSpaceId,
       tx,
       false,
     );
@@ -851,26 +849,25 @@ export async function executeBulkRestoreInTx(params: {
     const restoredAt = new Date().toISOString();
     await helpers.appendChangesBatch(
       res.restoredItems.map((restored) => {
-        const effectiveProjectId =
-          validProjectId || restored.projectId || undefined;
+        const effectiveSpaceId = validSpaceId || restored.spaceId || undefined;
         const fullItem = fullItemMap.get(restored.id);
         const mapped = fullItem
           ? {
               ...ItemsMapper.stripPersonalOverlayForSharedScope(
                 ItemsMapper.toDomain(fullItem),
-                effectiveProjectId,
+                effectiveSpaceId,
               ),
               isRestored: true,
             }
           : {
               id: restored.id,
               version: restored.version,
-              projectId: effectiveProjectId,
+              spaceId: effectiveSpaceId,
               isRestored: true,
             };
         return {
           userId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
           entityType: 'Item',
           entityId: restored.id,
           action: 'update' as const,
@@ -880,23 +877,22 @@ export async function executeBulkRestoreInTx(params: {
       }),
     );
     await helpers.removeTombstonesBatch(
-      { userId, spaceId: validProjectId },
+      { userId, spaceId: validSpaceId },
       'Item',
       res.restoredItems.map((r) => r.id),
     );
     await helpers.publishOutboxBatch(
       res.restoredItems.map((restored) => {
-        const effectiveProjectId =
-          validProjectId || restored.projectId || undefined;
+        const effectiveSpaceId = validSpaceId || restored.spaceId || undefined;
         return {
           userId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
           aggregateId: restored.id,
           eventType: LIBRARY_EVENT_TYPES.ITEM_RESTORED,
           payload: {
             itemId: restored.id,
             userId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
             restoredAt,
             cascadedInTx: true,
           },
@@ -913,11 +909,11 @@ export async function executeBulkPurgeInTx(params: {
   itemIds: string[];
   tx: Prisma.TransactionClient;
   helpers: TransactionHelpers;
-  validProjectId?: string;
+  validSpaceId?: string;
 }) {
-  const { command, userId, itemIds, tx, helpers, validProjectId } = params;
-  const res = await command.purgeMany(userId, itemIds, tx, validProjectId);
-  await emitPurgeChangeAndOutbox(res, userId, validProjectId, helpers);
+  const { command, userId, itemIds, tx, helpers, validSpaceId } = params;
+  const res = await command.purgeMany(userId, itemIds, tx, validSpaceId);
+  await emitPurgeChangeAndOutbox(res, userId, validSpaceId, helpers);
   return res;
 }
 
@@ -926,22 +922,22 @@ export async function executeEmptyTrashInTx(params: {
   userId: string;
   tx: Prisma.TransactionClient;
   helpers: TransactionHelpers;
-  validProjectId?: string;
+  validSpaceId?: string;
 }) {
-  const { command, userId, tx, helpers, validProjectId } = params;
-  const res = await command.emptyTrash(userId, tx, validProjectId);
-  await emitPurgeChangeAndOutbox(res, userId, validProjectId, helpers);
+  const { command, userId, tx, helpers, validSpaceId } = params;
+  const res = await command.emptyTrash(userId, tx, validSpaceId);
+  await emitPurgeChangeAndOutbox(res, userId, validSpaceId, helpers);
   return res;
 }
 
 async function emitPurgeChangeAndOutbox(
   res: { succeededIds: string[]; storagePaths?: string[] },
   userId: string,
-  validProjectId: string | undefined,
+  validSpaceId: string | undefined,
   helpers: TransactionHelpers,
 ) {
   if (res.succeededIds.length === 0) return;
-  const eventScope = { userId, spaceId: validProjectId };
+  const eventScope = { userId, spaceId: validSpaceId };
   const purgedAt = new Date().toISOString();
   await helpers.recordTombstonesBatch(
     eventScope,
@@ -965,7 +961,7 @@ async function emitPurgeChangeAndOutbox(
         itemId: id,
         ...(idx === 0 ? { itemIds: res.succeededIds } : {}),
         userId,
-        projectId: validProjectId,
+        spaceId: validSpaceId,
         filePaths: [],
         purgedAt,
         cascadedInTx: true,
@@ -986,12 +982,12 @@ export async function executePurgeExpiredTrashInTx(params: {
   const res = await command.purgeExpiredTrash(retentionDays, limit, tx);
   const expiredItems = res.expiredItems ?? [];
   const toTombstone = (
-    rows: Array<{ id: string; userId: string; projectId?: string | null }> = [],
+    rows: Array<{ id: string; userId: string; spaceId?: string | null }> = [],
     entityType: string,
   ) =>
     rows.map((r) => ({
       userId: r.userId,
-      projectId: r.projectId ?? undefined,
+      spaceId: r.spaceId ?? undefined,
       entityType,
       entityId: r.id,
     }));
@@ -1017,14 +1013,14 @@ export async function executePurgeExpiredTrashInTx(params: {
     await helpers.publishOutboxBatch(
       expiredItems.map((it, idx) => ({
         userId: it.userId,
-        projectId: it.projectId ?? undefined,
+        spaceId: it.spaceId ?? undefined,
         aggregateId: it.id,
         eventType: LIBRARY_EVENT_TYPES.ITEM_PURGED,
         payload: {
           itemId: it.id,
           ...(idx === 0 ? { itemIds: allExpiredItemIds } : {}),
           userId: it.userId,
-          projectId: it.projectId ?? undefined,
+          spaceId: it.spaceId ?? undefined,
           filePaths: [],
           purgedAt,
           cascadedInTx: true,

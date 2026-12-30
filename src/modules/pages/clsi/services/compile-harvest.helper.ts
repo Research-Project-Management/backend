@@ -94,7 +94,9 @@ export function prepareCompilePipelineInputs(
 
   const rawMain =
     dto.source ||
-    (dto.files ? (dto.files[mainFile] ?? dto.files[`/${mainFile}`]) : undefined) ||
+    (dto.files
+      ? (dto.files[mainFile] ?? dto.files[`/${mainFile}`])
+      : undefined) ||
     '';
   const mainSource = Buffer.isBuffer(rawMain)
     ? rawMain.toString('utf8')
@@ -194,6 +196,10 @@ export type CompilePipelineResult =
       status: 'failure';
       error: string;
       pdf?: string;
+      pdfArtifactUrl?: string;
+      synctexArtifactUrl?: string;
+      synctexAvailable?: boolean;
+      pdfSizeBytes?: number;
     });
 
 export const CompileResults = {
@@ -229,6 +235,8 @@ export const CompileResults = {
     durationMs: number;
     pdf?: string;
     synctex?: string;
+    pdfArtifactUrl?: string;
+    synctexArtifactUrl?: string;
     logMeta?: CompileLogMeta;
     diagnostics?: CompilerDiagnostic[];
     diagnosticsSummary?: DiagnosticsSummary;
@@ -244,6 +252,12 @@ export const CompileResults = {
       logs: params.logs,
       durationMs: params.durationMs,
       ...(params.pdf ? { pdf: params.pdf } : {}),
+      ...(params.pdfArtifactUrl
+        ? { pdfArtifactUrl: params.pdfArtifactUrl }
+        : {}),
+      ...(params.synctexArtifactUrl
+        ? { synctexArtifactUrl: params.synctexArtifactUrl }
+        : {}),
       ...(params.synctex ? { synctex: params.synctex } : {}),
       ...(params.logMeta ? { logMeta: params.logMeta } : {}),
       ...(params.diagnostics !== undefined

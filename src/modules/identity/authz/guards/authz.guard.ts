@@ -15,6 +15,7 @@ import {
   MIN_ROLE_KEY,
   PERMISSIONS_KEY,
   NO_PROJECT_CONTEXT_KEY,
+  PROJECT_SPACE_ONLY_KEY,
   RoleInput,
 } from '../decorators/authz.decorators';
 import { Role } from '../domain/role.enum';
@@ -120,6 +121,10 @@ export class AuthzGuard implements CanActivate {
       PERMISSIONS_KEY,
       [handler, targetClass],
     );
+    const requiresProjectSpace = this.reflector.getAllAndOverride<boolean>(
+      PROJECT_SPACE_ONLY_KEY,
+      [handler, targetClass],
+    );
 
     const request = context.switchToHttp().getRequest();
     const user = request.user;
@@ -178,6 +183,14 @@ export class AuthzGuard implements CanActivate {
     const projectId = resolvedScope.projectId;
     const spaceId = resolvedScope.spaceId;
     const isPersonalSpace = resolvedScope.isPersonalSpace;
+
+    if (requiresProjectSpace && isPersonalSpace) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'PROJECT_SPACE_REQUIRED',
+        message: 'This route requires a project-owned space',
+      });
+    }
 
     request.resolvedProjectId = projectId;
     request.projectId = projectId;

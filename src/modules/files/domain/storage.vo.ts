@@ -86,12 +86,12 @@ export class StorageKey {
   }
 
   public static forStaging(
-    userId: string,
+    spaceId: string,
     fileUuid: string,
     ext: string,
   ): StorageKey {
     const safeExt = (ext || 'bin').replace(/[^a-zA-Z0-9]/g, '') || 'bin';
-    return new StorageKey(`uploads/staging/${userId}/${fileUuid}.${safeExt}`);
+    return new StorageKey(`uploads/staging/${spaceId}/${fileUuid}.${safeExt}`);
   }
 
   public static forMultipartStaging(

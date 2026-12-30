@@ -663,7 +663,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       this.cache,
       {
         userId: effectiveUserId,
-        projectId: effectiveProjectId,
+        spaceId: effectiveProjectId,
         itemIds: [attachment.itemId],
       },
       (msg) =>

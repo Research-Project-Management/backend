@@ -70,8 +70,8 @@ describe('Library Attachment Ownership & SSRF Pinned Lookup', () => {
           'att-ext',
           fromPartial({ headers: {} }),
           fromPartial({ redirect: jest.fn() }),
-          undefined,
           PROJECT_SPACE,
+          undefined,
         ),
       ).rejects.toThrow(BadRequestException);
     });

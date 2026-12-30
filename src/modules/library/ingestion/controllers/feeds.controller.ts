@@ -32,8 +32,8 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
-import { normalizeSpaceId } from '@/modules/library/core';
 import {
   SubscribeFeedDto,
   UpdateFeedSubDto,
@@ -51,15 +51,6 @@ import { FeedsService } from '@/modules/library/ingestion/services/feeds.service
 export class FeedsController {
   constructor(private readonly feedsService: FeedsService) {}
 
-  private resolveEffectiveSpaceId(
-    userId: string,
-    paramSpaceId?: string,
-    querySpaceId?: string,
-  ): string {
-    const projectId = normalizeSpaceId(paramSpaceId || querySpaceId);
-    return projectId || userId;
-  }
-
   @Get('subscriptions')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({
@@ -67,17 +58,10 @@ export class FeedsController {
   })
   @ApiEnvelopeResponse(FeedSubscriptionsEnvelopeDataDto)
   async getSubscriptions(
-    @CurrentUser('id') userId: string,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @CurrentUser('id') _userId: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
-    const subscriptions =
-      await this.feedsService.getSubscriptions(effectiveSpaceId);
+    const subscriptions = await this.feedsService.getSubscriptions(spaceId);
     return { data: subscriptions };
   }
 
@@ -90,16 +74,10 @@ export class FeedsController {
   async subscribe(
     @CurrentUser('id') userId: string,
     @Body() dto: SubscribeFeedDto,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
     const subscription = await this.feedsService.subscribe(
-      effectiveSpaceId,
+      spaceId,
       userId,
       dto.url,
       dto.customTitle,
@@ -115,19 +93,13 @@ export class FeedsController {
   @ApiOperation({ summary: 'Update feed subscription settings in space' })
   @ApiEnvelopeResponse(FeedSubscriptionEnvelopeDataDto)
   async updateSubscription(
-    @CurrentUser('id') userId: string,
+    @CurrentUser('id') _userId: string,
     @Param('feedId') feedId: string,
     @Body() dto: UpdateFeedSubDto,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
     const subscription = await this.feedsService.updateSubscription(
-      effectiveSpaceId,
+      spaceId,
       feedId,
       dto,
     );
@@ -140,17 +112,11 @@ export class FeedsController {
   @ApiOperation({ summary: 'Unsubscribe from a feed in space' })
   @ApiNoContentResponse({ description: 'Unsubscribed from feed' })
   async unsubscribe(
-    @CurrentUser('id') userId: string,
+    @CurrentUser('id') _userId: string,
     @Param('feedId') feedId: string,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
-    await this.feedsService.unsubscribe(effectiveSpaceId, feedId);
+    await this.feedsService.unsubscribe(spaceId, feedId);
   }
 
   @Get('opml/export')
@@ -158,17 +124,11 @@ export class FeedsController {
   @ApiOperation({ summary: 'Export subscribed feeds in space as OPML 2.0 XML' })
   @ApiEnvelopeResponse(ExportOpmlResponseDto)
   async exportOpml(
-    @CurrentUser('id') userId: string,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @CurrentUser('id') _userId: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
-    const subs = await this.feedsService.getSubscriptions(effectiveSpaceId);
-    const opmlXml = await this.feedsService.exportOpml(effectiveSpaceId);
+    const subs = await this.feedsService.getSubscriptions(spaceId);
+    const opmlXml = await this.feedsService.exportOpml(spaceId);
     return {
       data: { opmlXml, count: subs.length },
       opmlXml,
@@ -184,16 +144,10 @@ export class FeedsController {
   async importOpml(
     @CurrentUser('id') userId: string,
     @Body() dto: ImportOpmlDto,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
     const res = await this.feedsService.importOpml(
-      effectiveSpaceId,
+      spaceId,
       userId,
       dto?.opmlXml || '',
     );
@@ -207,17 +161,11 @@ export class FeedsController {
   async getFeedItems(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
+    @ResolvedSpace() spaceId: string,
     @Query() query?: FeedItemsQueryDto,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
     const items = await this.feedsService.getFeedItems(
-      effectiveSpaceId,
+      spaceId,
       userId,
       feedId,
       {
@@ -250,16 +198,10 @@ export class FeedsController {
   async markFeedAllRead(
     @CurrentUser('id') userId: string,
     @Param('feedId') feedId: string,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
     const res = await this.feedsService.markFeedAllRead(
-      effectiveSpaceId,
+      spaceId,
       userId,
       feedId,
     );
@@ -275,16 +217,10 @@ export class FeedsController {
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
     @Body() dto: MarkItemReadDto,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
     await this.feedsService.markItemRead(
-      effectiveSpaceId,
+      spaceId,
       userId,
       itemId,
       dto.isRead ?? true,
@@ -300,19 +236,9 @@ export class FeedsController {
   async markAllRead(
     @CurrentUser('id') userId: string,
     @Body() dto: MarkAllReadDto,
-    @Param('spaceId') paramSpaceId?: string,
-    @Query('spaceId') querySpaceId?: string,
+    @ResolvedSpace() spaceId: string,
   ) {
-    const effectiveSpaceId = this.resolveEffectiveSpaceId(
-      userId,
-      paramSpaceId,
-      querySpaceId,
-    );
-    await this.feedsService.markAllRead(
-      effectiveSpaceId,
-      userId,
-      dto.itemIds || [],
-    );
+    await this.feedsService.markAllRead(spaceId, userId, dto.itemIds || []);
     return { success: true };
   }
 }

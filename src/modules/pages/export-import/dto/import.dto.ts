@@ -12,7 +12,7 @@ export class ImportSummaryResponseDto {
   pageId!: string;
 
   @ApiProperty()
-  projectId!: string;
+  spaceId!: string;
 
   @ApiProperty()
   rootDocId!: string;

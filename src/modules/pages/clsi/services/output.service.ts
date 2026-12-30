@@ -287,7 +287,7 @@ export class OutputService {
       await statTargetScratchArtifacts(scratchDir, target);
 
     const basePrefix = !isAdhoc
-      ? `/api/v1/pages/clsi/pages/${encodeURIComponent(pageId || scratchWorkspaceId)}/artifacts`
+      ? `/api/v1/pages/clsi/spaces/${encodeURIComponent(spaceId)}/pages/${encodeURIComponent(pageId || scratchWorkspaceId)}/artifacts`
       : undefined;
     const version = Date.now();
     const hasLogOnDisk = isRegularNonEmptyFile(logStat);
@@ -316,16 +316,36 @@ export class OutputService {
           }
         : undefined;
 
-    if (!result.success) {
-      return logMeta ? { ...result, logMeta } : result;
-    }
-
     const hasPdfOnDisk = isRegularNonEmptyFile(pdfStat);
     const hasSynctexGz = isRegularNonEmptyFile(synctexGzStat);
     const hasSynctexPlain = isRegularNonEmptyFile(synctexStat);
+    const pdfArtifactUrl =
+      basePrefix && hasPdfOnDisk
+        ? `${basePrefix}/${encodeURIComponent(target.pdfFilename)}?v=${version}`
+        : undefined;
     const synctexAvailable = Boolean(
       result.synctex || hasSynctexGz || hasSynctexPlain,
     );
+    const synctexFilename = hasSynctexGz
+      ? target.synctexGzFilename
+      : hasSynctexPlain
+        ? target.synctexPlainFilename
+        : null;
+    const synctexArtifactUrl =
+      basePrefix && synctexAvailable && synctexFilename
+        ? `${basePrefix}/${encodeURIComponent(synctexFilename)}?v=${version}`
+        : undefined;
+
+    if (!result.success) {
+      return {
+        ...result,
+        ...(logMeta ? { logMeta } : {}),
+        ...(pdfArtifactUrl ? { pdfArtifactUrl } : {}),
+        ...(synctexArtifactUrl ? { synctexArtifactUrl } : {}),
+        synctexAvailable,
+      };
+    }
+
     const pdfSizeBytes = result.pdf
       ? Buffer.byteLength(result.pdf, 'base64')
       : (result.pdfSizeBytes ?? (hasPdfOnDisk ? pdfStat!.size : 0));
@@ -338,19 +358,6 @@ export class OutputService {
         pdfSizeBytes,
       };
     }
-
-    const pdfArtifactUrl = hasPdfOnDisk
-      ? `${basePrefix}/${encodeURIComponent(target.pdfFilename)}?v=${version}`
-      : undefined;
-    const synctexFilename = hasSynctexGz
-      ? target.synctexGzFilename
-      : hasSynctexPlain
-        ? target.synctexPlainFilename
-        : null;
-    const synctexArtifactUrl =
-      synctexAvailable && synctexFilename
-        ? `${basePrefix}/${encodeURIComponent(synctexFilename)}?v=${version}`
-        : undefined;
 
     const enriched: CompilePipelineResult = {
       ...result,

@@ -3,13 +3,13 @@ import {
   Get,
   Post,
   Param,
-  Query,
   Body,
   Headers,
   UseGuards,
   HttpCode,
   HttpStatus,
   BadRequestException,
+  ForbiddenException,
   Optional,
 } from '@nestjs/common';
 import {
@@ -30,13 +30,15 @@ import {
 import { ParsedFeedResponseDto } from '@/modules/library/ingestion/dto/feeds-response.dto';
 import { LibraryItemResponseDto } from '@/modules/library/core/dto/library-item-response.dto';
 import { isUUID } from 'class-validator';
-import { normalizeSpaceId } from '@/modules/library/core';
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
+  CurrentAuthz,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
+import type { AuthzContext } from '@/modules/identity/authz';
 import {
   IngestionSubmissionDto,
   UnifiedIngestionDto,
@@ -62,13 +64,14 @@ export class IngestionController {
     @Optional() protected readonly feedRetrievalService?: FeedRetrievalService,
   ) {}
 
-  private validateProjectId(projectId?: string): string | undefined {
-    const normalized = normalizeSpaceId(projectId);
-    if (!normalized) return undefined;
-    if (!isUUID(normalized)) {
-      throw new BadRequestException('Invalid projectId UUID');
+  private projectScope(
+    spaceId: string,
+    authz: AuthzContext | null,
+  ): string | undefined {
+    if (!authz || authz.spaceId !== spaceId) {
+      throw new ForbiddenException('Canonical space context is required');
     }
-    return normalized;
+    return authz.isPersonalSpace ? undefined : spaceId;
   }
 
   @Post('submit')
@@ -77,7 +80,7 @@ export class IngestionController {
   @ApiOperation({ summary: 'Submit item ingestion into library' })
   @ApiParam({
     name: 'spaceId',
-    required: false,
+    required: true,
     type: 'string',
     format: 'uuid',
   })
@@ -88,19 +91,15 @@ export class IngestionController {
     @CurrentUser('id') userId: string,
     @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @Body() dto: IngestionSubmissionDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     const effectiveIdempotencyKey = idempotencyKeyHeader || dto.idempotencyKey;
-    const effectiveProjectId =
-      this.validateProjectId(paramProjectId) ||
-      this.validateProjectId(queryProjectId) ||
-      this.validateProjectId(dto.spaceId);
 
     return this.ingestionService.submitFromDto({
       dto,
       userId,
-      projectId: effectiveProjectId,
+      projectId: this.projectScope(spaceId, authz),
       idempotencyKey: effectiveIdempotencyKey,
     });
   }
@@ -112,8 +111,8 @@ export class IngestionController {
   async getStatus(
     @CurrentUser('id') userId: string,
     @Param('runId') runId: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     if (!isUUID(runId)) {
       throw new BadRequestException('Invalid run ID');
@@ -121,7 +120,7 @@ export class IngestionController {
     return this.ingestionService.getRunStatus(
       userId,
       runId,
-      this.validateProjectId(paramProjectId || queryProjectId),
+      this.projectScope(spaceId, authz),
     );
   }
 
@@ -132,8 +131,8 @@ export class IngestionController {
   async getProgress(
     @CurrentUser('id') userId: string,
     @Param('runId') runId: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     if (!isUUID(runId)) {
       throw new BadRequestException('Invalid run ID');
@@ -141,7 +140,7 @@ export class IngestionController {
     return this.ingestionService.getRunProgress(
       userId,
       runId,
-      this.validateProjectId(paramProjectId || queryProjectId),
+      this.projectScope(spaceId, authz),
     );
   }
 
@@ -155,8 +154,8 @@ export class IngestionController {
   async retry(
     @CurrentUser('id') userId: string,
     @Param('runId') runId: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     if (!isUUID(runId)) {
       throw new BadRequestException('Invalid run ID');
@@ -164,7 +163,7 @@ export class IngestionController {
     return this.ingestionService.retryRun(
       userId,
       runId,
-      this.validateProjectId(paramProjectId || queryProjectId),
+      this.projectScope(spaceId, authz),
     );
   }
 
@@ -179,19 +178,15 @@ export class IngestionController {
     @CurrentUser('id') userId: string,
     @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,
     @Body() dto: UnifiedIngestionDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     const effectiveIdempotencyKey = idempotencyKeyHeader || dto.idempotencyKey;
-    const effectiveProjectId =
-      this.validateProjectId(paramProjectId) ||
-      this.validateProjectId(queryProjectId) ||
-      this.validateProjectId(dto.spaceId);
 
     return this.ingestionService.ingestUnifiedDto({
       dto,
       userId,
-      projectId: effectiveProjectId,
+      projectId: this.projectScope(spaceId, authz),
       idempotencyKey: effectiveIdempotencyKey,
     });
   }
@@ -205,13 +200,12 @@ export class IngestionController {
   async captureUrl(
     @CurrentUser('id') userId: string,
     @Body() dto: CaptureUrlDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     return this.urlCaptureService.captureUrl(dto.url, {
-      projectId:
-        this.validateProjectId(paramProjectId) ||
-        this.validateProjectId(queryProjectId),
+      spaceId,
+      projectId: this.projectScope(spaceId, authz),
       userId,
     });
   }
@@ -223,17 +217,11 @@ export class IngestionController {
   async confirmUrl(
     @CurrentUser('id') userId: string,
     @Body() dto: ConfirmCapturedUrlDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveSpaceId =
-      this.validateProjectId(paramProjectId) ||
-      this.validateProjectId(queryProjectId) ||
-      this.validateProjectId(dto.spaceId) ||
-      undefined;
-
     return this.urlCaptureService.confirmCapturedUrl(
-      effectiveSpaceId,
+      this.projectScope(spaceId, authz),
       userId,
       dto,
     );
@@ -246,8 +234,8 @@ export class IngestionController {
   async getExplain(
     @CurrentUser('id') userId: string,
     @Param('id') runId: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     if (!isUUID(runId)) {
       throw new BadRequestException('Invalid run ID');
@@ -255,7 +243,7 @@ export class IngestionController {
     return this.ingestionService.getRunStatus(
       userId,
       runId,
-      this.validateProjectId(paramProjectId || queryProjectId),
+      this.projectScope(spaceId, authz),
     );
   }
 

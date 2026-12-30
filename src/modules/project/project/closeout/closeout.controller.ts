@@ -6,6 +6,7 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  RequireProjectSpace,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 import { CloseoutService } from './closeout.service';
@@ -15,6 +16,7 @@ import { UpdateProjectCloseoutDto } from './dto/closeout.dto';
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1')
 @UseGuards(JwtAuthGuard)
+@RequireProjectSpace()
 export class CloseoutController {
   constructor(private readonly service: CloseoutService) {}
 

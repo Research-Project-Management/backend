@@ -255,7 +255,7 @@ export class CitationController {
    */
   @Get('items/:itemId/citation')
   @RequirePermission(Permission.LIBRARY_EXPORT)
-  @Header('Cache-Control', 'private, max-age=3600')
+  @Header('Cache-Control', 'private, no-store, max-age=0, must-revalidate')
   @ApiOperation({ summary: 'Format citation for a stored library item' })
   @ApiEnvelopeResponse(FormattedCitationResponseDto)
   async getItemCitation(

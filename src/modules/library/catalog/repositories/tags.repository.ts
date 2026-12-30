@@ -32,12 +32,12 @@ export class TagsRepository {
 
   async findMany(
     userId: string,
-    options?: { includeInactive?: boolean; projectId?: string },
+    options?: { includeInactive?: boolean; spaceId?: string },
     tx?: Prisma.TransactionClient,
   ) {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(options?.projectId);
-    const spaceId = resolveSpaceId({ userId, spaceId: validProjectId });
+    const validSpaceId = normalizeSpaceId(options?.spaceId);
+    const spaceId = resolveSpaceId({ userId, spaceId: validSpaceId });
 
     const activeFilter: Prisma.LibraryTagWhereInput = options?.includeInactive
       ? {}
@@ -80,13 +80,13 @@ export class TagsRepository {
     name: string,
     color?: string,
     type: TagType = TagType.manual,
-    projectId?: string | null,
+    requestedSpaceId?: string | null,
     tx?: Prisma.TransactionClient,
     shortcut?: number | null,
   ) {
     const client = this.getClient(tx);
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
+    const effectiveSpaceId = normalizeSpaceId(requestedSpaceId);
+    const spaceId = resolveSpaceId({ userId, spaceId: effectiveSpaceId });
     const trimmedName = name.trim();
     const normalizedName = trimmedName.toLowerCase();
     const resolvedType = type || TagType.manual;
@@ -189,11 +189,11 @@ export class TagsRepository {
       version?: number;
     },
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    requestedSpaceId?: string,
   ) {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
-    const spaceId = resolveSpaceId({ userId, spaceId: validProjectId });
+    const validSpaceId = normalizeSpaceId(requestedSpaceId);
+    const spaceId = resolveSpaceId({ userId, spaceId: validSpaceId });
     const scopeWhere: Prisma.LibraryTagWhereInput = { id, spaceId };
 
     const tag = await client.libraryTag.findFirst({
@@ -402,11 +402,11 @@ export class TagsRepository {
     userId: string,
     id: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    requestedSpaceId?: string,
   ): Promise<boolean> {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
-    const spaceId = resolveSpaceId({ userId, spaceId: validProjectId });
+    const validSpaceId = normalizeSpaceId(requestedSpaceId);
+    const spaceId = resolveSpaceId({ userId, spaceId: validSpaceId });
     const where: Prisma.LibraryTagWhereInput = {
       id,
       spaceId,
@@ -424,7 +424,7 @@ export class TagsRepository {
     if (result.count > 0 && existingTag?.name) {
       await syncDeletedLibraryTagToSpaceLabel(
         client,
-        spaceId,
+        resolveSpaceId({ userId, spaceId: validSpaceId }) || userId,
         existingTag.name,
       );
     }
@@ -434,12 +434,12 @@ export class TagsRepository {
   async findAutomaticTagItemIds(
     userId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    requestedSpaceId?: string,
   ): Promise<string[]> {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(requestedSpaceId);
     const scopeWhere: Prisma.LibraryTagWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
     };
     const links = await client.libraryItemTag.findMany({
       where: {
@@ -457,12 +457,12 @@ export class TagsRepository {
   async deleteAutomatic(
     userId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<string[]> {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryTagWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
     };
 
     if (client.libraryItemTag?.findMany) {
@@ -495,7 +495,6 @@ export class TagsRepository {
       });
     }
 
-    const spaceId = resolveSpaceId({ userId, spaceId: validProjectId });
     const automaticTagsToDelete =
       (await client.libraryTag.findMany({
         where: {
@@ -513,7 +512,7 @@ export class TagsRepository {
       });
       await syncDeletedLibraryTagToSpaceLabel(
         client,
-        spaceId,
+        resolveSpaceId({ userId, spaceId: validSpaceId }) || userId,
         automaticTagsToDelete.map((t) => t.name).filter(Boolean),
       );
     }
@@ -571,12 +570,12 @@ export class TagsRepository {
     userId: string,
     tagId: string,
     itemId: string,
-    projectId?: string,
+    requestedSpaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<{ tagFound: boolean; itemFound: boolean }> {
     const client = this.getClient(tx);
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
+    const effectiveSpaceId = normalizeSpaceId(requestedSpaceId);
+    const spaceId = resolveSpaceId({ userId, spaceId: effectiveSpaceId });
     const tagWhere: Prisma.LibraryTagWhereInput = { id: tagId, spaceId };
     const itemWhere: Prisma.LibraryItemWhereInput = {
       id: itemId,
@@ -602,14 +601,14 @@ export class TagsRepository {
     userId: string,
     tagId: string,
     itemId: string,
-    projectId?: string,
+    requestedSpaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
     const { tagFound, itemFound } = await this.verifyTagAndItemInScope(
       userId,
       tagId,
       itemId,
-      projectId,
+      requestedSpaceId,
       tx,
     );
     if (!tagFound) {
@@ -625,14 +624,14 @@ export class TagsRepository {
     userId: string,
     tagId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
     const { tagFound, itemFound } = await this.verifyTagAndItemInScope(
       userId,
       tagId,
       itemId,
-      projectId,
+      spaceId,
       tx,
     );
     if (!tagFound) {
@@ -649,7 +648,7 @@ export class TagsRepository {
     itemId: string,
     tagNames: string[],
     defaultTagType: TagType = TagType.automatic,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
     if (tagNames.length === 0) return false;
@@ -659,7 +658,7 @@ export class TagsRepository {
       userId,
       tagNames,
       defaultTagType,
-      normalizeSpaceId(projectId),
+      normalizeSpaceId(spaceId),
     );
     if (resolvedTags.length === 0) return false;
 
@@ -761,11 +760,11 @@ export class TagsRepository {
     tagId: string,
     parts: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    requestedSpaceId?: string,
   ) {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
-    const spaceId = resolveSpaceId({ userId, spaceId: validProjectId });
+    const validSpaceId = normalizeSpaceId(requestedSpaceId);
+    const spaceId = resolveSpaceId({ userId, spaceId: validSpaceId });
     const scopeWhere: Prisma.LibraryTagWhereInput = { id: tagId, spaceId };
 
     const sourceTag = await client.libraryTag.findFirst({ where: scopeWhere });
@@ -804,7 +803,7 @@ export class TagsRepository {
       sourceTag.id,
       { name: uniqueParts[0] },
       tx,
-      validProjectId,
+      validSpaceId,
     );
     const resultTags = firstTag ? [firstTag] : [];
 
@@ -814,7 +813,7 @@ export class TagsRepository {
         partName,
         sourceTag.color ?? undefined,
         sourceTag.type,
-        validProjectId,
+        validSpaceId,
         tx,
       );
       if (targetTag && targetTag.id !== firstTag?.id) {

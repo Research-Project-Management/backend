@@ -361,7 +361,7 @@ export class PageContentService {
       previousContent = (record.lines as string[]).join('\n');
     } else if (!record.inStorage && typeof record.lines === 'string') {
       previousContent = record.lines;
-    } else if (hasOcc && record.inStorage) {
+    } else if (record.inStorage) {
       const priorLines = await hydratePageDocLines(
         this.docstoreService,
         record,
@@ -394,14 +394,31 @@ export class PageContentService {
       body.expectedRev,
     );
 
-    const { cleanTitle, existingRanges } =
-      await applyPageMetadataAndTitleUpdates(
+    let cleanTitle: string | undefined;
+    let existingRanges: PageDocRanges;
+    try {
+      ({ cleanTitle, existingRanges } = await applyPageMetadataAndTitleUpdates(
         this.prisma,
         docId,
         record,
         body,
         this.eventEmitter,
-      );
+      ));
+    } catch (error) {
+      // Docstore and Prisma are separate persistence adapters. If metadata
+      // fails after content was written, compensate with the exact previous
+      // text so callers never receive a successful mixed-version update.
+      if (previousContent !== undefined) {
+        await executeDocstoreUpdateWithOcc(
+          this.docstoreService,
+          { ...record, rev: result.doc.rev, version: result.doc.version },
+          LineArray.textToLines(previousContent),
+          undefined,
+          result.doc.rev,
+        ).catch(() => undefined);
+      }
+      throw error;
+    }
 
     const updatedLines = result.doc.lines || [];
     const content = Array.isArray(updatedLines)

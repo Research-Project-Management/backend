@@ -21,7 +21,7 @@ import {
   UserId,
   TagId,
   ItemId,
-  ProjectId,
+  SpaceId,
 } from '@/modules/library/core';
 import { cleanSingleTag } from '@/modules/library/core/domain/tag.domain';
 
@@ -60,7 +60,7 @@ export class TagsService {
 
   async invalidateTagsCache(
     userId: UserId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
     itemId?: ItemId | string | (ItemId | string)[],
   ): Promise<void> {
     const itemIds = Array.isArray(itemId)
@@ -73,7 +73,7 @@ export class TagsService {
       this.cache,
       {
         userId: String(userId),
-        projectId: projectId ? String(projectId) : undefined,
+        spaceId: spaceId ? String(spaceId) : undefined,
         itemIds,
       },
     );
@@ -81,10 +81,10 @@ export class TagsService {
 
   async getTags(
     userId: UserId | string,
-    options?: { includeInactive?: boolean; projectId?: ProjectId | string },
+    options?: { includeInactive?: boolean; spaceId?: SpaceId | string },
   ) {
-    const validProjectId = normalizeSpaceId(options?.projectId);
-    const scopeKey = validProjectId ? `proj:${validProjectId}` : String(userId);
+    const validSpaceId = normalizeSpaceId(options?.spaceId);
+    const scopeKey = validSpaceId ? `proj:${validSpaceId}` : String(userId);
     const version = await this.getScopeVersion(scopeKey);
     const baseKey = LIBRARY_REDIS_KEYS.tags(scopeKey, version);
     const cacheKey = options?.includeInactive ? `${baseKey}:all` : baseKey;
@@ -104,7 +104,7 @@ export class TagsService {
     name: string,
     color?: string,
     type?: TagType,
-    projectId?: ProjectId | string | null,
+    spaceId?: SpaceId | string | null,
     shortcut?: number | null,
   ) {
     const cleanName = cleanSingleTag(name, {
@@ -115,7 +115,7 @@ export class TagsService {
         `Invalid or disallowed tag name: "${name}"`,
       );
     }
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     let ranPostCommitHook = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx, helpers) => {
@@ -125,12 +125,12 @@ export class TagsService {
           cleanName,
           color,
           type,
-          effectiveProjectId,
+          effectiveSpaceId,
           tx,
           shortcut,
         );
 
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveSpaceId };
         const isExistingUpdate =
           typeof tag.version === 'number' && tag.version > 1;
 
@@ -152,7 +152,7 @@ export class TagsService {
         );
 
         helpers?.onAfterCommit?.(() =>
-          this.invalidateTagsCache(userId, effectiveProjectId),
+          this.invalidateTagsCache(userId, effectiveSpaceId),
         );
 
         return tag;
@@ -160,7 +160,7 @@ export class TagsService {
     );
 
     if (!ranPostCommitHook) {
-      await this.invalidateTagsCache(userId, effectiveProjectId);
+      await this.invalidateTagsCache(userId, effectiveSpaceId);
     }
     return result;
   }
@@ -175,7 +175,7 @@ export class TagsService {
       shortcut?: number | null;
       expectedVersion?: number;
     },
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
     if (data.name !== undefined) {
       const cleanName = cleanSingleTag(data.name, {
@@ -189,8 +189,8 @@ export class TagsService {
       data.name = cleanName;
     }
 
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     let affectedItemIds: string[] = [];
     let ranPostCommitHook = false;
@@ -208,7 +208,7 @@ export class TagsService {
           tagId,
           data,
           tx,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
         if (!updated) {
           throw new NotFoundException(`Tag ${tagId} not found`);
@@ -247,7 +247,7 @@ export class TagsService {
         );
 
         helpers?.onAfterCommit?.(() =>
-          this.invalidateTagsCache(userId, effectiveProjectId, affectedItemIds),
+          this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds),
         );
 
         return updated;
@@ -255,11 +255,7 @@ export class TagsService {
     );
 
     if (!ranPostCommitHook) {
-      await this.invalidateTagsCache(
-        userId,
-        effectiveProjectId,
-        affectedItemIds,
-      );
+      await this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds);
     }
     return result;
   }
@@ -267,10 +263,10 @@ export class TagsService {
   async deleteTag(
     userId: UserId | string,
     tagId: TagId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     let affectedItemIds: string[] = [];
     let ranPostCommitHook = false;
@@ -287,7 +283,7 @@ export class TagsService {
           userId,
           tagId,
           tx,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
         if (deleted) {
           await helpers.recordTombstone(eventScope, {
@@ -305,32 +301,28 @@ export class TagsService {
             eventScope,
             tagId,
             LIBRARY_EVENT_TYPES.TAG_DELETED,
-            { id: tagId, deletedAt: new Date(), projectId: effectiveProjectId },
+            { id: tagId, deletedAt: new Date(), spaceId: effectiveSpaceId },
           );
         }
         helpers?.onAfterCommit?.(() =>
-          this.invalidateTagsCache(userId, effectiveProjectId, affectedItemIds),
+          this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds),
         );
         return deleted;
       },
     );
 
     if (!ranPostCommitHook) {
-      await this.invalidateTagsCache(
-        userId,
-        effectiveProjectId,
-        affectedItemIds,
-      );
+      await this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds);
     }
     return result;
   }
 
   async deleteAutomaticTags(
     userId: UserId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     let ranPostCommitHook = false;
     let affectedItemIds: string[] = [];
@@ -341,13 +333,13 @@ export class TagsService {
           affectedItemIds = await this.repo.findAutomaticTagItemIds(
             userId,
             tx,
-            effectiveProjectId,
+            effectiveSpaceId,
           );
         }
         const deletedTagIds = await this.repo.deleteAutomatic(
           userId,
           tx,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
         if (deletedTagIds.length > 0) {
           if (affectedItemIds.length === 0) {
@@ -385,24 +377,20 @@ export class TagsService {
               payload: {
                 id: tagId,
                 deletedAt,
-                projectId: effectiveProjectId,
+                spaceId: effectiveSpaceId,
               },
             })),
           );
         }
         helpers?.onAfterCommit?.(() =>
-          this.invalidateTagsCache(userId, effectiveProjectId, affectedItemIds),
+          this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds),
         );
         return { count: deletedTagIds.length };
       },
     );
 
     if (!ranPostCommitHook) {
-      await this.invalidateTagsCache(
-        userId,
-        effectiveProjectId,
-        affectedItemIds,
-      );
+      await this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds);
     }
     return result;
   }
@@ -411,9 +399,9 @@ export class TagsService {
     userId: UserId | string,
     tagId: TagId | string,
     itemId: ItemId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
 
     let ranPostCommitHook = false;
     await this.libraryTx.executeInTransaction(async (tx, helpers) => {
@@ -423,15 +411,18 @@ export class TagsService {
           userId,
           tagId,
           itemId,
-          effectiveProjectId,
+          effectiveSpaceId,
           tx,
         );
       } else {
-        const spaceId = effectiveProjectId || userId;
-        const tagWhere: Prisma.LibraryTagWhereInput = { id: tagId, spaceId };
+        const scopedSpaceId = effectiveSpaceId || userId;
+        const tagWhere: Prisma.LibraryTagWhereInput = {
+          id: tagId,
+          spaceId: scopedSpaceId,
+        };
         const itemWhere: Prisma.LibraryItemWhereInput = {
           id: itemId,
-          spaceId,
+          spaceId: scopedSpaceId,
           deletedAt: null,
         };
 
@@ -455,7 +446,7 @@ export class TagsService {
         await this.repo.assignToItem(tagId, itemId, tx);
       }
 
-      const eventScope = { userId, spaceId: effectiveProjectId };
+      const eventScope = { userId, spaceId: effectiveSpaceId };
 
       await helpers.appendChange(eventScope, {
         entityType: 'ItemTag',
@@ -472,16 +463,16 @@ export class TagsService {
         {
           tagId,
           itemId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
         },
       );
       helpers?.onAfterCommit?.(() =>
-        this.invalidateTagsCache(userId, effectiveProjectId, itemId),
+        this.invalidateTagsCache(userId, effectiveSpaceId, itemId),
       );
     });
 
     if (!ranPostCommitHook) {
-      await this.invalidateTagsCache(userId, effectiveProjectId, itemId);
+      await this.invalidateTagsCache(userId, effectiveSpaceId, itemId);
     }
   }
 
@@ -489,9 +480,9 @@ export class TagsService {
     userId: UserId | string,
     tagId: TagId | string,
     itemId: ItemId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
 
     let ranPostCommitHook = false;
     await this.libraryTx.executeInTransaction(async (tx, helpers) => {
@@ -501,15 +492,18 @@ export class TagsService {
           userId,
           tagId,
           itemId,
-          effectiveProjectId,
+          effectiveSpaceId,
           tx,
         );
       } else {
-        const spaceId = effectiveProjectId || userId;
-        const tagWhere: Prisma.LibraryTagWhereInput = { id: tagId, spaceId };
+        const scopedSpaceId = effectiveSpaceId || userId;
+        const tagWhere: Prisma.LibraryTagWhereInput = {
+          id: tagId,
+          spaceId: scopedSpaceId,
+        };
         const itemWhere: Prisma.LibraryItemWhereInput = {
           id: itemId,
-          spaceId,
+          spaceId: scopedSpaceId,
           deletedAt: null,
         };
 
@@ -533,7 +527,7 @@ export class TagsService {
         await this.repo.removeFromItem(tagId, itemId, tx);
       }
 
-      const eventScope = { userId, spaceId: effectiveProjectId };
+      const eventScope = { userId, spaceId: effectiveSpaceId };
       await helpers.recordTombstone(eventScope, {
         entityType: 'ItemTag',
         entityId: `${tagId}:${itemId}`,
@@ -549,15 +543,15 @@ export class TagsService {
         eventScope,
         itemId,
         LIBRARY_EVENT_TYPES.ITEM_UNTAGGED,
-        { tagId, itemId, projectId: effectiveProjectId },
+        { tagId, itemId, spaceId: effectiveSpaceId },
       );
       helpers?.onAfterCommit?.(() =>
-        this.invalidateTagsCache(userId, effectiveProjectId, itemId),
+        this.invalidateTagsCache(userId, effectiveSpaceId, itemId),
       );
     });
 
     if (!ranPostCommitHook) {
-      await this.invalidateTagsCache(userId, effectiveProjectId, itemId);
+      await this.invalidateTagsCache(userId, effectiveSpaceId, itemId);
     }
   }
 
@@ -605,7 +599,7 @@ export class TagsService {
     userId: UserId | string,
     tagId: TagId | string,
     rawParts: string[],
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
     const cleanParts = Array.from(
       new Set(
@@ -622,8 +616,8 @@ export class TagsService {
       );
     }
 
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const eventScope = { userId, spaceId: effectiveSpaceId };
     let affectedItemIds: string[] = [];
     let ranPostCommitHook = false;
 
@@ -635,7 +629,7 @@ export class TagsService {
           String(tagId),
           cleanParts,
           tx,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
         if (!splitRes) {
           throw new NotFoundException(`Tag ${tagId} not found`);
@@ -687,18 +681,14 @@ export class TagsService {
         }
 
         helpers?.onAfterCommit?.(() =>
-          this.invalidateTagsCache(userId, effectiveProjectId, affectedItemIds),
+          this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds),
         );
         return splitRes.tags;
       },
     );
 
     if (!ranPostCommitHook) {
-      await this.invalidateTagsCache(
-        userId,
-        effectiveProjectId,
-        affectedItemIds,
-      );
+      await this.invalidateTagsCache(userId, effectiveSpaceId, affectedItemIds);
     }
     return { tags, count: tags.length };
   }

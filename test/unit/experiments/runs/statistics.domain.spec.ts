@@ -298,6 +298,36 @@ describe('Experiment Statistical Comparison, Effect Sizes & Equivalence', () => 
     ]);
   });
 
+  it('excludes runs missing any Pareto objective instead of treating missing data as dominance', () => {
+    const result = computeParetoFrontier(
+      [
+        {
+          id: asRunId('complete'),
+          experimentId: asExperimentId('exp-p-missing'),
+          name: 'complete',
+          status: 'completed',
+          isBaseline: false,
+          isSota: false,
+          hyperparameters: {},
+          summaryMetrics: { accuracy: 0.9, latency: 20 },
+        },
+        {
+          id: asRunId('partial'),
+          experimentId: asExperimentId('exp-p-missing'),
+          name: 'partial',
+          status: 'completed',
+          isBaseline: false,
+          isSota: false,
+          hyperparameters: {},
+          summaryMetrics: { accuracy: 0.8 },
+        },
+      ],
+      ['accuracy', 'latency'],
+    );
+
+    expect(result).toEqual(['complete']);
+  });
+
   it('computes exact Welch t-test p-values, Bootstrap 95% CIs, IQM, and enforces n>=3 Dror guardrail', () => {
     // Known equal samples -> t = 0, p = 1
     const eq = computeWelchTTest([0.85, 0.86, 0.84], [0.85, 0.86, 0.84]);

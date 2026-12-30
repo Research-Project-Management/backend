@@ -392,8 +392,11 @@ export class PdfAnnotationImporterService {
         } catch (pageErr: unknown) {
           const message =
             pageErr instanceof Error ? pageErr.message : String(pageErr);
-          this.logger.warn(
+          this.logger.error(
             `Failed extracting annotations from page ${p} of attachment ${attachmentId}: ${message}`,
+          );
+          throw new BadRequestException(
+            `Failed extracting annotations from page ${p}: ${message || 'Invalid PDF page'}`,
           );
         } finally {
           try {
@@ -405,26 +408,18 @@ export class PdfAnnotationImporterService {
       }
 
       if (annotationsToCreate.length > 0) {
-        const BATCH_CHUNK_SIZE = 200;
-        for (
-          let offset = 0;
-          offset < annotationsToCreate.length;
-          offset += BATCH_CHUNK_SIZE
-        ) {
-          const chunk = annotationsToCreate.slice(
-            offset,
-            offset + BATCH_CHUNK_SIZE,
-          );
-          await this.annotationsService.batchUpsertAnnotations(
-            userId,
-            attachmentId,
-            {
-              upserts: chunk,
-              deletes: [],
-            },
-            projectId,
-          );
-        }
+        // Keep the complete import in one batch. `batchUpsertAnnotations` owns
+        // the database transaction, so splitting this list into multiple calls
+        // would allow an early chunk to commit before a later chunk fails.
+        await this.annotationsService.batchUpsertAnnotations(
+          userId,
+          attachmentId,
+          {
+            upserts: annotationsToCreate,
+            deletes: [],
+          },
+          projectId,
+        );
       }
 
       this.logger.log(

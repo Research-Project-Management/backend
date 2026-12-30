@@ -86,8 +86,20 @@ export async function generatePresignedAttachmentUpload(
     dto.contentType || dto.mimeType || 'application/octet-stream';
 
   if (deps.filesPort?.presignUpload) {
+    const resolvedSpaceId =
+      dto.spaceId ??
+      (dto.entityType === EntityType.work_item && dto.entityId
+        ? (await deps.findWorkItem(dto.entityId))?.spaceId
+        : undefined);
+    if (!resolvedSpaceId) {
+      throw new BadRequestException(
+        'spaceId is required for attachment upload',
+      );
+    }
+    await deps.assertProjectWriteAccess(resolvedSpaceId, userId);
     const presigned = await deps.filesPort.presignUpload({
       userId,
+      spaceId: resolvedSpaceId,
       filename: cleanName,
       mimeType: contentType,
       sizeBytes: dto.size || 0,

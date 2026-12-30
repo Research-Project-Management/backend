@@ -37,6 +37,7 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  RequireProjectSpace,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 
@@ -44,6 +45,7 @@ import {
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard)
 @Controller('api/v1')
+@RequireProjectSpace()
 export class StateController {
   constructor(private readonly stateService: StateService) {}
 

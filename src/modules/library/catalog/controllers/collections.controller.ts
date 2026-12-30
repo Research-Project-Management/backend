@@ -43,7 +43,6 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeSpaceId } from '@/modules/library/core';
 
 @ApiTags('Library Collections')
 @ApiBearerAuth('JWT-auth')
@@ -60,11 +59,9 @@ export class CollectionsController {
   @ApiEnvelopeResponse(CollectionListResponseDto)
   async getCollections(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.collectionsService.getCollections(userId, projectId);
+    return this.collectionsService.getCollections(userId, spaceId);
   }
 
   @Get('tree')
@@ -73,11 +70,9 @@ export class CollectionsController {
   @ApiEnvelopeResponse(CollectionTreeResponseDto)
   async getCollectionTree(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.collectionsService.getCollectionTree(userId, projectId);
+    return this.collectionsService.getCollectionTree(userId, spaceId);
   }
 
   @Patch('reorder')
@@ -88,10 +83,8 @@ export class CollectionsController {
   async reorderCollections(
     @CurrentUser('id') userId: string,
     @Body() dto: ReorderCollectionsDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const rawEntries = dto?.collections ?? dto?.items;
     if (!Array.isArray(rawEntries)) {
       throw new BadRequestException(
@@ -106,7 +99,7 @@ export class CollectionsController {
     return this.collectionsService.reorderCollections(
       userId,
       normalizedEntries,
-      projectId,
+      spaceId,
     );
   }
 
@@ -120,13 +113,9 @@ export class CollectionsController {
   async createCollection(
     @CurrentUser('id') userId: string,
     @Body() dto: CreateCollectionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto?.spaceId,
-    );
-    return this.collectionsService.createCollection(userId, dto, projectId);
+    return this.collectionsService.createCollection(userId, dto, spaceId);
   }
 
   @Get(':collectionId')
@@ -136,14 +125,12 @@ export class CollectionsController {
   async getCollectionById(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.collectionsService.getCollectionById(
       userId,
       collectionId,
-      projectId,
+      spaceId,
     );
   }
 
@@ -155,15 +142,13 @@ export class CollectionsController {
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
     @Body() dto: UpdateCollectionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.collectionsService.updateCollection(
       userId,
       collectionId,
       dto,
-      projectId,
+      spaceId,
     );
   }
 
@@ -174,20 +159,18 @@ export class CollectionsController {
   async deleteCollection(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
+    @Param('spaceId') spaceId: string,
     @Query(
       'strategy',
       new ParseEnumPipe(CollectionDeleteStrategy, { optional: true }),
     )
     strategy?: CollectionDeleteStrategy,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.collectionsService.deleteCollection(
       userId,
       collectionId,
       strategy,
-      projectId,
+      spaceId,
     );
   }
 
@@ -200,15 +183,13 @@ export class CollectionsController {
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
     @Body() dto: MoveItemsDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.collectionsService.moveItems(
       userId,
       collectionId,
       dto.itemIds || [],
-      projectId,
+      spaceId,
       dto.sourceCollectionId,
     );
   }
@@ -222,15 +203,13 @@ export class CollectionsController {
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
     @Body() dto: AssignItemsToCollectionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.collectionsService.assignItemsToCollection(
       userId,
       collectionId,
       dto,
-      projectId,
+      spaceId,
     );
   }
 
@@ -242,15 +221,13 @@ export class CollectionsController {
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.collectionsService.detachItemFromCollection(
       userId,
       collectionId,
       itemId,
-      projectId,
+      spaceId,
     );
   }
 
@@ -264,15 +241,13 @@ export class CollectionsController {
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
     @Body() dto: BulkDetachItemsDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     return this.collectionsService.detachItemsFromCollection(
       userId,
       collectionId,
       dto?.itemIds || [],
-      projectId,
+      spaceId,
     );
   }
 
@@ -288,18 +263,14 @@ export class CollectionsController {
   async copyCollection(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
+    @Param('spaceId') spaceId: string,
     @Body() dto?: CopyCollectionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto?.spaceId,
-    );
     return this.collectionsService.copyCollection(
       userId,
       collectionId,
       dto,
-      projectId,
+      spaceId,
     );
   }
 }

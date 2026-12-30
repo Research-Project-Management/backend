@@ -50,7 +50,7 @@ export class PageProvisioningRepository {
           },
           update: {},
         }),
-      ).catch(() => null);
+      );
     } else if (
       !userId &&
       isUuid(spaceId) &&
@@ -63,14 +63,14 @@ export class PageProvisioningRepository {
           where: { id: spaceId },
           select: { id: true },
         }),
-      ).catch(() => null);
+      );
       if (!existingSpace) {
         const ownerUser = await Promise.resolve(
           this.prisma.user.findUnique({
             where: { id: spaceId },
             select: { id: true },
           }),
-        ).catch(() => null);
+        );
         if (ownerUser?.id) {
           await Promise.resolve(
             this.prisma.space.upsert({
@@ -82,7 +82,7 @@ export class PageProvisioningRepository {
               },
               update: {},
             }),
-          ).catch(() => null);
+          );
         }
       }
     }
@@ -114,6 +114,27 @@ export class PageProvisioningRepository {
         }),
       );
     }
+  }
+
+  /**
+   * Removes a page aggregate created by an import saga.
+   *
+   * The page relations use database-level cascades, so deleting the aggregate
+   * root is the only safe database operation here. Keeping this operation in
+   * the provisioning repository also makes the compensation seam explicit and
+   * testable without exposing Prisma to the hydrator.
+   */
+  public async rollbackNewPageAggregate(pageId: string): Promise<void> {
+    if (!this.prisma?.page?.delete) return;
+
+    if (this.prisma.$transaction) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.page.delete({ where: { id: pageId } });
+      });
+      return;
+    }
+
+    await Promise.resolve(this.prisma.page.delete({ where: { id: pageId } }));
   }
 
   public async finalizePageAggregateMetadata(params: {
@@ -148,14 +169,14 @@ export class PageProvisioningRepository {
             where: { id: pageId },
             data: updateData,
           }),
-        ).catch(() => null);
+        );
       } else if (this.prisma.page.updateMany) {
         await Promise.resolve(
           this.prisma.page.updateMany({
             where: { id: pageId, spaceId },
             data: updateData,
           }),
-        ).catch(() => null);
+        );
       }
       return finalTitle;
     }
@@ -167,7 +188,7 @@ export class PageProvisioningRepository {
           where: { id: pageId },
           select: { title: true },
         }),
-      ).catch(() => null);
+      );
       existingTitle = existingPage?.title?.trim() || undefined;
     }
 
@@ -177,7 +198,7 @@ export class PageProvisioningRepository {
           where: { id: pageId, spaceId, deletedAt: null },
           data: { rootDocId },
         }),
-      ).catch(() => null);
+      );
     }
 
     return existingTitle || extractedTitle || cleanDefault || 'Untitled';

@@ -229,12 +229,14 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: mockItemId,
           userId: mockUserId,
+          spaceId: mockProjectId,
           projectId: mockProjectId,
           metadata: { existingKey: 'val' },
         }),
         update: jest.fn().mockResolvedValue({
           id: mockItemId,
           userId: mockUserId,
+          spaceId: mockProjectId,
           projectId: mockProjectId,
           version: 2,
           metadata: { aiSummary: 'Summary' },
@@ -668,7 +670,7 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
         title: 'Collaborative Project Paper',
         itemType: 'journalArticle',
         doi: '10.1038/s41586-021-03819-2',
-        projectId: mockProjectId,
+        spaceId: mockProjectId,
       });
       expect(createInput.createData.spaceId).toBe(mockProjectId);
       expect(createInput.createData.createdById).toBe(mockUserId);

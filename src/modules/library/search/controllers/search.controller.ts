@@ -46,11 +46,9 @@ export class SearchController {
   async searchItems(
     @CurrentUser('id') userId: string,
     @Query() dto: SearchItemsQueryDto,
-    @Param('spaceId') routeProjectId?: string,
+    @Param('spaceId') routeSpaceId: string,
   ) {
-    if (routeProjectId) {
-      dto.spaceId = routeProjectId;
-    }
+    dto.spaceId = routeSpaceId;
     return this.searchService.search(userId, dto);
   }
 
@@ -63,10 +61,9 @@ export class SearchController {
   async searchAnchors(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
+    @Param('spaceId') routeSpaceId: string,
     @Query() queryOrTerm?: SearchPageAnchorsQueryDto | string,
     @Query('pageIndex') rawPageIndex?: string | number,
-    @Param('spaceId') routeProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
   ) {
     const isDtoObject =
       queryOrTerm !== null &&
@@ -89,17 +86,12 @@ export class SearchController {
               return Number.isInteger(p) && p >= 0 ? p : undefined;
             })()
           : undefined;
-    const effectiveProjectId =
-      routeProjectId ||
-      (isDtoObject ? queryOrTerm.spaceId : undefined) ||
-      queryProjectId;
-
     return this.searchService.searchPageAnchors(
       userId,
       attachmentId,
       term,
       parsedPage,
-      effectiveProjectId,
+      routeSpaceId,
     );
   }
 }

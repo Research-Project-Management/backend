@@ -705,6 +705,12 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
         deleteLabel: jest
           .fn()
           .mockResolvedValue({ message: 'Label deleted successfully' }),
+        importPersonalLabels: jest.fn().mockResolvedValue({
+          created: 1,
+          skipped: 0,
+          failed: 0,
+          labels: [{ id: 'lbl-p2' }],
+        }),
       });
       const labelController = new LabelController(mockLabelSvc);
       await labelController.getProjectLabelById('u-1', 'lbl-p1', 'u-1');
@@ -724,6 +730,13 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
 
       await labelController.deleteProjectLabel('u-1', 'lbl-p1', 'u-1');
       expect(mockLabelSvc.deleteLabel).toHaveBeenCalledWith('lbl-p1', 'u-1');
+
+      await labelController.importProjectLabels('u-1', 'u-1', {
+        labels: [{ name: 'Personal label' }],
+      });
+      expect(mockLabelSvc.importPersonalLabels).toHaveBeenCalledWith('u-1', {
+        labels: [{ name: 'Personal label' }],
+      });
 
       // YourWorkController honors spaceId query param
       const getYourWorkSvc = jest.fn().mockResolvedValue({});

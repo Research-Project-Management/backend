@@ -354,7 +354,7 @@ import { FIELD_ALIASES } from '@/modules/library/core/types/schema.constants';
 export const SYSTEM_AND_TELEMETRY_KEYS = new Set([
   ...INTERNAL_SYSTEM_AND_TELEMETRY_KEYS,
   'id',
-  'projectId',
+  'spaceId',
   'userId',
   'createdById',
   'uploadedById',

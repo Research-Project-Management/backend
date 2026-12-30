@@ -52,7 +52,8 @@ export interface SearchOptions {
   limit?: number;
   page?: number;
   cursor?: string;
-  projectId?: string;
+  /** Canonical scope identifier. Personal and project scopes both use Space.id. */
+  spaceId?: string;
 }
 
 export interface FacetResult {

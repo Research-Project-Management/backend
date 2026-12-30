@@ -258,6 +258,34 @@ describe('Project Analytics Domain (Cross-Entity NCKH & O(N) Calculators)', () =
     ]);
   });
 
+  it('keeps cancelled work visible in the per-member state breakdown', () => {
+    const breakdown = computeProjectBreakdown('proj-1', [
+      {
+        id: 'cancelled-1',
+        stateGroup: 'cancelled',
+        priority: 'high',
+        dueDate: null,
+        milestoneId: null,
+        milestoneName: null,
+        assignees: [{ userId: 'u1', name: 'Alice', avatarUrl: null }],
+        labels: [],
+      },
+    ]);
+
+    expect(breakdown.byMember).toEqual([
+      expect.objectContaining({
+        userId: 'u1',
+        total: 1,
+        cancelled: 1,
+        inProgress: 0,
+        completed: 0,
+      }),
+    ]);
+    expect(
+      breakdown.byStateGroup.find((item) => item.group === 'cancelled'),
+    ).toEqual({ group: 'cancelled', count: 1, percentage: 100 });
+  });
+
   it('computes fractionalCompleted (1/k) and highPriorityCompleted without >100% co-assignee inflation', () => {
     const coAssignedRows: BreakdownWorkItemRow[] = [
       {

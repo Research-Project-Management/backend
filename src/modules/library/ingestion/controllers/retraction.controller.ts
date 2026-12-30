@@ -4,10 +4,10 @@ import {
   Post,
   Delete,
   Param,
-  Query,
   Body,
   UseGuards,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ApiEnvelopeResponse } from '@/core';
@@ -23,18 +23,20 @@ import { LibraryItemResponseDto } from '@/modules/library/core/dto/library-item-
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
+  CurrentAuthz,
   NoProjectContext,
   OperatorGuard,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
+import type { AuthzContext } from '@/modules/identity/authz';
 import {
   FlagRetractionDto,
   BatchCheckRetractionDto,
   SyncRetractionDto,
 } from '@/modules/library/ingestion/dto/retraction.dto';
 import { RetractionService } from '@/modules/library/ingestion/services/retraction.service';
-import { normalizeSpaceId } from '@/modules/library/core';
 
 @ApiTags('Library Retraction')
 @ApiBearerAuth()
@@ -45,6 +47,16 @@ export class RetractionController {
   private static readonly FORCE_SEED_COOLDOWN_MS = 15 * 60 * 1000;
 
   constructor(private readonly service: RetractionService) {}
+
+  private projectScope(
+    spaceId: string,
+    authz: AuthzContext | null,
+  ): string | undefined {
+    if (!authz || authz.spaceId !== spaceId) {
+      throw new ForbiddenException('Canonical space context is required');
+    }
+    return authz.isPersonalSpace ? undefined : spaceId;
+  }
 
   @Get('database/stats')
   @RequirePermission(Permission.LIBRARY_READ)
@@ -81,13 +93,13 @@ export class RetractionController {
   @ApiEnvelopeResponse(LibraryItemResponseDto, { isArray: true })
   async getRetractedItems(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
+    return this.service.getRetractedItems(
+      userId,
+      this.projectScope(spaceId, authz),
     );
-    return this.service.getRetractedItems(userId, effectiveProjectId);
   }
 
   @Get('stats')
@@ -96,13 +108,10 @@ export class RetractionController {
   @ApiEnvelopeResponse(RetractionStatsResponseDto)
   async getStats(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
-    );
-    return this.service.getStats(userId, effectiveProjectId);
+    return this.service.getStats(userId, this.projectScope(spaceId, authz));
   }
 
   @Post('check-all')
@@ -114,13 +123,14 @@ export class RetractionController {
   async checkLibrary(
     @CurrentUser('id') userId: string,
     @Body() dto: BatchCheckRetractionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
+    return this.service.checkLibrary(
+      userId,
+      dto,
+      this.projectScope(spaceId, authz),
     );
-    return this.service.checkLibrary(userId, dto, effectiveProjectId);
   }
 
   @Post('sync')
@@ -133,14 +143,11 @@ export class RetractionController {
   })
   async syncLibrary(
     @CurrentUser('id') userId: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
     @Body() dto?: SyncRetractionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
-    );
-    return this.service.syncLibrary(userId, effectiveProjectId, {
+    return this.service.syncLibrary(userId, this.projectScope(spaceId, authz), {
       maxDays: dto?.maxDays ? dto.maxDays : undefined,
       limit: dto?.limit ? dto.limit : undefined,
     });
@@ -157,13 +164,14 @@ export class RetractionController {
   async checkItem(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
+    return this.service.checkItem(
+      userId,
+      itemId,
+      this.projectScope(spaceId, authz),
     );
-    return this.service.checkItem(userId, itemId, effectiveProjectId);
   }
 
   @Post('items/:itemId/flag')
@@ -174,13 +182,15 @@ export class RetractionController {
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
     @Body() dto: FlagRetractionDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
+    return this.service.setManualFlag(
+      userId,
+      itemId,
+      dto,
+      this.projectScope(spaceId, authz),
     );
-    return this.service.setManualFlag(userId, itemId, dto, effectiveProjectId);
   }
 
   @Delete('items/:itemId/flag')
@@ -192,12 +202,13 @@ export class RetractionController {
   async removeManualFlag(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
+    return this.service.removeManualFlag(
+      userId,
+      itemId,
+      this.projectScope(spaceId, authz),
     );
-    return this.service.removeManualFlag(userId, itemId, effectiveProjectId);
   }
 }

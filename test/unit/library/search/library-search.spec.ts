@@ -28,6 +28,7 @@ describe('Library Search — Specifications, Facets, Events & Saved Searches', (
     const sampleItem = {
       id: 'item-1',
       userId: 'user-1',
+      spaceId: 'user-1',
       projectId: null,
       deletedAt: null,
       itemType: 'journalArticle',
@@ -148,7 +149,9 @@ describe('Library Search — Specifications, Facets, Events & Saved Searches', (
 
       const ilikeWhere = (
         searchRepo as unknown as {
-          buildTextWhereIlike: (q: string) => { OR: Array<Record<string, unknown>> };
+          buildTextWhereIlike: (q: string) => {
+            OR: Array<Record<string, unknown>>;
+          };
         }
       ).buildTextWhereIlike('self-attention');
       expect(JSON.stringify(ilikeWhere.OR)).toContain('notesList');
@@ -190,7 +193,6 @@ describe('Library Search — Specifications, Facets, Events & Saved Searches', (
         eventType: 'library.item.created',
         aggregateId: 'item-100',
         userId: 'user-1',
-        projectId: 'proj-1',
         spaceId: 'proj-1',
         createdAt: new Date(),
         schemaVersion: 1,
@@ -229,6 +231,23 @@ describe('Library Search — Specifications, Facets, Events & Saved Searches', (
       });
       expect(mockRepoForEvents.computeFacets).not.toHaveBeenCalled();
       expect(cursorRes.items).toHaveLength(1);
+    });
+
+    it('uses the transactional ILIKE path without probing raw FTS', async () => {
+      const findMany = jest.fn().mockResolvedValue([]);
+      const queryRaw = jest.fn();
+      const repo = new SearchRepository({
+        libraryItem: { findMany },
+        $queryRaw: queryRaw,
+      } as never);
+
+      await repo.searchItems('user-1', { q: 'transformer', limit: 20 }, {
+        libraryItem: { findMany },
+        $queryRaw: queryRaw,
+      } as never);
+
+      expect(queryRaw).not.toHaveBeenCalled();
+      expect(findMany).toHaveBeenCalled();
     });
   });
 
@@ -292,7 +311,11 @@ describe('Library Search — Specifications, Facets, Events & Saved Searches', (
         create: jest
           .fn()
           .mockImplementation(
-            async (_u: string, dto: { name: string }, proj?: string | null) => ({
+            async (
+              _u: string,
+              dto: { name: string },
+              proj?: string | null,
+            ) => ({
               id: 'search-1',
               userId: mockUserId,
               projectId: proj ?? null,
@@ -361,7 +384,9 @@ describe('Library Search — Specifications, Facets, Events & Saved Searches', (
         name: 'Review',
         conditions: {
           conjunction: 'AND',
-          conditions: [{ field: 'readStatus', operator: 'is', value: 'unread' }],
+          conditions: [
+            { field: 'readStatus', operator: 'is', value: 'unread' },
+          ],
         },
       });
       const executed = await service.execute(

@@ -52,7 +52,7 @@ import {
 
 @ApiTags('Files')
 @ApiBearerAuth('JWT-auth')
-@Controller('api/v1/files')
+@Controller()
 @UseGuards(JwtAuthGuard)
 export class FilesController {
   private readonly logger = new Logger(FilesController.name);
@@ -66,7 +66,7 @@ export class FilesController {
     return userId;
   }
 
-  @Post('upload')
+  @Post('api/v1/spaces/:spaceId/files/upload')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-presign', keyType: 'user' })
   @HttpCode(HttpStatus.CREATED)
@@ -79,13 +79,16 @@ export class FilesController {
   async uploadDirect(
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest,
+    @Param('spaceId') spaceId: string,
   ) {
     const actorId = this.requireUserId(userId);
-    const { buffer, filename, mimeType, fields } =
-      await extractMultipartSingleFile(req, MAX_DIRECT_UPLOAD_BYTES);
+    const { buffer, filename, mimeType } = await extractMultipartSingleFile(
+      req,
+      MAX_DIRECT_UPLOAD_BYTES,
+    );
     const resolvedSpaceId = await this.filesFacade.assertSpaceAccess(
       actorId,
-      fields.spaceId,
+      spaceId,
     );
 
     const res = await this.filesFacade.uploadFile({
@@ -107,7 +110,7 @@ export class FilesController {
     };
   }
 
-  @Post('public/upload')
+  @Post('api/v1/files/public/upload')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-presign', keyType: 'user' })
   @HttpCode(HttpStatus.CREATED)
@@ -134,7 +137,7 @@ export class FilesController {
     });
   }
 
-  @Post('presign')
+  @Post('api/v1/spaces/:spaceId/files/presign')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-presign', keyType: 'user' })
   @HttpCode(HttpStatus.OK)
@@ -143,11 +146,13 @@ export class FilesController {
   async presign(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesPresignDto,
+    @Param('spaceId') spaceId: string,
   ) {
     const actorId = this.requireUserId(userId);
+    const effectiveSpaceId = spaceId ?? dto.spaceId;
     const resolvedSpaceId = await this.filesFacade.assertSpaceAccess(
       actorId,
-      dto.spaceId,
+      effectiveSpaceId,
     );
 
     const res = await this.filesFacade.presignUpload({
@@ -177,7 +182,7 @@ export class FilesController {
     };
   }
 
-  @Post('presign/complete')
+  @Post('api/v1/spaces/:spaceId/files/presign/complete')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-complete', keyType: 'user' })
   @HttpCode(HttpStatus.CREATED)
@@ -188,11 +193,13 @@ export class FilesController {
   async completePresigned(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesCompletePresignDto,
+    @Param('spaceId') spaceId: string,
   ) {
     const actorId = this.requireUserId(userId);
+    const effectiveSpaceId = spaceId ?? dto.spaceId;
     const resolvedSpaceId = await this.filesFacade.assertSpaceAccess(
       actorId,
-      dto.spaceId,
+      effectiveSpaceId,
     );
 
     const result = await this.filesFacade.completePresignedUpload({
@@ -216,7 +223,7 @@ export class FilesController {
     };
   }
 
-  @Post('multipart/initiate')
+  @Post('api/v1/spaces/:spaceId/files/multipart/initiate')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-presign', keyType: 'user' })
   @HttpCode(HttpStatus.OK)
@@ -227,8 +234,10 @@ export class FilesController {
   async initiateMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesInitiateMultipartDto,
+    @Param('spaceId') spaceId: string,
   ) {
     const actorId = this.requireUserId(userId);
+    const effectiveSpaceId = spaceId ?? dto.spaceId;
     const totalSize = dto.totalSize ?? dto.sizeBytes;
     if (!totalSize || totalSize <= 0) {
       throw new BadRequestException(
@@ -237,7 +246,7 @@ export class FilesController {
     }
     const resolvedSpaceId = await this.filesFacade.assertSpaceAccess(
       actorId,
-      dto.spaceId,
+      effectiveSpaceId,
     );
 
     const res = await this.filesFacade.initiateMultipart({
@@ -266,7 +275,7 @@ export class FilesController {
     };
   }
 
-  @Get('multipart/:sessionId/part-url')
+  @Get('api/v1/spaces/:spaceId/files/multipart/:sessionId/part-url')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-parts', keyType: 'user' })
   @ApiOperation({ summary: 'Generate presigned part URL via query parameter' })
@@ -275,6 +284,7 @@ export class FilesController {
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
     @Query('partNumber') partNumber: string,
+    @Param('spaceId') _spaceId: string,
   ): Promise<{ partNumber: number; uploadUrl: string }> {
     const actorId = this.requireUserId(userId);
     if (!sessionId || !sessionId.trim()) {
@@ -292,7 +302,7 @@ export class FilesController {
     return { partNumber: parsedPartNumber, uploadUrl };
   }
 
-  @Post('multipart/:sessionId/part-urls')
+  @Post('api/v1/spaces/:spaceId/files/multipart/:sessionId/part-urls')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-parts', keyType: 'user' })
   @HttpCode(HttpStatus.OK)
@@ -304,17 +314,18 @@ export class FilesController {
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
     @Body() dto: FilesBatchPartUrlsDto,
+    @Param('spaceId') spaceId: string,
   ) {
     const actorId = this.requireUserId(userId);
     const parts = await this.filesFacade.presignMultipartParts(
       sessionId,
       dto.partNumbers,
-      { userId: actorId },
+      { userId: actorId, spaceId },
     );
     return { parts };
   }
 
-  @Post('multipart/complete')
+  @Post('api/v1/spaces/:spaceId/files/multipart/complete')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-complete', keyType: 'user' })
   @HttpCode(HttpStatus.OK)
@@ -325,12 +336,13 @@ export class FilesController {
   async completeMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: FilesCompleteMultipartDto,
+    @Param('spaceId') spaceId: string,
   ) {
     const actorId = this.requireUserId(userId);
     const res = await this.filesFacade.completeMultipart({
       sessionId: dto.sessionId,
       parts: dto.parts,
-      actor: { userId: actorId },
+      actor: { userId: actorId, spaceId },
     });
     return {
       id: res.fileId,
@@ -343,7 +355,7 @@ export class FilesController {
     };
   }
 
-  @Delete('multipart/:sessionId')
+  @Delete('api/v1/spaces/:spaceId/files/multipart/:sessionId')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-complete', keyType: 'user' })
   @HttpCode(HttpStatus.OK)
@@ -352,13 +364,17 @@ export class FilesController {
   async abortMultipart(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
+    @Param('spaceId') spaceId: string,
   ) {
     const actorId = this.requireUserId(userId);
-    await this.filesFacade.abortMultipart(sessionId, { userId: actorId });
+    await this.filesFacade.abortMultipart(sessionId, {
+      userId: actorId,
+      spaceId,
+    });
     return { aborted: true, success: true };
   }
 
-  @Get('quota')
+  @Get('api/v1/spaces/:spaceId/files/quota')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-download', keyType: 'user' })
   @ApiOperation({
@@ -367,7 +383,7 @@ export class FilesController {
   @ApiEnvelopeResponse(FileQuotaResponseDto)
   async getQuota(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') spaceId?: string,
+    @Param('spaceId') spaceId?: string,
   ) {
     return this.filesFacade.getQuotaSummary(
       this.requireUserId(userId),
@@ -375,7 +391,7 @@ export class FilesController {
     );
   }
 
-  @Get('objects/*')
+  @Get('api/v1/files/objects/*')
   @Public()
   @UserRateLimit({ bucket: 'files-download', keyType: 'user-or-ip' })
   @BypassEnvelope()
@@ -438,7 +454,7 @@ export class FilesController {
     }
   }
 
-  @Get(':blobId/download-url')
+  @Get('api/v1/files/:blobId/download-url')
   @UseGuards(UserRateLimitGuard)
   @UserRateLimit({ bucket: 'files-download', keyType: 'user' })
   @ApiOperation({
@@ -457,7 +473,7 @@ export class FilesController {
     );
   }
 
-  @Get(':blobId/content')
+  @Get('api/v1/files/:blobId/content')
   @Public()
   @UserRateLimit({ bucket: 'files-download', keyType: 'user-or-ip' })
   @BypassEnvelope()

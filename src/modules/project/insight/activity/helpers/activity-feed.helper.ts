@@ -316,7 +316,7 @@ export function mapRecentTargetsToResponses(
   titleMap: Map<string, string>,
   projectMap: Map<
     string,
-    { id: string; name: string; identifier: string | null }
+    { id: string; spaceId: string; name: string; identifier: string | null }
   >,
 ): RecentItemResponse[] {
   return uniqueTargets.map((target) => {
@@ -339,7 +339,12 @@ export function mapRecentTargetsToResponses(
       title,
       spaceId: target.spaceId,
       project: prj
-        ? { id: prj.id, name: prj.name, identifier: prj.identifier }
+        ? {
+            id: prj.id,
+            spaceId: prj.spaceId,
+            name: prj.name,
+            identifier: prj.identifier,
+          }
         : null,
       lastInteractedAt: target.lastInteractedAt,
       updatedAt: target.lastInteractedAt,

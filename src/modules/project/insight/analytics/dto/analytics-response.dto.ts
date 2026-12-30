@@ -212,11 +212,20 @@ export class MemberWorkloadItemDto {
   @ApiProperty()
   total!: number;
 
+  @ApiProperty({ default: 0 })
+  backlog!: number;
+
+  @ApiProperty({ default: 0 })
+  unstarted!: number;
+
   @ApiProperty()
   inProgress!: number;
 
   @ApiProperty()
   completed!: number;
+
+  @ApiProperty({ default: 0 })
+  cancelled!: number;
 
   @ApiProperty()
   fractionalCompleted!: number;

@@ -61,18 +61,18 @@ export class AnalyticsService {
   }
 
   async getSummary(projectId: string): Promise<ProjectAnalyticsSummary> {
-    const cacheKey = ANALYTICS_REDIS_KEYS.summary(projectId);
+    const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
+    const cacheKey = ANALYTICS_REDIS_KEYS.summary(ctx.spaceId);
     return this.getOrCompute(cacheKey, async () => {
-      const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
       const [workItems, milestones, relations, assets] = await Promise.all([
-        this.analyticsRepo.findSummaryWorkItems(projectId),
-        this.analyticsRepo.findProjectMilestones(projectId),
-        this.analyticsRepo.findBlockingRelations(projectId),
+        this.analyticsRepo.findSummaryWorkItems(ctx.spaceId),
+        this.analyticsRepo.findProjectMilestones(ctx.spaceId),
+        this.analyticsRepo.findBlockingRelations(ctx.spaceId),
         this.analyticsRepo.findResearchAssets(ctx.spaceIds),
       ]);
       return computeProjectSummary(
         {
-          projectId,
+          projectId: ctx.projectId,
           projectName: ctx.projectName,
           memberCount: ctx.memberCount,
           assets,
@@ -89,20 +89,26 @@ export class AnalyticsService {
     range: ThroughputRange = '30d',
     granularity?: ThroughputGranularity,
   ): Promise<ProjectThroughputSeries> {
+    const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
     const resolvedGranularity =
       granularity ?? (range === '90d' ? 'week' : 'day');
     const cacheKey = ANALYTICS_REDIS_KEYS.throughput(
-      projectId,
+      ctx.spaceId,
       range,
       resolvedGranularity,
     );
     return this.getOrCompute(cacheKey, async () => {
       const { from } = resolveThroughputWindow(range);
       const items = await this.analyticsRepo.findThroughputWorkItems(
-        projectId,
+        ctx.spaceId,
         from,
       );
-      return computeProjectThroughput(projectId, items, range, granularity);
+      return computeProjectThroughput(
+        ctx.projectId,
+        items,
+        range,
+        resolvedGranularity,
+      );
     });
   }
 
@@ -110,19 +116,19 @@ export class AnalyticsService {
     projectId: string,
     milestoneId?: string,
   ): Promise<ProjectAnalyticsBreakdown> {
+    const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
     const scope = milestoneId ?? 'all';
-    const cacheKey = ANALYTICS_REDIS_KEYS.breakdown(projectId, scope);
+    const cacheKey = ANALYTICS_REDIS_KEYS.breakdown(ctx.spaceId, scope);
     return this.getOrCompute(cacheKey, async () => {
-      const ctx = await this.analyticsRepo.resolveProjectContext(projectId);
       const [items, memberAssets] = await Promise.all([
-        this.analyticsRepo.findBreakdownWorkItems(projectId, milestoneId),
+        this.analyticsRepo.findBreakdownWorkItems(ctx.spaceId, milestoneId),
         this.analyticsRepo.findMemberAssetContributions(
-          projectId,
+          ctx.projectId,
           ctx.spaceIds,
         ),
       ]);
       return computeProjectBreakdown(
-        projectId,
+        ctx.projectId,
         items,
         milestoneId ?? null,
         new Date(),
@@ -142,14 +148,14 @@ export class AnalyticsService {
       this.getSummary(projectId),
     ]);
     const activity = await this.analyticsRepo.findWeeklyReportActivity(
-      projectId,
+      ctx.spaceId,
       ctx.spaceIds,
       from,
     );
 
     return buildWeeklyProgressReport(
       {
-        projectId,
+        projectId: ctx.projectId,
         projectName: ctx.projectName,
         rangeDays: days,
         from,

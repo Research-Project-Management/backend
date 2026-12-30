@@ -1240,7 +1240,7 @@ export async function materializeDeduplicatedNotes(params: {
         itemId,
         contentMd: trimmed,
         title: noteSource || 'Imported Note',
-        projectId,
+        spaceId: projectId,
         createdById: userId,
       });
       logger?.log(

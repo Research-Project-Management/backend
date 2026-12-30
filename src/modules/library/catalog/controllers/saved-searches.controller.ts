@@ -19,7 +19,6 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeSpaceId } from '@/modules/library/core';
 import { SavedSearchesService } from '@/modules/library/catalog/services/saved-searches.service';
 import {
   CreateSavedSearchDto,
@@ -47,11 +46,9 @@ export class SavedSearchesController {
   @ApiEnvelopeResponse(SavedSearchResponseDto, { isArray: true })
   async findAll(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.savedSearchesService.findAll(userId, projectId);
+    return this.savedSearchesService.findAll(userId, spaceId);
   }
 
   @Post('preview')
@@ -63,13 +60,9 @@ export class SavedSearchesController {
   async preview(
     @CurrentUser('id') userId: string,
     @Body() dto: PreviewSavedSearchDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto?.spaceId,
-    );
-    return this.savedSearchesService.preview(userId, dto, projectId);
+    return this.savedSearchesService.preview(userId, dto, spaceId);
   }
 
   @Post()
@@ -79,13 +72,9 @@ export class SavedSearchesController {
   async create(
     @CurrentUser('id') userId: string,
     @Body() dto: CreateSavedSearchDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto?.spaceId,
-    );
-    return this.savedSearchesService.create(userId, dto, projectId);
+    return this.savedSearchesService.create(userId, dto, spaceId);
   }
 
   @Get(':id')
@@ -95,11 +84,9 @@ export class SavedSearchesController {
   async findById(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.savedSearchesService.findById(userId, id, projectId);
+    return this.savedSearchesService.findById(userId, id, spaceId);
   }
 
   @Put(':id')
@@ -110,11 +97,9 @@ export class SavedSearchesController {
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
     @Body() dto: UpdateSavedSearchDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.savedSearchesService.update(userId, id, dto, projectId);
+    return this.savedSearchesService.update(userId, id, dto, spaceId);
   }
 
   @Patch(':id')
@@ -125,10 +110,9 @@ export class SavedSearchesController {
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
     @Body() dto: UpdateSavedSearchDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    return this.update(userId, id, dto, queryProjectId, paramProjectId);
+    return this.update(userId, id, dto, spaceId);
   }
 
   @Delete(':id')
@@ -138,11 +122,9 @@ export class SavedSearchesController {
   async delete(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    return this.savedSearchesService.delete(userId, id, projectId);
+    return this.savedSearchesService.delete(userId, id, spaceId);
   }
 
   @Get(':id/execute')
@@ -152,14 +134,10 @@ export class SavedSearchesController {
   async execute(
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
+    @Param('spaceId') spaceId: string,
     @Query() query?: ExecuteSavedSearchQueryDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
     const dto = query ?? new ExecuteSavedSearchQueryDto();
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto.spaceId,
-    );
-    return this.savedSearchesService.execute(userId, id, dto, projectId);
+    return this.savedSearchesService.execute(userId, id, dto, spaceId);
   }
 }

@@ -62,7 +62,7 @@ export interface ImportSummaryProps {
 
 export interface ImportSummaryJson {
   pageId: string;
-  projectId: string;
+  spaceId: string;
   rootDocId: string;
   rootDocPath: string | null;
   title: string;
@@ -101,7 +101,7 @@ export class ImportSummaryVo {
   public toJSON(): ImportSummaryJson {
     return {
       pageId: this.pageId,
-      projectId: this.projectId,
+      spaceId: this.projectId,
       rootDocId: this.rootDocId,
       rootDocPath: this.rootDocPath,
       title: this.title,

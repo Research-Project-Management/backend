@@ -149,7 +149,7 @@ export function computeParetoFrontier(
   }
 
   const candidates = runs.filter((r) =>
-    objectiveKeys.some((k) => {
+    objectiveKeys.every((k) => {
       const v = r.summaryMetrics[k];
       return typeof v === 'number' && Number.isFinite(v);
     }),

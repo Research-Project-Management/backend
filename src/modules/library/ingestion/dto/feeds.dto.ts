@@ -138,10 +138,6 @@ export class FeedItemsQueryDto {
   @Transform(parseOptionalFeedBoolean)
   @IsBoolean()
   forceRefresh?: boolean;
-
-  @IsOptional()
-  @IsString()
-  spaceId?: string;
 }
 
 export class MarkAllReadDto {

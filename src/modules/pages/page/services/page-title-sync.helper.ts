@@ -150,7 +150,10 @@ export async function applyPageMetadataAndTitleUpdates(
             `File path already exists: ${targetParsed.normalizedPath}`,
           );
         }
-        return null;
+        // Do not turn a failed title/path transaction into a successful
+        // content mutation. Callers need the failure to trigger their
+        // consistency/retry path.
+        throw err;
       });
     }
   }
@@ -165,12 +168,10 @@ export async function applyPageMetadataAndTitleUpdates(
   };
 
   if (body.status || body.description !== undefined) {
-    await prisma.pageDoc
-      .update({
-        where: { id: pageId },
-        data: { ranges: updatedRanges },
-      })
-      .catch(() => null);
+    await prisma.pageDoc.update({
+      where: { id: pageId },
+      data: { ranges: updatedRanges },
+    });
   }
 
   const pageDataToUpdate: Prisma.PageUncheckedUpdateManyInput = {
@@ -187,19 +188,17 @@ export async function applyPageMetadataAndTitleUpdates(
 
   if (Object.keys(pageDataToUpdate).length > 0 && prisma.page?.updateMany) {
     const targetCanonicalPageId = record.pageId || undefined;
-    await Promise.resolve(
-      prisma.page.updateMany({
-        where: {
-          spaceId: recordProjectId,
-          OR: [
-            { id: pageId },
-            { rootDocId: pageId },
-            ...(targetCanonicalPageId ? [{ id: targetCanonicalPageId }] : []),
-          ],
-        },
-        data: pageDataToUpdate,
-      }),
-    ).catch(() => null);
+    await prisma.page.updateMany({
+      where: {
+        spaceId: recordProjectId,
+        OR: [
+          { id: pageId },
+          { rootDocId: pageId },
+          ...(targetCanonicalPageId ? [{ id: targetCanonicalPageId }] : []),
+        ],
+      },
+      data: pageDataToUpdate,
+    });
   }
 
   return { cleanTitle, existingRanges };

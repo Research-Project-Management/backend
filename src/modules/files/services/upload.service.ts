@@ -56,7 +56,6 @@ import {
   UploadFilesInput,
   UploadFilesOutput,
   UploadSessionRecord,
-  UploadSessionStatus,
 } from '../types/files.type';
 import { BlobService } from './blob.service';
 import { MultipartUploadFlow } from './multipart.helper';
@@ -522,7 +521,7 @@ export class FilesUploadService {
     const fileUuid = crypto.randomUUID();
     const ext = path.extname(cleanFilename).replace(/^\./, '') || 'bin';
     const storageKey = StorageKey.forStaging(
-      input.userId,
+      targetSpaceId,
       fileUuid,
       ext,
     ).value();
@@ -550,17 +549,16 @@ export class FilesUploadService {
   async completePresignedUpload(
     input: CompletePresignedFileInput,
   ): Promise<CompletePresignedFileOutput> {
-    const hasValidPrefix =
-      input.storageKey.startsWith(`uploads/staging/${input.userId}/`) ||
-      input.storageKey.startsWith(`uploads/${input.userId}/`);
-    if (!hasValidPrefix) {
-      throw new ForbiddenException('Invalid storage key ownership');
-    }
-
     const cleanFilename = this.validateSafeFilename(input.filename);
     const targetSpaceId = resolveTargetSpaceId(input.spaceId);
     if (!targetSpaceId)
       throw new BadRequestException('spaceId is required for upload');
+    const hasValidPrefix =
+      input.storageKey.startsWith(`uploads/staging/${targetSpaceId}/`) ||
+      input.storageKey.startsWith(`uploads/${targetSpaceId}/`);
+    if (!hasValidPrefix) {
+      throw new ForbiddenException('Invalid storage key ownership');
+    }
     const spaceScope = targetSpaceId;
     const keyDigest = crypto
       .createHash('sha256')

@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiEnvelopeResponse } from '@/core';
 import { JwtAuthGuard } from '@/modules/identity/auth';
@@ -6,6 +6,7 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 import {
   GetBreakdownQueryDto,
@@ -43,7 +44,7 @@ export class AnalyticsController {
     description: 'Project research analytics summary',
   })
   getSummary(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
   ): Promise<ProjectAnalyticsSummary> {
     return this.analyticsService.getSummary(spaceId);
   }
@@ -56,7 +57,7 @@ export class AnalyticsController {
     description: 'Throughput time-series data',
   })
   getThroughput(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Query() query: GetThroughputQueryDto,
   ): Promise<ProjectThroughputSeries> {
     return this.analyticsService.getThroughput(
@@ -75,7 +76,7 @@ export class AnalyticsController {
     description: 'Project analytics breakdown',
   })
   getBreakdown(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Query() query: GetBreakdownQueryDto,
   ): Promise<ProjectAnalyticsBreakdown> {
     return this.analyticsService.getBreakdown(spaceId, query.milestoneId);
@@ -89,7 +90,7 @@ export class AnalyticsController {
     description: 'Markdown weekly progress report',
   })
   getWeeklyReport(
-    @Param('spaceId') spaceId: string,
+    @ResolvedSpace() spaceId: string,
     @Query() query: GetReportQueryDto,
   ): Promise<WeeklyProgressReport> {
     return this.analyticsService.getWeeklyReport(spaceId, query.days ?? 7);

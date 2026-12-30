@@ -8,6 +8,7 @@ const OUTCOMES = [
   'terminated',
   'validation-problems',
   'clsi-unavailable',
+  'rate-limited',
 ] as const;
 
 export class CompileLogMetaResponseDto {

@@ -224,7 +224,7 @@ export const IGNORED_SYSTEM_KEYS = new Set([
   'prototype',
   'id',
   'userId',
-  'projectId',
+  'spaceId',
   'createdById',
   'uploadedById',
   'createdAt',
@@ -390,7 +390,7 @@ export function prepareNotesToCreate(
   userId: string,
   createdById: string,
   existingNotesList?: unknown,
-  projectId?: string | null,
+  requestedSpaceId?: string | null,
 ) {
   if (!Array.isArray(notes)) return [];
   const existingNotesArr = Array.isArray(existingNotesList)
@@ -456,9 +456,12 @@ export function prepareNotesToCreate(
         { allowManualAcademicTerms: true },
       );
       const mergedTags = Array.from(new Set([...baseTags, ...customTags]));
-      const spaceId = resolveSpaceId({ userId, spaceId: projectId });
+      const resolvedSpaceId = resolveSpaceId({
+        userId,
+        spaceId: requestedSpaceId,
+      });
       return {
-        spaceId,
+        spaceId: resolvedSpaceId,
         createdById: createdById || userId,
         title: noteTitle,
         contentMd,
@@ -966,7 +969,7 @@ const IMPORT_UNPACKED_FALLBACK_KEYS = [
 export function buildImportItemPayload(
   rawSource: ImportSourceItem,
   userId: string,
-  projectId?: string | null,
+  spaceId?: string | null,
 ): CreateItemData {
   const unpacked = asRecord(ItemsMapper.toDomain(rawSource));
   const source: ImportSourceItem = {
@@ -1005,7 +1008,7 @@ export function buildImportItemPayload(
     primaryAttachment?.fileHash || source.fileHash || undefined;
 
   const normalizedSpaceSegment =
-    normalizeSpaceId(projectId) || normalizeSpaceId(userId);
+    normalizeSpaceId(spaceId) || normalizeSpaceId(userId);
   const clonedAttachments = (source.attachments || []).map((att) => {
     const attRec = asRecord(att);
     return {

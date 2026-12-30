@@ -130,10 +130,6 @@ export class UnifiedIngestionDto {
   @IsOptional()
   @IsString()
   idempotencyKey?: string;
-
-  @IsOptional()
-  @IsString()
-  spaceId?: string;
 }
 
 // ============================================================================
@@ -380,10 +376,6 @@ export class IngestionSubmissionDto {
   @IsOptional()
   @IsString()
   contractVersion?: string;
-
-  @IsOptional()
-  @IsUUID()
-  spaceId?: string;
 }
 
 const VALID_CREATOR_ROLES = Object.keys(ALL_CREATOR_ROLES);
@@ -507,10 +499,6 @@ export class ConfirmCapturedUrlDto {
   @IsOptional()
   @IsString()
   collectionId?: string;
-
-  @IsOptional()
-  @IsString()
-  spaceId?: string;
 
   @IsOptional()
   @IsString()

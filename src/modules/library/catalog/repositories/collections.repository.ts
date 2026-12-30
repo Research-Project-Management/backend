@@ -18,7 +18,7 @@ interface CreateCollectionInput {
   parentId?: string | null;
   sortOrder?: number;
   createdById?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
 }
 
 interface UpdateCollectionInput {
@@ -41,27 +41,27 @@ export class CollectionsRepository {
     return tx ?? this.prisma;
   }
 
-  private resolveProjectSpaceId(projectId?: string | null): string | undefined {
-    const normalized = normalizeSpaceId(projectId);
+  private resolveProjectSpaceId(spaceId?: string | null): string | undefined {
+    const normalized = normalizeSpaceId(spaceId);
     return normalized && isUuid(normalized) ? normalized : undefined;
   }
 
   private buildScopeWhere(
     userId: string,
-    projectId?: string | null,
+    spaceId?: string | null,
   ): Prisma.LibraryCollectionWhereInput {
-    const validProjectId = this.resolveProjectSpaceId(projectId);
-    return { spaceId: resolveSpaceId({ userId, spaceId: validProjectId }) };
+    const validSpaceId = this.resolveProjectSpaceId(spaceId);
+    return { spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }) };
   }
 
   async findById(
     userId: string,
     id: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const client = this.getClient(tx);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     return client.libraryCollection.findFirst({
       where: { id, deletedAt: null, ...scopeWhere },
       include: {
@@ -75,12 +75,12 @@ export class CollectionsRepository {
 
   async findAll(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ) {
     const client = this.getClient(tx);
     return client.libraryCollection.findMany({
-      where: { ...this.buildScopeWhere(userId, projectId), deletedAt: null },
+      where: { ...this.buildScopeWhere(userId, spaceId), deletedAt: null },
       include: {
         collectionItems: {
           where: { item: { deletedAt: null } },
@@ -96,12 +96,12 @@ export class CollectionsRepository {
 
   async findAllHierarchyNodes(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<Array<{ id: string; parentId: string | null }>> {
     const client = this.getClient(tx);
     return client.libraryCollection.findMany({
-      where: { ...this.buildScopeWhere(userId, projectId), deletedAt: null },
+      where: { ...this.buildScopeWhere(userId, spaceId), deletedAt: null },
       select: { id: true, parentId: true },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
@@ -112,9 +112,8 @@ export class CollectionsRepository {
     input: CreateCollectionInput,
     tx?: Prisma.TransactionClient,
   ) {
-    const effectiveProjectId =
-      this.resolveProjectSpaceId(input.projectId) ?? null;
-    const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
+    const effectiveSpaceId = this.resolveProjectSpaceId(input.spaceId) ?? null;
+    const spaceId = resolveSpaceId({ userId, spaceId: effectiveSpaceId });
     const client = this.getClient(tx);
     if (
       input.parentId &&
@@ -155,13 +154,13 @@ export class CollectionsRepository {
     id: string,
     input: UpdateCollectionInput,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
     expectedVersion?: number,
   ) {
     const versionToVerify = expectedVersion ?? input.version;
     const client = this.getClient(tx);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
-    const existing = await this.findById(userId, id, tx, projectId);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
+    const existing = await this.findById(userId, id, tx, spaceId);
     if (!existing) {
       throw new NotFoundException(`Collection ${id} not found`);
     }
@@ -218,7 +217,7 @@ export class CollectionsRepository {
         data: updateData,
       });
       if (affected.count === 0) {
-        const current = await this.findById(userId, id, tx, projectId);
+        const current = await this.findById(userId, id, tx, spaceId);
         throw new VersionMismatchException({
           aggregateType: 'Collection',
           entityId: id,
@@ -226,7 +225,7 @@ export class CollectionsRepository {
           providedVersion: versionToVerify,
         });
       }
-      const reloaded = await this.findById(userId, id, tx, projectId);
+      const reloaded = await this.findById(userId, id, tx, spaceId);
       if (reloaded && reloaded.version > existing.version) {
         return reloaded;
       }
@@ -260,14 +259,14 @@ export class CollectionsRepository {
     id: string,
     strategy: CollectionDeleteStrategy = 'orphan',
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
     preResolved?: {
       targetCollectionIds?: string[];
       itemIds?: string[];
     },
   ): Promise<boolean> {
     const client = this.getClient(tx);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     const now = new Date();
 
     if (strategy === 'cascade') {
@@ -298,9 +297,9 @@ export class CollectionsRepository {
         itemIds = Array.from(new Set(links.map((l) => l.itemId)));
       }
       if (itemIds.length > 0) {
-        const validProjectId = normalizeSpaceId(projectId);
+        const validSpaceId = normalizeSpaceId(spaceId);
         const itemScopeWhere: Prisma.LibraryItemWhereInput = {
-          spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+          spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
         };
 
         let orphanItemIds = itemIds;
@@ -438,7 +437,7 @@ export class CollectionsRepository {
     collectionId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string | null,
+    spaceId?: string | null,
   ): Promise<void> {
     const orderedInputIds = sortLockKeys(itemIds);
     if (orderedInputIds.length === 0) return;
@@ -446,9 +445,9 @@ export class CollectionsRepository {
 
     let validItemIds = orderedInputIds;
     if (client.libraryItem?.findMany) {
-      const validProjectId = normalizeSpaceId(projectId);
+      const validSpaceId = normalizeSpaceId(spaceId);
       const scopeWhere: Prisma.LibraryItemWhereInput = {
-        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
       };
       const matched = await client.libraryItem.findMany({
         where: {
@@ -534,14 +533,14 @@ export class CollectionsRepository {
     targetCollectionId: string | null,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
     sourceCollectionId?: string | null,
   ): Promise<{ detached: Array<{ collectionId: string; itemId: string }> }> {
     const client = this.getClient(tx);
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const collectionScope: Prisma.LibraryCollectionWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
     };
 
     const normalizedSourceId =
@@ -593,7 +592,7 @@ export class CollectionsRepository {
         targetCollectionId,
         itemIds,
         tx,
-        validProjectId,
+        validSpaceId,
       );
     }
 
@@ -610,10 +609,10 @@ export class CollectionsRepository {
       parentId?: string | null;
       orderIndex?: number;
     }>,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     const sortedCollections = [...collections].sort((a, b) =>
       a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
     );
@@ -653,16 +652,16 @@ export class CollectionsRepository {
     collectionId: string,
     tx?: Prisma.TransactionClient,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<string[]> {
     const client = this.getClient(tx);
-    const validProjectId = this.resolveProjectSpaceId(projectId);
+    const validSpaceId = this.resolveProjectSpaceId(spaceId);
 
     const items = await client.libraryCollectionItem.findMany({
       where: {
         collectionId,
         item: {
-          spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+          spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
           deletedAt: null,
         },
       },
@@ -682,18 +681,18 @@ export class CollectionsRepository {
     collectionIds: string[],
     tx?: Prisma.TransactionClient,
     limit?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<string[]> {
     if (!collectionIds || collectionIds.length === 0) return [];
     const client = this.getClient(tx);
-    const validProjectId = this.resolveProjectSpaceId(projectId);
+    const validSpaceId = this.resolveProjectSpaceId(spaceId);
 
     const items = await client.libraryCollectionItem.findMany({
       where: {
         collectionId:
           collectionIds.length === 1 ? collectionIds[0] : { in: collectionIds },
         item: {
-          spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+          spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
           deletedAt: null,
         },
       },
@@ -713,16 +712,16 @@ export class CollectionsRepository {
     candidateItemIds: string[],
     allCollectionIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<string[]> {
     if (!candidateItemIds || candidateItemIds.length === 0) return [];
     const client = this.getClient(tx);
     if (typeof client.libraryItem?.findMany !== 'function') return [];
-    const validProjectId = this.resolveProjectSpaceId(projectId);
+    const validSpaceId = this.resolveProjectSpaceId(spaceId);
 
     const items = await client.libraryItem.findMany({
       where: {
-        spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+        spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
         id: { in: candidateItemIds },
         deletedAt: null,
         collectionItems: {

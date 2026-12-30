@@ -14,7 +14,6 @@ import {
   SingleFlightCoalescer,
   SearchQueryEngine,
   getErrorMessage,
-  getStringField,
 } from '@/modules/library/core';
 import {
   isValidUuid,
@@ -59,9 +58,7 @@ export class SearchRepository implements OnModuleInit {
     userId: string,
     options?: SearchOptions,
   ): string {
-    return isProjectSpaceId(options?.projectId)
-      ? options.projectId.trim()
-      : userId;
+    return options?.spaceId?.trim() || userId;
   }
 
   private setLocalScopeVersion(spaceId: string, version: string): void {
@@ -148,8 +145,8 @@ export class SearchRepository implements OnModuleInit {
     return Boolean(
       (options.collectionId && !isValidUuid(options.collectionId)) ||
       (options.tagId && !isValidUuid(options.tagId)) ||
-      (isProjectSpaceId(options.projectId) &&
-        !isValidUuid(options.projectId.trim())) ||
+      (isProjectSpaceId(options.spaceId) &&
+        !isValidUuid(options.spaceId.trim())) ||
       (checkCursor && options.cursor && !isValidUuid(options.cursor)),
     );
   }
@@ -314,6 +311,12 @@ export class SearchRepository implements OnModuleInit {
       rawOptions,
     );
     const ftsSanitized = sanitizeSearchQuery(queryText);
+    // A failed raw PostgreSQL statement aborts the current transaction. Do not
+    // probe FTS inside a caller-owned transaction and then attempt a fallback
+    // on the poisoned client; use the transactional ILIKE path directly.
+    if (tx) {
+      return this.searchItemsIlike(userId, options, limit, tx);
+    }
     if (queryText && ftsSanitized && this.hasFtsColumn()) {
       try {
         return await this.searchItemsFts(
@@ -718,12 +721,7 @@ export class SearchRepository implements OnModuleInit {
         }
         return { indexed: false, spaceId: resolvedScope };
       }
-      resolvedScope =
-        resolvedScope ||
-        item.spaceId ||
-        getStringField(item, 'projectId') ||
-        getStringField(item, 'userId') ||
-        item.createdById;
+      resolvedScope = resolvedScope || item.spaceId || item.createdById;
 
       if (
         this.hasFtsColumn() &&

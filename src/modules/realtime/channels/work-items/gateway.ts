@@ -91,12 +91,12 @@ export class WorkItemsGateway
       if (envelope.type === 'work-item:event') {
         emitToLocalRoom(
           this.server,
-          WORK_ITEMS_ROOMS.project(envelope.projectId),
+          WORK_ITEMS_ROOMS.project(envelope.spaceId),
           envelope.event,
           envelope.payload,
         );
       } else if (envelope.type === 'member:removed') {
-        await this.handleMemberRemoved(envelope.projectId, envelope.userId);
+        await this.handleMemberRemoved(envelope.spaceId, envelope.userId);
       }
     });
   }

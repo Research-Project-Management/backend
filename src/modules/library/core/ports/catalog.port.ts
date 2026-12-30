@@ -266,7 +266,7 @@ export interface ICatalogFacade {
     userId: string;
     spaceId?: string | null;
     itemIds?: string[];
-    additionalProjectIds?: Array<string | null | undefined>;
+    additionalSpaceIds?: Array<string | null | undefined>;
   }): Promise<void>;
   updateAttachmentProcessingStatus(
     attachmentId: string,
@@ -363,7 +363,7 @@ export interface IItemCacheInvalidator {
     userId: string;
     spaceId?: string | null;
     itemIds?: string[];
-    additionalProjectIds?: Array<string | null | undefined>;
+    additionalSpaceIds?: Array<string | null | undefined>;
     skipScopeInvalidation?: boolean;
     onlyUserStateOverlay?: boolean;
     preserveContentCaches?: boolean;

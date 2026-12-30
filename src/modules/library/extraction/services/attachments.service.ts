@@ -449,7 +449,7 @@ export class AttachmentsService {
     await executeStandardLibraryCacheInvalidation(
       this.cacheCoordinator ?? this.catalogFacade,
       this.cache,
-      { userId, projectId, itemIds: [itemId] },
+      { userId, spaceId: projectId, itemIds: [itemId] },
       (message) =>
         this.logger.warn(
           `Failed to invalidate item cache after attachment mutation (${itemId}): ${message}`,

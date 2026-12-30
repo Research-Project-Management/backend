@@ -20,7 +20,6 @@ import {
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
-import { normalizeSpaceId } from '@/modules/library/core';
 import { TagsService } from '@/modules/library/catalog/services/tags.service';
 import {
   CreateTagDto,
@@ -48,14 +47,12 @@ export class TagController {
   @ApiEnvelopeResponse(TagListResponseDto)
   async getTags(
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Query('includeInactive') includeInactive?: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const tags = await this.tagsService.getTags(userId, {
       includeInactive: includeInactive === 'true',
-      projectId,
+      spaceId,
     });
     return { tags, total: tags.length };
   }
@@ -68,18 +65,14 @@ export class TagController {
   async createTag(
     @CurrentUser('id') userId: string,
     @Body() dto: CreateTagDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto?.spaceId,
-    );
     const tag = await this.tagsService.createOrGetTag(
       userId,
       dto.name,
       dto.color,
       dto.type,
-      projectId,
+      spaceId,
       dto.shortcut,
     );
     return { tag };
@@ -93,10 +86,8 @@ export class TagController {
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
     @Body() dto: UpdateTagDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
     const tag = await this.tagsService.updateTag(
       userId,
       tagId,
@@ -107,7 +98,7 @@ export class TagController {
         shortcut: dto.shortcut,
         expectedVersion: dto.expectedVersion,
       },
-      projectId,
+      spaceId,
     );
     return { tag };
   }
@@ -120,10 +111,9 @@ export class TagController {
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
     @Body() dto: UpdateTagDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    return this.updateTag(userId, tagId, dto, queryProjectId, paramProjectId);
+    return this.updateTag(userId, tagId, dto, spaceId);
   }
 
   @Post(':tagId/split')
@@ -138,17 +128,13 @@ export class TagController {
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
     @Body() dto: SplitTagDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(
-      paramProjectId || queryProjectId || dto?.spaceId,
-    );
     const res = await this.tagsService.splitTag(
       userId,
       tagId,
       dto?.parts || [],
-      projectId,
+      spaceId,
     );
     return { success: true, ...res };
   }
@@ -159,11 +145,9 @@ export class TagController {
   @ApiEnvelopeResponse(DeleteAutomaticTagsResponseDto)
   async deleteAutomaticTags(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const res = await this.tagsService.deleteAutomaticTags(userId, projectId);
+    const res = await this.tagsService.deleteAutomaticTags(userId, spaceId);
     return { success: true, ...res };
   }
 
@@ -174,11 +158,9 @@ export class TagController {
   async deleteTag(
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    await this.tagsService.deleteTag(userId, tagId, projectId);
+    await this.tagsService.deleteTag(userId, tagId, spaceId);
     return { success: true };
   }
 
@@ -191,11 +173,9 @@ export class TagController {
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    await this.tagsService.assignTag(userId, tagId, itemId, projectId);
+    await this.tagsService.assignTag(userId, tagId, itemId, spaceId);
     return { success: true };
   }
 
@@ -207,11 +187,9 @@ export class TagController {
     @CurrentUser('id') userId: string,
     @Param('tagId') tagId: string,
     @Param('itemId') itemId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @Param('spaceId') spaceId: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    await this.tagsService.removeTag(userId, tagId, itemId, projectId);
+    await this.tagsService.removeTag(userId, tagId, itemId, spaceId);
     return { success: true };
   }
 }

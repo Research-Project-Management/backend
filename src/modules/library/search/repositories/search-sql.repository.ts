@@ -22,12 +22,12 @@ export function sanitizeUuidSearchOptions(
 ): SearchOptions {
   return {
     ...options,
-    ...(options.projectId !== undefined
+    ...(options.spaceId !== undefined
       ? {
-          projectId:
-            isProjectSpaceId(options.projectId) &&
-            isValidUuid(options.projectId.trim())
-              ? options.projectId.trim()
+          spaceId:
+            isProjectSpaceId(options.spaceId) &&
+            isValidUuid(options.spaceId.trim())
+              ? options.spaceId.trim()
               : undefined,
         }
       : {}),
@@ -96,13 +96,10 @@ export async function resolveSearchCollectionOptions(
   }
 
   try {
-    const hasProject =
-      isProjectSpaceId(options.projectId) &&
-      isValidUuid(options.projectId.trim());
     const collections = await collectionDelegate.findMany({
       where: {
         deletedAt: null,
-        spaceId: hasProject ? options.projectId!.trim() : userId,
+        spaceId: options.spaceId!.trim(),
       },
       select: { id: true, parentId: true },
     });
@@ -138,9 +135,7 @@ export function buildSearchItemsCacheKey(
   limit: number,
   version: string = '1',
 ): string {
-  const scopeKey = isProjectSpaceId(options.projectId)
-    ? `proj:${options.projectId}:u:${userId}`
-    : `user:${userId}`;
+  const scopeKey = `space:${options.spaceId ?? userId}:u:${userId}`;
   const effectiveType = options.itemType || options.type || '';
   const normalizedCacheInput = {
     userId,
@@ -150,7 +145,7 @@ export function buildSearchItemsCacheKey(
     cursor: options.cursor || '',
     page: options.page ?? 1,
     limit,
-    projectId: options.projectId || '',
+    spaceId: options.spaceId || userId,
     collectionId: options.collectionId || '',
     collectionIds: Array.isArray(options.collectionIds)
       ? [...options.collectionIds].filter(isValidUuid).sort()
@@ -187,9 +182,7 @@ export function buildSearchFacetCacheKey(
   version: string = '1',
 ): string {
   const sanitized = sanitizeUuidSearchOptions(options);
-  const scopeKey = isProjectSpaceId(sanitized.projectId)
-    ? `proj:${sanitized.projectId}`
-    : `user:${userId}`;
+  const scopeKey = `space:${sanitized.spaceId ?? userId}`;
   const hasPerUserFilter = Boolean(
     sanitized.view === 'starred' ||
     sanitized.view === 'my-publications' ||
@@ -202,8 +195,8 @@ export function buildSearchFacetCacheKey(
         q: sanitized.q?.trim() || '',
         searchMode: sanitized.searchMode || '',
         view: sanitized.view || '',
-        projectId: sanitized.projectId,
-        ...(isProjectSpaceId(sanitized.projectId) && hasPerUserFilter
+        spaceId: sanitized.spaceId,
+        ...(isProjectSpaceId(sanitized.spaceId) && hasPerUserFilter
           ? { userId }
           : {}),
         collectionId: sanitized.collectionId,
@@ -409,7 +402,7 @@ function buildFtsWhereClause(params: {
     }
   } else if (view === 'my-publications' || view === 'publications') {
     if (effectiveUserUuid) {
-      if (isProjectSpaceId(options.projectId)) {
+      if (isProjectSpaceId(options.spaceId)) {
         baseFilters.push(
           Prisma.sql`EXISTS (SELECT 1 FROM "user_publications" p WHERE p.item_id = "library_items".id AND p.user_id = ${effectiveUserUuid}::uuid)`,
         );
@@ -570,8 +563,9 @@ export function buildSearchFtsMatchingIdsSql(params: {
   limit?: number;
 }): Prisma.Sql | null {
   const { userId, options, queryText, limit = 50000 } = params;
-  const hasProject = isProjectSpaceId(options.projectId);
-  const scopeParamVal = hasProject ? options.projectId!.trim() : userId;
+  const scopeParamVal = options.spaceId?.trim() || userId;
+  const hasProject =
+    scopeParamVal.trim().toLowerCase() !== userId.trim().toLowerCase();
   if (!isValidUuid(scopeParamVal)) {
     return null;
   }
@@ -596,8 +590,9 @@ export function buildSearchFtsSqlQuery(params: {
   limit: number;
 }): Prisma.Sql | null {
   const { userId, options, queryText, limit } = params;
-  const hasProject = isProjectSpaceId(options.projectId);
-  const scopeParamVal = hasProject ? options.projectId!.trim() : userId;
+  const scopeParamVal = options.spaceId?.trim() || userId;
+  const hasProject =
+    scopeParamVal.trim().toLowerCase() !== userId.trim().toLowerCase();
   if (!isValidUuid(scopeParamVal)) {
     return null;
   }
@@ -693,8 +688,7 @@ export function buildSearchTrgmFallbackSqlQuery(params: {
   const { userId, options, queryText, limit, threshold = 0.3 } = params;
   const trimmed = queryText.trim();
   if (trimmed.length < 3) return null;
-  const hasProject = isProjectSpaceId(options.projectId);
-  const scopeParamVal = hasProject ? options.projectId!.trim() : userId;
+  const scopeParamVal = options.spaceId?.trim() || userId;
   if (!isValidUuid(scopeParamVal)) return null;
 
   const trgmQuery = SearchQueryEngine.stripDiacritics(trimmed) || trimmed;

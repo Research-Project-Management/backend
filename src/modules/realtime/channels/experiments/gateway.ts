@@ -108,9 +108,12 @@ export class ExperimentsGateway
           envelope.payload,
         );
       } else if (envelope.type === 'member:removed') {
-        await this.handleMemberRemoved(envelope.projectId, envelope.userId);
+        await this.handleMemberRemoved(
+          envelope.projectId ?? envelope.spaceId,
+          envelope.userId,
+        );
       } else if (envelope.type === 'project:deleted') {
-        await this.handleProjectDeleted(envelope.projectId);
+        await this.handleProjectDeleted(envelope.projectId ?? envelope.spaceId);
       }
     });
   }
@@ -169,7 +172,6 @@ export class ExperimentsGateway
       userId,
       payload.spaceId,
     );
-
     const room = EXPERIMENTS_ROOMS.space(resolved.spaceId);
     await client.join(room);
     this.trackProjectSpaceOnSocket(
@@ -182,6 +184,7 @@ export class ExperimentsGateway
     return {
       success: true,
       spaceId: resolved.spaceId,
+      spaceType: resolved.spaceType,
       projectId: resolved.projectId,
     };
   }
@@ -192,20 +195,21 @@ export class ExperimentsGateway
     @MessageBody() payload: ExperimentSpaceRoomWsDto,
   ) {
     this.enforceRateLimit(client, EXPERIMENTS_EVENTS.LEAVE_SPACE);
-    const userId = this.getAuthenticatedUserId(client);
+    this.getAuthenticatedUserId(client);
     const rawSpaceId = payload.spaceId.trim();
 
-    const resolved = await this.accessPort
-      .resolveReadAccess(userId, rawSpaceId)
-      .catch(() => null);
-    const canonicalSpaceId = resolved?.spaceId ?? rawSpaceId;
-
-    await client.leave(EXPERIMENTS_ROOMS.space(canonicalSpaceId));
-    if (canonicalSpaceId !== rawSpaceId) {
-      await client.leave(EXPERIMENTS_ROOMS.space(rawSpaceId));
-    }
-
-    return { success: true, spaceId: canonicalSpaceId };
+    const knownSpace = (client.data as ExperimentsSocketData | undefined)
+      ?.resolvedExperimentSpace;
+    const spaceId =
+      knownSpace?.spaceId === rawSpaceId ? knownSpace.spaceId : rawSpaceId;
+    await client.leave(EXPERIMENTS_ROOMS.space(spaceId));
+    return {
+      success: true,
+      spaceId,
+      ...(knownSpace?.spaceId === spaceId
+        ? { spaceType: knownSpace.spaceType }
+        : {}),
+    };
   }
 
   @UseGuards(ExperimentsWsGuard)
@@ -226,6 +230,11 @@ export class ExperimentsGateway
       userId,
       payload.spaceId,
     );
+    if (!(await this.accessPort.hasActiveRunInSpace(resolved.spaceId, runId))) {
+      throw new RealtimeAccessDeniedException(
+        'Experiment run is not active in this space',
+      );
+    }
     const room = EXPERIMENTS_ROOMS.run(resolved.spaceId, runId);
     await client.join(room);
     this.trackProjectSpaceOnSocket(
@@ -238,6 +247,7 @@ export class ExperimentsGateway
     return {
       success: true,
       spaceId: resolved.spaceId,
+      spaceType: resolved.spaceType,
       runId,
     };
   }
@@ -248,21 +258,24 @@ export class ExperimentsGateway
     @MessageBody() payload: ExperimentRunRoomWsDto,
   ) {
     this.enforceRateLimit(client, EXPERIMENTS_EVENTS.LEAVE_RUN);
-    const userId = this.getAuthenticatedUserId(client);
+    this.getAuthenticatedUserId(client);
     const rawSpaceId = payload.spaceId.trim();
     const runId = payload.runId.trim();
 
-    const resolved = await this.accessPort
-      .resolveReadAccess(userId, rawSpaceId)
-      .catch(() => null);
-    const canonicalSpaceId = resolved?.spaceId ?? rawSpaceId;
+    const knownSpace = (client.data as ExperimentsSocketData | undefined)
+      ?.resolvedExperimentSpace;
+    const spaceId =
+      knownSpace?.spaceId === rawSpaceId ? knownSpace.spaceId : rawSpaceId;
+    await client.leave(EXPERIMENTS_ROOMS.run(spaceId, runId));
 
-    await client.leave(EXPERIMENTS_ROOMS.run(canonicalSpaceId, runId));
-    if (canonicalSpaceId !== rawSpaceId) {
-      await client.leave(EXPERIMENTS_ROOMS.run(rawSpaceId, runId));
-    }
-
-    return { success: true, spaceId: canonicalSpaceId, runId };
+    return {
+      success: true,
+      spaceId,
+      ...(knownSpace?.spaceId === spaceId
+        ? { spaceType: knownSpace.spaceType }
+        : {}),
+      runId,
+    };
   }
 
   public async handleMemberRemoved(
@@ -280,10 +293,9 @@ export class ExperimentsGateway
     const resolvedSpaceId = await this.accessPort
       .resolveProjectSpaceId(projectId)
       .catch(() => null);
-    const candidateSpaceIds = new Set<string>([projectId]);
-    if (resolvedSpaceId) {
-      candidateSpaceIds.add(resolvedSpaceId);
-    }
+    const candidateSpaceIds = new Set<string>(
+      resolvedSpaceId ? [resolvedSpaceId] : [],
+    );
 
     for (const spaceId of candidateSpaceIds) {
       await evictUserFromRoom(
@@ -306,10 +318,9 @@ export class ExperimentsGateway
     const resolvedSpaceId = await this.accessPort
       .resolveProjectSpaceId(projectId)
       .catch(() => null);
-    const candidateSpaceIds = new Set<string>([projectId]);
-    if (resolvedSpaceId) {
-      candidateSpaceIds.add(resolvedSpaceId);
-    }
+    const candidateSpaceIds = new Set<string>(
+      resolvedSpaceId ? [resolvedSpaceId] : [],
+    );
 
     for (const spaceId of candidateSpaceIds) {
       emitToLocalRoom(
@@ -367,7 +378,11 @@ export class ExperimentsGateway
     _client: Socket,
     userId: string,
     rawSpaceId: string,
-  ): Promise<{ spaceId: string; projectId: string | null }> {
+  ): Promise<{
+    spaceId: string;
+    spaceType: 'personal' | 'project';
+    projectId: string | null;
+  }> {
     const resolved = await this.accessPort.resolveReadAccess(
       userId,
       rawSpaceId.trim(),

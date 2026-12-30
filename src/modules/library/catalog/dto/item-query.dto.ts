@@ -259,7 +259,7 @@ export class CursorPaginationQueryDto {
 
   @IsOptional()
   @IsString()
-  checkInProjectId?: string;
+  checkInSpaceId?: string;
 }
 
 export interface CursorPaginatedResult<T> {

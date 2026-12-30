@@ -68,7 +68,7 @@ export interface ItemFilterOptions {
   hasNotes?: boolean;
   isRetracted?: boolean;
   onlyFlagged?: boolean;
-  projectId?: string;
+  spaceId?: string;
   itemType?: string;
   type?: string;
   fromYear?: number;
@@ -151,10 +151,10 @@ export function buildItemWhereClause(
   options: ItemFilterOptions,
 ): Prisma.LibraryItemWhereInput {
   const view = options.view ?? 'all';
-  const validProjectId = normalizeSpaceId(options.projectId);
+  const validSpaceId = normalizeSpaceId(options.spaceId);
   const scopeSpec = new ScopeSpecification(
     userId,
-    validProjectId && isUuid(validProjectId) ? validProjectId : null,
+    validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
   );
   const where: Prisma.LibraryItemWhereInput = {
     ...scopeSpec.toPrismaWhere(),
@@ -182,7 +182,7 @@ export function buildItemWhereClause(
     if (view === 'unfiled') {
       where.collectionItems = { none: { collection: { deletedAt: null } } };
     } else if (view === 'my-publications' || view === 'publications') {
-      if (validProjectId && isUuid(validProjectId)) {
+      if (validSpaceId && isUuid(validSpaceId)) {
         andSpecs.push(
           new ItemWhereSpecification({
             publications: { some: { userId } },
@@ -390,13 +390,12 @@ export class NotesRepository {
     return tx ?? this.prisma;
   }
 
-  private buildScopeWhere(userId: string, projectId?: string) {
-    const validProjectId = normalizeSpaceId(projectId);
+  private buildScopeWhere(userId: string, spaceId?: string) {
+    const validSpaceId = normalizeSpaceId(spaceId);
     return {
       spaceId: resolveSpaceId({
         userId,
-        spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : null,
+        spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
       }),
     };
   }
@@ -404,13 +403,13 @@ export class NotesRepository {
   async findMany(
     userId: string,
     itemId?: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
     limit?: number,
   ) {
     const client = this.getClient(tx);
     const where: Prisma.LibraryNoteWhereInput = {
-      ...this.buildScopeWhere(userId, projectId),
+      ...this.buildScopeWhere(userId, spaceId),
       ...(itemId !== undefined ? { itemId } : {}),
       deletedAt: null,
     };
@@ -426,10 +425,10 @@ export class NotesRepository {
     userId: string,
     id: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const client = this.getClient(tx);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     return client.libraryNote.findFirst({
       where: { id, ...scopeWhere, deletedAt: null },
     });
@@ -451,10 +450,10 @@ export class NotesRepository {
     tx?: Prisma.TransactionClient,
   ) {
     const client = this.getClient(tx);
-    const effectiveProjectId = normalizeSpaceId(data.projectId) ?? null;
+    const effectiveSpaceId = normalizeSpaceId(data.spaceId) ?? null;
     let resolvedSpaceId = resolveSpaceId({
       userId,
-      spaceId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
     });
 
     if (data.itemId) {
@@ -504,10 +503,10 @@ export class NotesRepository {
     expectedVersion: number | undefined,
     data: UpdateNoteData,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const client = this.getClient(tx);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     const existing = await client.libraryNote.findFirst({
       where: { id, ...scopeWhere, deletedAt: null },
     });
@@ -597,10 +596,10 @@ export class NotesRepository {
     id: string,
     expectedVersion?: number,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
     const client = this.getClient(tx);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     const existing = await client.libraryNote.findFirst({
       where: { id, ...scopeWhere, deletedAt: null },
     });
@@ -664,19 +663,19 @@ export class NotesRepository {
     content: string,
     source?: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string | null,
+    spaceId?: string | null,
   ): Promise<void> {
     const trimmed = content.trim();
     if (!trimmed) return;
     const client = this.getClient(tx);
 
-    const effectiveProjectId = normalizeSpaceId(projectId) ?? null;
+    const effectiveSpaceId = normalizeSpaceId(spaceId) ?? null;
     let resolvedSpaceId = resolveSpaceId({
       userId,
-      spaceId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
     });
     if (
-      !effectiveProjectId &&
+      !effectiveSpaceId &&
       typeof client.libraryItem?.findFirst === 'function'
     ) {
       const parentItem = await client.libraryItem.findFirst({
@@ -719,7 +718,7 @@ export class NotesRepository {
       attachmentId?: string;
       annotationIds?: string[];
       userId?: string;
-      projectId?: string;
+      spaceId?: string;
     },
     tx?: Prisma.TransactionClient,
   ): Promise<Annotation[]> {
@@ -730,7 +729,7 @@ export class NotesRepository {
         )
       : [];
     const itemScopeWhere = opts?.userId
-      ? this.buildScopeWhere(opts.userId, opts.projectId)
+      ? this.buildScopeWhere(opts.userId, opts.spaceId)
       : {};
     return client.annotation.findMany({
       where: {

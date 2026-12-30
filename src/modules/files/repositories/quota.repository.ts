@@ -62,7 +62,8 @@ export class QuotaRepository {
         totalSize: true,
       },
     });
-    return agg._sum?.totalSize ?? 0n;
+    const { _sum: sum } = agg;
+    return sum?.totalSize ?? 0n;
   }
 
   async countActiveUserSessions(userId: string): Promise<number> {

@@ -117,7 +117,7 @@ describe('ReaderBootstrapService & LibraryBootstrapService (BFF Bootstraps)', ()
 
     it('hydrates item, activeAttachmentId, normalized annotations, readingState, relations, notes, fulltext, and permissions in 1 RTT', async () => {
       const res = await service.getReaderBootstrap(USER_ID, ITEM_ID, {
-        projectId: PROJECT_ID,
+        spaceId: PROJECT_ID,
       });
 
       expect(res).not.toBeNull();
@@ -172,7 +172,7 @@ describe('ReaderBootstrapService & LibraryBootstrapService (BFF Bootstraps)', ()
         new Error('Timeout'),
       );
       const degraded = await service.getReaderBootstrap(USER_ID, ITEM_ID, {
-        projectId: PROJECT_ID,
+        spaceId: PROJECT_ID,
       });
       expect(degraded?.degraded).toBe(true);
       expect(degraded?.degradedBranches).toEqual(['fulltext', 'permissions']);
@@ -180,9 +180,9 @@ describe('ReaderBootstrapService & LibraryBootstrapService (BFF Bootstraps)', ()
 
       mockItemQueryService.getItem.mockClear();
       const [r1, r2, r3] = await Promise.all([
-        service.getReaderBootstrap(USER_ID, ITEM_ID, { projectId: PROJECT_ID }),
-        service.getReaderBootstrap(USER_ID, ITEM_ID, { projectId: PROJECT_ID }),
-        service.getReaderBootstrap(USER_ID, ITEM_ID, { projectId: PROJECT_ID }),
+        service.getReaderBootstrap(USER_ID, ITEM_ID, { spaceId: PROJECT_ID }),
+        service.getReaderBootstrap(USER_ID, ITEM_ID, { spaceId: PROJECT_ID }),
+        service.getReaderBootstrap(USER_ID, ITEM_ID, { spaceId: PROJECT_ID }),
       ]);
       expect(mockItemQueryService.getItem).toHaveBeenCalledTimes(1);
       expect(r1).toEqual(r2);

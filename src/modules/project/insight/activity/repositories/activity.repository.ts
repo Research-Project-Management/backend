@@ -285,7 +285,7 @@ export class ActivityRepository {
     titleMap: Map<string, string>;
     projectMap: Map<
       string,
-      { id: string; name: string; identifier: string | null }
+      { id: string; spaceId: string; name: string; identifier: string | null }
     >;
   }> {
     const validWorkItemIds = workItemIds.filter((id) => isUUID(id));
@@ -335,7 +335,12 @@ export class ActivityRepository {
       validProjectIds.length
         ? this.prisma.project.findMany({
             where: { id: { in: validProjectIds }, deletedAt: null },
-            select: { id: true, name: true, identifier: true },
+            select: {
+              id: true,
+              name: true,
+              identifier: true,
+              space: { select: { id: true } },
+            },
           })
         : [],
       validExperimentIds.length
@@ -374,9 +379,17 @@ export class ActivityRepository {
 
     const projectMap = new Map<
       string,
-      { id: string; name: string; identifier: string | null }
+      { id: string; spaceId: string; name: string; identifier: string | null }
     >();
-    projects.forEach((prj) => projectMap.set(prj.id, prj));
+    projects.forEach((prj) => {
+      if (!prj.space) return;
+      projectMap.set(prj.id, {
+        id: prj.id,
+        spaceId: prj.space.id,
+        name: prj.name,
+        identifier: prj.identifier,
+      });
+    });
 
     return { titleMap, projectMap };
   }

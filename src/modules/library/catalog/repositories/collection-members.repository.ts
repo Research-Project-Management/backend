@@ -29,14 +29,14 @@ export async function validateCollectionReorderNoCycle(
     parentId?: string | null;
     orderIndex?: number;
   }>,
-  projectId?: string,
+  spaceId?: string,
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
   if (!collections || collections.length === 0) return;
   const allCollections =
     (await (repo.findAllHierarchyNodes
-      ? repo.findAllHierarchyNodes(userId, projectId, tx)
-      : repo.findAll(userId, projectId, tx))) || [];
+      ? repo.findAllHierarchyNodes(userId, spaceId, tx)
+      : repo.findAll(userId, spaceId, tx))) || [];
   if (allCollections.length === 0) return;
   const simulated: Array<{ id: string; parentId: string | null }> =
     allCollections.map((c) => ({ id: c.id, parentId: c.parentId }));
@@ -55,7 +55,7 @@ export async function validateCollectionReorderNoCycle(
             userId,
             normalizedParent,
             tx,
-            projectId,
+            spaceId,
           );
           if (!parentRecord) {
             throw new BadRequestException(
@@ -105,18 +105,18 @@ export async function executeAssignItemsToCollection(
   userId: string,
   collectionId: string,
   dto: AssignItemsToCollectionInput,
-  projectId?: string,
+  spaceId?: string,
   onAfterCommit?: (ids: string[]) => Promise<void> | void,
 ): Promise<{ ids: string[]; count: number; ranPostCommitHook?: boolean }> {
   const ids = dto.itemIds || [];
-  const validProjectId = normalizeSpaceId(projectId);
+  const validSpaceId = normalizeSpaceId(spaceId);
   const scopeWhere: Prisma.LibraryItemWhereInput = {
-    spaceId: resolveSpaceId({ userId, spaceId: validProjectId }),
+    spaceId: resolveSpaceId({ userId, spaceId: validSpaceId }),
   };
 
   const validateInClient = async (tx?: Prisma.TransactionClient) => {
     const [collection, validItemIds] = await Promise.all([
-      repo.findById(userId, collectionId, tx, projectId),
+      repo.findById(userId, collectionId, tx, spaceId),
       ids.length > 0
         ? repo.findValidItemIds(ids, scopeWhere, tx)
         : Promise.resolve([]),
@@ -148,9 +148,9 @@ export async function executeAssignItemsToCollection(
           collectionId,
           ids,
           tx,
-          validProjectId,
+          validSpaceId,
         );
-        const eventScope = { userId, spaceId: validProjectId };
+        const eventScope = { userId, spaceId: validSpaceId };
         if (helpers.appendChangesBatch) {
           await helpers.appendChangesBatch(
             eventScope,
@@ -181,7 +181,7 @@ export async function executeAssignItemsToCollection(
             collectionId,
             itemIds: ids,
             userId,
-            projectId: validProjectId,
+            spaceId: validSpaceId,
           },
         );
         if (onAfterCommit && helpers?.onAfterCommit) {
@@ -200,7 +200,7 @@ export async function executeAssignItemsToCollection(
       collectionId,
       ids,
       undefined,
-      validProjectId,
+      validSpaceId,
     );
   }
   return { ids, count: ids.length };
@@ -237,27 +237,27 @@ export async function executeDeleteCollectionWithCascade(
   userId: string,
   collectionId: string,
   strategy: CollectionDeleteStrategy = 'orphan',
-  projectId?: string,
+  spaceId?: string,
   onAfterCommit?: (
-    effectiveProjectId: string | undefined,
+    effectiveSpaceId: string | undefined,
     affectedItemIds: string[],
   ) => Promise<void> | void,
 ): Promise<{
-  effectiveProjectId?: string;
+  effectiveSpaceId?: string;
   affectedItemIds: string[];
   ranPostCommitHook?: boolean;
 }> {
   const resolveCascadeTargets = async (tx?: Prisma.TransactionClient) => {
-    const existing = await repo.findById(userId, collectionId, tx, projectId);
+    const existing = await repo.findById(userId, collectionId, tx, spaceId);
     if (!existing) {
       throw new NotFoundException(`Collection not found: ${collectionId}`);
     }
     const existingRec = existing as Record<string, unknown>;
-    const effectiveProjectId =
+    const effectiveSpaceId =
       normalizeSpaceId(
-        projectId ??
-          (typeof existingRec.projectId === 'string'
-            ? existingRec.projectId
+        spaceId ??
+          (typeof existingRec.spaceId === 'string'
+            ? existingRec.spaceId
             : typeof existingRec.spaceId === 'string' &&
                 existingRec.spaceId !== userId
               ? existingRec.spaceId
@@ -269,12 +269,12 @@ export async function executeDeleteCollectionWithCascade(
         collectionId,
         tx,
         undefined,
-        effectiveProjectId,
+        effectiveSpaceId,
       ),
       strategy === 'cascade'
         ? repo.findAllHierarchyNodes
-          ? repo.findAllHierarchyNodes(userId, effectiveProjectId, tx)
-          : repo.findAll?.(userId, effectiveProjectId, tx)
+          ? repo.findAllHierarchyNodes(userId, effectiveSpaceId, tx)
+          : repo.findAll?.(userId, effectiveSpaceId, tx)
         : Promise.resolve(undefined),
     ]);
     let affectedItemIds = initialAffectedItemIds;
@@ -290,7 +290,7 @@ export async function executeDeleteCollectionWithCascade(
                 descendantIds,
                 effectiveTx,
                 undefined,
-                effectiveProjectId,
+                effectiveSpaceId,
               ),
             ]
           : await Promise.all(
@@ -300,7 +300,7 @@ export async function executeDeleteCollectionWithCascade(
                   descId,
                   effectiveTx,
                   undefined,
-                  effectiveProjectId,
+                  effectiveSpaceId,
                 ),
               ),
             );
@@ -324,12 +324,12 @@ export async function executeDeleteCollectionWithCascade(
         deletedItemIds,
         deletedCollectionIds,
         tx,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     }
     return {
       existingParentId: existing.parentId ?? null,
-      effectiveProjectId,
+      effectiveSpaceId,
       affectedItemIds,
       deletedCollectionIds,
       deletedItemIds,
@@ -348,7 +348,7 @@ export async function executeDeleteCollectionWithCascade(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
         const {
           existingParentId,
-          effectiveProjectId,
+          effectiveSpaceId,
           affectedItemIds,
           deletedCollectionIds,
           deletedItemIds,
@@ -361,7 +361,7 @@ export async function executeDeleteCollectionWithCascade(
           tx?.libraryCollection?.findMany
         ) {
           const scopeWhere = {
-            spaceId: resolveSpaceId({ userId, spaceId: effectiveProjectId }),
+            spaceId: resolveSpaceId({ userId, spaceId: effectiveSpaceId }),
           };
           reparentedChildCollections = await tx.libraryCollection.findMany({
             where: { ...scopeWhere, parentId: collectionId, deletedAt: null },
@@ -374,13 +374,13 @@ export async function executeDeleteCollectionWithCascade(
             collectionId,
             strategy,
             tx,
-            projectId,
+            spaceId,
             preResolvedDelete,
           );
         } else {
-          await repo.delete(userId, collectionId, strategy, tx, projectId);
+          await repo.delete(userId, collectionId, strategy, tx, spaceId);
         }
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveSpaceId };
         if (
           deletedCollectionIds.length > 1 &&
           helpers.recordTombstonesBatch &&
@@ -445,7 +445,7 @@ export async function executeDeleteCollectionWithCascade(
                 id: child.id,
                 parentId: nextParentId,
                 version: nextVersion,
-                projectId: effectiveProjectId,
+                spaceId: effectiveSpaceId,
               },
             );
           }
@@ -500,7 +500,7 @@ export async function executeDeleteCollectionWithCascade(
                   id: itemId,
                   itemId: itemId,
                   deletedAt: deletedIso,
-                  projectId: effectiveProjectId,
+                  spaceId: effectiveSpaceId,
                 },
               })),
             );
@@ -514,7 +514,7 @@ export async function executeDeleteCollectionWithCascade(
                   id: itemId,
                   itemId: itemId,
                   deletedAt: deletedIso,
-                  projectId: effectiveProjectId,
+                  spaceId: effectiveSpaceId,
                 },
               );
             }
@@ -528,7 +528,7 @@ export async function executeDeleteCollectionWithCascade(
             id: collectionId,
             strategy,
             deletedAt: new Date(),
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
             deletedCollectionIds,
             deletedItemIds,
           },
@@ -537,17 +537,17 @@ export async function executeDeleteCollectionWithCascade(
         if (onAfterCommit && helpers?.onAfterCommit) {
           ranPostCommitHook = true;
           helpers.onAfterCommit(() =>
-            onAfterCommit(effectiveProjectId, affectedItemIds),
+            onAfterCommit(effectiveSpaceId, affectedItemIds),
           );
         }
-        return { effectiveProjectId, affectedItemIds, ranPostCommitHook };
+        return { effectiveSpaceId, affectedItemIds, ranPostCommitHook };
       },
     );
   }
 
-  const { effectiveProjectId, affectedItemIds } = await resolveCascadeTargets();
-  await repo.delete(userId, collectionId, strategy, undefined, projectId);
-  return { effectiveProjectId, affectedItemIds };
+  const { effectiveSpaceId, affectedItemIds } = await resolveCascadeTargets();
+  await repo.delete(userId, collectionId, strategy, undefined, spaceId);
+  return { effectiveSpaceId, affectedItemIds };
 }
 
 export async function executeCopyCollectionSubtree(
@@ -557,15 +557,15 @@ export async function executeCopyCollectionSubtree(
   userId: string,
   collectionId: string,
   targetParentId?: string | null,
-  projectId?: string,
+  spaceId?: string,
   onAfterCommit?: (
-    effectiveProjectId: string | undefined,
+    effectiveSpaceId: string | undefined,
     affectedItemIds: string[],
   ) => Promise<void> | void,
 ): Promise<{
   collection: Awaited<ReturnType<CollectionsRepository['create']>>;
   copiedCount: number;
-  effectiveProjectId?: string;
+  effectiveSpaceId?: string;
   affectedItemIds: string[];
   ranPostCommitHook?: boolean;
 }> {
@@ -575,23 +575,23 @@ export async function executeCopyCollectionSubtree(
     tx?: Prisma.TransactionClient,
     helpers?: TransactionHelpers,
   ) => {
-    const root = await repo.findById(userId, collectionId, tx, projectId);
+    const root = await repo.findById(userId, collectionId, tx, spaceId);
     if (!root) {
       throw new NotFoundException(`Collection not found: ${collectionId}`);
     }
 
     const rootRec = root as Record<string, unknown>;
-    const effectiveProjectId =
+    const effectiveSpaceId =
       normalizeSpaceId(
-        projectId ??
-          (typeof rootRec.projectId === 'string'
-            ? rootRec.projectId
+        spaceId ??
+          (typeof rootRec.spaceId === 'string'
+            ? rootRec.spaceId
             : typeof rootRec.spaceId === 'string' && rootRec.spaceId !== userId
               ? rootRec.spaceId
               : undefined),
       ) ?? undefined;
     const allCollections =
-      (await repo.findAll(userId, effectiveProjectId, tx)) || [];
+      (await repo.findAll(userId, effectiveSpaceId, tx)) || [];
 
     if (normalizedTargetParentId) {
       if (normalizedTargetParentId === collectionId) {
@@ -606,7 +606,7 @@ export async function executeCopyCollectionSubtree(
             userId,
             normalizedTargetParentId,
             tx,
-            effectiveProjectId,
+            effectiveSpaceId,
           ),
         );
       if (!parentExists) {
@@ -633,7 +633,7 @@ export async function executeCopyCollectionSubtree(
 
     const affectedItemIdSet = new Set<string>();
     let copiedCount = 0;
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     const cloneNode = async (
       source: NonNullable<typeof root> | (typeof allCollections)[number],
@@ -650,7 +650,7 @@ export async function executeCopyCollectionSubtree(
           icon: source.icon ?? undefined,
           parentId: destParentId,
           sortOrder: isRoot ? undefined : source.sortOrder,
-          projectId: effectiveProjectId ?? null,
+          spaceId: effectiveSpaceId ?? null,
           createdById: userId,
         },
         tx,
@@ -687,7 +687,7 @@ export async function executeCopyCollectionSubtree(
             source.id,
             tx,
             undefined,
-            effectiveProjectId,
+            effectiveSpaceId,
           );
       if (itemIds && itemIds.length > 0) {
         await repo.addItemsToCollection(
@@ -695,7 +695,7 @@ export async function executeCopyCollectionSubtree(
           created.id,
           itemIds,
           tx,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
         for (const id of itemIds) {
           affectedItemIdSet.add(id);
@@ -731,7 +731,7 @@ export async function executeCopyCollectionSubtree(
               collectionId: created.id,
               itemIds,
               userId,
-              projectId: effectiveProjectId,
+              spaceId: effectiveSpaceId,
             },
           );
         }
@@ -751,13 +751,13 @@ export async function executeCopyCollectionSubtree(
     if (onAfterCommit && helpers?.onAfterCommit) {
       ranPostCommitHook = true;
       helpers.onAfterCommit(() =>
-        onAfterCommit(effectiveProjectId, affectedItemIds),
+        onAfterCommit(effectiveSpaceId, affectedItemIds),
       );
     }
     return {
       collection: rootClone,
       copiedCount,
-      effectiveProjectId,
+      effectiveSpaceId,
       affectedItemIds,
       ranPostCommitHook,
     };

@@ -20,44 +20,43 @@ import { buildMessageSnippet } from '@/modules/project/chat/services/chat-messag
 
 describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
   describe('ExperimentsAccessService', () => {
-    it('resolves "personal" alias through the owner-bound personal space', async () => {
-      const upsert = jest
-        .fn()
-        .mockResolvedValue({ id: 'u-1', ownerUserId: 'u-1' });
-      const prismaMock = fromPartial<PrismaService>({ space: { upsert } });
+    it('resolves only the canonical personal space ID', async () => {
       const accessMock = fromPartial<AuthzService>({});
       const spaceScopeMock = fromPartial<SpaceScopeService>({
-        resolvePersonalSpaceId: jest.fn().mockResolvedValue('u-1'),
+        resolveContext: jest.fn().mockResolvedValue({
+          spaceId: 'space-u-1',
+          spaceType: 'personal',
+        }),
       });
-      const service = new ExperimentsAccessService(
-        prismaMock,
-        accessMock,
-        spaceScopeMock,
-      );
+      const service = new ExperimentsAccessService(accessMock, spaceScopeMock);
 
-      const resolved = await service.resolveSpaceAccess('u-1', 'u-1', 'write');
-      expect(resolved).toBe('u-1');
-      expect(spaceScopeMock.resolvePersonalSpaceId).toHaveBeenCalledWith('u-1');
+      const resolved = await service.resolveSpaceAccess(
+        'u-1',
+        'space-u-1',
+        'write',
+      );
+      expect(resolved).toBe('space-u-1');
+      expect(spaceScopeMock.resolveContext).toHaveBeenCalledWith(
+        'space-u-1',
+        'u-1',
+      );
     });
 
     it('blocks project reviewer from write operations', async () => {
-      const prismaMock = fromPartial<PrismaService>({
-        space: {
-          findFirst: jest.fn().mockResolvedValue({
-            id: 's-proj',
-            type: 'project',
-            ownerUserId: null,
-            projectId: 'p-1',
-          }),
-        },
-      });
       const accessMock = fromPartial<AuthzService>({
         getRole: jest.fn().mockResolvedValue(Role.REVIEWER),
       });
-      const service = new ExperimentsAccessService(prismaMock, accessMock);
+      const spaceScopeMock = fromPartial<SpaceScopeService>({
+        resolveContext: jest.fn().mockResolvedValue({
+          spaceId: 's-proj',
+          spaceType: 'project',
+          projectId: 'p-1',
+        }),
+      });
+      const service = new ExperimentsAccessService(accessMock, spaceScopeMock);
 
       await expect(
-        service.resolveSpaceAccess('u-reviewer', 'p-1', 'write'),
+        service.resolveSpaceAccess('u-reviewer', 's-proj', 'write'),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
@@ -73,7 +72,10 @@ describe('Experiments Core Service, Access & Cross-Webapp Integration', () => {
         },
       ]);
       const repoMock = fromPartial<ExperimentRepository>({ listBySpace });
-      const service = new ExperimentService(repoMock);
+      const service = new ExperimentService(
+        repoMock,
+        fromPartial<SpaceScopeService>({}),
+      );
 
       const res = await service.list('space-1', false, 'paper-42');
       expect(res).toHaveLength(1);

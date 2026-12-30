@@ -87,8 +87,8 @@ export class CollectionsService {
     @Optional() @Inject(UNIT_OF_WORK) private readonly libraryTx?: IUnitOfWork,
     @Optional() private readonly cacheCoordinator?: ItemCacheCoordinator,
   ) {}
-  private resolveValidProjectId(projectId?: string | null): string | undefined {
-    const normalized = normalizeSpaceId(projectId);
+  private resolveValidSpaceId(spaceId?: string | null): string | undefined {
+    const normalized = normalizeSpaceId(spaceId);
     return isProjectSpaceId(normalized) && isUUID(normalized)
       ? normalized
       : undefined;
@@ -106,7 +106,7 @@ export class CollectionsService {
   }
   private async invalidateCollectionsCache(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     itemIds?: string[],
   ): Promise<void> {
     await executeStandardLibraryCacheInvalidation(
@@ -114,18 +114,15 @@ export class CollectionsService {
       this.cache,
       {
         userId,
-        projectId: this.resolveValidProjectId(projectId) ?? projectId,
+        spaceId: this.resolveValidSpaceId(spaceId) ?? spaceId,
         itemIds,
       },
     );
   }
-  async getCollections(userId: string, projectId?: string) {
-    const effectiveProjectId = this.resolveValidProjectId(projectId);
+  async getCollections(userId: string, spaceId?: string) {
+    const effectiveSpaceId = this.resolveValidSpaceId(spaceId);
     const fetchCollections = async () => {
-      const rawCollections = await this.repo.findAll(
-        userId,
-        effectiveProjectId,
-      );
+      const rawCollections = await this.repo.findAll(userId, effectiveSpaceId);
       const treeNodes = this.treeEngine.buildTree(rawCollections);
       const recursiveCountById = new Map<string, number>();
       const stack: CollectionTreeNode[] = [...treeNodes];
@@ -157,9 +154,7 @@ export class CollectionsService {
         total: collections.length,
       };
     };
-    const spaceCacheKey = effectiveProjectId
-      ? effectiveProjectId
-      : `u:${userId}`;
+    const spaceCacheKey = effectiveSpaceId ? effectiveSpaceId : `u:${userId}`;
     const version = await this.getScopeVersion(spaceCacheKey);
     const cacheKey = LIBRARY_REDIS_KEYS.collections(spaceCacheKey, version);
     return this.singleFlight.execute(cacheKey, () =>
@@ -170,16 +165,14 @@ export class CollectionsService {
   }
   async getCollectionTree(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{ tree: CollectionTreeNode[] }> {
-    const effectiveProjectId = this.resolveValidProjectId(projectId);
+    const effectiveSpaceId = this.resolveValidSpaceId(spaceId);
     const fetchTree = async () => {
-      const collections = await this.repo.findAll(userId, effectiveProjectId);
+      const collections = await this.repo.findAll(userId, effectiveSpaceId);
       return { tree: this.treeEngine.buildTree(collections) };
     };
-    const spaceCacheKey = effectiveProjectId
-      ? effectiveProjectId
-      : `u:${userId}`;
+    const spaceCacheKey = effectiveSpaceId ? effectiveSpaceId : `u:${userId}`;
     const version = await this.getScopeVersion(spaceCacheKey);
     const cacheKey = LIBRARY_REDIS_KEYS.collectionTree(spaceCacheKey, version);
     return this.singleFlight.execute(cacheKey, () =>
@@ -191,13 +184,13 @@ export class CollectionsService {
   async getCollectionById(
     userId: string,
     collectionId: string,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const raw = await this.repo.findById(
       userId,
       collectionId,
       undefined,
-      projectId,
+      spaceId,
     );
     if (!raw) {
       throw new NotFoundException(`Collection not found: ${collectionId}`);
@@ -212,17 +205,16 @@ export class CollectionsService {
   async createCollection(
     userId: string,
     dto: CreateCollectionDto,
-    projectId?: string,
+    spaceId?: string,
   ) {
-    const effectiveProjectId =
-      normalizeSpaceId(projectId || dto.spaceId) ?? null;
+    const effectiveSpaceId = normalizeSpaceId(spaceId || dto.spaceId) ?? null;
     const rawParentId = normalizeParentId(dto.parentId);
     if (rawParentId) {
       const parent = await this.repo.findById(
         userId,
         rawParentId,
         undefined,
-        effectiveProjectId || undefined,
+        effectiveSpaceId || undefined,
       );
       if (!parent) {
         throw new BadRequestException(
@@ -244,7 +236,7 @@ export class CollectionsService {
       color: dto.color,
       icon: dto.icon,
       parentId: rawParentId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
       createdById: userId,
     };
     let ranPostCommitHook = false;
@@ -255,7 +247,7 @@ export class CollectionsService {
             const created = await this.repo.create(userId, createPayload, tx);
             const eventScope = {
               userId,
-              spaceId: effectiveProjectId || undefined,
+              spaceId: effectiveSpaceId || undefined,
             };
             await helpers.appendChange(eventScope, {
               entityType: 'Collection',
@@ -273,7 +265,7 @@ export class CollectionsService {
             helpers?.onAfterCommit?.(() =>
               this.invalidateCollectionsCache(
                 userId,
-                effectiveProjectId || undefined,
+                effectiveSpaceId || undefined,
               ),
             );
             return created;
@@ -283,7 +275,7 @@ export class CollectionsService {
     if (!ranPostCommitHook) {
       await this.invalidateCollectionsCache(
         userId,
-        effectiveProjectId || undefined,
+        effectiveSpaceId || undefined,
       );
     }
     return { collection };
@@ -292,7 +284,7 @@ export class CollectionsService {
     userId: string,
     collectionId: string,
     rawParentId: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
     if (rawParentId === collectionId) {
@@ -300,16 +292,11 @@ export class CollectionsService {
     }
     const allCollections =
       (await (this.repo.findAllHierarchyNodes
-        ? this.repo.findAllHierarchyNodes(userId, projectId, tx)
-        : this.repo.findAll(userId, projectId, tx))) || [];
+        ? this.repo.findAllHierarchyNodes(userId, spaceId, tx)
+        : this.repo.findAll(userId, spaceId, tx))) || [];
     const parentExists = allCollections.some((c) => c.id === rawParentId);
     if (!parentExists) {
-      const parent = await this.repo.findById(
-        userId,
-        rawParentId,
-        tx,
-        projectId,
-      );
+      const parent = await this.repo.findById(userId, rawParentId, tx, spaceId);
       if (!parent) {
         throw new BadRequestException(
           `Parent collection not found: ${rawParentId}`,
@@ -322,7 +309,7 @@ export class CollectionsService {
     userId: string,
     collectionId: string,
     dto: UpdateCollectionDto,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const hasParentIdChange = dto.parentId !== undefined;
     const rawParentId = hasParentIdChange
@@ -351,7 +338,7 @@ export class CollectionsService {
       ...(hasParentIdChange ? { parentId: rawParentId } : {}),
     };
     const expectedVersion = dto.expectedVersion ?? dto.version;
-    let effectiveProjectId = normalizeSpaceId(projectId) ?? undefined;
+    let effectiveSpaceId = normalizeSpaceId(spaceId) ?? undefined;
     let ranPostCommitHook = false;
     const collection = this.libraryTx
       ? await this.libraryTx.executeInTransaction(
@@ -361,7 +348,7 @@ export class CollectionsService {
               userId,
               collectionId,
               tx,
-              projectId,
+              spaceId,
             );
             if (!existing) {
               throw new NotFoundException(
@@ -369,12 +356,12 @@ export class CollectionsService {
               );
             }
             const existingProjId =
-              getStringField(asRecord(existing), 'projectId') ??
+              getStringField(asRecord(existing), 'spaceId') ??
               (existing.spaceId !== existing.createdById
                 ? existing.spaceId
                 : null);
-            effectiveProjectId =
-              normalizeSpaceId(projectId ?? existingProjId) ?? undefined;
+            effectiveSpaceId =
+              normalizeSpaceId(spaceId ?? existingProjId) ?? undefined;
             if (hasParentIdChange && rawParentId) {
               if (tx && typeof tx.$queryRaw === 'function') {
                 const [firstLock, secondLock] = [
@@ -387,7 +374,7 @@ export class CollectionsService {
                 userId,
                 collectionId,
                 rawParentId,
-                projectId,
+                spaceId,
                 tx,
               );
             }
@@ -396,10 +383,10 @@ export class CollectionsService {
               collectionId,
               updatePayload,
               tx,
-              projectId,
+              spaceId,
               expectedVersion,
             );
-            const eventScope = { userId, spaceId: effectiveProjectId };
+            const eventScope = { userId, spaceId: effectiveSpaceId };
             await helpers.appendChange(eventScope, {
               entityType: 'Collection',
               entityId: collectionId,
@@ -416,7 +403,7 @@ export class CollectionsService {
             helpers?.onAfterCommit?.(() =>
               this.invalidateCollectionsCache(
                 userId,
-                effectiveProjectId ?? projectId,
+                effectiveSpaceId ?? spaceId,
               ),
             );
             return updated;
@@ -427,7 +414,7 @@ export class CollectionsService {
             userId,
             collectionId,
             undefined,
-            projectId,
+            spaceId,
           );
           if (!existing) {
             throw new NotFoundException(
@@ -435,18 +422,18 @@ export class CollectionsService {
             );
           }
           const existingProjId =
-            getStringField(asRecord(existing), 'projectId') ??
+            getStringField(asRecord(existing), 'spaceId') ??
             (existing.spaceId !== existing.createdById
               ? existing.spaceId
               : null);
-          effectiveProjectId =
-            normalizeSpaceId(projectId ?? existingProjId) ?? undefined;
+          effectiveSpaceId =
+            normalizeSpaceId(spaceId ?? existingProjId) ?? undefined;
           if (hasParentIdChange && rawParentId) {
             await this.validateParentNoCycle(
               userId,
               collectionId,
               rawParentId,
-              projectId,
+              spaceId,
             );
           }
           return this.repo.update(
@@ -454,14 +441,14 @@ export class CollectionsService {
             collectionId,
             updatePayload,
             undefined,
-            projectId,
+            spaceId,
             expectedVersion,
           );
         })();
     if (!ranPostCommitHook) {
       await this.invalidateCollectionsCache(
         userId,
-        effectiveProjectId ?? projectId,
+        effectiveSpaceId ?? spaceId,
       );
     }
     return { collection };
@@ -470,9 +457,9 @@ export class CollectionsService {
     userId: string,
     collectionId: string,
     strategy: CollectionDeleteStrategy = 'orphan',
-    projectId?: string,
+    spaceId?: string,
   ) {
-    const { effectiveProjectId, affectedItemIds, ranPostCommitHook } =
+    const { effectiveSpaceId, affectedItemIds, ranPostCommitHook } =
       await executeDeleteCollectionWithCascade(
         this.repo,
         this.treeEngine,
@@ -480,14 +467,14 @@ export class CollectionsService {
         userId,
         collectionId,
         strategy,
-        projectId,
+        spaceId,
         (effProj, affectedIds) =>
           this.invalidateCollectionsCache(userId, effProj, affectedIds),
       );
     if (!ranPostCommitHook) {
       await this.invalidateCollectionsCache(
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
         affectedItemIds,
       );
     }
@@ -497,14 +484,14 @@ export class CollectionsService {
     userId: string,
     collectionId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     sourceCollectionId?: string | null,
   ) {
     const destinationCollectionId =
       collectionId === 'unfiled' ? null : collectionId;
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
-      spaceId: validProjectId || userId,
+      spaceId: validSpaceId || userId,
       deletedAt: null,
     };
     let ownedItemIds: string[] = [];
@@ -515,7 +502,7 @@ export class CollectionsService {
           ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const [collection, resolvedOwnedIds] = await Promise.all([
             collectionId !== 'unfiled'
-              ? this.repo.findById(userId, collectionId, tx, projectId)
+              ? this.repo.findById(userId, collectionId, tx, spaceId)
               : Promise.resolve(true),
             this.repo.findOwnedItemIds(itemIds, scopeWhere, tx),
           ]);
@@ -530,11 +517,11 @@ export class CollectionsService {
             destinationCollectionId,
             ownedItemIds,
             tx,
-            validProjectId,
+            validSpaceId,
             sourceCollectionId,
           );
           const detachedLinks = moveRes?.detached ?? [];
-          const eventScope = { userId, spaceId: validProjectId };
+          const eventScope = { userId, spaceId: validSpaceId };
           const eventType =
             destinationCollectionId === null
               ? LIBRARY_EVENT_TYPES.COLLECTION_ITEMS_DETACHED
@@ -601,18 +588,18 @@ export class CollectionsService {
               ),
               itemIds: ownedItemIds,
               userId,
-              projectId: validProjectId,
+              spaceId: validSpaceId,
             },
           );
           helpers?.onAfterCommit?.(() =>
-            this.invalidateCollectionsCache(userId, projectId, ownedItemIds),
+            this.invalidateCollectionsCache(userId, spaceId, ownedItemIds),
           );
         },
       );
     } else {
       const [collection, resolvedOwnedIds] = await Promise.all([
         collectionId !== 'unfiled'
-          ? this.repo.findById(userId, collectionId, undefined, projectId)
+          ? this.repo.findById(userId, collectionId, undefined, spaceId)
           : Promise.resolve(true),
         this.repo.findOwnedItemIds(itemIds, scopeWhere),
       ]);
@@ -631,7 +618,7 @@ export class CollectionsService {
         destinationCollectionId,
         ownedItemIds,
         undefined,
-        validProjectId,
+        validSpaceId,
         sourceCollectionId,
       );
     }
@@ -643,7 +630,7 @@ export class CollectionsService {
       };
     }
     if (!ranPostCommitHook) {
-      await this.invalidateCollectionsCache(userId, projectId, ownedItemIds);
+      await this.invalidateCollectionsCache(userId, spaceId, ownedItemIds);
     }
     return {
       message: 'Items moved successfully',
@@ -658,7 +645,7 @@ export class CollectionsService {
       parentId?: string | null;
       orderIndex?: number;
     }>,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
     await validateCollectionReorderNoCycle(
@@ -666,7 +653,7 @@ export class CollectionsService {
       this.treeEngine,
       userId,
       collections,
-      projectId,
+      spaceId,
       tx,
     );
   }
@@ -677,9 +664,9 @@ export class CollectionsService {
       parentId?: string | null;
       orderIndex?: number;
     }>,
-    projectId?: string,
+    spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(projectId) ?? undefined;
+    const effectiveSpaceId = normalizeSpaceId(spaceId) ?? undefined;
     let updated:
       Awaited<ReturnType<CollectionsRepository['findAll']>> | undefined;
     let ranPostCommitHook = false;
@@ -687,13 +674,13 @@ export class CollectionsService {
       await this.libraryTx.executeInTransaction(
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
           ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
-          await this.validateReorderNoCycle(userId, collections, projectId, tx);
-          await this.repo.reorder(userId, collections, projectId, tx);
+          await this.validateReorderNoCycle(userId, collections, spaceId, tx);
+          await this.repo.reorder(userId, collections, spaceId, tx);
           const refreshed =
-            (await this.repo.findAll(userId, projectId, tx)) || [];
+            (await this.repo.findAll(userId, spaceId, tx)) || [];
           updated = refreshed;
           const refreshedMap = new Map(refreshed.map((c) => [c.id, c]));
-          const eventScope = { userId, spaceId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveSpaceId };
           const orderedList = collections || [];
           if (
             orderedList.length > 1 &&
@@ -746,25 +733,25 @@ export class CollectionsService {
             }
           }
           helpers?.onAfterCommit?.(() =>
-            this.invalidateCollectionsCache(userId, projectId),
+            this.invalidateCollectionsCache(userId, spaceId),
           );
         },
       );
     } else {
-      await this.validateReorderNoCycle(userId, collections, projectId);
-      await this.repo.reorder(userId, collections, projectId);
+      await this.validateReorderNoCycle(userId, collections, spaceId);
+      await this.repo.reorder(userId, collections, spaceId);
     }
     if (updated === undefined)
-      updated = await this.repo.findAll(userId, projectId);
+      updated = await this.repo.findAll(userId, spaceId);
     if (!ranPostCommitHook)
-      await this.invalidateCollectionsCache(userId, projectId);
+      await this.invalidateCollectionsCache(userId, spaceId);
     return { collections: updated };
   }
   async assignItemsToCollection(
     userId: string,
     collectionId: string,
     dto: AssignItemsToCollectionDto,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const { ids, count, ranPostCommitHook } =
       await executeAssignItemsToCollection(
@@ -773,23 +760,23 @@ export class CollectionsService {
         userId,
         collectionId,
         dto,
-        projectId,
+        spaceId,
         (assignedIds) =>
-          this.invalidateCollectionsCache(userId, projectId, assignedIds),
+          this.invalidateCollectionsCache(userId, spaceId, assignedIds),
       );
     if (count > 0 && !ranPostCommitHook)
-      await this.invalidateCollectionsCache(userId, projectId, ids);
+      await this.invalidateCollectionsCache(userId, spaceId, ids);
     return { success: true, count };
   }
   async detachItemFromCollection(
     userId: string,
     collectionId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ) {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
-      spaceId: validProjectId || userId,
+      spaceId: validSpaceId || userId,
     };
     let ranPostCommitHook = false;
     if (this.libraryTx?.executeInTransaction) {
@@ -797,7 +784,7 @@ export class CollectionsService {
         async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
           ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
           const [collection, itemExists] = await Promise.all([
-            this.repo.findById(userId, collectionId, tx, projectId),
+            this.repo.findById(userId, collectionId, tx, spaceId),
             this.repo.verifyItemInScope(itemId, scopeWhere, tx),
           ]);
           if (!collection)
@@ -812,7 +799,7 @@ export class CollectionsService {
             itemId,
             tx,
           );
-          const eventScope = { userId, spaceId: validProjectId };
+          const eventScope = { userId, spaceId: validSpaceId };
           await helpers.recordTombstone(eventScope, {
             entityType: 'CollectionItem',
             entityId: `${collectionId}:${itemId}`,
@@ -833,17 +820,17 @@ export class CollectionsService {
               itemIds: [itemId],
               itemId,
               userId,
-              projectId: validProjectId,
+              spaceId: validSpaceId,
             },
           );
           helpers?.onAfterCommit?.(() =>
-            this.invalidateCollectionsCache(userId, projectId, [itemId]),
+            this.invalidateCollectionsCache(userId, spaceId, [itemId]),
           );
         },
       );
     } else {
       const [collection, itemExists] = await Promise.all([
-        this.repo.findById(userId, collectionId, undefined, projectId),
+        this.repo.findById(userId, collectionId, undefined, spaceId),
         this.repo.verifyItemInScope(itemId, scopeWhere),
       ]);
       if (!collection)
@@ -853,14 +840,14 @@ export class CollectionsService {
       await this.repo.removeItemFromCollection(userId, collectionId, itemId);
     }
     if (!ranPostCommitHook)
-      await this.invalidateCollectionsCache(userId, projectId, [itemId]);
+      await this.invalidateCollectionsCache(userId, spaceId, [itemId]);
     return { success: true };
   }
   async detachItemsFromCollection(
     userId: string,
     collectionId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ) {
     if (!itemIds || itemIds.length === 0) return { success: true, count: 0 };
     const normalizedIds = Array.from(
@@ -874,7 +861,7 @@ export class CollectionsService {
       throw new BadRequestException('All itemIds must be valid UUIDs');
     }
     if (normalizedIds.length === 0) return { success: true, count: 0 };
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     let ranPostCommitHook = false;
     let removedIds: string[] = [];
     if (this.libraryTx?.executeInTransaction) {
@@ -885,7 +872,7 @@ export class CollectionsService {
             userId,
             collectionId,
             tx,
-            projectId,
+            spaceId,
           );
           if (!collection)
             throw new NotFoundException(
@@ -898,7 +885,7 @@ export class CollectionsService {
           );
           removedIds = Array.isArray(res) ? res : normalizedIds;
           if (removedIds.length === 0) return;
-          const eventScope = { userId, spaceId: validProjectId };
+          const eventScope = { userId, spaceId: validSpaceId };
           if (helpers.recordTombstonesBatch) {
             await helpers.recordTombstonesBatch(
               eventScope,
@@ -943,11 +930,11 @@ export class CollectionsService {
               collectionId,
               itemIds: removedIds,
               userId,
-              projectId: validProjectId,
+              spaceId: validSpaceId,
             },
           );
           helpers?.onAfterCommit?.(() =>
-            this.invalidateCollectionsCache(userId, projectId, removedIds),
+            this.invalidateCollectionsCache(userId, spaceId, removedIds),
           );
         },
       );
@@ -956,7 +943,7 @@ export class CollectionsService {
         userId,
         collectionId,
         undefined,
-        projectId,
+        spaceId,
       );
       if (!collection)
         throw new NotFoundException(`Collection not found: ${collectionId}`);
@@ -964,19 +951,19 @@ export class CollectionsService {
       removedIds = Array.isArray(res) ? res : normalizedIds;
     }
     if (removedIds.length > 0 && !ranPostCommitHook)
-      await this.invalidateCollectionsCache(userId, projectId, removedIds);
+      await this.invalidateCollectionsCache(userId, spaceId, removedIds);
     return { success: true, count: removedIds.length };
   }
   async copyCollection(
     userId: string,
     collectionId: string,
     dto?: CopyCollectionDto,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const {
       collection,
       copiedCount,
-      effectiveProjectId,
+      effectiveSpaceId,
       affectedItemIds,
       ranPostCommitHook,
     } = await executeCopyCollectionSubtree(
@@ -986,18 +973,18 @@ export class CollectionsService {
       userId,
       collectionId,
       dto?.parentId,
-      projectId,
+      spaceId,
       (effProj, affectedIds) =>
         this.invalidateCollectionsCache(
           userId,
-          effProj ?? projectId,
+          effProj ?? spaceId,
           affectedIds,
         ),
     );
     if (!ranPostCommitHook)
       await this.invalidateCollectionsCache(
         userId,
-        effectiveProjectId ?? projectId,
+        effectiveSpaceId ?? spaceId,
         affectedItemIds,
       );
     return { collection, copiedCount };

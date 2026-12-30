@@ -9,6 +9,7 @@ import {
   UseGuards,
   Optional,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ApiEnvelopeResponse } from '@/core';
@@ -23,9 +24,12 @@ import {
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
+  CurrentAuthz,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
+import type { AuthzContext } from '@/modules/identity/authz';
 import {
   MergeDuplicatesDto,
   BatchMergeDuplicatesDto,
@@ -33,7 +37,6 @@ import {
   UpdateReviewCaseStatusDto,
 } from '@/modules/library/ingestion/dto/curation.dto';
 import { IngestionService } from '@/modules/library/ingestion/services/ingestion.service';
-import { normalizeSpaceId } from '@/modules/library/core';
 import { DuplicateDetectorService } from '@/modules/library/ingestion/services/duplicate-detector.service';
 import { DuplicateMergerService } from '@/modules/library/ingestion/services/duplicate-merger.service';
 import { QualityService } from '@/modules/library/ingestion/services/ingestion-verifier.service';
@@ -50,19 +53,29 @@ export class CurationController {
     @Optional() private readonly ingestionService?: IngestionService,
   ) {}
 
+  private projectScope(
+    spaceId: string,
+    authz: AuthzContext | null,
+  ): string | undefined {
+    if (!authz || authz.spaceId !== spaceId) {
+      throw new ForbiddenException('Canonical space context is required');
+    }
+    return authz.isPersonalSpace ? undefined : spaceId;
+  }
+
   @Get('duplicates')
   @RequirePermission(Permission.LIBRARY_READ)
   @ApiOperation({ summary: 'Detect potential duplicate library items' })
   @ApiEnvelopeResponse(DuplicateClusterResponseDto, { isArray: true })
   async getDuplicates(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
+    return this.duplicateDetector.detectDuplicates(
+      userId,
+      this.projectScope(spaceId, authz),
     );
-    return this.duplicateDetector.detectDuplicates(userId, effectiveProjectId);
   }
 
   @Post('merge')
@@ -76,14 +89,13 @@ export class CurationController {
   async mergeDuplicates(
     @CurrentUser('id') userId: string,
     @Body() dto: MergeDuplicatesDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = paramProjectId || queryProjectId || dto.spaceId;
     return this.duplicateMerger.mergeDuplicates(
       userId,
       dto,
-      effectiveProjectId,
+      this.projectScope(spaceId, authz),
     );
   }
 
@@ -96,14 +108,13 @@ export class CurationController {
   async mergeDuplicatesBatch(
     @CurrentUser('id') userId: string,
     @Body() dto: BatchMergeDuplicatesDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = paramProjectId || queryProjectId || dto?.spaceId;
     return this.duplicateMerger.mergeDuplicatesBatch(
       userId,
       dto?.merges || [],
-      effectiveProjectId,
+      this.projectScope(spaceId, authz),
     );
   }
 
@@ -116,14 +127,13 @@ export class CurationController {
   async dismissDuplicates(
     @CurrentUser('id') userId: string,
     @Body() dto: DismissDuplicatesDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = paramProjectId || queryProjectId || dto?.spaceId;
     return this.duplicateDetector.dismissDuplicates(
       userId,
       dto.itemIds,
-      effectiveProjectId,
+      this.projectScope(spaceId, authz),
     );
   }
 
@@ -133,13 +143,13 @@ export class CurationController {
   @ApiEnvelopeResponse(QualityAuditResponseDto)
   async getQualityAudit(
     @CurrentUser('id') userId: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
+    return this.qualityService.getQualityAudit(
+      userId,
+      this.projectScope(spaceId, authz),
     );
-    return this.qualityService.getQualityAudit(userId, effectiveProjectId);
   }
 
   @Get('review-cases')
@@ -148,20 +158,17 @@ export class CurationController {
   @ApiEnvelopeResponse(IngestionReviewCaseResponseDto, { isArray: true })
   async getReviewCases(
     @CurrentUser('id') userId: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
     @Query('status') status?: string,
     @Query('limit') limit?: string,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
   ) {
     if (!this.ingestionService) {
       return [];
     }
-    const effectiveProjectId = normalizeSpaceId(
-      paramProjectId || queryProjectId,
-    );
     const parsedLimit = limit ? Number(limit) : undefined;
     return this.ingestionService.findReviewCases(
-      { userId, projectId: effectiveProjectId },
+      { userId, projectId: this.projectScope(spaceId, authz) },
       {
         status,
         limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
@@ -177,15 +184,14 @@ export class CurationController {
     @CurrentUser('id') userId: string,
     @Param('id') id: string,
     @Body() dto: UpdateReviewCaseStatusDto,
-    @Query('spaceId') queryProjectId?: string,
-    @Param('spaceId') paramProjectId?: string,
+    @ResolvedSpace() spaceId: string,
+    @CurrentAuthz() authz: AuthzContext | null,
   ) {
     if (!this.ingestionService) {
       return null;
     }
-    const effectiveProjectId = paramProjectId || queryProjectId || dto?.spaceId;
     return this.ingestionService.updateReviewCaseStatus(
-      { userId, projectId: effectiveProjectId },
+      { userId, projectId: this.projectScope(spaceId, authz) },
       id,
       dto.status,
     );

@@ -168,7 +168,7 @@ export class BffCacheService {
     try {
       // Scope is authoritative for cache invalidation. `entityId` may be an
       // item/member ID and must never be used as a space epoch key.
-      const spaceId = event.spaceId || event.entityId;
+      const spaceId = event.spaceId;
       const affectedUsers = new Set<string>(
         [
           event.actorId,

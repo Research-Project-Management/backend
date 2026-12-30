@@ -35,6 +35,7 @@ import {
   Permission,
   ProjectRoles,
   RequirePermission,
+  RequireProjectSpace,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 
@@ -42,6 +43,7 @@ import {
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/spaces/:spaceId')
 @UseGuards(JwtAuthGuard)
+@RequireProjectSpace()
 export class MemberController {
   constructor(private readonly memberService: MemberService) {}
 

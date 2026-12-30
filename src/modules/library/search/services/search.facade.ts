@@ -47,21 +47,21 @@ export class SearchFacade implements ISearchFacade {
     attachmentId: string,
     term: string,
     pageIndex?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<PageAnchorMatch[]> {
     return this.searchService.searchPageAnchors(
       userId,
       attachmentId,
       term,
       pageIndex,
-      projectId,
+      spaceId,
     );
   }
 
   async indexItem(item: {
     id: string;
     userId?: string;
-    projectId?: string;
+    spaceId?: string;
   }): Promise<void> {
     await this.searchService.indexItem(item);
   }
@@ -69,7 +69,7 @@ export class SearchFacade implements ISearchFacade {
   async reindexItem(item: {
     id: string;
     userId?: string;
-    projectId?: string;
+    spaceId?: string;
   }): Promise<{
     localIndexed: boolean;
     error?: string;

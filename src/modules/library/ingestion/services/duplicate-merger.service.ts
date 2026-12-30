@@ -134,7 +134,7 @@ export class DuplicateMergerService {
       }
     }
 
-    const effectiveProjectId = normalizeSpaceId(projectId || dto.spaceId);
+    const effectiveProjectId = normalizeSpaceId(projectId);
     const allItemIds = [dto.primaryItemId, ...uniqueDupIds];
     const items = this.catalogFacade
       ? await this.catalogFacade.findByIds(

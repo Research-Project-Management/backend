@@ -81,25 +81,85 @@ export class StateRepository {
     data: UpsertStateData,
     tx?: Prisma.TransactionClient,
   ): Promise<StateEntity> {
-    const client = this.getClient(tx);
-
-    // Monotonic LWW guard for write-behind progress flushes:
-    // Prevent an out-of-order delayed flush from overwriting a newer lastReadAt state.
-    if (
-      data.lastReadAt &&
+    const isProgressOnlyMutation =
+      data.lastReadAt !== undefined &&
       data.isStarred === undefined &&
       data.readStatus === undefined &&
-      data.rating === undefined &&
+      data.rating === undefined;
+
+    if (
+      !tx &&
+      isProgressOnlyMutation &&
+      typeof this.prisma.$transaction === 'function'
+    ) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          return await this.prisma.$transaction(
+            (transaction) =>
+              this.upsertState(userId, itemId, data, transaction),
+            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          );
+        } catch (error: unknown) {
+          const retryable =
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            (error.code === 'P2034' || error.code === 'P2002');
+          if (!retryable || attempt === 2) throw error;
+        }
+      }
+      throw new Error('Progress state transaction exhausted its retries');
+    }
+
+    const client = this.getClient(tx);
+
+    // Monotonic LWW guard for write-behind progress flushes.
+    //
+    // A read-then-upsert check is not sufficient here: two requests can read the
+    // same snapshot and then commit in the opposite order. Reserve the timestamp
+    // with a conditional UPDATE first, so an older delayed flush cannot pass the
+    // guard after a newer request has already committed.
+    let progressGuardedExisting: StateEntity | null = null;
+    let progressGuardClaimed = false;
+    if (
+      isProgressOnlyMutation &&
       typeof client.libraryItemState?.findUnique === 'function'
     ) {
-      const existing = await client.libraryItemState.findUnique({
+      const incomingLastReadAt = data.lastReadAt;
+      progressGuardedExisting = await client.libraryItemState.findUnique({
         where: { userId_itemId: { userId, itemId } },
       });
       if (
-        existing?.lastReadAt &&
-        existing.lastReadAt.getTime() > data.lastReadAt.getTime()
+        progressGuardedExisting?.lastReadAt &&
+        incomingLastReadAt &&
+        progressGuardedExisting.lastReadAt.getTime() >
+          incomingLastReadAt.getTime()
       ) {
-        return existing;
+        return progressGuardedExisting;
+      }
+
+      if (
+        progressGuardedExisting &&
+        typeof client.libraryItemState?.updateMany === 'function'
+      ) {
+        const guardedUpdate = await client.libraryItemState.updateMany({
+          where: {
+            userId,
+            itemId,
+            ...(progressGuardedExisting.lastReadAt
+              ? incomingLastReadAt
+                ? { lastReadAt: { lte: incomingLastReadAt } }
+                : { lastReadAt: { not: null } }
+              : { lastReadAt: null }),
+          },
+          data: { lastReadAt: data.lastReadAt },
+        });
+        if (guardedUpdate.count === 0) {
+          return (
+            (await client.libraryItemState.findUnique({
+              where: { userId_itemId: { userId, itemId } },
+            })) ?? progressGuardedExisting
+          );
+        }
+        progressGuardClaimed = true;
       }
     }
 
@@ -146,6 +206,105 @@ export class StateRepository {
       if (!ownedAttachment) {
         resolvedAttachmentId = undefined;
       }
+    }
+
+    if (
+      progressGuardClaimed &&
+      typeof client.libraryItemState?.updateMany === 'function'
+    ) {
+      const committedProgress = await client.libraryItemState.updateMany({
+        where: {
+          userId,
+          itemId,
+          lastReadAt: data.lastReadAt,
+        },
+        data: {
+          ...(data.currentPage !== undefined
+            ? { currentPage: data.currentPage }
+            : {}),
+          ...(scrollJson !== undefined ? { scrollPosition: scrollJson } : {}),
+          ...(resolvedAttachmentId
+            ? { lastActiveAttachmentId: resolvedAttachmentId }
+            : {}),
+          ...(data.lastOpenedAt ? { lastOpenedAt: data.lastOpenedAt } : {}),
+          ...(data.lastReadAt ? { lastReadAt: data.lastReadAt } : {}),
+        },
+      });
+      if (committedProgress.count === 0) {
+        return (
+          (await client.libraryItemState.findUnique({
+            where: { userId_itemId: { userId, itemId } },
+          })) ?? progressGuardedExisting!
+        );
+      }
+
+      if (
+        resolvedAttachmentId &&
+        typeof client.attachmentReadingState?.upsert === 'function'
+      ) {
+        const currentPage =
+          data.currentPage ??
+          (typeof scrollObj?.page === 'number' ? scrollObj.page : undefined);
+        const scrollOffsetX =
+          typeof scrollObj?.scrollOffsetX === 'number'
+            ? scrollObj.scrollOffsetX
+            : typeof scrollObj?.left === 'number'
+              ? scrollObj.left
+              : undefined;
+        const scrollOffsetY =
+          typeof scrollObj?.scrollOffsetY === 'number'
+            ? scrollObj.scrollOffsetY
+            : typeof scrollObj?.top === 'number'
+              ? scrollObj.top
+              : undefined;
+        const zoomScale =
+          typeof scrollObj?.zoom === 'number'
+            ? scrollObj.zoom
+            : typeof scrollObj?.zoomScale === 'number'
+              ? scrollObj.zoomScale
+              : undefined;
+        const rotation =
+          typeof scrollObj?.rotation === 'number'
+            ? scrollObj.rotation
+            : undefined;
+        const viewMode =
+          typeof scrollObj?.viewMode === 'string'
+            ? scrollObj.viewMode
+            : typeof scrollObj?.fitMode === 'string'
+              ? scrollObj.fitMode
+              : undefined;
+        await client.attachmentReadingState.upsert({
+          where: {
+            userId_attachmentId: { userId, attachmentId: resolvedAttachmentId },
+          },
+          create: {
+            userId,
+            attachmentId: resolvedAttachmentId,
+            ...(currentPage !== undefined ? { currentPage } : {}),
+            ...(scrollOffsetX !== undefined ? { scrollOffsetX } : {}),
+            ...(scrollOffsetY !== undefined ? { scrollOffsetY } : {}),
+            ...(zoomScale !== undefined ? { zoomScale } : {}),
+            ...(rotation !== undefined ? { rotation } : {}),
+            ...(viewMode !== undefined ? { viewMode } : {}),
+          },
+          update: {
+            ...(currentPage !== undefined ? { currentPage } : {}),
+            ...(scrollOffsetX !== undefined ? { scrollOffsetX } : {}),
+            ...(scrollOffsetY !== undefined ? { scrollOffsetY } : {}),
+            ...(zoomScale !== undefined ? { zoomScale } : {}),
+            ...(rotation !== undefined ? { rotation } : {}),
+            ...(viewMode !== undefined ? { viewMode } : {}),
+            version: { increment: 1 },
+          },
+        });
+      }
+
+      return (
+        (await client.libraryItemState.findUnique({
+          where: { userId_itemId: { userId, itemId } },
+          select: STATE_SELECT,
+        })) ?? progressGuardedExisting!
+      );
     }
 
     if (

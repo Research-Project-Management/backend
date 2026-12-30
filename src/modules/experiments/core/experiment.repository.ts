@@ -184,14 +184,14 @@ export class ExperimentRepository {
   }
 
   async listWorkItemLinks(params: {
-    projectId: string;
+    spaceId: string;
     workItemId?: string;
     entityId?: string;
   }) {
     const links = await this.prisma.workItemEntityLink.findMany({
       where: {
         entityType: 'experiment',
-        workItem: { spaceId: params.projectId, deletedAt: null },
+        workItem: { spaceId: params.spaceId, deletedAt: null },
         ...(params.workItemId ? { workItemId: params.workItemId } : {}),
         ...(params.entityId ? { entityId: params.entityId } : {}),
       },
@@ -214,7 +214,7 @@ export class ExperimentRepository {
     const [runs, experiments] = await Promise.all([
       this.prisma.experimentRun.findMany({
         where: {
-          spaceId: params.projectId,
+          spaceId: params.spaceId,
           id: { in: entityIds },
           deletedAt: null,
         },
@@ -229,7 +229,7 @@ export class ExperimentRepository {
       }),
       this.prisma.experiment.findMany({
         where: {
-          spaceId: params.projectId,
+          spaceId: params.spaceId,
           id: { in: entityIds },
           deletedAt: null,
         },

@@ -81,9 +81,9 @@ export function extractRequestAccessHint(req?: RequestWithAccessHint) {
 
 export function buildGetItemsOptions(
   query?: ItemsListQuery,
-  projectId?: string | null,
+  spaceId?: string | null,
 ) {
-  const effectiveProjectId = normalizeSpaceId(projectId ?? query?.spaceId);
+  const effectiveSpaceId = normalizeSpaceId(spaceId);
   const effectiveOrderBy = query?.orderBy ?? query?.sortBy;
   const effectiveOrderDirection = query?.orderDirection ?? query?.sortOrder;
   const effectiveFromYear = query?.fromYear ?? query?.year;
@@ -114,7 +114,7 @@ export function buildGetItemsOptions(
       : {}),
     cursor: query?.cursor,
     limit: query?.limit,
-    projectId: effectiveProjectId,
+    spaceId: effectiveSpaceId,
     ...(query?.page !== undefined ? { page: query.page } : {}),
     ...(effectiveOrderBy !== undefined ? { orderBy: effectiveOrderBy } : {}),
     ...(effectiveOrderDirection !== undefined
@@ -145,8 +145,8 @@ export function buildGetItemsOptions(
       : {}),
     ...(query?.recursive !== undefined ? { recursive: query.recursive } : {}),
     ...(query?.fields !== undefined ? { fields: query.fields } : {}),
-    ...(query?.checkInProjectId
-      ? { checkInProjectId: normalizeSpaceId(query.checkInProjectId) }
+    ...(query?.checkInSpaceId
+      ? { checkInSpaceId: normalizeSpaceId(query.checkInSpaceId) }
       : {}),
   };
 }
@@ -177,17 +177,13 @@ export class LibraryWorkspaceController {
   @ApiOkResponse({ type: LibraryBootstrapEnvelopeDto })
   async getLibraryBootstrap(
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Query() query?: BootstrapQueryDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
     @Req() req?: RequestWithAccessHint,
   ) {
-    const projectId = resolveProjectSpaceId(
-      paramProjectId || queryProjectId || query?.spaceId,
-      userId,
-    );
+    const resolvedSpaceId = resolveProjectSpaceId(spaceId, userId);
     const includeItems = query?.includeItems !== false;
-    const baseOptions = buildGetItemsOptions(query, projectId);
+    const baseOptions = buildGetItemsOptions(query, resolvedSpaceId);
 
     const bootstrapResult = await this.bootstrapService?.getBootstrap(
       userId,
@@ -214,22 +210,18 @@ export class LibraryWorkspaceController {
   async getReaderBootstrap(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
     @Query('attachmentId') attachmentId?: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
     @Req() req?: RequestWithAccessHint,
   ) {
     if (!isUuid(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
     }
-    const projectId = resolveProjectSpaceId(
-      paramProjectId || queryProjectId,
-      userId,
-    );
+    const resolvedSpaceId = resolveProjectSpaceId(spaceId, userId);
     const result = await this.readerBootstrapService?.getReaderBootstrap(
       userId,
       id,
-      { projectId, attachmentId },
+      { spaceId: resolvedSpaceId, attachmentId },
       this.extractAccessHint(req),
     );
     if (!result) {
@@ -247,17 +239,13 @@ export class LibraryWorkspaceController {
   @ApiEnvelopeResponse(LibraryScopeAccessResponseDto)
   async getLibraryPermissions(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') spaceId: string,
     @Req() req?: RequestWithAccessHint,
   ) {
-    const projectId = resolveProjectSpaceId(
-      paramProjectId || queryProjectId,
-      userId,
-    );
+    const resolvedSpaceId = resolveProjectSpaceId(spaceId, userId);
     return this.queryService.getPermissions(
       userId,
-      projectId,
+      resolvedSpaceId,
       this.extractAccessHint(req),
     );
   }

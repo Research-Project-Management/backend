@@ -21,7 +21,7 @@ import {
 } from '@/modules/library/core/domain/type-guards.domain';
 
 interface LibraryBootstrapOptions {
-  projectId?: string;
+  spaceId?: string;
   includeItems?: boolean;
   view?:
     | 'all'
@@ -125,14 +125,12 @@ export class LibraryBootstrapService {
       effectivePermissions?: readonly string[];
     },
   ) {
-    const validProjectId = normalizeSpaceId(
-      getStringField(asRecord(options), 'spaceId') ?? options.projectId,
+    const validSpaceId = normalizeSpaceId(
+      getStringField(asRecord(options), 'spaceId') ?? options.spaceId,
     );
-    const effectiveSpaceId = validProjectId ?? userId;
+    const effectiveSpaceId = validSpaceId ?? userId;
     const shouldIncludeItems = options.includeItems !== false;
-    const syncScope = validProjectId
-      ? { projectId: validProjectId }
-      : { userId };
+    const syncScope = validSpaceId ? { spaceId: validSpaceId } : { userId };
 
     const optionsHash = createHash('sha256')
       .update(JSON.stringify(options || {}))
@@ -140,7 +138,7 @@ export class LibraryBootstrapService {
       .slice(0, 16);
 
     const flightKey = [
-      validProjectId ? `proj:${validProjectId}` : `user:${userId}`,
+      validSpaceId ? `proj:${validSpaceId}` : `user:${userId}`,
       userId,
       shouldIncludeItems ? 'items:1' : 'items:0',
       optionsHash,
@@ -157,17 +155,17 @@ export class LibraryBootstrapService {
         itemsResult,
       ] = await Promise.all([
         this.withBranchDeadline(
-          this.itemQueryService.getCounts(userId, validProjectId, accessHint),
+          this.itemQueryService.getCounts(userId, validSpaceId, accessHint),
         ),
         this.withBranchDeadline(
-          this.collectionsService.getCollections(userId, validProjectId),
+          this.collectionsService.getCollections(userId, validSpaceId),
         ),
         this.withBranchDeadline(
-          this.savedSearchesService.findAll(userId, validProjectId),
+          this.savedSearchesService.findAll(userId, validSpaceId),
         ),
         this.tagsService?.getTags
           ? this.withBranchDeadline(
-              this.tagsService.getTags(userId, { projectId: validProjectId }),
+              this.tagsService.getTags(userId, { spaceId: validSpaceId }),
             )
           : Promise.resolve(undefined),
         this.libraryTx?.getLatestSequence
@@ -179,7 +177,7 @@ export class LibraryBootstrapService {
         shouldIncludeItems
           ? this.itemQueryService.listItems(userId, {
               ...options,
-              projectId: validProjectId,
+              spaceId: validSpaceId,
             })
           : Promise.resolve(undefined),
       ]);
@@ -202,8 +200,8 @@ export class LibraryBootstrapService {
       const itemTypesList = this.typesService.getAllItemTypes();
 
       return {
-        spaceType: validProjectId ? 'project' : 'personal',
-        spaceId: validProjectId ?? userId,
+        spaceType: validSpaceId ? 'project' : 'personal',
+        spaceId: validSpaceId ?? userId,
         ...(degradedBranches.length > 0
           ? { degraded: true, degradedBranches }
           : {}),
@@ -217,8 +215,8 @@ export class LibraryBootstrapService {
           ? {
               syncVersion: {
                 version: latestSeq.toString(),
-                spaceType: validProjectId ? 'project' : 'personal',
-                spaceId: validProjectId ?? userId,
+                spaceType: validSpaceId ? 'project' : 'personal',
+                spaceId: validSpaceId ?? userId,
               },
             }
           : {}),

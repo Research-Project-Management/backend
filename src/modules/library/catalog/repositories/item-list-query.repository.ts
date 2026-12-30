@@ -49,7 +49,7 @@ export class ItemListQueryRepository {
       collectionIds?: string[];
       includeSubcollections?: boolean;
       recursive?: boolean;
-      projectId?: string;
+      spaceId?: string;
     },
     client: PrismaClientOrTx,
   ): Promise<string[] | undefined> {
@@ -68,13 +68,13 @@ export class ItemListQueryRepository {
       return [options.collectionId];
     }
 
-    const validProjectId = normalizeSpaceId(options.projectId);
-    const hasValidProject = Boolean(validProjectId && isUuid(validProjectId));
+    const validSpaceId = normalizeSpaceId(options.spaceId);
+    const hasValidProject = Boolean(validSpaceId && isUuid(validSpaceId));
 
     const scopeWhere: Prisma.LibraryCollectionWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        spaceId: hasValidProject ? validProjectId : null,
+        spaceId: hasValidProject ? validSpaceId : null,
       }),
       deletedAt: null,
     };
@@ -126,7 +126,7 @@ export class ItemListQueryRepository {
       limit?: number;
       page?: number;
       cursor?: string;
-      projectId?: string;
+      spaceId?: string;
       orderBy?: string;
       orderDirection?: 'asc' | 'desc';
       itemType?: string;
@@ -387,16 +387,15 @@ export class ItemListQueryRepository {
   async countByItemType(
     client: PrismaClientOrTx,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<Record<string, number>> {
     if (!isUuid(userId)) return {};
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const where: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : null,
+        spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
       }),
       deletedAt: null,
     };
@@ -431,13 +430,13 @@ export class ItemListQueryRepository {
     client: PrismaClientOrTx,
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ItemSummary | null> {
     if (!isUuid(itemId)) return null;
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere =
-      validProjectId && isUuid(validProjectId)
-        ? { spaceId: validProjectId }
+      validSpaceId && isUuid(validSpaceId)
+        ? { spaceId: validSpaceId }
         : isUuid(userId)
           ? { spaceId: userId }
           : null;
@@ -489,18 +488,17 @@ export class ItemListQueryRepository {
     client: PrismaClientOrTx,
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ItemSummary[]> {
     if (!itemIds || itemIds.length === 0 || !isUuid(userId)) return [];
     const validIds = itemIds.filter(isUuid);
     if (validIds.length === 0) return [];
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : null,
+        spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
       }),
     };
 

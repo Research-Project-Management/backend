@@ -1,15 +1,10 @@
-import {
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
-import { PrismaService, SpaceScopeService } from '@/core';
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { SpaceScopeService } from '@/core';
 import { AuthzService, RolePolicy, Role } from '@/modules/identity/authz';
 
 @Injectable()
 export class ExperimentsAccessService {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly accessService: AuthzService,
     private readonly spaceScope: SpaceScopeService,
   ) {}
@@ -19,30 +14,10 @@ export class ExperimentsAccessService {
     rawSpaceId: string,
     action: 'read' | 'write',
   ): Promise<string> {
-    const normalized = rawSpaceId.trim();
-    if (normalized === userId) {
-      return this.spaceScope.resolvePersonalSpaceId(userId);
-    }
+    const context = await this.spaceScope.resolveContext(rawSpaceId, userId);
+    if (context.spaceType === 'personal') return context.spaceId;
 
-    const space = await this.prisma.space.findFirst({
-      where: { OR: [{ id: normalized }, { projectId: normalized }] },
-      select: { id: true, type: true, ownerUserId: true, projectId: true },
-    });
-
-    if (!space) throw new NotFoundException(`Space ${rawSpaceId} not found`);
-
-    if (space.type === 'personal') {
-      if (space.ownerUserId !== userId) {
-        throw new ForbiddenException(
-          'You do not have access to this personal space',
-        );
-      }
-      return space.id;
-    }
-
-    if (!space.projectId) throw new ForbiddenException('Invalid project space');
-
-    const role = await this.accessService.getRole(space.projectId, userId);
+    const role = await this.accessService.getRole(context.projectId!, userId);
 
     if (!role)
       throw new ForbiddenException('You are not a member of this project');
@@ -53,7 +28,7 @@ export class ExperimentsAccessService {
       throw new ForbiddenException('Viewers cannot modify experiments');
     }
 
-    return space.id;
+    return context.spaceId;
   }
 
   async assertSpaceAccess(

@@ -72,7 +72,7 @@ export class LabelController {
   ) {
     const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
     if (!normalizedSpaceId && userId) {
-      return this.labelService.getLabels(userId, query?.type, undefined);
+      return this.labelService.getLabels(userId, query?.type, userId);
     }
     return this.labelService.getProjectLabels(
       normalizedSpaceId || spaceId,
@@ -216,8 +216,11 @@ export class LabelController {
     @Body() dto: ImportLabelsDto,
   ) {
     const normalizedSpaceId = normalizeLabelSpaceId(spaceId, userId);
+    if (!normalizedSpaceId) {
+      return this.labelService.importPersonalLabels(userId, dto);
+    }
     return this.labelService.importProjectLabels(
-      normalizedSpaceId || spaceId,
+      normalizedSpaceId,
       userId,
       dto,
     );

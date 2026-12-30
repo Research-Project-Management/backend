@@ -1,6 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
-import type { RedisCacheService } from '@/core';
+import type { PrismaService, RedisCacheService } from '@/core';
 import type {
   ExportService,
   ImportService,
@@ -20,12 +20,23 @@ describe('GithubPageSyncService', () => {
     exportService?: Partial<ExportService>;
     importService?: Partial<ImportService>;
     redis?: Partial<RedisCacheService>;
+    prisma?: Partial<PrismaService>;
   }) {
     const repo = fromPartial<IntegrationsRepository>({
       assertUserPageAccess: jest.fn().mockResolvedValue(undefined),
       requireAuthorizedPage: jest.fn().mockResolvedValue({
         id: PAGE_ID,
         spaceId: '01920b92-4444-7444-8444-444444444444',
+      }),
+      findActivePageById: jest.fn().mockResolvedValue(null),
+      resolveAndAuthorizeSpace: jest.fn().mockResolvedValue({
+        spaceId: '01920b92-4444-7444-8444-444444444444',
+        isPersonal: false,
+      }),
+      createPageInSpace: jest.fn().mockResolvedValue({
+        id: '01920b92-7777-7777-8777-777777777777',
+        spaceId: '01920b92-4444-7444-8444-444444444444',
+        title: 'Imported Repository',
       }),
       findConnection: jest.fn().mockResolvedValue(null),
       findGithubLink: jest.fn().mockResolvedValue(null),
@@ -49,6 +60,9 @@ describe('GithubPageSyncService', () => {
     const redis = overrides?.redis
       ? fromPartial<RedisCacheService>(overrides.redis)
       : undefined;
+    const prisma = overrides?.prisma
+      ? fromPartial<PrismaService>(overrides.prisma)
+      : undefined;
 
     const service = new GithubPageSyncService(
       repo,
@@ -56,6 +70,7 @@ describe('GithubPageSyncService', () => {
       exportService,
       importService,
       redis,
+      prisma,
     );
 
     return { service, repo, githubProvider, exportService };
@@ -156,5 +171,43 @@ describe('GithubPageSyncService', () => {
         commitMessage: 'sync manuscript',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('deletes a newly created page when GitHub hydration fails', async () => {
+    const pageDelete = jest.fn().mockResolvedValue(undefined);
+    const { service, githubProvider } = createSyncService({
+      repo: {
+        findConnection: jest.fn().mockResolvedValue({
+          id: 'conn-1',
+          status: 'connected',
+          authFailedAt: null,
+          accessToken: encryptToken('ghp_test_token_123456'),
+        }),
+      },
+      githubProvider: {
+        pullProjectTree: jest
+          .fn()
+          .mockResolvedValue([
+            { path: 'main.tex', data: Buffer.from('draft') },
+          ]),
+      },
+      importService: {
+        hydrateProjectEntries: jest
+          .fn()
+          .mockRejectedValue(new Error('archive hydration failed')),
+      },
+      prisma: {
+        page: { delete: pageDelete },
+      },
+    });
+
+    await expect(
+      service.importGithubRepo(USER_ID, { repoFullName: 'org/repo' }),
+    ).rejects.toThrow('archive hydration failed');
+
+    expect(githubProvider.pullProjectTree).toHaveBeenCalledTimes(1);
+    expect(pageDelete).toHaveBeenCalledWith({
+      where: { id: '01920b92-7777-7777-8777-777777777777' },
+    });
   });
 });

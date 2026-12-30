@@ -31,6 +31,7 @@ import {
   CurrentAuthz,
   Permission,
   RequirePermission,
+  RequireProjectSpace,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 import type { EditorBootstrapResponseDto } from '@/modules/pages';
@@ -83,6 +84,7 @@ export class BffController {
   @Get('spaces/:spaceId/bootstrap')
   @UseGuards(AuthzGuard)
   @RequirePermission(Permission.PROJECT_READ)
+  @RequireProjectSpace()
   @ApiOperation({
     summary: 'Hydrate Web space screen (space overview + shaped chat channels)',
   })
@@ -109,6 +111,8 @@ export class BffController {
   }
 
   @Get('spaces/:spaceId/experiments-bootstrap')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_READ)
   @ApiOperation({
     summary:
       'Hydrate Web Experiments screen (groups, default catalog runs page, and facets)',

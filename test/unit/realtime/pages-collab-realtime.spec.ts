@@ -218,11 +218,11 @@ describe('Realtime Platform & Standalone Service Seam', () => {
       });
       await redisBus.publish({
         type: 'member:removed',
-        projectId: 'p1',
+        spaceId: 'space-1',
         userId: 'u9',
       });
       expect(receivedRedis).toEqual([
-        { type: 'member:removed', projectId: 'p1', userId: 'u9' },
+        { type: 'member:removed', spaceId: 'space-1', userId: 'u9' },
       ]);
       await redisBus.onModuleDestroy();
       expect(mockSubClient.quit).toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
 
       await pubBus.publish({
         type: 'pages:project-event',
-        projectId: 'proj-1',
+        spaceId: 'space-1',
         event: PAGES_EVENTS.FILE_TREE_UPDATE,
         payload: { action: 'create', node: { id: 'n1' } },
       });
@@ -264,12 +264,12 @@ describe('Realtime Platform & Standalone Service Seam', () => {
       offlinePubBus.subscribe(localHandler);
       await offlinePubBus.publish({
         type: 'member:removed',
-        projectId: 'proj-2',
+        spaceId: 'space-2',
         userId: 'user-9',
       });
       expect(localHandler).toHaveBeenCalledWith({
         type: 'member:removed',
-        projectId: 'proj-2',
+        spaceId: 'space-2',
         userId: 'user-9',
       });
     });
@@ -675,16 +675,16 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         }),
       );
 
-      expect(await facade.flushProject('proj-1')).toBe(2);
-      facade.broadcastCompileProgress('proj-1', { status: 'compiling' });
+      expect(await facade.flushProject('space-1')).toBe(2);
+      facade.broadcastCompileProgress('space-1', { status: 'compiling' });
       expect(publish).toHaveBeenLastCalledWith({
         type: 'pages:project-event',
-        projectId: 'proj-1',
+        spaceId: 'space-1',
         event: PAGES_EVENTS.COMPILE_PROGRESS,
         payload: { status: 'compiling' },
       });
-      expect(await facade.getProjectPresence('proj-1')).toHaveLength(1);
-      expect(await facade.getDocPresence('proj-1', 'doc-1')).toHaveLength(1);
+      expect(await facade.getProjectPresence('space-1')).toHaveLength(1);
+      expect(await facade.getDocPresence('space-1', 'doc-1')).toHaveLength(1);
     });
   });
 

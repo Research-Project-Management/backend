@@ -259,6 +259,98 @@ describe('Pages Export & Import Seam', () => {
       expect(summary.totalDocs).toBe(1);
       expect(summary.totalFolders).toBe(2);
     });
+
+    it('fails closed and compensates created documents when node hydration fails', async () => {
+      const deleteDoc = jest.fn().mockResolvedValue(undefined);
+      const hydrator = new PageArchiveHydratorAdapter(
+        {
+          getAllNodes: jest.fn().mockResolvedValue([]),
+          createNode: jest
+            .fn()
+            .mockRejectedValue(new Error('structure write failed')),
+          autoDetectRootDoc: jest.fn(),
+        } as never,
+        {
+          createDoc: jest
+            .fn()
+            .mockResolvedValue({ id: 'doc-created', version: 1 }),
+          deleteDoc,
+        } as never,
+        {} as never,
+      );
+
+      await expect(
+        hydrator.hydrateProjectEntries(
+          'space-1',
+          [ArchiveEntryVo.create('main.tex', Buffer.from('draft'))],
+          undefined,
+          { createNewPage: true },
+        ),
+      ).rejects.toThrow('structure write failed');
+
+      expect(deleteDoc).toHaveBeenCalledWith('space-1', 'doc-created', {
+        soft: false,
+      });
+    });
+
+    it('rolls back the page aggregate and created records when finalization fails', async () => {
+      const pageDelete = jest.fn().mockResolvedValue(undefined);
+      const deleteNode = jest.fn().mockResolvedValue([]);
+      const deleteDoc = jest.fn().mockResolvedValue(undefined);
+      const hydrator = new PageArchiveHydratorAdapter(
+        {
+          getAllNodes: jest.fn().mockResolvedValue([]),
+          createNode: jest.fn().mockResolvedValue({
+            id: 'node-main',
+            docId: 'doc-main',
+            path: '/main.tex',
+            type: 'DOC',
+          }),
+          deleteNode,
+          autoDetectRootDoc: jest.fn().mockResolvedValue({
+            id: 'node-main',
+            docId: 'doc-main',
+            path: '/main.tex',
+          }),
+        } as never,
+        {
+          createDoc: jest
+            .fn()
+            .mockResolvedValue({ id: 'doc-main', version: 1 }),
+          deleteDoc,
+        } as never,
+        {} as never,
+        undefined,
+        undefined,
+        {
+          space: { upsert: jest.fn().mockResolvedValue({ id: 'space-1' }) },
+          page: {
+            create: jest.fn().mockResolvedValue({ id: 'page-created' }),
+            update: jest
+              .fn()
+              .mockRejectedValue(new Error('metadata write failed')),
+            delete: pageDelete,
+          },
+        } as never,
+      );
+
+      await expect(
+        hydrator.hydrateProjectEntries(
+          'space-1',
+          [ArchiveEntryVo.create('main.tex', Buffer.from('draft'))],
+          undefined,
+          { createNewPage: true },
+        ),
+      ).rejects.toThrow('metadata write failed');
+
+      expect(deleteNode).toHaveBeenCalledWith('space-1', 'node-main');
+      expect(deleteDoc).toHaveBeenCalledWith('space-1', 'doc-main', {
+        soft: false,
+      });
+      expect(pageDelete).toHaveBeenCalledWith({
+        where: { id: expect.any(String) },
+      });
+    });
   });
 
   describe('Export, Import & Convert services + SSRF & multi-page isolation', () => {

@@ -142,8 +142,8 @@ describe('Library Catalog Query DTO & Bootstrap Envelope Contracts', () => {
 
       const rawResponse = await controller.getLibraryBootstrap(
         USER_A,
-        fromPartial<BootstrapQueryDto>({ includeItems: true }),
         PROJECT_SPACE,
+        fromPartial<BootstrapQueryDto>({ includeItems: true }),
       );
       const next: CallHandler = { handle: () => of(rawResponse) };
       const wire = (await lastValueFrom(
@@ -176,7 +176,6 @@ describe('Library Catalog Query DTO & Bootstrap Envelope Contracts', () => {
         {
           items: [{ id: ITEM_ID, parentId: null, sortOrder: 3 }],
         },
-        undefined,
         PROJECT_SPACE,
       );
 

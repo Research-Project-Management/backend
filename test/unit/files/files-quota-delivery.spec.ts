@@ -239,7 +239,7 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
         );
 
         const payload = Buffer.from('%PDF-1.7\npresigned-idempotent');
-        const stagingKey = 'uploads/staging/user-1/idem-doc.pdf';
+        const stagingKey = 'uploads/staging/space-1/idem-doc.pdf';
         await localAdapter.put(stagingKey, payload);
 
         const first = await uploadService.completePresignedUpload({
@@ -276,7 +276,7 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
         expect(dbReplay.blobId).toBe(first.blobId);
         expect(quotaRepo.incrementUsage).toHaveBeenCalledTimes(1);
 
-        const lockedKey = 'uploads/staging/user-1/locked-doc.pdf';
+        const lockedKey = 'uploads/staging/space-1/locked-doc.pdf';
         const digest = crypto
           .createHash('sha256')
           .update(`space-1:${lockedKey}`)
@@ -293,7 +293,7 @@ describe('Files Quota, Idempotency & Delivery Security', () => {
         ).rejects.toThrow(ConflictException);
 
         // Over-quota cleanup
-        const overQuotaKey = 'uploads/staging/user-1/over-quota.pdf';
+        const overQuotaKey = 'uploads/staging/space-1/over-quota.pdf';
         await localAdapter.put(overQuotaKey, payload);
         quotaRepo.incrementUsage.mockRejectedValueOnce(
           new BadRequestException('Storage quota exceeded'),

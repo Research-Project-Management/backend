@@ -295,7 +295,7 @@ export class SearchService {
       tagId: dto.tagId,
       limit: dto.limit,
       cursor: dto.cursor,
-      projectId: dto.spaceId,
+      spaceId: dto.spaceId,
       ...(dto.searchMode !== undefined ? { searchMode: dto.searchMode } : {}),
       ...(dto.view !== undefined ? { view: dto.view } : {}),
       ...(dto.includeSubcollections !== undefined
@@ -382,7 +382,7 @@ export class SearchService {
     attachmentId: string,
     term: string,
     pageIndex?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<PageAnchorMatch[]> {
     const trimmed = term?.trim();
     if (!trimmed) {
@@ -392,15 +392,14 @@ export class SearchService {
     const attachment =
       await this.searchRepo.findAttachmentWithItem(attachmentId);
     const ownerItem = attachment?.item;
-    const ownerProjectId = getStringField(ownerItem, 'projectId');
     const ownerUserId = getStringField(ownerItem, 'userId');
     const isAuthorized = Boolean(
       ownerItem &&
-      (isProjectSpaceId(projectId)
-        ? (ownerProjectId ?? ownerItem.spaceId) === projectId.trim()
+      (isProjectSpaceId(spaceId)
+        ? ownerItem.spaceId === spaceId.trim()
         : ownerItem.spaceId
           ? ownerItem.spaceId === userId
-          : ownerUserId === userId && !ownerProjectId),
+          : ownerUserId === userId),
     );
     if (!isAuthorized) {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
@@ -435,9 +434,9 @@ export class SearchService {
   async indexItem(item: {
     id: string;
     userId?: string;
-    projectId?: string;
+    spaceId?: string;
   }): Promise<{ indexed: boolean }> {
-    const spaceId = item.projectId || item.userId;
+    const spaceId = item.spaceId || item.userId;
     if (typeof this.searchRepo.refreshItemSearchIndex === 'function') {
       return this.searchRepo.refreshItemSearchIndex(item.id, spaceId);
     }
@@ -571,7 +570,7 @@ export class SearchEventsSubscriber {
         try {
           await this.searchService.indexItem({
             id: itemId,
-            projectId: spaceId,
+            spaceId,
           });
           cacheAlreadyInvalidated = true;
         } catch (err: unknown) {
@@ -631,7 +630,6 @@ export class SearchEventsSubscriber {
         event && 'eventType' in event
           ? this.resolveEventSpaceId(event)
           : getStringField(rawPayload, 'spaceId') ||
-            getStringField(rawPayload, 'projectId') ||
             getStringField(rawPayload, 'userId');
       if (
         !spaceId &&
@@ -749,12 +747,6 @@ export class SearchEventsSubscriber {
 
   private resolveEventSpaceId(event: DomainEventEnvelope): string | undefined {
     const payload = event?.payload;
-    return (
-      event?.spaceId ||
-      event?.projectId ||
-      getStringField(payload, 'projectId') ||
-      event?.userId ||
-      getStringField(payload, 'userId')
-    );
+    return event?.spaceId || event?.userId || getStringField(payload, 'userId');
   }
 }

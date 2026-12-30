@@ -60,7 +60,7 @@ export class AttachmentRenamerService {
     await executeStandardLibraryCacheInvalidation(
       this.cacheCoordinator ?? this.catalogFacade,
       this.cache,
-      { userId, projectId, itemIds: [itemId] },
+      { userId, spaceId: projectId, itemIds: [itemId] },
       (msg) =>
         this.logger.warn(
           `Failed to invalidate attachment rename cache: ${msg}`,

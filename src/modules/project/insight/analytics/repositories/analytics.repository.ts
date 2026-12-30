@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/core';
 import type {
   BlockingRelationRow,
@@ -14,33 +14,49 @@ import type {
 export class AnalyticsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async resolveProjectContext(projectId: string): Promise<{
+  async resolveProjectContext(spaceId: string): Promise<{
+    projectId: string;
+    spaceId: string;
+    spaceType: 'personal' | 'project';
     projectName: string;
     memberCount: number;
     spaceIds: string[];
   }> {
-    const [project, space, memberCount] = await Promise.all([
+    const space = await this.prisma.space.findUnique({
+      where: { id: spaceId },
+      select: { id: true, type: true, projectId: true },
+    });
+
+    const resolved = space && {
+      spaceId: space.id,
+      spaceType: space.type as 'personal' | 'project',
+      projectId: space.projectId,
+    };
+
+    if (!resolved || resolved.spaceType !== 'project' || !resolved.projectId) {
+      throw new NotFoundException({
+        code: 'PROJECT_SPACE_REQUIRED',
+        message: `Project analytics requires a project Space: ${spaceId}`,
+      });
+    }
+
+    const [project, memberCount] = await Promise.all([
       this.prisma.project.findFirst({
-        where: { id: projectId, deletedAt: null },
+        where: { id: resolved.projectId, deletedAt: null },
         select: { name: true },
       }),
-      this.prisma.space.findFirst({
-        where: { projectId },
-        select: { id: true },
-      }),
       this.prisma.projectMember.count({
-        where: { projectId },
+        where: { projectId: resolved.projectId },
       }),
     ]);
 
-    const spaceIds = Array.from(
-      new Set([projectId, space?.id].filter((id): id is string => Boolean(id))),
-    );
-
     return {
+      projectId: resolved.projectId,
+      spaceId: resolved.spaceId,
+      spaceType: resolved.spaceType,
       projectName: project?.name ?? 'Project',
       memberCount: Math.max(1, memberCount),
-      spaceIds,
+      spaceIds: [resolved.spaceId],
     };
   }
 
@@ -438,7 +454,7 @@ export class AnalyticsRepository {
       await Promise.all([
         this.prisma.workItem.findMany({
           where: {
-            spaceId: projectId,
+            spaceId: spaceIds[0],
             deletedAt: null,
             archivedAt: null,
             updatedAt: { gte: fromDate },

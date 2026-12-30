@@ -138,7 +138,7 @@ export async function invalidateIngestionItemCache(
     cache,
     {
       userId: userId ?? undefined,
-      projectId: validProjectId,
+      spaceId: validProjectId,
       itemIds,
       extraKeys: extraKeys.length > 0 ? extraKeys : undefined,
     },

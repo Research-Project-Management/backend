@@ -90,11 +90,11 @@ describe('BffService Seam', () => {
     it('normalizes projects/chat unread counts, serves cached generatedAt, and writes back on bypassCache', async () => {
       projectCoreService.findUserProjects.mockResolvedValue({
         projects: [
-          { id: 'p1', name: 'Flux' },
-          { id: 'p2', name: 'Shared' },
+          { id: 'p1', spaceId: 'space-1', name: 'Flux' },
+          { id: 'p2', spaceId: 'space-2', name: 'Shared' },
         ],
-        myProjects: [{ id: 'p1', name: 'Flux' }],
-        sharedProjects: [{ id: 'p2', name: 'Shared' }],
+        myProjects: [{ id: 'p1', spaceId: 'space-1', name: 'Flux' }],
+        sharedProjects: [{ id: 'p2', spaceId: 'space-2', name: 'Shared' }],
         total: 2,
       });
       yourWorkService.getYourWork.mockResolvedValue({ assignedCount: 4 });
@@ -107,11 +107,11 @@ describe('BffService Seam', () => {
       const first = await service.getSpaceShell('user-1');
       expect(first.data.projects).toEqual({
         items: [
-          { id: 'p1', name: 'Flux' },
-          { id: 'p2', name: 'Shared' },
+          { id: 'p1', spaceId: 'space-1', name: 'Flux' },
+          { id: 'p2', spaceId: 'space-2', name: 'Shared' },
         ],
-        mySpaceIds: ['p1'],
-        sharedSpaceIds: ['p2'],
+        mySpaceIds: ['space-1'],
+        sharedSpaceIds: ['space-2'],
         total: 2,
       });
       expect(first.data.chat).toEqual({
@@ -341,13 +341,13 @@ describe('BffService Seam', () => {
 
       // O(1) Epoch-based event invalidation (zero delPattern Redis SCANs)
       await bffCache.handleProjectChanged({
-        entityId: 'proj-42',
+        spaceId: 'space-42',
         actorId: 'owner-1',
         verb: 'member_added',
         newValue: 'member-2',
       });
       expect(redisCacheMock.incr).toHaveBeenCalledWith(
-        'flux:bff:web:epoch:proj-42',
+        'flux:bff:web:epoch:space-42',
       );
       expect(redisCacheMock.delPattern).not.toHaveBeenCalled();
       expect(redisCacheMock.del).toHaveBeenCalledWith(

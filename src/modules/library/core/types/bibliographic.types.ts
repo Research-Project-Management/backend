@@ -313,7 +313,7 @@ export interface CreateItemData {
   collectionIds?: string[] | null;
   uploadedById?: string;
   userId?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   citationCount?: number | null;
   referenceCount?: number | null;
   openAccessPdfUrl?: string | null;
@@ -519,7 +519,7 @@ export interface UpdateItemData extends Partial<CreateItemData> {
 
 export interface ItemSummary {
   id: string;
-  projectId?: string;
+  spaceId?: string;
   userId?: string;
   title: string;
   abstract?: string | null;
@@ -537,7 +537,7 @@ export interface ItemDetail {
   title: string;
   shortTitle?: string | null;
   userId?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;

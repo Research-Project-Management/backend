@@ -433,4 +433,17 @@ export class IntegrationsRepository {
     });
     return created;
   }
+
+  /**
+   * Hide a page created by an import that did not complete. Import hydration
+   * spans page/doc/file services and cannot share one Prisma transaction, so
+   * the failure path must make the aggregate unreachable instead of exposing
+   * a partially imported page as a successful result.
+   */
+  async quarantineImportedPage(pageId: string, spaceId: string): Promise<void> {
+    await this.prisma.page.updateMany({
+      where: { id: pageId, spaceId, deletedAt: null },
+      data: { deletedAt: new Date(), status: 'archived' },
+    });
+  }
 }

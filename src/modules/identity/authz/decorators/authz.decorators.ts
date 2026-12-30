@@ -13,6 +13,7 @@ export const ROLES_KEY = 'roles';
 export const MIN_ROLE_KEY = 'min_role';
 export const PERMISSIONS_KEY = 'permissions';
 export const NO_PROJECT_CONTEXT_KEY = 'no_project_context';
+export const PROJECT_SPACE_ONLY_KEY = 'project_space_only';
 
 /**
  * Valid role inputs: strictly the 4 canonical project roles.
@@ -46,6 +47,10 @@ export const RequirePermission = (
  * Exempts the route from deny-by-default access checks in AuthzGuard.
  */
 export const NoProjectContext = () => SetMetadata(NO_PROJECT_CONTEXT_KEY, true);
+
+/** Marks a route as valid only for a project-owned Space. */
+export const RequireProjectSpace = () =>
+  SetMetadata(PROJECT_SPACE_ONLY_KEY, true);
 
 /**
  * Injects the canonical immutable AuthzContext contract attached by AuthzGuard.

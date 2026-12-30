@@ -1051,11 +1051,11 @@ export class ConditionEvaluatorEngine {
   compile(
     userId: string,
     group: SavedSearchConditionGroup,
-    projectId?: string,
+    spaceId?: string,
     descendantMap: Map<string, string[]> = new Map(),
   ): Prisma.LibraryItemWhereInput {
     const baseWhere: Prisma.LibraryItemWhereInput = {
-      spaceId: resolveSpaceId({ userId, spaceId: projectId }),
+      spaceId: resolveSpaceId({ userId, spaceId: spaceId }),
       deletedAt: null,
     };
     if (!group) return baseWhere;

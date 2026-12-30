@@ -30,43 +30,25 @@ export class ExperimentsAccessAdapter implements ExperimentsAccessPort {
       return null;
     }
 
-    if (normalized === userId) {
+    let context;
+    try {
+      context = await this.spaceScope.resolveContext(normalized, userId);
+    } catch (_error: unknown) {
+      return null;
+    }
+    if (context.spaceType === 'personal') {
       return {
-        spaceId: await this.spaceScope.resolvePersonalSpaceId(userId),
+        spaceId: context.spaceId,
+        spaceType: context.spaceType,
         projectId: null,
       };
     }
 
-    const space = await this.prisma.space.findFirst({
-      where: { OR: [{ id: normalized }, { projectId: normalized }] },
-      select: { id: true, type: true, ownerUserId: true, projectId: true },
-    });
-
-    if (!space) {
-      if (this.projectAccess) {
-        const role = await this.projectAccess.getRole(normalized, userId);
-        if (role) {
-          return { spaceId: normalized, projectId: normalized };
-        }
-      }
-      return null;
-    }
-
-    if (space.type === 'personal') {
-      return space.ownerUserId === userId
-        ? { spaceId: space.id, projectId: null }
-        : null;
-    }
-
-    if (!space.projectId) {
-      return null;
-    }
-
     const role = this.projectAccess
-      ? await this.projectAccess.getRole(space.projectId, userId)
+      ? await this.projectAccess.getRole(context.projectId!, userId)
       : ((
           await this.prisma.projectMember.findFirst({
-            where: { projectId: space.projectId, userId },
+            where: { projectId: context.projectId!, userId },
             select: { role: true },
           })
         )?.role ?? null);
@@ -75,7 +57,27 @@ export class ExperimentsAccessAdapter implements ExperimentsAccessPort {
       return null;
     }
 
-    return { spaceId: space.id, projectId: space.projectId };
+    return {
+      spaceId: context.spaceId,
+      spaceType: context.spaceType,
+      projectId: context.projectId ?? null,
+    };
+  }
+
+  public async hasActiveRunInSpace(
+    spaceId: string,
+    runId: string,
+  ): Promise<boolean> {
+    const run = await this.prisma.experimentRun.findFirst({
+      where: {
+        id: runId,
+        spaceId,
+        deletedAt: null,
+        experiment: { deletedAt: null },
+      },
+      select: { id: true },
+    });
+    return Boolean(run);
   }
 
   public async resolveProjectSpaceId(

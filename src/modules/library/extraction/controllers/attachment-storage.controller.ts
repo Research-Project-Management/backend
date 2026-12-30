@@ -38,6 +38,7 @@ import {
   AuthzGuard,
   Permission,
   RequirePermission,
+  ResolvedSpace,
 } from '@/modules/identity/authz';
 import { FilesBatchPartUrlsDto } from '@/modules/files/files.dto';
 import { IFilesPort } from '@/modules/files/types/files.type';
@@ -56,7 +57,6 @@ import {
   getStringField,
   isAsyncIterable,
   isRecord,
-  normalizeSpaceId,
 } from '@/modules/library/core';
 
 /**
@@ -73,6 +73,14 @@ export class AttachmentStorageController {
     private readonly filesPort: IFilesPort,
     private readonly attachmentsService: AttachmentsService,
   ) {}
+
+  /** The AuthzGuard is the only authority for attachment scope. */
+  private requireResolvedSpace(spaceId: string | null): string {
+    if (!spaceId) {
+      throw new ForbiddenException('Canonical space context is required');
+    }
+    return spaceId;
+  }
 
   private isTrustedRedirectUrl(rawUrl: string): boolean {
     const trimmed = rawUrl.trim();
@@ -121,12 +129,9 @@ export class AttachmentStorageController {
   async uploadLibraryFile(
     @CurrentUser('id') userId: string,
     @Req() req: FastifyRequest,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
-    const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     if (!this.filesPort?.uploadFile) {
       throw new BadRequestException('Storage service is unavailable');
     }
@@ -227,16 +232,13 @@ export class AttachmentStorageController {
   async presignUpload(
     @CurrentUser('id') userId: string,
     @Body() dto: PresignUploadDto,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
     if (!this.filesPort?.presignUpload) {
       throw new BadRequestException('Direct presigned upload unavailable');
     }
 
-    const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     const mimeType = dto.mimeType || 'application/octet-stream';
 
     const res = await this.filesPort.presignUpload({
@@ -274,9 +276,7 @@ export class AttachmentStorageController {
   async completePresignedUpload(
     @CurrentUser('id') userId: string,
     @Body() dto: CompletePresignDto,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
     if (!this.filesPort?.completePresignedUpload) {
       throw new NotImplementedException(
@@ -284,8 +284,7 @@ export class AttachmentStorageController {
       );
     }
 
-    const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     const result = await this.filesPort.completePresignedUpload({
       storageKey: dto.storageKey,
       filename: dto.filename,
@@ -316,16 +315,13 @@ export class AttachmentStorageController {
   async initiateMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: InitiateMultipartDto,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
     if (!this.filesPort?.initiateMultipart) {
       throw new BadRequestException('Multipart upload unavailable');
     }
 
-    const projectId = paramProjectId || queryProjectId || dto.spaceId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
 
     const res = await this.filesPort.initiateMultipart({
       userId,
@@ -363,9 +359,7 @@ export class AttachmentStorageController {
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
     @Query('partNumber') partNumberStr: string,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
     if (!this.filesPort?.getMultipartPartUrl) {
       throw new BadRequestException('Multipart part URL unavailable');
@@ -376,8 +370,7 @@ export class AttachmentStorageController {
       throw new BadRequestException('Invalid partNumber query parameter');
     }
 
-    const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     const partUrl = await this.filesPort.getMultipartPartUrl(
       sessionId,
       partNumber,
@@ -397,15 +390,12 @@ export class AttachmentStorageController {
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
     @Body() dto: FilesBatchPartUrlsDto,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
     if (!this.filesPort?.presignMultipartParts) {
       throw new BadRequestException('Batch multipart part URL unavailable');
     }
-    const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     const parts = await this.filesPort.presignMultipartParts(
       sessionId,
       dto.partNumbers,
@@ -422,16 +412,13 @@ export class AttachmentStorageController {
   async completeMultipart(
     @CurrentUser('id') userId: string,
     @Body() dto: CompleteMultipartDto,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
     if (!this.filesPort?.completeMultipart) {
       throw new BadRequestException('Multipart completion unavailable');
     }
 
-    const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
 
     const res = await this.filesPort.completeMultipart({
       sessionId: dto.sessionId,
@@ -456,17 +443,14 @@ export class AttachmentStorageController {
   async abortMultipart(
     @CurrentUser('id') userId: string,
     @Param('sessionId') sessionId: string,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
     if (!this.filesPort?.abortMultipart) {
       throw new NotImplementedException(
         'Multipart upload abort is not supported by the active storage adapter',
       );
     }
-    const projectId = paramProjectId || queryProjectId;
-    const spaceId = normalizeSpaceId(projectId) || userId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     await this.filesPort.abortMultipart(sessionId, {
       userId,
       spaceId,
@@ -502,13 +486,10 @@ export class AttachmentStorageController {
     @CurrentUser('id') userId: string,
     @Param('fileId', new ParseUUIDPipe()) fileId: string,
     @Res() res: FastifyReply,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
     @Req() req?: FastifyRequest,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const effectiveSpaceId = projectId || userId;
+    const effectiveSpaceId = this.requireResolvedSpace(resolvedSpaceId);
     if (!this.filesPort) {
       throw new NotFoundException('Storage port unavailable');
     }
@@ -519,7 +500,7 @@ export class AttachmentStorageController {
         ? await this.attachmentsService.hasActiveAttachmentForFileInSpace(
             fileId,
             userId,
-            projectId,
+            effectiveSpaceId,
           )
         : false;
     if (!hasActiveAttachment) {
@@ -692,16 +673,14 @@ export class AttachmentStorageController {
   async getAttachmentPresignedUrl(
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
   ) {
-    const projectId = paramProjectId || queryProjectId;
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     const { attachment } = await this.attachmentsService.getItemAttachment(
       userId,
       undefined,
       attachmentId,
-      projectId,
+      spaceId,
     );
 
     if (!attachment) {
@@ -758,18 +737,15 @@ export class AttachmentStorageController {
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Req() req: FastifyRequest,
     @Res() res: FastifyReply,
+    @ResolvedSpace() resolvedSpaceId: string | null,
     @Query('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
-    @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
   ) {
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
-    const effectiveSpaceId = projectId || userId;
+    const effectiveSpaceId = this.requireResolvedSpace(resolvedSpaceId);
     const { attachment } = await this.attachmentsService.getItemAttachment(
       userId,
       itemId,
       attachmentId,
-      projectId,
+      effectiveSpaceId,
     );
 
     if (!attachment) {

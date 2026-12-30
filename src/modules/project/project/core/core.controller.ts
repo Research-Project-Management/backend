@@ -41,6 +41,7 @@ import {
   Permission,
   ProjectRoles,
   RequirePermission,
+  RequireProjectSpace,
   ResolvedSpace,
 } from '@/modules/identity/authz';
 
@@ -54,6 +55,7 @@ import {
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1')
 @UseGuards(JwtAuthGuard)
+@RequireProjectSpace()
 export class CoreController {
   constructor(private readonly projectService: CoreService) {}
 
@@ -178,6 +180,8 @@ export class CoreController {
   }
 
   @Post('spaces/:spaceId/project/restore')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_UPDATE)
   @ApiOperation({ summary: 'Restore a soft-deleted project from trash' })
   @ApiEnvelopeResponse(ProjectRestoreResponseDto, {
     description: 'Project restored successfully',
@@ -259,6 +263,8 @@ export class CoreController {
   }
 
   @Delete('spaces/:spaceId/project/permanent')
+  @UseGuards(AuthzGuard)
+  @RequirePermission(Permission.PROJECT_DELETE)
   @ApiOperation({
     summary: 'Permanently delete a project (irreversible)',
   })

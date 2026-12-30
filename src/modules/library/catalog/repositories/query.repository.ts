@@ -35,7 +35,7 @@ import { toJsonValue } from '../mappers/prisma-json.mapper';
 export async function hydrateOffloadedMetadataPayload(
   raw: Record<string, unknown>,
   filesPort?: IFilesPort,
-  scope?: { userId?: string; projectId?: string | null },
+  scope?: { userId?: string; spaceId?: string | null },
   onWarning?: (message: string) => void,
 ): Promise<Record<string, unknown>> {
   const hasHydratedContent =
@@ -55,14 +55,14 @@ export async function hydrateOffloadedMetadataPayload(
       const effectiveUserId =
         scope?.userId ??
         (typeof raw.userId === 'string' ? raw.userId : undefined);
-      const effectiveProjectId = normalizeSpaceId(
-        scope?.projectId ??
-          (typeof raw.projectId === 'string' ? raw.projectId : undefined),
+      const effectiveSpaceId = normalizeSpaceId(
+        scope?.spaceId ??
+          (typeof raw.spaceId === 'string' ? raw.spaceId : undefined),
       );
       const rawDownloaded = await filesPort.readOwnedFile({
         fileId: raw.fileId,
         ...(effectiveUserId ? { userId: effectiveUserId } : {}),
-        ...(effectiveProjectId ? { spaceId: effectiveProjectId } : {}),
+        ...(effectiveSpaceId ? { spaceId: effectiveSpaceId } : {}),
       });
       const compressedBuffer = Buffer.isBuffer(rawDownloaded)
         ? rawDownloaded
@@ -95,7 +95,6 @@ interface AttachmentWithOwner {
     spaceId?: string;
     createdById?: string;
     userId?: string;
-    projectId?: string | null;
     deletedAt: Date | null;
   } | null;
 }
@@ -166,7 +165,7 @@ export class QueryRepository {
   async findById(
     userId: string,
     id: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
     includeContent: boolean = true,
     includeDeleted: boolean = false,
@@ -178,12 +177,11 @@ export class QueryRepository {
     seen.add(id);
     const client = this.getClient(tx);
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : null,
+        spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
       }),
     };
 
@@ -216,7 +214,7 @@ export class QueryRepository {
           return this.findById(
             userId,
             targetId,
-            projectId,
+            spaceId,
             tx,
             includeContent,
             false,
@@ -233,7 +231,7 @@ export class QueryRepository {
   async findByIds(
     userId: string,
     ids: string[],
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
     includeContent: boolean = true,
     collectionId?: string,
@@ -243,12 +241,11 @@ export class QueryRepository {
     if (validIds.length === 0) return [];
     const client = this.getClient(tx);
 
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : null,
+        spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
       }),
     };
 
@@ -272,24 +269,24 @@ export class QueryRepository {
   async findManyByIdsWithFullDetails(
     userId: string,
     ids: string[],
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ) {
-    return this.findByIds(userId, ids, projectId, tx, true);
+    return this.findByIds(userId, ids, spaceId, tx, true);
   }
 
   async getItemSnapshot(
     userId: string,
     itemId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string | null,
+    spaceId?: string | null,
   ) {
     if (!isUuid(itemId) || !isUuid(userId)) return null;
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const expectedSpaceId = resolveSpaceId({
       userId,
-      spaceId: validProjectId && isUuid(validProjectId) ? validProjectId : null,
+      spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
     });
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       id: itemId,
@@ -310,7 +307,7 @@ export class QueryRepository {
     const itemRec = asRecord(item);
     const itemSpaceId =
       item.spaceId ??
-      getStringField(itemRec, 'projectId') ??
+      getStringField(itemRec, 'spaceId') ??
       getStringField(itemRec, 'userId');
     if (itemSpaceId !== expectedSpaceId) {
       return null;
@@ -356,19 +353,18 @@ export class QueryRepository {
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string | null,
+    spaceId?: string | null,
   ) {
     if (!isUuid(userId)) return [];
     const validIds = (itemIds || []).filter(isUuid);
     if (validIds.length === 0) return [];
 
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : null,
+        spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
       }),
     };
     return client.libraryItem.findMany({
@@ -390,17 +386,16 @@ export class QueryRepository {
   async findByDoi(
     userId: string,
     doi: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ) {
     if (!isUuid(userId)) return null;
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
       spaceId: resolveSpaceId({
         userId,
-        spaceId:
-          validProjectId && isUuid(validProjectId) ? validProjectId : null,
+        spaceId: validSpaceId && isUuid(validSpaceId) ? validSpaceId : null,
       }),
     };
     return client.libraryItem.findFirst({
@@ -440,7 +435,7 @@ export class QueryRepository {
     T extends { rawPayload: Prisma.JsonValue },
   >(
     record: T,
-    scope?: { userId?: string; projectId?: string | null },
+    scope?: { userId?: string; spaceId?: string | null },
   ): Promise<T> {
     if (!isRecord(record.rawPayload)) return record;
     const raw = record.rawPayload;
@@ -463,7 +458,7 @@ export class QueryRepository {
     itemId: string,
     sourceProvider: string,
     tx?: Prisma.TransactionClient,
-    scope?: { userId?: string; projectId?: string | null },
+    scope?: { userId?: string; spaceId?: string | null },
   ) {
     if (!isUuid(itemId)) return null;
     const client = this.getClient(tx);
@@ -487,7 +482,7 @@ export class QueryRepository {
     itemId: string,
     sourceProviders: string[],
     tx?: Prisma.TransactionClient,
-    scope?: { userId?: string; projectId?: string | null },
+    scope?: { userId?: string; spaceId?: string | null },
     attachmentId?: string,
   ) {
     if (!isUuid(itemId) || sourceProviders.length === 0) return null;
@@ -552,7 +547,7 @@ export class QueryRepository {
       collectionIds?: string[];
       includeSubcollections?: boolean;
       recursive?: boolean;
-      projectId?: string;
+      spaceId?: string;
     },
     client?: Prisma.TransactionClient | PrismaService,
   ): Promise<string[] | undefined> {
@@ -591,31 +586,31 @@ export class QueryRepository {
 
   async countByItemType(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<Record<string, number>> {
-    return this.listRepo.countByItemType(this.getClient(tx), userId, projectId);
+    return this.listRepo.countByItemType(this.getClient(tx), userId, spaceId);
   }
 
   async getProjectMemberRole(
     userId: string,
-    projectId: string,
+    spaceId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<string | null> {
-    if (!isUuid(userId) || !isUuid(projectId)) return null;
+    if (!isUuid(userId) || !isUuid(spaceId)) return null;
     const client = this.getClient(tx);
     try {
       const [member, project] = await Promise.all([
         client.projectMember.findFirst({
           where: {
-            projectId,
+            projectId: spaceId,
             userId,
             project: { deletedAt: null },
           },
           select: { role: true },
         }),
         client.project.findFirst({
-          where: { id: projectId, deletedAt: null },
+          where: { id: spaceId, deletedAt: null },
           select: { createdById: true },
         }),
       ]);
@@ -631,11 +626,11 @@ export class QueryRepository {
     userId: string,
     itemId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
     if (!isUuid(itemId)) return false;
-    const validProjectId = normalizeSpaceId(projectId);
-    const hasValidProject = Boolean(validProjectId && isUuid(validProjectId));
+    const validSpaceId = normalizeSpaceId(spaceId);
+    const hasValidProject = Boolean(validSpaceId && isUuid(validSpaceId));
     if (userId !== 'system' && !isUuid(userId) && !hasValidProject) {
       return false;
     }
@@ -654,11 +649,11 @@ export class QueryRepository {
     const itemRec = asRecord(item);
     const itemSpaceId =
       item.spaceId ??
-      getStringField(itemRec, 'projectId') ??
+      getStringField(itemRec, 'spaceId') ??
       getStringField(itemRec, 'userId');
 
     if (hasValidProject) {
-      return itemSpaceId === validProjectId;
+      return itemSpaceId === validSpaceId;
     }
 
     return itemSpaceId === userId;
@@ -668,9 +663,9 @@ export class QueryRepository {
     userId: string,
     itemId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
-    const isPresent = await this.exists(userId, itemId, tx, projectId);
+    const isPresent = await this.exists(userId, itemId, tx, spaceId);
     if (!isPresent) {
       throw new NotFoundException(`Item ${itemId} not found`);
     }
@@ -680,14 +675,14 @@ export class QueryRepository {
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<Map<string, boolean>> {
     const result = new Map<string, boolean>();
     if (!itemIds || itemIds.length === 0) return result;
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere =
-      validProjectId && isUuid(validProjectId)
-        ? { spaceId: validProjectId }
+      validSpaceId && isUuid(validSpaceId)
+        ? { spaceId: validSpaceId }
         : isUuid(userId)
           ? { spaceId: userId }
           : null;
@@ -713,28 +708,28 @@ export class QueryRepository {
     userId: string,
     itemId: string,
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ItemSummary | null> {
     return this.listRepo.findSummaryById(
       this.getClient(tx),
       userId,
       itemId,
-      projectId,
+      spaceId,
     );
   }
 
   async findSummariesByIds(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ): Promise<ItemSummary[]> {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     return this.listRepo.findSummariesByIds(
       this.getClient(tx),
       userId,
       itemIds,
-      validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
+      validSpaceId && isUuid(validSpaceId) ? validSpaceId : undefined,
     );
   }
 
@@ -748,42 +743,39 @@ export class QueryRepository {
   async findQualityAuditItems(
     userId?: string,
     limit: number = 2000,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ) {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     return this.matchRepo.findQualityAuditItems(
       this.getClient(tx),
       userId,
       limit,
-      validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
+      validSpaceId && isUuid(validSpaceId) ? validSpaceId : undefined,
     );
   }
 
   async findDuplicateCandidateItems(
     userId?: string,
     limit: number = 5000,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ) {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     return this.matchRepo.findDuplicateCandidateItems(
       this.getClient(tx),
       userId,
       limit,
-      validProjectId && isUuid(validProjectId) ? validProjectId : undefined,
+      validSpaceId && isUuid(validSpaceId) ? validSpaceId : undefined,
     );
   }
 
-  async findProjectWithMembers(
-    projectId: string,
-    tx?: Prisma.TransactionClient,
-  ) {
-    return this.matchRepo.findProjectWithMembers(this.getClient(tx), projectId);
+  async findProjectWithMembers(spaceId: string, tx?: Prisma.TransactionClient) {
+    return this.matchRepo.findProjectWithMembers(this.getClient(tx), spaceId);
   }
 
   async findDuplicatesInProject(
-    projectId: string,
+    spaceId: string,
     criteriaList: Array<{
       doi?: string | null;
       citationKey?: string | null;
@@ -793,7 +785,7 @@ export class QueryRepository {
   ) {
     return this.matchRepo.findDuplicatesInProject(
       this.getClient(tx),
-      projectId,
+      spaceId,
       criteriaList,
     );
   }
@@ -801,33 +793,33 @@ export class QueryRepository {
   async findByCitationKey(
     userId: string,
     citationKey: string,
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ) {
     return this.matchRepo.findByCitationKey(
       this.getClient(tx),
       userId,
       citationKey,
-      projectId,
+      spaceId,
     );
   }
 
   async findByCitationKeys(
     userId: string,
     citationKeys: string[],
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
   ) {
     return this.matchRepo.findByCitationKeys(
       this.getClient(tx),
       userId,
       citationKeys,
-      projectId,
+      spaceId,
     );
   }
 
   async findMatchCandidates(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     criteria: {
       doi?: string | null;
       arxivId?: string | null;
@@ -860,14 +852,14 @@ export class QueryRepository {
   async findAttachmentByFileId(
     fileId: string,
     tx?: Prisma.TransactionClient,
-    scope?: { userId?: string; projectId?: string | null },
+    scope?: { userId?: string; spaceId?: string | null },
   ): Promise<AttachmentWithOwner | null> {
     if (!fileId) return null;
     const client = this.getClient(tx);
     if (!client?.attachment?.findFirst) return null;
-    const validProjectId = normalizeSpaceId(scope?.projectId);
-    const itemScopeFilter: Prisma.LibraryItemWhereInput = validProjectId
-      ? { deletedAt: null, spaceId: validProjectId }
+    const validSpaceId = normalizeSpaceId(scope?.spaceId);
+    const itemScopeFilter: Prisma.LibraryItemWhereInput = validSpaceId
+      ? { deletedAt: null, spaceId: validSpaceId }
       : scope?.userId
         ? { deletedAt: null, spaceId: scope.userId }
         : { deletedAt: null };

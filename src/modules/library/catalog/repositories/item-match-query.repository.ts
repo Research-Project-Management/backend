@@ -54,12 +54,12 @@ export class ItemMatchQueryRepository {
     client?: PrismaClientOrTx,
     userId?: string,
     limit: number = 2000,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const activeClient = this.getClient(client);
     let scopeWhere: Prisma.LibraryItemWhereInput;
-    if (projectId && isUuid(projectId)) {
-      scopeWhere = { spaceId: projectId, deletedAt: null };
+    if (spaceId && isUuid(spaceId)) {
+      scopeWhere = { spaceId: spaceId, deletedAt: null };
     } else if (userId && isUuid(userId)) {
       scopeWhere = { spaceId: userId, deletedAt: null };
     } else {
@@ -103,12 +103,12 @@ export class ItemMatchQueryRepository {
     client?: PrismaClientOrTx,
     userId?: string,
     limit: number = 5000,
-    projectId?: string,
+    spaceId?: string,
   ) {
     const activeClient = this.getClient(client);
     let scopeWhere: Prisma.LibraryItemWhereInput;
-    if (projectId && isUuid(projectId)) {
-      scopeWhere = { spaceId: projectId, deletedAt: null };
+    if (spaceId && isUuid(spaceId)) {
+      scopeWhere = { spaceId: spaceId, deletedAt: null };
     } else if (userId && isUuid(userId)) {
       scopeWhere = { spaceId: userId, deletedAt: null };
     } else {
@@ -158,25 +158,25 @@ export class ItemMatchQueryRepository {
     });
   }
 
-  async findProjectWithMembers(client?: PrismaClientOrTx, projectId?: string) {
-    if (!projectId || !isUuid(projectId)) return null;
+  async findProjectWithMembers(client?: PrismaClientOrTx, spaceId?: string) {
+    if (!spaceId || !isUuid(spaceId)) return null;
     const activeClient = this.getClient(client);
     return activeClient.project.findUnique({
-      where: { id: projectId },
+      where: { id: spaceId },
       include: { members: true },
     });
   }
 
   async findDuplicatesInProject(
     client: PrismaClientOrTx | undefined,
-    projectId: string,
+    spaceId: string,
     criteriaList: Array<{
       doi?: string | null;
       citationKey?: string | null;
       title?: string | null;
     }>,
   ) {
-    if (!isUuid(projectId) || !criteriaList?.length) return [];
+    if (!isUuid(spaceId) || !criteriaList?.length) return [];
     const activeClient = this.getClient(client);
 
     const dois = criteriaList
@@ -199,7 +199,7 @@ export class ItemMatchQueryRepository {
 
     return activeClient.libraryItem.findMany({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: null,
         OR: orConditions,
       },
@@ -216,13 +216,13 @@ export class ItemMatchQueryRepository {
     client: PrismaClientOrTx | undefined,
     userId: string,
     citationKey: string,
-    projectId?: string,
+    spaceId?: string,
   ) {
     if (!citationKey?.trim()) return null;
     const activeClient = this.getClient(client);
     const scopeWhere: Prisma.LibraryItemWhereInput =
-      projectId && isUuid(projectId)
-        ? { spaceId: projectId, deletedAt: null }
+      spaceId && isUuid(spaceId)
+        ? { spaceId: spaceId, deletedAt: null }
         : { spaceId: userId, deletedAt: null };
 
     return activeClient.libraryItem.findFirst({
@@ -250,7 +250,7 @@ export class ItemMatchQueryRepository {
     client: PrismaClientOrTx | undefined,
     userId: string,
     citationKeys: string[],
-    projectId?: string,
+    spaceId?: string,
   ) {
     const cleanKeys = (citationKeys || [])
       .map((k) => k?.trim())
@@ -258,8 +258,8 @@ export class ItemMatchQueryRepository {
     if (cleanKeys.length === 0) return [];
     const activeClient = this.getClient(client);
     const scopeWhere: Prisma.LibraryItemWhereInput =
-      projectId && isUuid(projectId)
-        ? { spaceId: projectId, deletedAt: null }
+      spaceId && isUuid(spaceId)
+        ? { spaceId: spaceId, deletedAt: null }
         : { spaceId: userId, deletedAt: null };
 
     return activeClient.libraryItem.findMany({
@@ -285,7 +285,7 @@ export class ItemMatchQueryRepository {
 
   async findMatchCandidates(
     client: PrismaClientOrTx | undefined,
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     criteria: {
       doi?: string | null;
       arxivId?: string | null;
@@ -297,8 +297,8 @@ export class ItemMatchQueryRepository {
     },
   ): Promise<MatchCandidateResult> {
     let scopeWhere: Prisma.LibraryItemWhereInput | null = null;
-    if (scope.projectId && isUuid(scope.projectId)) {
-      scopeWhere = { spaceId: scope.projectId, deletedAt: null };
+    if (scope.spaceId && isUuid(scope.spaceId)) {
+      scopeWhere = { spaceId: scope.spaceId, deletedAt: null };
     } else if (scope.userId && isUuid(scope.userId)) {
       scopeWhere = { spaceId: scope.userId, deletedAt: null };
     }
@@ -524,11 +524,11 @@ export class ItemMatchQueryRepository {
         const peerRec = asRecord(peerItem);
         const anchorSpaceId =
           anchorItem.spaceId ??
-          getStringField(anchorRec, 'projectId') ??
+          getStringField(anchorRec, 'spaceId') ??
           getStringField(anchorRec, 'userId');
         const peerSpaceId =
           peerItem.spaceId ??
-          getStringField(peerRec, 'projectId') ??
+          getStringField(peerRec, 'spaceId') ??
           getStringField(peerRec, 'userId');
         const sameScope = anchorSpaceId === peerSpaceId;
         if (!sameScope) continue;

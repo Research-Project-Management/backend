@@ -59,36 +59,9 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
   it('validates personal and project space read permissions in ExperimentsAccessAdapter and ExperimentsWsGuard', async () => {
     const prisma = fromPartial<PrismaService>({
       space: {
-        findUnique: jest.fn().mockResolvedValue({
-          id: 'user-1',
-          ownerUserId: 'user-1',
-        }),
-        findFirst: jest
-          .fn()
-          .mockImplementation(
-            async (args: {
-              where?: { OR?: Array<{ id?: string; projectId?: string }> };
-            }) => {
-              const id = args?.where?.OR?.[0]?.id;
-              if (id === 'proj-1') {
-                return {
-                  id: 'space-proj-1',
-                  type: 'project',
-                  ownerUserId: null,
-                  projectId: 'proj-1',
-                };
-              }
-              if (id === 'other-personal') {
-                return {
-                  id: 'other-personal',
-                  type: 'personal',
-                  ownerUserId: 'user-2',
-                  projectId: null,
-                };
-              }
-              return null;
-            },
-          ),
+        experimentRun: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'run-1' }),
+        },
       },
     });
     const projectAccess = fromPartial<AuthzService>({
@@ -101,7 +74,19 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
     });
 
     const spaceScope = fromPartial<SpaceScopeService>({
-      resolvePersonalSpaceId: jest.fn().mockResolvedValue('personal-space-id'),
+      resolveContext: jest.fn().mockImplementation(async (spaceId: string) => {
+        if (spaceId === 'personal-space-id') {
+          return { spaceId, spaceType: 'personal' as const };
+        }
+        if (spaceId === 'space-proj-1') {
+          return {
+            spaceId,
+            spaceType: 'project' as const,
+            projectId: 'proj-1',
+          };
+        }
+        throw new Error('space not found');
+      }),
     });
     const adapter = new ExperimentsAccessAdapter(
       prisma,
@@ -109,15 +94,17 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
       projectAccess,
     );
     await expect(
-      adapter.resolveReadAccess('user-1', 'user-1'),
+      adapter.resolveReadAccess('user-1', 'personal-space-id'),
     ).resolves.toEqual({
       spaceId: 'personal-space-id',
+      spaceType: 'personal',
       projectId: null,
     });
     await expect(
-      adapter.resolveReadAccess('user-1', 'proj-1'),
+      adapter.resolveReadAccess('user-1', 'space-proj-1'),
     ).resolves.toEqual({
       spaceId: 'space-proj-1',
+      spaceType: 'project',
       projectId: 'proj-1',
     });
     await expect(
@@ -162,7 +149,7 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
 
     const allowed = makeCtx(
       { authenticated: true, userId: 'user-1' },
-      { spaceId: 'proj-1' },
+      { spaceId: 'space-proj-1' },
     );
     await expect(guard.canActivate(allowed.ctx)).resolves.toBe(true);
     expect(allowed.client.data).toMatchObject({
@@ -178,9 +165,11 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
     const accessPort: ExperimentsAccessPort = {
       resolveReadAccess: jest.fn().mockResolvedValue({
         spaceId: 'space-p1',
+        spaceType: 'project',
         projectId: 'proj-1',
       }),
       resolveProjectSpaceId: jest.fn().mockResolvedValue('space-p1'),
+      hasActiveRunInSpace: jest.fn().mockResolvedValue(true),
       invalidateProjectAccessCache: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -241,7 +230,11 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
       data: {
         authenticated: true,
         userId: 'user-owner',
-        resolvedExperimentSpace: { spaceId: 'space-p1', projectId: 'proj-1' },
+        resolvedExperimentSpace: {
+          spaceId: 'space-p1',
+          spaceType: 'project',
+          projectId: 'proj-1',
+        },
       },
       join: jest.fn(async (r: string | string[]) => {
         if (typeof r === 'string') joinedRooms.add(r);
@@ -257,6 +250,7 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
     expect(joinSpaceAck).toEqual({
       success: true,
       spaceId: 'space-p1',
+      spaceType: 'project',
       projectId: 'proj-1',
     });
     expect(joinedRooms.has('exp-space:space-p1')).toBe(true);
@@ -268,6 +262,7 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
     expect(joinRunAck).toEqual({
       success: true,
       spaceId: 'space-p1',
+      spaceType: 'project',
       runId: 'run-9',
     });
     expect(joinedRooms.has('exp-run:space-p1:run-9')).toBe(true);
@@ -313,6 +308,7 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
     // Member removal evicts user from both space and run stream rooms
     await bus.publish({
       type: 'member:removed',
+      spaceId: 'space-1',
       projectId: 'proj-1',
       userId: 'user-kicked',
     });
@@ -329,8 +325,11 @@ describe('Experiments 2-Level Realtime Channel (Space Metadata + Run Telemetry S
     expect(revokedSocketLeave).toHaveBeenCalledWith('exp-run:space-p1:run-9');
     expect(otherSocketLeave).not.toHaveBeenCalled();
 
-    await gateway.handleLeaveRun(client, { spaceId: 'proj-1', runId: 'run-9' });
-    await gateway.handleLeaveSpace(client, { spaceId: 'proj-1' });
+    await gateway.handleLeaveRun(client, {
+      spaceId: 'space-p1',
+      runId: 'run-9',
+    });
+    await gateway.handleLeaveSpace(client, { spaceId: 'space-p1' });
     expect(joinedRooms.size).toBe(0);
 
     gateway.onModuleDestroy();

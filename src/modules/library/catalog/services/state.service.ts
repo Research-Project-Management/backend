@@ -62,7 +62,7 @@ export class StateService {
     private readonly accessService?: AuthzService & {
       verifyProjectAccess?: (
         userId: string,
-        projectId: string,
+        spaceId: string,
       ) => Promise<unknown>;
     },
   ) {
@@ -73,7 +73,7 @@ export class StateService {
   private async invalidateStateCache(
     itemId: string,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     options?: {
       skipScopeInvalidation?: boolean;
       onlyUserStateOverlay?: boolean;
@@ -83,7 +83,7 @@ export class StateService {
     await this.cacheCoordinator.invalidateItemCache(
       itemId,
       userId,
-      projectId,
+      spaceId,
       options,
     );
   }
@@ -95,9 +95,9 @@ export class StateService {
   async getState(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<StateData> {
-    await this.assertItemExists(userId, itemId, projectId);
+    await this.assertItemExists(userId, itemId, spaceId);
 
     let state = await this.stateRepository.findState(userId, itemId);
 
@@ -137,9 +137,9 @@ export class StateService {
     userId: string,
     itemId: string,
     dto: UpdateStateDto,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<StateData> {
-    const item = await this.assertItemExists(userId, itemId, projectId);
+    const item = await this.assertItemExists(userId, itemId, spaceId);
 
     if (dto.rating !== undefined && !isValidRating(dto.rating)) {
       throw new BadRequestException(
@@ -242,12 +242,12 @@ export class StateService {
       }
     }
 
-    const effectiveProjectId =
-      projectId ||
-      ('projectId' in item && typeof item.projectId === 'string'
-        ? item.projectId
+    const effectiveSpaceId =
+      spaceId ||
+      ('spaceId' in item && typeof item.spaceId === 'string'
+        ? item.spaceId
         : undefined);
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     const execute = async (
       tx: Prisma.TransactionClient,
@@ -381,7 +381,7 @@ export class StateService {
           {
             itemId,
             userId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
             isStarred: updated.isStarred,
             readStatus: updated.readStatus,
             rating: updated.rating,
@@ -395,7 +395,7 @@ export class StateService {
 
       helpers?.onAfterCommit?.(async () => {
         await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
-        await this.invalidateStateCache(itemId, userId, effectiveProjectId, {
+        await this.invalidateStateCache(itemId, userId, effectiveSpaceId, {
           skipScopeInvalidation: isEphemeralProgressOnly,
           onlyUserStateOverlay: isEphemeralProgressOnly,
           preserveContentCaches: true,
@@ -416,7 +416,7 @@ export class StateService {
       });
     if (!ranPostCommitHook) {
       await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
-      await this.invalidateStateCache(itemId, userId, effectiveProjectId, {
+      await this.invalidateStateCache(itemId, userId, effectiveSpaceId, {
         skipScopeInvalidation: isEphemeralProgressOnly,
         onlyUserStateOverlay: isEphemeralProgressOnly,
         preserveContentCaches: true,
@@ -428,11 +428,11 @@ export class StateService {
   async markAsRead(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<StateData> {
-    const item = await this.assertItemExists(userId, itemId, projectId);
-    const effectiveProjectId = projectId || item.projectId || undefined;
-    const eventScope = { userId, spaceId: effectiveProjectId };
+    const item = await this.assertItemExists(userId, itemId, spaceId);
+    const effectiveSpaceId = spaceId || item.spaceId || undefined;
+    const eventScope = { userId, spaceId: effectiveSpaceId };
 
     const execute = async (
       tx: Prisma.TransactionClient,
@@ -492,7 +492,7 @@ export class StateService {
         {
           itemId,
           userId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
           readStatus: updated.readStatus,
           rating: updated.rating,
           currentPage: updated.currentPage,
@@ -504,7 +504,7 @@ export class StateService {
 
       helpers?.onAfterCommit?.(async () => {
         await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
-        await this.invalidateStateCache(itemId, userId, effectiveProjectId);
+        await this.invalidateStateCache(itemId, userId, effectiveSpaceId);
       });
 
       return this.toResponse(updated);
@@ -519,7 +519,7 @@ export class StateService {
     );
     if (!ranPostCommitHook) {
       await this.writeBehind?.clearBufferedProgress?.(userId, itemId);
-      await this.invalidateStateCache(itemId, userId, effectiveProjectId);
+      await this.invalidateStateCache(itemId, userId, effectiveSpaceId);
     }
     return result;
   }
@@ -527,28 +527,28 @@ export class StateService {
   private async assertItemExists(
     userId: string,
     itemId: string,
-    projectId?: string,
-  ): Promise<{ id: string; userId: string; projectId: string | null }> {
+    spaceId?: string,
+  ): Promise<{ id: string; userId: string; spaceId: string | null }> {
     if (this.itemExistencePort) {
-      await this.itemExistencePort.assertExists(userId, itemId, projectId);
+      await this.itemExistencePort.assertExists(userId, itemId, spaceId);
     }
-    return { id: itemId, userId, projectId: projectId ?? null };
+    return { id: itemId, userId, spaceId: spaceId ?? null };
   }
 
   async getBatchStates(
     userId: string,
     itemIds: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<Record<string, StateData>> {
     if (!itemIds.length) return {};
 
-    const validProjectId = normalizeSpaceId(projectId);
-    if (validProjectId && this.accessService) {
+    const validSpaceId = normalizeSpaceId(spaceId);
+    if (validSpaceId && this.accessService) {
       if (typeof this.accessService.verifyProjectAccess === 'function') {
-        await this.accessService.verifyProjectAccess(userId, validProjectId);
+        await this.accessService.verifyProjectAccess(userId, validSpaceId);
       } else if (typeof this.accessService.requirePermission === 'function') {
         await this.accessService.requirePermission(
-          validProjectId,
+          validSpaceId,
           userId,
           Permission.LIBRARY_READ,
         );
@@ -559,7 +559,7 @@ export class StateService {
       userId,
       itemIds,
       undefined,
-      projectId,
+      spaceId,
     );
 
     const resultMap: Record<string, StateData> = {};

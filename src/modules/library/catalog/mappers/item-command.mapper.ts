@@ -483,7 +483,7 @@ export function buildMetadataPartial(params: {
   rawTags?: (TagInput | null | undefined)[];
   existingRawExtra?: string | null;
   uploadedById?: string;
-  existingProjectId?: string | null;
+  existingSpaceId?: string | null;
 }): Record<string, unknown> {
   const {
     mode,
@@ -493,7 +493,7 @@ export function buildMetadataPartial(params: {
     ids,
     existingRawExtra,
     uploadedById,
-    existingProjectId,
+    existingSpaceId,
   } = params;
   const isCreate = mode === 'create';
   const dataRecord = data as Record<string, unknown>;
@@ -648,7 +648,7 @@ export function buildMetadataPartial(params: {
   setIfDefined('citationCount', formatPositiveCount(data.citationCount));
   setIfDefined('referenceCount', formatPositiveCount(data.referenceCount));
   const isSharedProjectItem = Boolean(
-    existingProjectId || (data as { projectId?: string | null }).projectId,
+    existingSpaceId || (data as { spaceId?: string | null }).spaceId,
   );
   if (!isCreate && data.isMyPublication !== undefined && !isSharedProjectItem) {
     result.isMyPublication = data.isMyPublication;
@@ -955,7 +955,7 @@ export function buildCommandCreateInput(
   userId: string,
   data: CreateItemData,
   options?: PreResolvedCreateRelations,
-  projectId?: string,
+  requestedSpaceId?: string,
 ): {
   createData: Prisma.LibraryItemUncheckedCreateInput;
   resolvedFileId: string | null;
@@ -983,11 +983,11 @@ export function buildCommandCreateInput(
     data.fileUrl?.match(/\/api\/files\/([a-zA-Z0-9-]+)\/content/)?.[1] ||
     null;
   const resolvedFileId = rawFileId && isUuid(rawFileId) ? rawFileId : null;
-  const effectiveProjectId =
-    (projectId && projectId !== 'user' && isUuid(projectId)
-      ? projectId
+  const effectiveSpaceId =
+    (requestedSpaceId && requestedSpaceId !== 'user' && isUuid(requestedSpaceId)
+      ? requestedSpaceId
       : undefined) ||
-    (data.projectId && isUuid(data.projectId) ? data.projectId : null);
+    (data.spaceId && isUuid(data.spaceId) ? data.spaceId : null);
 
   const extraKv = extractExtraKeyValues(data.extra);
   const rawCommentFromExtra =
@@ -1013,7 +1013,7 @@ export function buildCommandCreateInput(
     userId,
     data.uploadedById || userId,
     undefined,
-    effectiveProjectId,
+    effectiveSpaceId,
   );
   const attachmentsToCreate = prepareAttachmentsToCreate(
     data.attachments,
@@ -1093,7 +1093,7 @@ export function buildCommandCreateInput(
 
   const resolvedCreatedById =
     data.uploadedById && isUuid(data.uploadedById) ? data.uploadedById : userId;
-  const spaceId = resolveSpaceId({ userId, spaceId: effectiveProjectId });
+  const spaceId = resolveSpaceId({ userId, spaceId: effectiveSpaceId });
 
   const createData: Prisma.LibraryItemUncheckedCreateInput = {
     spaceId,
@@ -1235,15 +1235,15 @@ export function buildCommandUpdateInput(
 
   const existingNoteList = existingRec.notesList || existingRec.notes;
   const rawSpaceId = getStringField(existingRec, 'spaceId');
-  const existingProjectId =
-    getStringField(existingRec, 'projectId') ??
+  const existingSpaceId =
+    getStringField(existingRec, 'spaceId') ??
     (rawSpaceId && rawSpaceId !== userId ? rawSpaceId : null);
   const newNotesToCreate = prepareNotesToCreate(
     data.notes,
     userId,
     data.userId || getStringField(existingRec, 'uploadedById') || userId,
     existingNoteList,
-    existingProjectId,
+    existingSpaceId,
   );
   const newAttachmentsToCreate =
     Array.isArray(data.attachments) && data.attachments.length > 0
@@ -1265,7 +1265,7 @@ export function buildCommandUpdateInput(
     ids,
     rawTags,
     existingRawExtra,
-    existingProjectId,
+    existingSpaceId,
   });
 
   const existingContributorsRaw: unknown[] | undefined = Array.isArray(

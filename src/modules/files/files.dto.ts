@@ -32,8 +32,8 @@ export class FilesPresignDto {
   contentHash?: string;
 
   @IsString()
-  @IsOptional()
-  spaceId?: string;
+  @IsNotEmpty({ message: 'spaceId is required' })
+  spaceId!: string;
 }
 
 export class FilesCompletePresignDto {
@@ -59,8 +59,8 @@ export class FilesCompletePresignDto {
   contentHash?: string;
 
   @IsString()
-  @IsOptional()
-  spaceId?: string;
+  @IsNotEmpty({ message: 'spaceId is required' })
+  spaceId!: string;
 }
 
 export class FilesInitiateMultipartDto {
@@ -87,8 +87,8 @@ export class FilesInitiateMultipartDto {
   expectedHash?: string;
 
   @IsString()
-  @IsOptional()
-  spaceId?: string;
+  @IsNotEmpty({ message: 'spaceId is required' })
+  spaceId!: string;
 }
 
 export class FilesBatchPartUrlsDto {

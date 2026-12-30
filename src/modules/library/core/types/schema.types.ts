@@ -25,6 +25,7 @@ export type AttachmentId = Brand<string, 'AttachmentId'>;
 export type TagId = Brand<string, 'TagId'>;
 export type UserId = Brand<string, 'UserId'>;
 export type ProjectId = Brand<string, 'ProjectId'>;
+export type SpaceId = Brand<string, 'SpaceId'>;
 
 /**
  * Core Item-Type Schema & Registry Types for Flux Library.
@@ -180,7 +181,7 @@ export interface DuplicateCandidateItem {
 
 export interface NoteEntity {
   id: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   itemId?: string | null;
   title: string;
   contentJson?: unknown;
@@ -193,7 +194,7 @@ export interface NoteEntity {
 }
 
 export interface CreateNoteData {
-  projectId?: string;
+  spaceId?: string;
   itemId?: string | null;
   title?: string;
   contentJson?: Record<string, unknown> | null;

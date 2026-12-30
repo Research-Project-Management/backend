@@ -52,7 +52,7 @@ interface NoteItemSource {
 export interface FormatNoteOptions {
   protocol?: 'flux' | 'web' | 'zotero';
   webBaseUrl?: string;
-  projectId?: string;
+  spaceId?: string;
   noteId?: string;
   attachmentId?: string;
   annotationIds?: string[];
@@ -398,10 +398,10 @@ function formatAnnotationBlocksMarkdown(
       ? `attachmentId=${ann.attachmentId}&`
       : '';
     const spacePrefix =
-      options?.projectId &&
-      options.projectId !== 'user' &&
-      options.projectId !== 'default'
-        ? `/spaces/${encodeURIComponent(options.projectId)}`
+      options?.spaceId &&
+      options.spaceId !== 'user' &&
+      options.spaceId !== 'default'
+        ? `/spaces/${encodeURIComponent(options.spaceId)}`
         : '';
     let backlinkUrl = '';
     if (protocol === 'zotero') {

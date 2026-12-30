@@ -271,8 +271,12 @@ export class BffService {
           data: {
             projects: {
               items: projectsResult.projects,
-              mySpaceIds: projectsResult.myProjects.map((p) => p.id),
-              sharedSpaceIds: projectsResult.sharedProjects.map((p) => p.id),
+              mySpaceIds: projectsResult.myProjects
+                .map((p) => p.spaceId)
+                .filter((spaceId): spaceId is string => Boolean(spaceId)),
+              sharedSpaceIds: projectsResult.sharedProjects
+                .map((p) => p.spaceId)
+                .filter((spaceId): spaceId is string => Boolean(spaceId)),
               total: projectsResult.total,
             },
             yourWork: yourWorkSection.value,
@@ -292,9 +296,9 @@ export class BffService {
   ): Promise<BffEnvelope<WebSpaceBootstrapData>> {
     return this.executeScreen<WebSpaceBootstrapData>(
       {
-        spaceId,
+        spaceId: resolvedSpaceId,
         buildKey: (epoch) =>
-          BFF_CACHE_KEYS.spaceBootstrap(spaceId, epoch, userId),
+          BFF_CACHE_KEYS.spaceBootstrap(resolvedSpaceId, epoch, userId),
       },
       BFF_CACHE_TTL_SECONDS.spaceBootstrap,
       Boolean(options?.bypassCache),

@@ -61,14 +61,14 @@ export class ItemTypeConversionService {
     itemId: string,
     targetType: string,
     options: ConvertTypeOptions = {},
-    projectId?: string,
+    spaceId?: string,
     tx?: Prisma.TransactionClient,
     helpers?: TransactionHelpers,
   ) {
     const rawExisting = await this.queryRepo.findById(
       userId,
       itemId,
-      projectId,
+      spaceId,
       tx,
     );
     if (!rawExisting) {
@@ -106,11 +106,11 @@ export class ItemTypeConversionService {
       { retainUnmappedInExtra: options.retainUnmappedInExtra ?? true },
     );
 
-    const effectiveProjectId =
-      normalizeSpaceId(projectId ?? existing.projectId) ?? undefined;
+    const effectiveSpaceId =
+      normalizeSpaceId(spaceId ?? existing.spaceId) ?? undefined;
     const eventScope = {
       userId,
-      spaceId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
     };
 
     const recordConversionEvents = async (
@@ -121,7 +121,7 @@ export class ItemTypeConversionService {
       const domainRes = ItemsMapper.toDomain(res);
       const sharedData = ItemsMapper.stripPersonalOverlayForSharedScope(
         domainRes,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
       await activeHelpers.appendChange(eventScope, {
         entityType: 'Item',
@@ -156,14 +156,14 @@ export class ItemTypeConversionService {
                 expectedVersion,
                 updatePayload,
                 innerTx,
-                projectId,
+                spaceId,
               );
               await recordConversionEvents(res, innerHelpers);
               innerHelpers?.onAfterCommit?.(() =>
                 this.cacheCoordinator?.invalidateItemCache(
                   itemId,
                   userId,
-                  effectiveProjectId,
+                  effectiveSpaceId,
                 ),
               );
               return res;
@@ -178,14 +178,14 @@ export class ItemTypeConversionService {
               expectedVersion,
               updatePayload,
               tx,
-              projectId,
+              spaceId,
             );
             await recordConversionEvents(res, helpers);
             helpers?.onAfterCommit?.(() =>
               this.cacheCoordinator?.invalidateItemCache(
                 itemId,
                 userId,
-                effectiveProjectId,
+                effectiveSpaceId,
               ),
             );
             return res;
@@ -195,7 +195,7 @@ export class ItemTypeConversionService {
       await this.cacheCoordinator?.invalidateItemCache(
         itemId,
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     }
 

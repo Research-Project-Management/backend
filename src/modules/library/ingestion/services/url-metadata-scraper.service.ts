@@ -343,12 +343,11 @@ export class UrlMetadataScraperService {
 
     await Promise.all([
       (async () => {
-        if (!this.filesPort) return;
+        if (!this.filesPort || !options?.spaceId) return;
         try {
-          const targetSpaceId = options?.spaceId || options?.userId;
           const uploadRes = await this.filesPort.uploadFile({
             userId: options?.userId || SYSTEM_INGESTION_USER_ID,
-            spaceId: targetSpaceId,
+            spaceId: options.spaceId,
             filename: effectiveFilename,
             buffer,
             mimeType: 'application/pdf',

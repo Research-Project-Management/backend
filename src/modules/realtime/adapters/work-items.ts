@@ -159,6 +159,7 @@ export class WorkItemsEventsBridge {
 
   @OnEvent('project.member_removed')
   public async handleMemberRemoved(event: {
+    spaceId?: string;
     projectId?: string;
     entityId?: string;
     userId?: string;
@@ -167,25 +168,45 @@ export class WorkItemsEventsBridge {
   }): Promise<void> {
     const projectId = event?.projectId || event?.entityId;
     const userId = event?.userId || event?.targetUserId || event?.oldValue;
-    if (!projectId || !userId) {
+    const spaceId =
+      event?.spaceId ||
+      (projectId && this.prisma?.space?.findFirst
+        ? (
+            await this.prisma.space.findFirst({
+              where: { projectId },
+              select: { id: true },
+            })
+          )?.id
+        : undefined);
+    if (!spaceId || !userId) {
       return;
     }
 
     await this.realtimeBus.publish({
       type: 'member:removed',
-      projectId,
+      spaceId,
+      ...(projectId ? { projectId } : {}),
       userId,
     });
   }
 
-  private async resolveProjectId(
+  private async resolveSpaceId(
     payload: Record<string, unknown>,
   ): Promise<string | null> {
     if (typeof payload.spaceId === 'string' && payload.spaceId.length > 0) {
       return payload.spaceId;
     }
     if (typeof payload.projectId === 'string' && payload.projectId.length > 0) {
-      return payload.projectId;
+      if (this.prisma?.space?.findFirst) {
+        const space = await this.prisma.space
+          .findFirst({
+            where: { projectId: payload.projectId },
+            select: { id: true },
+          })
+          .catch((_err) => null);
+        return space?.id ?? null;
+      }
+      return null;
     }
 
     const workItemId =
@@ -216,7 +237,7 @@ export class WorkItemsEventsBridge {
     event: string,
   ): Promise<void> {
     if (!payload) return;
-    const spaceId = await this.resolveProjectId(payload);
+    const spaceId = await this.resolveSpaceId(payload);
     if (!spaceId) {
       return;
     }
@@ -224,7 +245,7 @@ export class WorkItemsEventsBridge {
     const { projectId: _legacyProjectId, ...restPayload } = payload;
     await this.realtimeBus.publish({
       type: 'work-item:event',
-      projectId: spaceId,
+      spaceId,
       event,
       payload: { ...restPayload, spaceId },
     });

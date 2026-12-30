@@ -36,14 +36,24 @@ describe('AnalyticsCacheInvalidationListener', () => {
   });
 
   it('invalidates project analytics cache on paper.*, page.*, pages.*, and experiment.* events', async () => {
-    await listener.handlePaperChanged({ spaceId: 'proj-3', actorId: 'user-1' });
+    await listener.handlePaperChanged({
+      spaceId: 'proj-3',
+      spaceType: 'project',
+      actorId: 'user-1',
+    });
     await listener.handlePageChanged({
       projectId: 'proj-4',
+      spaceType: 'project',
       actorId: 'user-2',
     });
-    await listener.handlePagesChanged({ spaceId: 'proj-5', actorId: 'user-3' });
+    await listener.handlePagesChanged({
+      spaceId: 'proj-5',
+      spaceType: 'project',
+      actorId: 'user-3',
+    });
     await listener.handleExperimentChanged({
       spaceId: 'proj-6',
+      spaceType: 'project',
       actorId: 'user-4',
     });
 
@@ -61,9 +71,10 @@ describe('AnalyticsCacheInvalidationListener', () => {
     );
   });
 
-  it('skips project invalidation for personal spaceId === actorId events while invalidating user cache', async () => {
+  it('skips project invalidation for explicitly personal events while invalidating user cache', async () => {
     await listener.handleExperimentChanged({
       spaceId: 'user-1',
+      spaceType: 'personal',
       actorId: 'user-1',
     });
 
@@ -77,7 +88,10 @@ describe('AnalyticsCacheInvalidationListener', () => {
 
   it('invalidates project analytics for milestone and library events', async () => {
     await listener.handleMilestoneChanged({ projectId: 'proj-7' });
-    await listener.handleLibraryChanged({ spaceId: 'proj-8' });
+    await listener.handleLibraryChanged({
+      spaceId: 'proj-8',
+      spaceType: 'project',
+    });
 
     expect(delPattern).toHaveBeenCalledWith(
       ANALYTICS_REDIS_KEYS.projectPattern('proj-7'),

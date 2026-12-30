@@ -144,7 +144,35 @@ export function computeProjectBreakdown(
       : 'backlog';
     stateCounts.set(group, (stateCounts.get(group) ?? 0) + 1);
 
-    if (group === 'cancelled') continue;
+    // Cancelled work is excluded from priority/overdue/label health metrics,
+    // but it must still be represented in the per-member state table.
+    if (group === 'cancelled') {
+      for (const assignee of item.assignees) {
+        let acc = memberMap.get(assignee.userId);
+        if (!acc) {
+          acc = {
+            userId: assignee.userId,
+            name: assignee.name,
+            avatarUrl: assignee.avatarUrl,
+            total: 0,
+            inProgress: 0,
+            completed: 0,
+            fractionalCompleted: 0,
+            highPriorityCompleted: 0,
+            overdue: 0,
+            pagesCount: 0,
+            libraryNotesCount: 0,
+            libraryItemsCount: 0,
+            experimentRunsCount: 0,
+            peerReviewCommentsCount: 0,
+          };
+          memberMap.set(assignee.userId, acc);
+        }
+        acc.total += 1;
+        acc.cancelled = (acc.cancelled ?? 0) + 1;
+      }
+      continue;
+    }
 
     const prio: WorkItemPriorityValue = isPriority(item.priority)
       ? item.priority
