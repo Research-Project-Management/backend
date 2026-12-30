@@ -25,6 +25,100 @@ export interface PersistIngestedArtifactInput {
 export class IngestionRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  async beginExperimentBatchIdempotency(input: {
+    spaceId: string;
+    actorId: string;
+    key: string;
+    requestHash: string;
+    expiresAt: Date;
+  }): Promise<
+    | { kind: 'claimed' }
+    | { kind: 'replay'; responseBody: unknown }
+    | { kind: 'in_progress' }
+    | { kind: 'conflict' }
+  > {
+    const existing = await this.prisma.idempotencyRecord.findUnique({
+      where: {
+        spaceId_idempotencyKey: {
+          spaceId: input.spaceId,
+          idempotencyKey: input.key,
+        },
+      },
+    });
+
+    if (existing && existing.expiresAt > new Date()) {
+      if (existing.requestHash && existing.requestHash !== input.requestHash) {
+        return { kind: 'conflict' };
+      }
+      if (existing.status === 'completed') {
+        return { kind: 'replay', responseBody: existing.responseBody };
+      }
+      return { kind: 'in_progress' };
+    }
+
+    if (existing) {
+      await this.prisma.idempotencyRecord.delete({
+        where: { id: existing.id },
+      });
+    }
+
+    try {
+      await this.prisma.idempotencyRecord.create({
+        data: {
+          spaceId: input.spaceId,
+          actorId: input.actorId,
+          idempotencyKey: input.key,
+          requestHash: input.requestHash,
+          expiresAt: input.expiresAt,
+        },
+      });
+      return { kind: 'claimed' };
+    } catch (error) {
+      // A concurrent request may have won the unique insert. Re-read and let
+      // the caller return a safe replay/conflict instead of executing twice.
+      if ((error as { code?: string }).code !== 'P2002') throw error;
+      const concurrent = await this.prisma.idempotencyRecord.findUnique({
+        where: {
+          spaceId_idempotencyKey: {
+            spaceId: input.spaceId,
+            idempotencyKey: input.key,
+          },
+        },
+      });
+      if (!concurrent) return { kind: 'in_progress' };
+      if (
+        concurrent.requestHash &&
+        concurrent.requestHash !== input.requestHash
+      ) {
+        return { kind: 'conflict' };
+      }
+      return concurrent.status === 'completed'
+        ? { kind: 'replay', responseBody: concurrent.responseBody }
+        : { kind: 'in_progress' };
+    }
+  }
+
+  completeExperimentBatchIdempotency(
+    spaceId: string,
+    key: string,
+    responseBody: unknown,
+  ) {
+    return this.prisma.idempotencyRecord.updateMany({
+      where: { spaceId, idempotencyKey: key, status: 'in_progress' },
+      data: {
+        status: 'completed',
+        statusCode: 201,
+        responseBody: responseBody as object,
+      },
+    });
+  }
+
+  releaseExperimentBatchIdempotency(spaceId: string, key: string) {
+    return this.prisma.idempotencyRecord.deleteMany({
+      where: { spaceId, idempotencyKey: key, status: 'in_progress' },
+    });
+  }
+
   async findExistingCasBlobInSpace(spaceId: string, sha256: string) {
     const art = await this.prisma.experimentArtifact.findFirst({
       where: { spaceId, sha256, deletedAt: null, fileNodeId: { not: null } },

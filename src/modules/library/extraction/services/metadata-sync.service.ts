@@ -462,7 +462,7 @@ export class ExtractionMetadataSynchronizer {
           if (invalidator?.invalidateForWrite && resolvedOwnerUserId) {
             await invalidator.invalidateForWrite({
               userId: resolvedOwnerUserId,
-              projectId: ownerProjectId,
+              spaceId: ownerProjectId,
               itemIds: [attachment.itemId],
             });
             cacheInvalidated = true;

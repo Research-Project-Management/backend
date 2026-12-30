@@ -376,7 +376,7 @@ export class CommandRepository {
         ? disambiguateCitationKey(
             client,
             rawUpdateCitationKey,
-            { userId, projectId: validProjectId ?? existingProjectId },
+            { userId, spaceId: validProjectId ?? existingProjectId },
             id,
           )
         : Promise.resolve(undefined),

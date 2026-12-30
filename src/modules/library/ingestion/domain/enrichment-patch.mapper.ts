@@ -1308,7 +1308,7 @@ export async function executeDuplicateItemEnrichment<
           userId,
           existingItem.id,
           patch,
-          { projectId },
+          { spaceId: projectId },
         );
         if (updated) resultItem = updated;
       }

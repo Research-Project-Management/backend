@@ -510,7 +510,7 @@ export class ItemService {
         {
           itemId: id,
           userId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveProjectId,
         },
       );
     });
@@ -519,7 +519,7 @@ export class ItemService {
         .reindexItem({
           id,
           userId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveProjectId,
         })
         .catch(() => {});
     }

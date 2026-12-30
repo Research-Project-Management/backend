@@ -176,7 +176,12 @@ export class FluxExperimentClient {
     this.maxRetries = opts.maxRetries ?? 4;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<T> {
     let attempt = 0;
     while (true) {
       try {
@@ -185,6 +190,7 @@ export class FluxExperimentClient {
           headers: {
             'Content-Type': 'application/json',
             'x-experiment-token': this.token,
+            ...extraHeaders,
           },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
@@ -266,10 +272,12 @@ export class FluxExperimentClient {
       summaryMetrics?: Record<string, number>;
     },
   ) {
+    const idempotencyKey = \`flux-sdk-\${runId}-\${crypto.randomUUID()}\`;
     return this.request<{ metricsLogged: number; shouldPrune?: boolean }>(
       'POST',
       \`/runs/\${runId}/batch\`,
       payload,
+      { 'Idempotency-Key': idempotencyKey },
     );
   }
 

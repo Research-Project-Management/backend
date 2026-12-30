@@ -405,7 +405,7 @@ export class PipelineSideEffectsService {
                   userId,
                   itemId,
                   { keywords: scraped.keywords },
-                  { projectId },
+                  { spaceId: projectId },
                 );
                 this.logger.log(
                   `[IN_HOUSE_EXTRACTION] Auto-synced ${scraped.keywords.length} keywords from PDF into item tags for ${itemId}`,
@@ -662,7 +662,7 @@ export class PipelineSideEffectsService {
 
     if (patchedFields.length > 0 && this.catalogFacade.updateItem) {
       await this.catalogFacade.updateItem(userId, targetItemId, enrichPatch, {
-        projectId,
+        spaceId: projectId,
       });
       this.logger.log(
         `[EXACT_MERGE] Enriched item ${targetItemId} with ${patchedFields.join(', ')}`,

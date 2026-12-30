@@ -253,7 +253,7 @@ export interface AppendChangeEntry {
 
 export interface AppendChangeInput extends AppendChangeEntry {
   userId?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
 }
 
 export interface RecordTombstoneEntry {
@@ -265,7 +265,7 @@ export interface RecordTombstoneEntry {
 
 export interface RecordTombstoneInput extends RecordTombstoneEntry {
   userId?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
 }
 
 export interface PublishOutboxInput {

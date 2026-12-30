@@ -673,7 +673,6 @@ export interface OutboxEventRecord {
   payload: unknown;
   status: string;
   retryCount: number;
-  spaceId?: string;
   actorId?: string | null;
   userId?: string;
   spaceId?: string | null;

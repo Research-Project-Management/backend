@@ -25,24 +25,22 @@ export class ChangeLogRepository {
   }
 
   private resolveScope(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
   ): {
     userId?: string;
-    projectId?: string;
     spaceId: string;
     scopeKey: string;
   } {
     if (typeof scope === 'string') {
       const trimmed = scope.trim();
       if (trimmed.startsWith('proj:')) {
-        const projectId = trimmed.slice(5).trim();
-        if (!projectId)
+        const spaceId = trimmed.slice(5).trim();
+        if (!spaceId)
           throw new BadRequestException('Invalid project sync scope');
         return {
           userId: undefined,
-          projectId,
-          spaceId: projectId,
-          scopeKey: `proj:${projectId}`,
+          spaceId,
+          scopeKey: `proj:${spaceId}`,
         };
       }
       if (trimmed.startsWith('user:')) {
@@ -50,7 +48,6 @@ export class ChangeLogRepository {
         if (!userId) throw new BadRequestException('Invalid user sync scope');
         return {
           userId,
-          projectId: undefined,
           spaceId: userId,
           scopeKey: `user:${userId}`,
         };
@@ -59,37 +56,34 @@ export class ChangeLogRepository {
         throw new BadRequestException('Sync scope must not be empty');
       return {
         userId: trimmed,
-        projectId: undefined,
         spaceId: trimmed,
         scopeKey: `user:${trimmed}`,
       };
     }
-    const projectId = normalizeSpaceId(scope.projectId);
+    const spaceId = normalizeSpaceId(scope.spaceId);
     const userId = scope.userId?.trim() || undefined;
-    if (projectId)
+    if (spaceId)
       return {
         userId,
-        projectId,
-        spaceId: projectId,
-        scopeKey: `proj:${projectId}`,
+        spaceId,
+        scopeKey: `proj:${spaceId}`,
       };
     if (userId)
       return {
         userId,
-        projectId: undefined,
         spaceId: userId,
         scopeKey: `user:${userId}`,
       };
     throw new BadRequestException(
-      'Sync scope must include either a valid userId or projectId',
+      'Sync scope must include either a valid userId or spaceId',
     );
   }
 
   private buildScopeWhere(
     userId?: string,
-    projectId?: string | null,
+    requestedSpaceId?: string | null,
   ): { spaceId: string } {
-    const spaceId = projectId || userId || '';
+    const spaceId = requestedSpaceId || userId || '';
     return { spaceId };
   }
 
@@ -106,7 +100,7 @@ export class ChangeLogRepository {
   }
 
   async allocateNextSequence(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     countOrTx: number | Prisma.TransactionClient = 1,
     tx?: Prisma.TransactionClient,
   ): Promise<bigint> {
@@ -126,12 +120,12 @@ export class ChangeLogRepository {
       return record.currentSequence;
     }
     throw new BadRequestException(
-      'Sync scope must include either a valid userId or projectId',
+      'Sync scope must include either a valid userId or spaceId',
     );
   }
 
   async allocateSequenceBatch(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     count: number,
     tx?: Prisma.TransactionClient,
   ): Promise<bigint[]> {
@@ -145,7 +139,7 @@ export class ChangeLogRepository {
   }
 
   async appendChange(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entry: AppendChangeEntry,
     tx?: Prisma.TransactionClient,
   ): Promise<LibraryChange> {
@@ -196,7 +190,6 @@ export class ChangeLogRepository {
       {
         scope: {
           userId?: string;
-          projectId?: string;
           spaceId: string;
           scopeKey: string;
         };
@@ -206,7 +199,7 @@ export class ChangeLogRepository {
     for (const entry of entries) {
       const resolved = this.resolveScope({
         userId: entry.userId,
-        projectId: entry.projectId,
+        spaceId: entry.spaceId,
       });
       let group = byScope.get(resolved.scopeKey);
       if (!group) {
@@ -280,13 +273,13 @@ export class ChangeLogRepository {
   }
 
   async recordTombstone(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entry: RecordTombstoneEntry,
     tx?: Prisma.TransactionClient,
   ): Promise<Tombstone> {
     const client = this.getClient(tx);
-    const { userId, projectId, spaceId } = this.resolveScope(scope);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const { userId, spaceId } = this.resolveScope(scope);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
 
     // Check if a 'delete' LibraryChange was already recorded for this entity in the same transaction
     // and is still the latest change (no newer create/update occurred since).
@@ -417,7 +410,6 @@ export class ChangeLogRepository {
       {
         scope: {
           userId?: string;
-          projectId?: string;
           spaceId: string;
           scopeKey: string;
         };
@@ -428,7 +420,7 @@ export class ChangeLogRepository {
     for (const entry of entries) {
       const resolved = this.resolveScope({
         userId: entry.userId,
-        projectId: entry.projectId,
+        spaceId: entry.spaceId,
       });
       let group = byScope.get(resolved.scopeKey);
       if (!group) {
@@ -441,8 +433,8 @@ export class ChangeLogRepository {
     let totalRecorded = 0;
 
     for (const group of byScope.values()) {
-      const { userId, projectId, spaceId } = group.scope;
-      const scopeWhere = this.buildScopeWhere(userId, projectId);
+      const { userId, spaceId } = group.scope;
+      const scopeWhere = this.buildScopeWhere(userId, spaceId);
       const uniquePairs = Array.from(
         new Map(
           group.items.map((it) => [
@@ -557,14 +549,14 @@ export class ChangeLogRepository {
   }
 
   async removeTombstone(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entityType: string,
     entityId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<number> {
     const client = this.getClient(tx);
-    const { userId, projectId } = this.resolveScope(scope);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const { userId, spaceId } = this.resolveScope(scope);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     const res = await client.tombstone.deleteMany({
       where: { ...scopeWhere, entityType, entityId },
     });
@@ -572,15 +564,15 @@ export class ChangeLogRepository {
   }
 
   async removeTombstonesBatch(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     entityType: string,
     entityIds: string[],
     tx?: Prisma.TransactionClient,
   ): Promise<number> {
     if (!entityIds || entityIds.length === 0) return 0;
     const client = this.getClient(tx);
-    const { userId, projectId } = this.resolveScope(scope);
-    const scopeWhere = this.buildScopeWhere(userId, projectId);
+    const { userId, spaceId } = this.resolveScope(scope);
+    const scopeWhere = this.buildScopeWhere(userId, spaceId);
     const res = await client.tombstone.deleteMany({
       where: { ...scopeWhere, entityType, entityId: { in: entityIds } },
     });
@@ -626,12 +618,12 @@ export class ChangeLogRepository {
 
   private buildPrivateStateExcludedWhere(
     userId?: string,
-    projectId?: string | null,
+    spaceId?: string | null,
     actorColumn: 'actorId' | 'deletedById' = 'actorId',
   ) {
-    if (!projectId) return { spaceId: userId || '' };
+    if (!spaceId) return { spaceId: userId || '' };
     return {
-      spaceId: projectId,
+      spaceId: spaceId,
       ...(userId
         ? {
             OR: [
@@ -655,16 +647,16 @@ export class ChangeLogRepository {
   }
 
   async getChangesSince(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     sinceSeq: bigint | number,
     limit: number = 100,
   ): Promise<LibraryChange[]> {
-    const { userId, projectId } = this.resolveScope(scope);
+    const { userId, spaceId } = this.resolveScope(scope);
     const seqBigInt =
       typeof sinceSeq === 'bigint' ? sinceSeq : BigInt(sinceSeq);
     return this.prisma.libraryChange.findMany({
       where: {
-        ...this.buildPrivateStateExcludedWhere(userId, projectId, 'actorId'),
+        ...this.buildPrivateStateExcludedWhere(userId, spaceId, 'actorId'),
         seq: { gt: seqBigInt },
       },
       orderBy: { seq: 'asc' },
@@ -673,11 +665,11 @@ export class ChangeLogRepository {
   }
 
   async getTombstonesSince(
-    scope: { userId?: string; projectId?: string | null },
+    scope: { userId?: string; spaceId?: string | null },
     sinceSeq?: bigint | number,
     limit: number = 100,
   ): Promise<Tombstone[]> {
-    const { userId, projectId } = this.resolveScope(scope);
+    const { userId, spaceId } = this.resolveScope(scope);
     const seqBigInt =
       sinceSeq !== undefined
         ? typeof sinceSeq === 'bigint'
@@ -686,11 +678,7 @@ export class ChangeLogRepository {
         : undefined;
     return this.prisma.tombstone.findMany({
       where: {
-        ...this.buildPrivateStateExcludedWhere(
-          userId,
-          projectId,
-          'deletedById',
-        ),
+        ...this.buildPrivateStateExcludedWhere(userId, spaceId, 'deletedById'),
         ...(seqBigInt !== undefined ? { seq: { gt: seqBigInt } } : {}),
       },
       orderBy: { seq: 'asc' },
@@ -700,7 +688,7 @@ export class ChangeLogRepository {
 
   async getMinRetainedSequence(scope: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<bigint | null> {
     const { spaceId } = this.resolveScope(scope);
     const scopeWhere = { spaceId };
@@ -742,7 +730,7 @@ export class ChangeLogRepository {
 
   async getLatestSequence(scope: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<bigint> {
     const { spaceId } = this.resolveScope(scope);
     const scopeWhere = { spaceId };

@@ -180,6 +180,10 @@ class FluxRun:
                     elif rec.get("kind") == "evaluations":
                         evaluations.extend(rec.get("items") or [])
 
+                batch_key = "flux-sdk-" + hashlib.sha256(
+                    json.dumps(records, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                ).hexdigest()
+
                 attempt = 0
                 sent = False
                 while attempt <= max_retries:
@@ -188,6 +192,7 @@ class FluxRun:
                             "POST",
                             f"/runs/{self.id}/batch",
                             {"metrics": metrics, "logs": logs, "evaluations": evaluations},
+                            {"Idempotency-Key": f"{self.id}:{batch_key}"},
                         )
                         if last_resp.get("shouldPrune") is True:
                             self.should_prune = True

@@ -345,7 +345,7 @@ export class ExtractionRepository {
               candidateKey,
               {
                 userId: freshItem.createdById,
-                projectId:
+                spaceId:
                   freshItem.spaceId !== freshItem.createdById
                     ? freshItem.spaceId
                     : null,

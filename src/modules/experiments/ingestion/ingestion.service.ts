@@ -212,102 +212,163 @@ export class IngestionService {
       systemMetadata?: Record<string, unknown>;
       tags?: readonly string[];
     },
+    rawIdempotencyKey?: string,
   ) {
     const ctx = await this.authenticateToken(rawToken);
-    const existing = await this.assertRunIngestible(ctx.spaceId, runId);
-
-    const hasParams = payload.hyperparameters !== undefined;
-    const hasSummary = payload.summaryMetrics !== undefined;
-    const hasSysMeta = payload.systemMetadata !== undefined;
-    const hasTags = payload.tags !== undefined;
-
-    if (hasParams || hasSummary || hasSysMeta || hasTags) {
-      if (typeof this.runService.mergeJsonFields === 'function') {
-        await this.runService.mergeJsonFields(ctx.spaceId, runId, {
-          ...(hasParams ? { hyperparameters: payload.hyperparameters } : {}),
-          ...(hasSummary ? { summaryMetrics: payload.summaryMetrics } : {}),
-          ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
-          ...(hasTags ? { tags: payload.tags } : {}),
-        });
-      } else {
-        await this.runService.update(ctx.spaceId, runId, {
-          ...(hasParams
-            ? {
-                hyperparameters: {
-                  ...parseParamMap(existing.hyperparameters),
-                  ...parseParamMap(payload.hyperparameters),
-                },
-              }
-            : {}),
-          ...(hasSummary
-            ? {
-                summaryMetrics: {
-                  ...parseMetricMap(existing.summaryMetrics),
-                  ...parseMetricMap(payload.summaryMetrics),
-                },
-              }
-            : {}),
-          ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
-          ...(hasTags ? { tags: payload.tags } : {}),
-        });
-      }
-    }
-
-    if (payload.metrics && payload.metrics.length > 0) {
-      await this.runService.appendMetrics(ctx.spaceId, runId, payload.metrics);
-    }
-
-    if (payload.logs && payload.logs.length > 0) {
-      await this.runService.appendLogs(ctx.spaceId, runId, payload.logs);
-    }
+    const idempotencyKey = rawIdempotencyKey?.trim();
+    const requestHash = idempotencyKey
+      ? crypto
+          .createHash('sha256')
+          .update(JSON.stringify({ runId, payload }))
+          .digest('hex')
+      : undefined;
+    const scopedIdempotencyKey = idempotencyKey
+      ? `experiments:run:${runId}:${idempotencyKey}`
+      : undefined;
 
     if (
-      payload.evaluations &&
-      payload.evaluations.length > 0 &&
-      this.evaluationsService
+      scopedIdempotencyKey &&
+      requestHash &&
+      this.ingestionRepo &&
+      typeof this.ingestionRepo.beginExperimentBatchIdempotency === 'function'
     ) {
-      await this.evaluationsService.appendEvaluations(
-        ctx.spaceId,
-        runId,
-        payload.evaluations,
-      );
-    }
-
-    let ashaDecision: {
-      shouldPrune: boolean;
-      rung: number | null;
-      threshold: number | null;
-    } | null = null;
-
-    if (
-      existing.sweepId &&
-      payload.metrics &&
-      payload.metrics.length > 0 &&
-      this.governanceService
-    ) {
-      const decision = await this.governanceService.evaluateAshaForRun({
+      const gate = await this.ingestionRepo.beginExperimentBatchIdempotency({
         spaceId: ctx.spaceId,
-        sweepId: existing.sweepId,
-        runId,
-        metrics: payload.metrics,
+        actorId: ctx.userId,
+        key: scopedIdempotencyKey,
+        requestHash,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       });
-      if (decision) {
-        ashaDecision = {
-          shouldPrune: decision.shouldPrune,
-          rung: decision.rung,
-          threshold: decision.threshold,
-        };
+      if (gate.kind === 'replay') return gate.responseBody;
+      if (gate.kind === 'conflict') {
+        throw new ConflictException(
+          'Idempotency-Key was already used with a different batch payload',
+        );
+      }
+      if (gate.kind === 'in_progress') {
+        throw new ConflictException(
+          'A batch with this Idempotency-Key is currently in progress',
+        );
       }
     }
 
-    return {
-      metricsLogged: payload.metrics?.length ?? 0,
-      logsLogged: payload.logs?.length ?? 0,
-      updatedRun: hasParams || hasSummary || hasSysMeta || hasTags,
-      ...(ashaDecision
-        ? { shouldPrune: ashaDecision.shouldPrune, pruner: ashaDecision }
-        : {}),
-    };
+    try {
+      const existing = await this.assertRunIngestible(ctx.spaceId, runId);
+
+      const hasParams = payload.hyperparameters !== undefined;
+      const hasSummary = payload.summaryMetrics !== undefined;
+      const hasSysMeta = payload.systemMetadata !== undefined;
+      const hasTags = payload.tags !== undefined;
+
+      if (hasParams || hasSummary || hasSysMeta || hasTags) {
+        if (typeof this.runService.mergeJsonFields === 'function') {
+          await this.runService.mergeJsonFields(ctx.spaceId, runId, {
+            ...(hasParams ? { hyperparameters: payload.hyperparameters } : {}),
+            ...(hasSummary ? { summaryMetrics: payload.summaryMetrics } : {}),
+            ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
+            ...(hasTags ? { tags: payload.tags } : {}),
+          });
+        } else {
+          await this.runService.update(ctx.spaceId, runId, {
+            ...(hasParams
+              ? {
+                  hyperparameters: {
+                    ...parseParamMap(existing.hyperparameters),
+                    ...parseParamMap(payload.hyperparameters),
+                  },
+                }
+              : {}),
+            ...(hasSummary
+              ? {
+                  summaryMetrics: {
+                    ...parseMetricMap(existing.summaryMetrics),
+                    ...parseMetricMap(payload.summaryMetrics),
+                  },
+                }
+              : {}),
+            ...(hasSysMeta ? { systemMetadata: payload.systemMetadata } : {}),
+            ...(hasTags ? { tags: payload.tags } : {}),
+          });
+        }
+      }
+
+      if (payload.metrics && payload.metrics.length > 0) {
+        await this.runService.appendMetrics(
+          ctx.spaceId,
+          runId,
+          payload.metrics,
+        );
+      }
+
+      if (payload.logs && payload.logs.length > 0) {
+        await this.runService.appendLogs(ctx.spaceId, runId, payload.logs);
+      }
+
+      if (
+        payload.evaluations &&
+        payload.evaluations.length > 0 &&
+        this.evaluationsService
+      ) {
+        await this.evaluationsService.appendEvaluations(
+          ctx.spaceId,
+          runId,
+          payload.evaluations,
+        );
+      }
+
+      let ashaDecision: {
+        shouldPrune: boolean;
+        rung: number | null;
+        threshold: number | null;
+      } | null = null;
+
+      if (
+        existing.sweepId &&
+        payload.metrics &&
+        payload.metrics.length > 0 &&
+        this.governanceService
+      ) {
+        const decision = await this.governanceService.evaluateAshaForRun({
+          spaceId: ctx.spaceId,
+          sweepId: existing.sweepId,
+          runId,
+          metrics: payload.metrics,
+        });
+        if (decision) {
+          ashaDecision = {
+            shouldPrune: decision.shouldPrune,
+            rung: decision.rung,
+            threshold: decision.threshold,
+          };
+        }
+      }
+
+      const result = {
+        metricsLogged: payload.metrics?.length ?? 0,
+        logsLogged: payload.logs?.length ?? 0,
+        updatedRun: hasParams || hasSummary || hasSysMeta || hasTags,
+        ...(ashaDecision
+          ? { shouldPrune: ashaDecision.shouldPrune, pruner: ashaDecision }
+          : {}),
+      };
+
+      if (scopedIdempotencyKey && this.ingestionRepo) {
+        await this.ingestionRepo.completeExperimentBatchIdempotency(
+          ctx.spaceId,
+          scopedIdempotencyKey,
+          result,
+        );
+      }
+      return result;
+    } catch (error) {
+      if (scopedIdempotencyKey && this.ingestionRepo) {
+        await this.ingestionRepo.releaseExperimentBatchIdempotency(
+          ctx.spaceId,
+          scopedIdempotencyKey,
+        );
+      }
+      throw error;
+    }
   }
 
   async finishRun(

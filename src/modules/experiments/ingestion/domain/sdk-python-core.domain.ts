@@ -190,7 +190,11 @@ class FluxHttpTransport:
         self.timeout = timeout
 
     def request_json(
-        self, method: str, path: str, payload: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         url = f"{self.ingest_url}{path}"
         body = json.dumps(payload).encode("utf-8") if payload is not None else b"{}"
@@ -201,6 +205,7 @@ class FluxHttpTransport:
             headers={
                 "Content-Type": "application/json",
                 "x-experiment-token": self.token,
+                **(headers or {}),
             },
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:

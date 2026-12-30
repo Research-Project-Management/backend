@@ -135,10 +135,11 @@ export class IngestionController {
   @ApiEnvelopeResponse(IngestBatchResponseDto, { status: HttpStatus.CREATED })
   pushBatch(
     @Headers('x-experiment-token') token: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Param('runId') runId: string,
     @Body() dto: BatchIngestRunDto,
   ) {
-    return this.ingestion.pushBatch(token, runId, dto);
+    return this.ingestion.pushBatch(token, runId, dto, idempotencyKey);
   }
 
   @Patch('runs/:runId/finish')

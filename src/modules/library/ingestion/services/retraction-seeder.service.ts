@@ -417,7 +417,7 @@ export class RetractionItemEventsSubscriber {
       const reconcilePayload: ReconcileExtractedCandidatePayload = {
         itemId,
         userId,
-        projectId:
+        spaceId:
           typeof effectivePayload.projectId === 'string'
             ? effectivePayload.projectId
             : undefined,

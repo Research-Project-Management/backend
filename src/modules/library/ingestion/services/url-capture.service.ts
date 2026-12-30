@@ -582,7 +582,7 @@ export class UrlCaptureService {
                           targetUserId,
                           match.exactMatch.id,
                           patch,
-                          { projectId },
+                          { spaceId: projectId },
                         );
                         enrichedExisting = updated ?? existing;
                       }

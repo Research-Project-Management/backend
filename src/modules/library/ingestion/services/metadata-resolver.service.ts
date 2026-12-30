@@ -322,7 +322,7 @@ export class MetadataResolverService {
         updateData,
         {
           expectedVersion,
-          projectId,
+          spaceId: projectId,
         },
       );
     }
@@ -466,7 +466,7 @@ export class MetadataResolverService {
       return { updated: false, updatedFields: [] };
     }
 
-    const { userId, projectId, itemId, extractedMetadata } = payload;
+    const { userId, spaceId: projectId, itemId, extractedMetadata } = payload;
     const existingItem = await this.catalogFacade
       .getItem(userId, itemId, projectId || undefined)
       .catch(() => null);
@@ -547,7 +547,7 @@ export class MetadataResolverService {
             },
             {
               expectedVersion: existingItem.version,
-              projectId: projectId || undefined,
+              spaceId: projectId || undefined,
             },
           )
           .catch(() => undefined);
@@ -744,7 +744,7 @@ export class MetadataResolverService {
             },
             {
               expectedVersion: existingItem.version,
-              projectId: projectId || undefined,
+              spaceId: projectId || undefined,
             },
           )
           .catch(() => undefined);
@@ -789,7 +789,7 @@ export class MetadataResolverService {
 
     await this.catalogFacade.updateItem(userId, itemId, enrichPatch, {
       expectedVersion: existingItem.version,
-      projectId: projectId || undefined,
+      spaceId: projectId || undefined,
     });
     return { updated: true, updatedFields };
   }

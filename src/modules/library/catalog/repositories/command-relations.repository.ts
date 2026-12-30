@@ -662,7 +662,7 @@ export async function resolveCreateItemRelations(
       built.rawCitationKey,
       {
         userId,
-        projectId: effectiveProjectId,
+        spaceId: effectiveProjectId,
       },
     );
   }
