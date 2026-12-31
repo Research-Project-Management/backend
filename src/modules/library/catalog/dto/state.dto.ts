@@ -25,7 +25,7 @@ interface ReaderScrollPositionDto {
   [key: string]: unknown;
 }
 
-export class UpdateStateDto {
+export class LibraryUpdateStateDto {
   @IsOptional()
   @IsUUID('all')
   attachmentId?: string;

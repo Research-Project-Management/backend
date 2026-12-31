@@ -31,7 +31,7 @@ import {
 import { PageArchiveHydratorAdapter } from '../adapters/hydrator.adapter';
 import { PandocAdapter } from '../adapters/pandoc.adapter';
 import { ZipAdapter } from '../adapters/zip.adapter';
-import { ImportSummaryResponseDto } from '../dto/import.dto';
+import { PageImportSummaryResponseDto } from '../dto/import.dto';
 import type {
   ConvertDocumentInput,
   TranspiledProjectResult,
@@ -61,7 +61,7 @@ export class ConvertService {
 
   public async convertDocument(
     input: ConvertDocumentInput,
-  ): Promise<ImportSummaryResponseDto> {
+  ): Promise<PageImportSummaryResponseDto> {
     const { projectId, fileBuffer, fileName, userId, pageId } = input;
     if (!fileBuffer || fileBuffer.length === 0) {
       throw new BadRequestException('Uploaded document payload is empty.');

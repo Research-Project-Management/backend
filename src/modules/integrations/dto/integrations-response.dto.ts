@@ -84,7 +84,7 @@ export class GithubPushResponseDto {
   @ApiProperty({ type: Date }) syncedAt!: Date;
 }
 
-export class ImportSummaryResponseDto {
+export class IntegrationImportSummaryResponseDto {
   @ApiProperty() pageId!: string;
   @ApiProperty() projectId!: string;
   @ApiProperty() rootDocId!: string;
@@ -104,8 +104,8 @@ export class GithubPullResponseDto {
   @ApiProperty() branch!: string;
   @ApiProperty({ type: Number }) filesImported!: number;
   @ApiProperty({ type: Date }) syncedAt!: Date;
-  @ApiProperty({ type: () => ImportSummaryResponseDto })
-  summary!: ImportSummaryResponseDto;
+  @ApiProperty({ type: () => IntegrationImportSummaryResponseDto })
+  summary!: IntegrationImportSummaryResponseDto;
 }
 
 export class GithubImportResponseDto {
@@ -123,8 +123,8 @@ export class GithubImportResponseDto {
   @ApiProperty() branch!: string;
   @ApiProperty() title!: string;
   @ApiProperty({ type: Date }) syncedAt!: Date;
-  @ApiProperty({ type: () => ImportSummaryResponseDto })
-  summary!: ImportSummaryResponseDto;
+  @ApiProperty({ type: () => IntegrationImportSummaryResponseDto })
+  summary!: IntegrationImportSummaryResponseDto;
 }
 
 export class OAuthInitiationResponseDto {

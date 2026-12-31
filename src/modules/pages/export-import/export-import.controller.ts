@@ -42,7 +42,7 @@ import { ImportService } from './services/import.service';
 import { ConvertService } from './services/convert.service';
 
 import { ExportDocumentDto, ExportZipQueryDto } from './dto/export.dto';
-import { ImportSummaryResponseDto, ImportUrlDto } from './dto/import.dto';
+import { PageImportSummaryResponseDto, ImportUrlDto } from './dto/import.dto';
 import {
   ExportedDocumentResponseDto,
   ImportFromUrlResponseDto,
@@ -194,14 +194,14 @@ export class ExportImportController {
   @ApiOperation({
     summary: 'Import an existing LaTeX project from an uploaded ZIP archive',
   })
-  @ApiResponse({ status: 201, type: ImportSummaryResponseDto })
+  @ApiResponse({ status: 201, type: PageImportSummaryResponseDto })
   public async importProjectZip(
     @Param('spaceId') routeSpaceId: string,
     @Req() req: FastifyRequest,
     @Query('preferredRootDoc') preferredRootDoc?: string,
     @Query('pageId') queryPageId?: string,
     @ResolvedSpace() authorizedSpace?: string | { id?: string },
-  ): Promise<ImportSummaryResponseDto> {
+  ): Promise<PageImportSummaryResponseDto> {
     const explicitPageId = resolveExplicitPageId(queryPageId, req);
     const { spaceId } = resolvePageControllerCoordinates(
       { spaceId: routeSpaceId },
@@ -237,14 +237,14 @@ export class ExportImportController {
     summary:
       'Convert and import a Word (.docx) or Markdown (.md) document into the project',
   })
-  @ApiResponse({ status: 201, type: ImportSummaryResponseDto })
+  @ApiResponse({ status: 201, type: PageImportSummaryResponseDto })
   public async convertDocument(
     @Param('spaceId') routeSpaceId: string,
     @Req() req: FastifyRequest,
     @Query('format') format?: 'docx' | 'md',
     @Query('pageId') queryPageId?: string,
     @ResolvedSpace() authorizedSpace?: string | { id?: string },
-  ): Promise<ImportSummaryResponseDto> {
+  ): Promise<PageImportSummaryResponseDto> {
     const explicitPageId = resolveExplicitPageId(queryPageId, req);
     const { spaceId } = resolvePageControllerCoordinates(
       { spaceId: routeSpaceId },

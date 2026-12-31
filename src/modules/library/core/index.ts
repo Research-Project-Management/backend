@@ -14,6 +14,7 @@ export * from './errors/domain.exception';
 export * from './services/ssrf-guard.service';
 export * from './services/http-client.service';
 export * from './services/cache-invalidation.helper';
+export * from './http/library-space-id.pipe';
 
 // Resilience
 export * from './resilience/circuit-breaker';

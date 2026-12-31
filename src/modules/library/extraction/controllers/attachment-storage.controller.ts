@@ -52,12 +52,13 @@ import {
   SAFE_ATTACHMENT_URL_REGEX,
 } from '@/modules/library/extraction/dto/attachments.dto';
 import {
-  MAX_SAFE_HTTP_PAYLOAD_BYTES,
   getProp,
   getStringField,
   isAsyncIterable,
   isRecord,
 } from '@/modules/library/core';
+
+export const MAX_LIBRARY_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 /**
  * Unified Space-Scoped Library Storage Controller (`/api/v1/spaces/:spaceId/library`).
@@ -163,9 +164,9 @@ export class AttachmentStorageController {
                   ? Buffer.from(chunk)
                   : Buffer.alloc(0);
               totalBytes += buf.length;
-              if (totalBytes > MAX_SAFE_HTTP_PAYLOAD_BYTES) {
+              if (totalBytes > MAX_LIBRARY_UPLOAD_BYTES) {
                 throw new PayloadTooLargeException(
-                  `File size exceeds direct upload limit of ${MAX_SAFE_HTTP_PAYLOAD_BYTES / (1024 * 1024)} MB. Please use presigned S3 upload.`,
+                  `File size exceeds the Library upload limit of ${MAX_LIBRARY_UPLOAD_BYTES / (1024 * 1024)} MB.`,
                 );
               }
               chunks.push(buf);
@@ -179,9 +180,9 @@ export class AttachmentStorageController {
             );
             if (Buffer.isBuffer(rawBuf)) {
               buffer = rawBuf;
-              if (buffer.length > MAX_SAFE_HTTP_PAYLOAD_BYTES) {
+              if (buffer.length > MAX_LIBRARY_UPLOAD_BYTES) {
                 throw new PayloadTooLargeException(
-                  `File size (${(buffer.length / (1024 * 1024)).toFixed(1)} MB) exceeds direct upload limit of ${MAX_SAFE_HTTP_PAYLOAD_BYTES / (1024 * 1024)} MB. Please use presigned S3 upload.`,
+                  `File size (${(buffer.length / (1024 * 1024)).toFixed(1)} MB) exceeds the Library upload limit of ${MAX_LIBRARY_UPLOAD_BYTES / (1024 * 1024)} MB.`,
                 );
               }
             }
@@ -224,6 +225,27 @@ export class AttachmentStorageController {
     };
   }
 
+  @Delete('files/:fileId')
+  @RequirePermission(Permission.LIBRARY_UPLOAD)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete an unattached library upload' })
+  async deleteUnattachedFile(
+    @CurrentUser('id') userId: string,
+    @Param('fileId', new ParseUUIDPipe()) fileId: string,
+    @ResolvedSpace() resolvedSpaceId: string | null,
+  ): Promise<void> {
+    const spaceId = this.requireResolvedSpace(resolvedSpaceId);
+    const ownsBlob = await this.filesPort.verifyBlobOwnership?.({
+      fileId,
+      userId,
+      spaceId,
+    });
+    if (!ownsBlob) {
+      throw new NotFoundException(`Uploaded file ${fileId} not found`);
+    }
+    await this.filesPort.deleteFile(fileId, { spaceId });
+  }
+
   @Post('attachments/presign')
   @RequirePermission(Permission.LIBRARY_UPLOAD)
   @HttpCode(HttpStatus.OK)
@@ -240,13 +262,19 @@ export class AttachmentStorageController {
 
     const spaceId = this.requireResolvedSpace(resolvedSpaceId);
     const mimeType = dto.mimeType || 'application/octet-stream';
+    const sizeBytes = dto.sizeBytes ?? dto.size ?? 0;
+    if (sizeBytes > MAX_LIBRARY_UPLOAD_BYTES) {
+      throw new PayloadTooLargeException(
+        `File size exceeds the Library upload limit of ${MAX_LIBRARY_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+      );
+    }
 
     const res = await this.filesPort.presignUpload({
       userId,
       spaceId,
       filename: dto.filename,
       mimeType,
-      sizeBytes: dto.sizeBytes ?? dto.size ?? 0,
+      sizeBytes,
       contentHash: dto.contentHash,
     });
 
@@ -285,15 +313,27 @@ export class AttachmentStorageController {
     }
 
     const spaceId = this.requireResolvedSpace(resolvedSpaceId);
+    const requestedSizeBytes = dto.sizeBytes ?? dto.size ?? 0;
+    if (requestedSizeBytes > MAX_LIBRARY_UPLOAD_BYTES) {
+      throw new PayloadTooLargeException(
+        `File size exceeds the Library upload limit of ${MAX_LIBRARY_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+      );
+    }
     const result = await this.filesPort.completePresignedUpload({
       storageKey: dto.storageKey,
       filename: dto.filename,
       mimeType: dto.mimeType,
-      sizeBytes: dto.sizeBytes ?? dto.size,
+      sizeBytes: requestedSizeBytes,
       contentHash: dto.contentHash,
       userId,
       spaceId,
     });
+    if (result.size > MAX_LIBRARY_UPLOAD_BYTES) {
+      await this.filesPort.deleteFile(result.fileId, { spaceId });
+      throw new PayloadTooLargeException(
+        `File size exceeds the Library upload limit of ${MAX_LIBRARY_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+      );
+    }
     return {
       success: true,
       id: result.fileId,
@@ -322,6 +362,11 @@ export class AttachmentStorageController {
     }
 
     const spaceId = this.requireResolvedSpace(resolvedSpaceId);
+    if (dto.totalSize > MAX_LIBRARY_UPLOAD_BYTES) {
+      throw new PayloadTooLargeException(
+        `File size exceeds the Library upload limit of ${MAX_LIBRARY_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+      );
+    }
 
     const res = await this.filesPort.initiateMultipart({
       userId,
@@ -425,6 +470,13 @@ export class AttachmentStorageController {
       parts: dto.parts,
       actor: { userId, spaceId },
     });
+
+    if (res.size > MAX_LIBRARY_UPLOAD_BYTES) {
+      await this.filesPort.deleteFile(res.fileId, { spaceId });
+      throw new PayloadTooLargeException(
+        `File size exceeds the Library upload limit of ${MAX_LIBRARY_UPLOAD_BYTES / (1024 * 1024)} MB.`,
+      );
+    }
 
     return {
       fileId: res.fileId,

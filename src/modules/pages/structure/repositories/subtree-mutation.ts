@@ -121,19 +121,10 @@ export async function moveSubtreeHelper(
       const movedPageId = movedRoot.pageId || originalPageId;
 
       const canUseBulkSql =
-        typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function' &&
-        !(tx.pageNode?.findMany as { _isMockFunction?: boolean } | undefined)
-          ?._isMockFunction &&
-        !(tx.pageNode?.update as { _isMockFunction?: boolean } | undefined)
-          ?._isMockFunction;
+        typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function';
 
       if (canUseBulkSql) {
-        if (
-          depthDelta > 0 &&
-          typeof tx.pageNode?.aggregate === 'function' &&
-          !(tx.pageNode.aggregate as { _isMockFunction?: boolean } | undefined)
-            ?._isMockFunction
-        ) {
+        if (depthDelta > 0 && typeof tx.pageNode?.aggregate === 'function') {
           const agg = await tx.pageNode.aggregate({
             where: {
               spaceId: projectId,
@@ -443,14 +434,18 @@ export async function deleteSubtreeHelper(
       new Set(
         targets
           .map((t) => t.docId)
-          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+          .filter(
+            (id): id is string => typeof id === 'string' && id.length > 0,
+          ),
       ),
     );
     const fileIds = Array.from(
       new Set(
         targets
           .map((t) => t.fileId)
-          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+          .filter(
+            (id): id is string => typeof id === 'string' && id.length > 0,
+          ),
       ),
     );
 

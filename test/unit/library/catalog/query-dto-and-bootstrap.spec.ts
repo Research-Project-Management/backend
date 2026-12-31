@@ -185,5 +185,16 @@ describe('Library Catalog Query DTO & Bootstrap Envelope Contracts', () => {
         PROJECT_SPACE,
       );
     });
+
+    it('rejects a legacy reader route segment before it reaches UUID-scoped queries', async () => {
+      const controller = new LibraryWorkspaceController(
+        fromPartial({}),
+        fromPartial({ getBootstrap: jest.fn() }),
+      );
+
+      await expect(
+        controller.getLibraryBootstrap(USER_A, 'reader'),
+      ).rejects.toThrow('spaceId must be a UUID or user');
+    });
   });
 });

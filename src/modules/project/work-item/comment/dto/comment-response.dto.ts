@@ -78,7 +78,7 @@ export class WorkItemCommentItemDto {
   updatedAt!: Date;
 }
 
-export class CommentListResponseDto {
+export class WorkItemCommentListResponseDto {
   @ApiProperty({ type: [WorkItemCommentItemDto] })
   comments!: WorkItemCommentItemDto[];
 }

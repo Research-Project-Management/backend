@@ -12,7 +12,7 @@ import {
 import { resolveImportFormat } from '../domain/latex-import.domain';
 import { PageArchiveHydratorAdapter } from '../adapters/hydrator.adapter';
 import { ZipAdapter } from '../adapters/zip.adapter';
-import { ImportSummaryResponseDto } from '../dto/import.dto';
+import { PageImportSummaryResponseDto } from '../dto/import.dto';
 import type { HydrateProjectOptions } from '../types/archive.types';
 import { ConvertService } from './convert.service';
 
@@ -65,7 +65,7 @@ export class ImportService {
     preferredRootDoc?: string,
     pageId?: string,
     options?: { fileName?: string; createNewPage?: boolean },
-  ): Promise<ImportSummaryResponseDto> {
+  ): Promise<PageImportSummaryResponseDto> {
     const { entries: rawEntries, skippedFiles } =
       typeof this.zipEngine.extractZipWithSkipped === 'function'
         ? await this.zipEngine.extractZipWithSkipped(zipBuffer)

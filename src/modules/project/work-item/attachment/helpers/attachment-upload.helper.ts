@@ -175,6 +175,10 @@ export async function uploadMultipartAttachmentHelper(
 
   if (resolvedSpaceId) {
     await deps.assertProjectWriteAccess(resolvedSpaceId, authorId);
+  } else {
+    throw new BadRequestException(
+      'A canonical spaceId is required for multipart attachment upload',
+    );
   }
 
   if (!deps.filesPort) {
@@ -186,7 +190,7 @@ export async function uploadMultipartAttachmentHelper(
     filename,
     buffer,
     mimeType,
-    spaceId: resolvedSpaceId ?? authorId,
+    spaceId: resolvedSpaceId,
   });
   const url = uploadRes.url;
   const finalKey = uploadRes.path;

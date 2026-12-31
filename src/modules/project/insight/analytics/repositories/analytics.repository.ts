@@ -17,7 +17,7 @@ export class AnalyticsRepository {
   async resolveProjectContext(spaceId: string): Promise<{
     projectId: string;
     spaceId: string;
-    spaceType: 'personal' | 'project';
+    space_type: 'personal' | 'project';
     projectName: string;
     memberCount: number;
     spaceIds: string[];
@@ -29,11 +29,11 @@ export class AnalyticsRepository {
 
     const resolved = space && {
       spaceId: space.id,
-      spaceType: space.type as 'personal' | 'project',
+      space_type: space.type as 'personal' | 'project',
       projectId: space.projectId,
     };
 
-    if (!resolved || resolved.spaceType !== 'project' || !resolved.projectId) {
+    if (!resolved || resolved.space_type !== 'project' || !resolved.projectId) {
       throw new NotFoundException({
         code: 'PROJECT_SPACE_REQUIRED',
         message: `Project analytics requires a project Space: ${spaceId}`,
@@ -53,7 +53,7 @@ export class AnalyticsRepository {
     return {
       projectId: resolved.projectId,
       spaceId: resolved.spaceId,
-      spaceType: resolved.spaceType,
+      space_type: resolved.space_type,
       projectName: project?.name ?? 'Project',
       memberCount: Math.max(1, memberCount),
       spaceIds: [resolved.spaceId],
@@ -286,7 +286,7 @@ export class AnalyticsRepository {
         }
       }
 
-      const labels = row.labelAssignments.map((assignment) => ({
+      const labels = (row.labelAssignments ?? []).map((assignment) => ({
         labelId: assignment.label.id,
         name: assignment.label.name,
         color: assignment.label.color,

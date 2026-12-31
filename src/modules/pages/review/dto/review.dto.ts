@@ -13,7 +13,7 @@ import {
   Min,
 } from 'class-validator';
 
-export class CreateCommentDto {
+export class ReviewCreateCommentDto {
   @ApiProperty()
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
@@ -52,7 +52,7 @@ export class CreateCommentDto {
   baseDocRev?: number;
 }
 
-export class UpdateCommentDto {
+export class ReviewUpdateCommentDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

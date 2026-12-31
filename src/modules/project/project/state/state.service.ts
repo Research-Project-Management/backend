@@ -87,7 +87,7 @@ export class StateService {
   async createCustomState(
     projectId: string,
     dto: CreateProjectStateDto,
-    actorId?: string,
+    actorId: string,
   ): Promise<ProjectState> {
     let created: ProjectState;
     try {
@@ -110,7 +110,7 @@ export class StateService {
         verb: 'project_state_created',
         field: 'state',
         newValue: created.name,
-        actorId: actorId || '',
+        actorId,
         projectId,
       }),
     );
@@ -125,7 +125,7 @@ export class StateService {
     projectId: string,
     stateId: string,
     dto: UpdateProjectStateItemDto,
-    actorId?: string,
+    actorId: string,
   ): Promise<ProjectState> {
     const existing = await this.stateRepo.findProjectStateById(
       projectId,
@@ -167,7 +167,7 @@ export class StateService {
         field: 'state',
         oldValue: existing.name,
         newValue: updated.name,
-        actorId: actorId || '',
+        actorId,
         projectId,
       }),
     );
@@ -183,7 +183,7 @@ export class StateService {
    */
   async resetProjectStates(
     projectId: string,
-    actorId?: string,
+    actorId: string,
   ): Promise<ProjectState[]> {
     const project = await this.stateRepo.findProjectState(projectId);
     if (!project) {
@@ -200,7 +200,7 @@ export class StateService {
         entityId: projectId,
         verb: 'project_states_reset',
         field: 'state',
-        actorId: actorId || '',
+        actorId,
         projectId,
       }),
     );
@@ -211,7 +211,7 @@ export class StateService {
   async reorderStates(
     projectId: string,
     dto: ReorderProjectStatesDto,
-    actorId?: string,
+    actorId: string,
   ): Promise<ProjectState[]> {
     const reordered = await this.stateRepo.reorderProjectStates(
       projectId,
@@ -226,7 +226,7 @@ export class StateService {
         entityId: projectId,
         verb: 'project_states_reordered',
         field: 'sequence',
-        actorId: actorId || '',
+        actorId,
         projectId,
       }),
     );
@@ -240,8 +240,8 @@ export class StateService {
   async deleteCustomState(
     projectId: string,
     stateId: string,
+    actorId: string,
     fallbackStateId?: string,
-    actorId?: string,
   ): Promise<{ success: boolean; deletedId: string; message: string }> {
     const state = await this.stateRepo.findProjectStateById(projectId, stateId);
     if (!state) {
@@ -290,7 +290,7 @@ export class StateService {
         verb: 'project_state_deleted',
         field: 'state',
         oldValue: state.name,
-        actorId: actorId || '',
+        actorId,
         projectId,
       }),
     );
@@ -308,7 +308,7 @@ export class StateService {
   async transitionToState(
     projectId: string,
     targetStateId: string | null,
-    actorId?: string,
+    actorId: string,
   ): Promise<ProjectCurrentStateResponseDto> {
     const project = await this.stateRepo.findProjectState(projectId);
     if (!project) {
@@ -343,7 +343,7 @@ export class StateService {
         field: 'state',
         oldValue: project.state?.name ?? '',
         newValue: targetState.name,
-        actorId: actorId || '',
+        actorId,
         projectId,
       }),
     );

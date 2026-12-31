@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { fromPartial } from '@total-typescript/shoehorn';
 import type { PrismaService } from '@/core';
+import { AnalyticsRepository } from '@/modules/project/insight/analytics/repositories/analytics.repository';
 import { computeProjectSummary } from '@/modules/project/insight/analytics/domain/analytics-summary.domain';
 import type { SummaryWorkItemRow } from '@/modules/project/insight/analytics/types/analytics.types';
 import { CommentRepository } from '@/modules/project/work-item/comment/comment.repository';
@@ -15,6 +16,40 @@ import { computeReorderedStates } from '@/modules/project/work-item/state/utils/
 import type { WorkItemState } from '@/modules/project/work-item/state/types/state.types';
 
 describe('Work-Item Contracts, Security Invariants & Top-5 Analytics', () => {
+  describe('Analytics breakdown resilience', () => {
+    it('treats a null labelAssignments relation as an empty label list', async () => {
+      const prisma = fromPartial<PrismaService>({
+        workItem: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'work-item-1',
+              priority: 'medium',
+              dueDate: null,
+              milestoneId: null,
+              milestone: null,
+              state: { group: 'unstarted' },
+              assignee: null,
+              assignees: [],
+              labelAssignments: null,
+            },
+          ]),
+        },
+      });
+
+      const rows = await new AnalyticsRepository(prisma).findBreakdownWorkItems(
+        'space-1',
+      );
+
+      expect(rows).toEqual([
+        expect.objectContaining({
+          id: 'work-item-1',
+          labels: [],
+          assignees: [],
+        }),
+      ]);
+    });
+  });
+
   describe('Label helpers (type normalization & scope validation)', () => {
     it('normalizes subsystem label types while preserving hierarchy keywords', () => {
       expect(

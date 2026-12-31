@@ -84,7 +84,7 @@ export class CommentResponseDto {
   updatedAt!: string;
 }
 
-export class CommentListResponseDto {
+export class ReviewCommentListResponseDto {
   @ApiProperty({ type: [CommentResponseDto] })
   comments!: CommentResponseDto[];
 

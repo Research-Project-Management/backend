@@ -7,7 +7,7 @@ import {
   MaxLength,
 } from 'class-validator';
 
-export class ImportSummaryResponseDto {
+export class PageImportSummaryResponseDto {
   @ApiProperty()
   pageId!: string;
 

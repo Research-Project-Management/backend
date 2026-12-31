@@ -8,12 +8,11 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CommentRepository } from './comment.repository';
 import { Role } from '@/modules/identity/authz';
 import {
-  CreateCommentDto,
-  UpdateCommentDto,
+  WorkItemCreateCommentDto,
+  WorkItemUpdateCommentDto,
   AddReplyDto,
   ReactCommentDto,
 } from './dto/comment.dto';
-import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { toPrismaInputJson } from '@/modules/project/work-item/common/types/shared.types';
 
@@ -156,7 +155,7 @@ export class CommentService {
   async createComment(
     workItemId: string,
     userId: string,
-    createCommentDto: CreateCommentDto,
+    createCommentDto: WorkItemCreateCommentDto,
   ) {
     const comment = await this.commentRepository.createComment({
       workItemId,
@@ -202,7 +201,7 @@ export class CommentService {
   async updateComment(
     commentId: string,
     userId: string,
-    updateCommentDto: UpdateCommentDto,
+    updateCommentDto: WorkItemUpdateCommentDto,
   ) {
     const existing = await this.assertCanModifyComment(
       commentId,

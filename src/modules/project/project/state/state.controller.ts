@@ -178,14 +178,14 @@ export class StateController {
   deleteProjectState(
     @ResolvedSpace() projectId: string,
     @Param('stateId') stateId: string,
+    @CurrentUser('id') actorId: string,
     @Query('fallbackStateId') fallbackStateId?: string,
-    @CurrentUser('id') actorId?: string,
   ) {
     return this.stateService.deleteCustomState(
       projectId,
       stateId,
-      fallbackStateId,
       actorId,
+      fallbackStateId,
     );
   }
 

@@ -6,11 +6,11 @@
 export { REVIEW_EVENTS } from './review.events';
 export {
   BatchResolveDto,
-  CreateCommentDto,
+  ReviewCreateCommentDto,
   CreateSuggestionDto,
   ReplyDto,
   ResolveCommentDto,
-  UpdateCommentDto,
+  ReviewUpdateCommentDto,
 } from './dto/review.dto';
 export { UpdateReviewStatusDto } from './dto/status.dto';
 export {

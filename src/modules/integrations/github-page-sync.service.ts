@@ -353,7 +353,7 @@ export class GithubPageSyncService {
     } else {
       const authorizedSpace = await this.repo.resolveAndAuthorizeSpace(
         userId,
-        rawSpaceId ?? rawPageId ?? 'personal',
+        rawSpaceId,
         'write',
       );
       targetSpaceId = authorizedSpace.spaceId;

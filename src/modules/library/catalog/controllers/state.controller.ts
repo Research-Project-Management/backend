@@ -27,7 +27,7 @@ import {
 } from '@/modules/identity/authz';
 import { StateService } from '@/modules/library/catalog/services/state.service';
 import {
-  UpdateStateDto,
+  LibraryUpdateStateDto,
   GetBatchStatesDto,
 } from '@/modules/library/catalog/dto/state.dto';
 import { ReadingStateResponseDto } from '@/modules/library/catalog/dto/catalog-meta-response.dto';
@@ -58,7 +58,7 @@ export class StateController {
   async updateState(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
-    @Body() dto: UpdateStateDto,
+    @Body() dto: LibraryUpdateStateDto,
     @Param('spaceId') spaceId: string,
   ) {
     return this.stateService.updateState(userId, itemId, dto, spaceId);
@@ -71,7 +71,7 @@ export class StateController {
   async patchState(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
-    @Body() dto: UpdateStateDto,
+    @Body() dto: LibraryUpdateStateDto,
     @Param('spaceId') spaceId: string,
   ) {
     return this.updateState(userId, itemId, dto, spaceId);

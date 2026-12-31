@@ -1,6 +1,6 @@
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
-export class CreateCommentDto {
+export class WorkItemCreateCommentDto {
   @IsString()
   @IsNotEmpty({ message: 'Comment content is required' })
   content!: string;
@@ -13,7 +13,7 @@ export class CreateCommentDto {
   attachments?: Record<string, unknown>[];
 }
 
-export class UpdateCommentDto {
+export class WorkItemUpdateCommentDto {
   @IsString()
   @IsOptional()
   content?: string;

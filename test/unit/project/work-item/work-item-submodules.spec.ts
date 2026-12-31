@@ -472,7 +472,7 @@ describe('Work-Item Submodules, Repository Type Safety & Facade Suite', () => {
 
       countWorkItemsInState.mockResolvedValueOnce(4);
       await expect(
-        service.deleteState('proj-1', 'st-done', 'st-todo', 'user-1'),
+        service.deleteState('proj-1', 'st-done', 'user-1', 'st-todo'),
       ).resolves.toMatchObject({ migratedTo: 'st-todo' });
       expect(deleteStateWithWorkItemMigration).toHaveBeenCalled();
     });

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { StateRepository } from '@/modules/library/catalog/repositories/state.repository';
-import { UpdateStateDto } from '@/modules/library/catalog/dto/state.dto';
+import { LibraryUpdateStateDto } from '@/modules/library/catalog/dto/state.dto';
 import {
   StateData,
   ReadingStatus,
@@ -136,7 +136,7 @@ export class StateService {
   async updateState(
     userId: string,
     itemId: string,
-    dto: UpdateStateDto,
+    dto: LibraryUpdateStateDto,
     spaceId?: string,
   ): Promise<StateData> {
     const item = await this.assertItemExists(userId, itemId, spaceId);

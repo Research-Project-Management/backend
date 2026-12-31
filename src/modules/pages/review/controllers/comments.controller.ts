@@ -15,7 +15,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   CommentDeleteResponseDto,
-  CommentListResponseDto,
+  ReviewCommentListResponseDto,
   CommentMutationResponseDto,
   ReplyDeleteResponseDto,
 } from '../dto/review-response.dto';
@@ -30,10 +30,10 @@ import {
   Role,
 } from '@/modules/identity/authz';
 import {
-  CreateCommentDto,
+  ReviewCreateCommentDto,
   ReplyDto,
   ResolveCommentDto,
-  UpdateCommentDto,
+  ReviewUpdateCommentDto,
 } from '../dto/review.dto';
 import { CommentsService } from '../services/comments.service';
 
@@ -46,7 +46,7 @@ export class CommentsController {
   constructor(private readonly commentsService: CommentsService) {}
 
   @Get()
-  @ApiEnvelopeResponse(CommentListResponseDto)
+  @ApiEnvelopeResponse(ReviewCommentListResponseDto)
   async list(
     @Param('docId') docId: string,
     @Query('status') status?: string,
@@ -86,7 +86,7 @@ export class CommentsController {
   })
   async create(
     @Param('docId') docId: string,
-    @Body() body: CreateCommentDto,
+    @Body() body: ReviewCreateCommentDto,
     @Req() req: AuthenticatedRequest,
     @ResolvedSpace() authSpace?: string | { id: string } | null,
   ) {
@@ -99,7 +99,7 @@ export class CommentsController {
   async update(
     @Param('docId') docId: string,
     @Param('commentId') commentId: string,
-    @Body() body: UpdateCommentDto,
+    @Body() body: ReviewUpdateCommentDto,
     @Req() req: AuthenticatedRequest,
     @ResolvedSpace() authSpace?: string | { id: string } | null,
     @CurrentRole() role?: Role,

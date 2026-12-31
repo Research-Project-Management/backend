@@ -10,7 +10,7 @@ import { isUuid, RedisCacheService } from '@/core';
 import { StateRepository } from './state.repository';
 import {
   CreateStateDto,
-  UpdateStateDto,
+  WorkItemUpdateStateDto,
   ReorderStatesDto,
 } from './dto/state.dto';
 import {
@@ -116,7 +116,7 @@ export class StateService {
   async createState(
     projectId: string,
     createStateDto: CreateStateDto,
-    userId?: string,
+    userId: string,
   ): Promise<{
     state: WorkItemState;
     states: WorkItemState[];
@@ -201,7 +201,7 @@ export class StateService {
       entityType: 'project',
       entityId: projectId,
       verb: 'updated',
-      actorId: userId || '',
+      actorId: userId,
       projectId,
     });
 
@@ -220,8 +220,8 @@ export class StateService {
   async updateState(
     projectId: string,
     stateId: string,
-    updateStateDto: UpdateStateDto,
-    userId?: string,
+    updateStateDto: WorkItemUpdateStateDto,
+    userId: string,
   ): Promise<{
     state: WorkItemState;
     states: WorkItemState[];
@@ -328,7 +328,7 @@ export class StateService {
       entityType: 'project',
       entityId: projectId,
       verb: 'updated',
-      actorId: userId || '',
+      actorId: userId,
       projectId,
     });
 
@@ -348,8 +348,8 @@ export class StateService {
   async deleteState(
     projectId: string,
     stateId: string,
+    userId: string,
     targetStateId?: string,
-    userId?: string,
   ): Promise<{
     success: boolean;
     deletedId: string;
@@ -430,7 +430,7 @@ export class StateService {
       entityType: 'project',
       entityId: projectId,
       verb: 'updated',
-      actorId: userId || '',
+      actorId: userId,
       projectId,
     });
 
@@ -448,7 +448,7 @@ export class StateService {
   async reorderStates(
     projectId: string,
     reorderStatesDto: ReorderStatesDto,
-    userId?: string,
+    userId: string,
   ): Promise<{
     states: WorkItemState[];
   }> {
@@ -485,7 +485,7 @@ export class StateService {
       entityType: 'project',
       entityId: projectId,
       verb: 'updated',
-      actorId: userId || '',
+      actorId: userId,
       projectId,
     });
 
@@ -498,7 +498,7 @@ export class StateService {
    */
   async resetToDefaultStates(
     projectId: string,
-    userId?: string,
+    userId: string,
   ): Promise<{
     states: WorkItemState[];
   }> {
@@ -533,7 +533,7 @@ export class StateService {
       entityType: 'project',
       entityId: projectId,
       verb: 'updated',
-      actorId: userId || '',
+      actorId: userId,
       projectId,
     });
 

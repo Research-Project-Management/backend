@@ -9,7 +9,7 @@ interface AnalyticsCacheEvent {
   spaceId?: string;
   userId?: string;
   actorId?: string;
-  spaceType?: 'personal' | 'project';
+  space_type?: 'personal' | 'project';
 }
 
 @Injectable()
@@ -21,14 +21,14 @@ export class AnalyticsCacheInvalidationListener {
     useEntityAsProjectFallback = false,
   ) {
     const resolvedSpaceProject =
-      event.spaceType === 'project' ? event.spaceId : undefined;
+      event.space_type === 'project' ? event.spaceId : undefined;
     // Analytics result keys are scoped by canonical Space.id. Some domain
     // events still carry projectId as metadata, so invalidate every explicit
     // scope present instead of choosing one and leaving a stale cache behind.
     const scopeIds = Array.from(
       new Set(
         [
-          event.spaceType === 'project' ? event.spaceId : undefined,
+          event.space_type === 'project' ? event.spaceId : undefined,
           event.projectId,
           resolvedSpaceProject,
           useEntityAsProjectFallback ? event.entityId : undefined,

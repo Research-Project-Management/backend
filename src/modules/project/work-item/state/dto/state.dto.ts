@@ -90,7 +90,7 @@ export class CreateStateDto {
   id?: string;
 }
 
-export class UpdateStateDto {
+export class WorkItemUpdateStateDto {
   @ApiPropertyOptional({
     description: 'Updated display name of the state',
     example: 'Peer Review',

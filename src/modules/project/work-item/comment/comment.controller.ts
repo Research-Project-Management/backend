@@ -13,14 +13,14 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ApiEnvelopeResponse } from '@/core';
 import { CommentService } from './comment.service';
 import {
-  CreateCommentDto,
-  UpdateCommentDto,
+  WorkItemCreateCommentDto,
+  WorkItemUpdateCommentDto,
   AddReplyDto,
   ReactCommentDto,
 } from './dto/comment.dto';
 import {
   CommentDetailResponseDto,
-  CommentListResponseDto,
+  WorkItemCommentListResponseDto,
   DeleteCommentResponseDto,
 } from './dto/comment-response.dto';
 import { JwtAuthGuard } from '@/modules/identity/auth';
@@ -41,7 +41,7 @@ export class CommentController {
   @Get('work-items/:workItemId/comments')
   @RequirePermission(Permission.COMMENT_READ)
   @ApiOperation({ summary: 'Get all comments for a work item' })
-  @ApiEnvelopeResponse(CommentListResponseDto, {
+  @ApiEnvelopeResponse(WorkItemCommentListResponseDto, {
     description: 'Work item comments list',
   })
   async getComments(@Param('workItemId') workItemId: string) {
@@ -58,7 +58,7 @@ export class CommentController {
   async createComment(
     @Param('workItemId') workItemId: string,
     @CurrentUser('id') userId: string,
-    @Body() createCommentDto: CreateCommentDto,
+    @Body() createCommentDto: WorkItemCreateCommentDto,
   ) {
     return this.commentService.createComment(
       workItemId,
@@ -76,7 +76,7 @@ export class CommentController {
   async updateComment(
     @Param('commentId') commentId: string,
     @CurrentUser('id') userId: string,
-    @Body() updateCommentDto: UpdateCommentDto,
+    @Body() updateCommentDto: WorkItemUpdateCommentDto,
   ) {
     return this.commentService.updateComment(
       commentId,

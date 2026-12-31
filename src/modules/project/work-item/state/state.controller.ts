@@ -22,7 +22,7 @@ import { ApiEnvelopeResponse } from '@/core';
 import { StateService } from './state.service';
 import {
   CreateStateDto,
-  UpdateStateDto,
+  WorkItemUpdateStateDto,
   ReorderStatesDto,
 } from './dto/state.dto';
 import {
@@ -58,7 +58,7 @@ export class StateController {
   })
   async getStates(
     @ResolvedSpace() spaceId: string,
-    @CurrentUser('id') userId?: string,
+    @CurrentUser('id') userId: string,
   ) {
     return this.stateService.getStates(spaceId, userId);
   }
@@ -173,7 +173,7 @@ export class StateController {
     @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
     @CurrentUser('id') userId: string,
-    @Body() updateStateDto: UpdateStateDto,
+    @Body() updateStateDto: WorkItemUpdateStateDto,
   ) {
     return this.stateService.updateState(
       spaceId,
@@ -200,14 +200,14 @@ export class StateController {
   async deleteState(
     @ResolvedSpace() spaceId: string,
     @Param('stateId') stateId: string,
+    @CurrentUser('id') userId: string,
     @Query('targetStateId') targetStateId?: string,
-    @CurrentUser('id') userId?: string,
   ) {
     return this.stateService.deleteState(
       spaceId,
       stateId,
-      targetStateId,
       userId,
+      targetStateId,
     );
   }
 }

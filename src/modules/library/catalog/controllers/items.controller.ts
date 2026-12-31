@@ -31,7 +31,7 @@ import {
   RequireProjectSpace,
   ResolvedSpace,
 } from '@/modules/identity/authz';
-import { normalizeSpaceId } from '@/modules/library/core';
+import { LibrarySpaceIdPipe, normalizeSpaceId } from '@/modules/library/core';
 import {
   asRecord,
   isRecord,
@@ -89,7 +89,7 @@ export class ItemsController {
   @ApiPaginatedResponse(LibraryItemResponseDto)
   async listItems(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Query() query?: ItemsListQuery,
   ) {
     const listOptions = buildGetItemsOptions(query, spaceId);
@@ -104,7 +104,7 @@ export class ItemsController {
   @ApiEnvelopeResponse(LibraryItemCountsResponseDto)
   async getCounts(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Req() req?: RequestWithAccessHint,
   ) {
     return this.queryService.getCounts(
@@ -154,7 +154,7 @@ export class ItemsController {
   async getItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
@@ -173,7 +173,7 @@ export class ItemsController {
   async getItemCollections(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     const item = await this.itemService.getItem(userId, id, spaceId);
     if (!item) {
@@ -201,7 +201,7 @@ export class ItemsController {
   async getMetadataSources(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
@@ -215,7 +215,7 @@ export class ItemsController {
   @ApiEnvelopeResponse(LibraryItemResponseDto, { status: HttpStatus.CREATED })
   async createItem(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Body() body: CreateItemDto,
     @Headers('x-idempotency-key') idempotencyKey?: string,
     @Headers('x-correlation-id') correlationId?: string,
@@ -243,7 +243,7 @@ export class ItemsController {
     @CurrentUser('id') userId: string,
     @Headers('if-match') ifMatch: string | undefined,
     @Body() body: UpdateItemDto | undefined,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     const parsedHeaderVersion = ifMatch
       ? parseInt(ifMatch.replace(/["']/g, ''), 10)
@@ -278,7 +278,7 @@ export class ItemsController {
   @ApiEnvelopeResponse(LibraryBulkPurgeResponseDto)
   async emptyTrash(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     return this.itemService.emptyTrash(userId, normalizeSpaceId(spaceId));
   }
@@ -290,7 +290,7 @@ export class ItemsController {
   async deleteItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Headers('if-match') ifMatch?: string,
   ) {
     if (!isUUID(id)) {
@@ -326,7 +326,7 @@ export class ItemsController {
   async restoreItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Query('expectedVersion') expectedVersionQuery?: string,
     @Headers('if-match') ifMatch?: string,
   ) {
@@ -361,7 +361,7 @@ export class ItemsController {
   async purgeItem(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     if (!isUUID(id)) {
       throw new NotFoundException(`Item ${id} not found`);
@@ -385,7 +385,7 @@ export class ItemsController {
   async bulkPurgeItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkPurgeItemsDto,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     return this.itemService.bulkPurge(
       userId,
@@ -403,7 +403,7 @@ export class ItemsController {
   async bulkTrashItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkTrashItemsDto,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     return this.itemService.bulkTrash(
       userId,
@@ -423,7 +423,7 @@ export class ItemsController {
   async bulkRestoreItems(
     @CurrentUser('id') userId: string,
     @Body() body: BulkRestoreItemsDto,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
   ) {
     return this.itemService.bulkRestore(
       userId,

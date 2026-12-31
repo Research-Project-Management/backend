@@ -6,6 +6,7 @@ import {
   Req,
   UseGuards,
   NotFoundException,
+  BadRequestException,
   Optional,
 } from '@nestjs/common';
 import {
@@ -32,6 +33,7 @@ import {
   normalizeSpaceId,
   resolveProjectSpaceId,
   isUuid,
+  LibrarySpaceIdPipe,
 } from '@/modules/library/core';
 import { isRecord } from '@/modules/library/core/domain/type-guards.domain';
 import { CursorPaginationQueryDto } from '@/modules/library/catalog/dto/items.dto';
@@ -177,10 +179,13 @@ export class LibraryWorkspaceController {
   @ApiOkResponse({ type: LibraryBootstrapEnvelopeDto })
   async getLibraryBootstrap(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Query() query?: BootstrapQueryDto,
     @Req() req?: RequestWithAccessHint,
   ) {
+    if (!isUuid(spaceId) && spaceId.toLowerCase() !== 'user') {
+      throw new BadRequestException('spaceId must be a UUID or user');
+    }
     const resolvedSpaceId = resolveProjectSpaceId(spaceId, userId);
     const includeItems = query?.includeItems !== false;
     const baseOptions = buildGetItemsOptions(query, resolvedSpaceId);
@@ -210,7 +215,7 @@ export class LibraryWorkspaceController {
   async getReaderBootstrap(
     @Param('id') id: string,
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Query('attachmentId') attachmentId?: string,
     @Req() req?: RequestWithAccessHint,
   ) {
@@ -239,7 +244,7 @@ export class LibraryWorkspaceController {
   @ApiEnvelopeResponse(LibraryScopeAccessResponseDto)
   async getLibraryPermissions(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') spaceId: string,
+    @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Req() req?: RequestWithAccessHint,
   ) {
     const resolvedSpaceId = resolveProjectSpaceId(spaceId, userId);
