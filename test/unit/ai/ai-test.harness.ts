@@ -22,7 +22,7 @@ export interface MockChatRecord {
   title: string;
   documentIds: string[];
   messages: unknown[];
-  space?: { projectId: string | null } | null;
+  space?: { projectId: string | null; type: 'personal' | 'project' } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -62,7 +62,7 @@ export const makeChatRecord = (
   title: 'Existing Chat',
   documentIds: [],
   messages: [],
-  space: { projectId: null },
+  space: { projectId: null, type: 'personal' },
   createdAt: new Date(),
   updatedAt: new Date(),
   ...overrides,

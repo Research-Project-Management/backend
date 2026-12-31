@@ -8,7 +8,7 @@ const CHAT_INCLUDE = {
     orderBy: { createdAt: 'asc' as const },
   },
   space: {
-    select: { projectId: true },
+    select: { projectId: true, type: true },
   },
 };
 
@@ -21,7 +21,7 @@ const CHAT_SUMMARY_INCLUDE = {
     select: { messages: true },
   },
   space: {
-    select: { projectId: true },
+    select: { projectId: true, type: true },
   },
 };
 

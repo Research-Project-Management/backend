@@ -70,11 +70,16 @@ export function formatChatSession(
       ? (isSummary ? msgs[0].content : msgs[msgs.length - 1].content) || ''
       : '';
   const projectId = chat.space?.projectId ?? null;
+  const spaceType = chat.space?.type;
+  if (!spaceType) {
+    throw new Error(`Chat ${chat.id} has no canonical space type`);
+  }
 
   return {
     id: chat.id,
     title: chat.title,
     spaceId: chat.spaceId,
+    spaceType,
     projectId,
     pageId: chat.pageId ?? null,
     messageCount: chat._count?.messages ?? msgs.length,

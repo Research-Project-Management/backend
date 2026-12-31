@@ -53,6 +53,9 @@ export class ChatSessionResponseDto {
   @ApiProperty()
   spaceId!: string;
 
+  @ApiProperty({ enum: ['personal', 'project'] })
+  spaceType!: 'personal' | 'project';
+
   @ApiProperty({ type: String, nullable: true })
   projectId!: string | null;
 

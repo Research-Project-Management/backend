@@ -78,7 +78,11 @@ describe('AI ChatService Stream & Document Access', () => {
       await expect(
         chatService.stream(
           mockUserId,
-          { spaceId: mockProjectId, query: 'Check project docs' },
+          {
+            spaceId: mockProjectId,
+            spaceType: 'project',
+            query: 'Check project docs',
+          },
           mockReply,
         ),
       ).rejects.toThrow(ForbiddenException);
@@ -92,7 +96,11 @@ describe('AI ChatService Stream & Document Access', () => {
       await expect(
         chatService.stream(
           mockUserId,
-          { chatId: mockChatId, query: 'Inspect secret chat' },
+          {
+            chatId: mockChatId,
+            spaceType: 'personal',
+            query: 'Inspect secret chat',
+          },
           mockReply,
         ),
       ).rejects.toThrow(ForbiddenException);
@@ -112,7 +120,7 @@ describe('AI ChatService Stream & Document Access', () => {
       const query = 'Summarize FluxKV memory reduction';
       await chatService.stream(
         mockUserId,
-        { query, webSearchSites: ['arxiv.org'] },
+        { query, spaceType: 'personal', webSearchSites: ['arxiv.org'] },
         mockReply,
       );
 
@@ -174,6 +182,7 @@ describe('AI ChatService Stream & Document Access', () => {
         {
           chatId: mockChatId,
           query: 'Follow-up question about eviction policy',
+          spaceType: 'personal',
         },
         mockReply,
       );
@@ -215,7 +224,11 @@ describe('AI ChatService Stream & Document Access', () => {
 
       await chatService.stream(
         mockUserId,
-        { pageId: mockPageId, query: 'Polish paragraph' },
+        {
+          pageId: mockPageId,
+          spaceType: 'personal',
+          query: 'Polish paragraph',
+        },
         mockReply,
       );
 
@@ -255,6 +268,7 @@ describe('AI ChatService Stream & Document Access', () => {
       const result = await chatService.execute(mockUserId, {
         chatId: mockChatId,
         query: 'Explain theorem',
+        spaceType: 'personal',
       });
 
       expect(result.response?.summary).toBe('Authoritative AI response');
@@ -270,6 +284,7 @@ describe('AI ChatService Stream & Document Access', () => {
       const resumed = await chatService.resumeSync(mockUserId, {
         chatId: mockChatId,
         decision: { approved: true },
+        spaceType: 'personal',
       });
       expect(resumed.response.summary).toBe('Approved action result');
       expect(mockEngine.resumeSync).toHaveBeenCalledWith(
@@ -297,6 +312,7 @@ describe('AI ChatService Stream & Document Access', () => {
           chatId: mockChatId,
           pageId: mockPageId,
           query: 'Continue global chat in editor',
+          spaceType: 'personal',
         },
         mockReply,
       );
@@ -316,6 +332,7 @@ describe('AI ChatService Stream & Document Access', () => {
         {
           pageId: mockPageId,
           query: 'Fresh editor chat session',
+          spaceType: 'personal',
         },
         mockReply,
       );
@@ -384,6 +401,7 @@ describe('AI ChatService Stream & Document Access', () => {
       await chatService.execute(mockUserId, {
         chatId: mockChatId,
         query: 'Compare these papers',
+        spaceType: 'personal',
         documentIds: ['file-direct-1', 'item-1'],
         context: {
           attached_sources: [

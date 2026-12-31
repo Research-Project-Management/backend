@@ -192,6 +192,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
         chatService.execute(mockUserId, {
           chatId: mockChatId,
           spaceId: mockProjectId,
+          spaceType: 'project',
           query: 'Cross-space reuse attempt',
         }),
       ).rejects.toThrow(ForbiddenException);
@@ -203,6 +204,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       await expect(
         chatService.execute(mockUserId, {
           chatId: mockChatId,
+          spaceType: 'personal',
           query: 'Should not fail open',
         }),
       ).rejects.toThrow('Transient Postgres failure');
@@ -261,6 +263,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       await chatService.resumeSync(mockUserId, {
         chatId: mockChatId,
         decision: { approved: true },
+        spaceType: 'personal',
         modelId: 'claude-sonnet-4-6',
       });
 
@@ -285,6 +288,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       const ephemeralRes = await chatService.execute(mockUserId, {
         ephemeral: true,
         query: 'Generate LaTeX equation for KL divergence',
+        spaceType: 'personal',
         intentHint: 'direct',
         modelId: 'gemini-2.5-pro',
       });
@@ -346,7 +350,7 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
         `ai:chat:${mockChatId}:${mockUserId}`,
       );
       expect(mockCacheDel).toHaveBeenCalledWith(
-        `ai:chats:${mockUserId}:personal`,
+        `ai:chats:${mockUserId}:${mockPersonalSpaceId}`,
       );
     });
 
@@ -365,7 +369,11 @@ describe('AI Security Hardening, Rewind Sync & HITL BYOK', () => {
       await expect(
         chatService.stream(
           mockUserId,
-          { chatId: mockChatId, query: 'Second overlapping prompt' },
+          {
+            chatId: mockChatId,
+            spaceType: 'personal',
+            query: 'Second overlapping prompt',
+          },
           mockReply,
         ),
       ).rejects.toThrow(ConflictException);

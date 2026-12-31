@@ -20,13 +20,16 @@ export const AI_ENGINE_TIMEOUTS_MS = {
   METADATA: 10_000,
   STANDARD: 15_000,
   SEARCH: 30_000,
-  STREAM_CONNECT: 30_000,
-  STREAM_IDLE: 120_000,
+  // AI execution may legitimately exceed one minute for tool use, retrieval,
+  // and long-context generation. Keep connection setup separate from the
+  // execution/idle budget so a slow model is not reported as a dead backend.
+  STREAM_CONNECT: 60_000,
+  STREAM_IDLE: 240_000,
   SSE_HEARTBEAT_INTERVAL: 20_000,
-  CHAT_SYNC: 120_000,
-  INGEST_DEADLINE: 120_000,
+  CHAT_SYNC: 240_000,
+  INGEST_DEADLINE: 240_000,
   INGEST_POLL_INTERVAL: 500,
-  DEFAULT: 60_000,
+  DEFAULT: 240_000,
 } as const;
 
 export const AI_CONTEXT_CHAR_LIMITS = {

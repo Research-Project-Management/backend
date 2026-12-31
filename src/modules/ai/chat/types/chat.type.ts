@@ -3,7 +3,7 @@ import type { AIResponse } from '../../engine/types/engine.type';
 
 export type ChatWithMessages = AiChat & {
   messages: AiMessage[];
-  space?: { projectId: string | null } | null;
+  space?: { projectId: string | null; type: 'personal' | 'project' } | null;
   _count?: { messages: number };
 };
 
@@ -22,6 +22,7 @@ export interface FormattedChatSession {
   id: string;
   title: string;
   spaceId: string;
+  spaceType: 'personal' | 'project';
   projectId: string | null;
   pageId: string | null;
   messageCount: number;

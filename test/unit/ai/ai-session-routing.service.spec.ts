@@ -90,7 +90,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       mockPrisma.aiChat.findFirst.mockResolvedValueOnce(
         makeChatRecord({
           spaceId: mockPersonalSpaceId,
-          space: { projectId: null },
+          space: { projectId: null, type: 'personal' },
         }),
       );
       const personalChat = await sessionService.getChat(mockChatId, mockUserId);
@@ -100,7 +100,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       mockPrisma.aiChat.findFirst.mockResolvedValueOnce(
         makeChatRecord({
           spaceId: mockProjectId,
-          space: { projectId: mockProjectId },
+          space: { projectId: mockProjectId, type: 'project' },
         }),
       );
       const projectChat = await sessionService.getChat(mockChatId, mockUserId);
@@ -231,6 +231,8 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
         mockUserId,
         {
           chatId: mockChatId,
+          spaceId: mockPersonalSpaceId,
+          spaceType: 'personal',
           query: 'Fix brace mismatch',
           intentHint: 'editor_agent',
         },
@@ -289,6 +291,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
 
       await chatService.execute(mockUserId, {
         spaceId: mockProjectId,
+        spaceType: 'project',
         query: 'Show overdue tasks',
         intentHint: 'project',
       });
@@ -384,7 +387,11 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       await paperChatService.stream(
         mockUserId,
         'paper-adam-1',
-        { query: 'tóm tắt tài liệu' },
+        {
+          spaceId: mockPersonalSpaceId,
+          spaceType: 'personal',
+          query: 'tóm tắt tài liệu',
+        },
         mockReply,
       );
 

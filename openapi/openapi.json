@@ -4014,6 +4014,10 @@
           "spaceId": {
             "type": "string"
           },
+          "spaceType": {
+            "enum": ["personal", "project"],
+            "type": "string"
+          },
           "title": {
             "type": "string"
           },
@@ -4026,6 +4030,7 @@
           "id",
           "title",
           "spaceId",
+          "spaceType",
           "projectId",
           "pageId",
           "messageCount",
@@ -4675,27 +4680,6 @@
           }
         },
         "required": ["comment"],
-        "type": "object"
-      },
-      "CommentListResponseDto": {
-        "properties": {
-          "comments": {
-            "items": {
-              "$ref": "#/components/schemas/CommentResponseDto"
-            },
-            "type": "array"
-          },
-          "hasMore": {
-            "description": "Present only for paginated requests",
-            "type": "boolean"
-          },
-          "nextCursor": {
-            "description": "Present only for paginated requests",
-            "nullable": true,
-            "type": "string"
-          }
-        },
-        "required": ["comments"],
         "type": "object"
       },
       "CommentMutationResponseDto": {
@@ -5482,30 +5466,6 @@
       },
       "CreateCollectionDto": {
         "properties": {},
-        "type": "object"
-      },
-      "CreateCommentDto": {
-        "properties": {
-          "anchorEnd": {
-            "type": "string"
-          },
-          "anchorStart": {
-            "type": "string"
-          },
-          "baseDocRev": {
-            "type": "number"
-          },
-          "content": {
-            "type": "string"
-          },
-          "line": {
-            "type": "number"
-          },
-          "lineEnd": {
-            "type": "number"
-          }
-        },
-        "required": ["content"],
         "type": "object"
       },
       "CreateDirectConversationDto": {
@@ -9564,7 +9524,7 @@
             "type": "boolean"
           },
           "summary": {
-            "$ref": "#/components/schemas/ImportSummaryResponseDto"
+            "$ref": "#/components/schemas/IntegrationImportSummaryResponseDto"
           },
           "syncedAt": {
             "format": "date-time",
@@ -9678,7 +9638,7 @@
             "type": "boolean"
           },
           "summary": {
-            "$ref": "#/components/schemas/ImportSummaryResponseDto"
+            "$ref": "#/components/schemas/IntegrationImportSummaryResponseDto"
           },
           "syncedAt": {
             "format": "date-time",
@@ -10012,56 +9972,6 @@
           }
         },
         "required": ["data", "importedCount", "totalParsed", "subscriptions"],
-        "type": "object"
-      },
-      "ImportSummaryResponseDto": {
-        "properties": {
-          "pageId": {
-            "type": "string"
-          },
-          "rootDocId": {
-            "type": "string"
-          },
-          "rootDocPath": {
-            "nullable": true,
-            "type": "object"
-          },
-          "skippedFiles": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "spaceId": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "totalDocs": {
-            "type": "number"
-          },
-          "totalEntries": {
-            "type": "number"
-          },
-          "totalFiles": {
-            "type": "number"
-          },
-          "totalFolders": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "pageId",
-          "spaceId",
-          "rootDocId",
-          "title",
-          "totalEntries",
-          "totalDocs",
-          "totalFiles",
-          "totalFolders",
-          "skippedFiles"
-        ],
         "type": "object"
       },
       "ImportUrlDto": {
@@ -10828,6 +10738,57 @@
           "mainFile",
           "createdDocs",
           "createdFiles"
+        ],
+        "type": "object"
+      },
+      "IntegrationImportSummaryResponseDto": {
+        "properties": {
+          "pageId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "rootDocId": {
+            "type": "string"
+          },
+          "rootDocPath": {
+            "nullable": true,
+            "type": "string"
+          },
+          "skippedFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalDocs": {
+            "type": "number"
+          },
+          "totalEntries": {
+            "type": "number"
+          },
+          "totalFiles": {
+            "type": "number"
+          },
+          "totalFolders": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pageId",
+          "projectId",
+          "rootDocId",
+          "rootDocPath",
+          "title",
+          "totalEntries",
+          "totalDocs",
+          "totalFiles",
+          "totalFolders",
+          "skippedFiles"
         ],
         "type": "object"
       },
@@ -12318,6 +12279,10 @@
           "cslTypeMap",
           "cslFieldMap"
         ],
+        "type": "object"
+      },
+      "LibraryUpdateStateDto": {
+        "properties": {},
         "type": "object"
       },
       "LibraryValidatePayloadResponseDto": {
@@ -14264,6 +14229,56 @@
           "type",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "PageImportSummaryResponseDto": {
+        "properties": {
+          "pageId": {
+            "type": "string"
+          },
+          "rootDocId": {
+            "type": "string"
+          },
+          "rootDocPath": {
+            "nullable": true,
+            "type": "object"
+          },
+          "skippedFiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalDocs": {
+            "type": "number"
+          },
+          "totalEntries": {
+            "type": "number"
+          },
+          "totalFiles": {
+            "type": "number"
+          },
+          "totalFolders": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pageId",
+          "spaceId",
+          "rootDocId",
+          "title",
+          "totalEntries",
+          "totalDocs",
+          "totalFiles",
+          "totalFolders",
+          "skippedFiles"
         ],
         "type": "object"
       },
@@ -18221,6 +18236,27 @@
         "required": ["id", "name"],
         "type": "object"
       },
+      "ReviewCommentListResponseDto": {
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentResponseDto"
+            },
+            "type": "array"
+          },
+          "hasMore": {
+            "description": "Present only for paginated requests",
+            "type": "boolean"
+          },
+          "nextCursor": {
+            "description": "Present only for paginated requests",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": ["comments"],
+        "type": "object"
+      },
       "ReviewCountsResponseDto": {
         "properties": {
           "acceptedSuggestionsCount": {
@@ -18254,6 +18290,30 @@
           "totalVisibleCount",
           "totalResolvedCount"
         ],
+        "type": "object"
+      },
+      "ReviewCreateCommentDto": {
+        "properties": {
+          "anchorEnd": {
+            "type": "string"
+          },
+          "anchorStart": {
+            "type": "string"
+          },
+          "baseDocRev": {
+            "type": "number"
+          },
+          "content": {
+            "type": "string"
+          },
+          "line": {
+            "type": "number"
+          },
+          "lineEnd": {
+            "type": "number"
+          }
+        },
+        "required": ["content"],
         "type": "object"
       },
       "ReviewOverviewFileResponseDto": {
@@ -18389,6 +18449,21 @@
           }
         },
         "required": ["ok", "docId", "projectId", "review"],
+        "type": "object"
+      },
+      "ReviewUpdateCommentDto": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "resolved": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": ["open", "resolved"],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "RevokedResponseDto": {
@@ -21751,21 +21826,6 @@
         "properties": {},
         "type": "object"
       },
-      "UpdateCommentDto": {
-        "properties": {
-          "content": {
-            "type": "string"
-          },
-          "resolved": {
-            "type": "boolean"
-          },
-          "status": {
-            "enum": ["open", "resolved"],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "UpdateDraftDto": {
         "properties": {
           "assigneeId": {
@@ -22406,10 +22466,6 @@
         "type": "object"
       },
       "UpdateSavedSearchDto": {
-        "properties": {},
-        "type": "object"
-      },
-      "UpdateStateDto": {
         "properties": {},
         "type": "object"
       },
@@ -23841,6 +23897,22 @@
         ],
         "type": "object"
       },
+      "WorkItemCommentListResponseDto": {
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/WorkItemCommentItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["comments"],
+        "type": "object"
+      },
+      "WorkItemCreateCommentDto": {
+        "properties": {},
+        "type": "object"
+      },
       "WorkItemDetailResponseDto": {
         "properties": {
           "assignee": {
@@ -24566,6 +24638,56 @@
           }
         },
         "required": ["state", "states"],
+        "type": "object"
+      },
+      "WorkItemUpdateCommentDto": {
+        "properties": {},
+        "type": "object"
+      },
+      "WorkItemUpdateStateDto": {
+        "properties": {
+          "color": {
+            "description": "Updated hex color for state indicator",
+            "example": "#A855F7",
+            "type": "string"
+          },
+          "description": {
+            "description": "Updated description of the state purposes",
+            "example": "Waiting for security approval",
+            "type": "string"
+          },
+          "group": {
+            "description": "Updated state group category",
+            "enum": [
+              "backlog",
+              "unstarted",
+              "started",
+              "completed",
+              "cancelled"
+            ],
+            "example": "started",
+            "type": "string"
+          },
+          "icon": {
+            "description": "Updated icon identifier or SVG name",
+            "example": "circle-dot",
+            "type": "string"
+          },
+          "isDefault": {
+            "description": "Designate this state as the project default state",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Updated display name of the state",
+            "example": "Peer Review",
+            "type": "string"
+          },
+          "sequence": {
+            "description": "Updated sequence order index",
+            "example": 3200,
+            "type": "number"
+          }
+        },
         "type": "object"
       },
       "WorkItemUserMinimalDto": {
@@ -43813,6 +43935,33 @@
         "tags": ["Library Feeds"]
       }
     },
+    "/api/v1/spaces/{spaceId}/library/files/{fileId}": {
+      "delete": {
+        "operationId": "AttachmentStorageController_deleteUnattachedFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Delete an unattached library upload",
+        "tags": ["Library Attachments - Storage Gateway"]
+      }
+    },
     "/api/v1/spaces/{spaceId}/library/files/{fileId}/content": {
       "get": {
         "operationId": "AttachmentStorageController_streamLibraryFile",
@@ -46284,7 +46433,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateStateDto"
+                "$ref": "#/components/schemas/LibraryUpdateStateDto"
               }
             }
           },
@@ -46351,7 +46500,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateStateDto"
+                "$ref": "#/components/schemas/LibraryUpdateStateDto"
               }
             }
           },
@@ -50568,7 +50717,7 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CommentListResponseDto"
+                      "$ref": "#/components/schemas/ReviewCommentListResponseDto"
                     },
                     "requestId": {
                       "type": "string"
@@ -50613,7 +50762,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateCommentDto"
+                "$ref": "#/components/schemas/ReviewCreateCommentDto"
               }
             }
           },
@@ -50737,7 +50886,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateCommentDto"
+                "$ref": "#/components/schemas/ReviewUpdateCommentDto"
               }
             }
           },
@@ -53400,7 +53549,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportSummaryResponseDto"
+                  "$ref": "#/components/schemas/PageImportSummaryResponseDto"
                 }
               }
             },
@@ -53511,7 +53660,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportSummaryResponseDto"
+                  "$ref": "#/components/schemas/PageImportSummaryResponseDto"
                 }
               }
             },
@@ -56748,7 +56897,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateStateDto"
+                "$ref": "#/components/schemas/WorkItemUpdateStateDto"
               }
             }
           },
@@ -59186,7 +59335,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateCommentDto"
+                "$ref": "#/components/schemas/WorkItemUpdateCommentDto"
               }
             }
           },
@@ -60825,7 +60974,7 @@
                 "schema": {
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/CommentListResponseDto"
+                      "$ref": "#/components/schemas/WorkItemCommentListResponseDto"
                     },
                     "requestId": {
                       "type": "string"
@@ -60871,7 +61020,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateCommentDto"
+                "$ref": "#/components/schemas/WorkItemCreateCommentDto"
               }
             }
           },
