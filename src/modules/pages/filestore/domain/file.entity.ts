@@ -221,7 +221,7 @@ export class ByteRange {
 
 export interface CreatePageBinaryAssetProps {
   id?: string;
-  projectId: string;
+  spaceId: string;
   pageId?: string | null;
   blobId?: string | null;
   name: string;
@@ -239,7 +239,7 @@ export interface CreatePageBinaryAssetProps {
 
 export class PageBinaryAsset {
   private readonly _id: string;
-  private readonly _projectId: string;
+  private readonly _spaceId: string;
   private readonly _pageId: string | null;
   private readonly _blobId: string | null;
   private _name: string;
@@ -263,7 +263,7 @@ export class PageBinaryAsset {
     }
 
     this._id = props.id ?? crypto.randomUUID();
-    this._projectId = props.projectId;
+    this._spaceId = props.spaceId;
     this._pageId = props.pageId ?? null;
     this._blobId = props.blobId ?? null;
     this._name = PageBinaryAsset.sanitizeFilename(props.name);
@@ -333,8 +333,8 @@ export class PageBinaryAsset {
   public get id(): string {
     return this._id;
   }
-  public get projectId(): string {
-    return this._projectId;
+  public get spaceId(): string {
+    return this._spaceId;
   }
   public get pageId(): string | null {
     return this._pageId;

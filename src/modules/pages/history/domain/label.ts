@@ -8,8 +8,7 @@ import { PagesDomainError } from '@/modules/pages/core';
 
 export interface CreateVersionLabelProps {
   id?: string;
-  projectId: string;
-  spaceId?: string;
+  spaceId: string;
   pageId?: string;
   snapshotId: string;
   version: number;
@@ -44,7 +43,7 @@ export class VersionLabel {
       throw new InvalidVersionLabelException('Version label cannot be empty.');
     }
     this._id = props.id ?? crypto.randomUUID();
-    this._spaceId = props.spaceId ?? props.projectId;
+    this._spaceId = props.spaceId;
     this._pageId = props.pageId;
     this._snapshotId = props.snapshotId;
     this._version = props.version;
@@ -60,9 +59,6 @@ export class VersionLabel {
 
   public get id(): string {
     return this._id;
-  }
-  public get projectId(): string {
-    return this._spaceId;
   }
   public get spaceId(): string {
     return this._spaceId;

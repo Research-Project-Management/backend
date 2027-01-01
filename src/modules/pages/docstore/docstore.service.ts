@@ -79,11 +79,11 @@ export class DocstoreService {
   }
 
   public buildArchiveStorageKey(
-    projectId: string,
+    spaceId: string,
     docId: string,
     rev: number,
   ): string {
-    return buildArchiveStorageKeyHelper(projectId, docId, rev);
+    return buildArchiveStorageKeyHelper(spaceId, docId, rev);
   }
 
   public encodeArchivePayload(payloadJson: string): Promise<{
@@ -98,8 +98,7 @@ export class DocstoreService {
     return {
       _id: doc.id,
       id: doc.id,
-      spaceId: doc.projectId,
-      projectId: doc.projectId,
+      spaceId: doc.spaceId,
       pageId: doc.pageId,
       path: doc.path,
       lines: doc.lines,
@@ -114,34 +113,34 @@ export class DocstoreService {
   }
 
   private async getDocEntity(
-    projectId: string,
+    spaceId: string,
     docId: string,
     options?: { includeDeleted?: boolean },
   ): Promise<TextDoc> {
-    const doc = await this.docRepository.getDoc(projectId, docId);
+    const doc = await this.docRepository.getDoc(spaceId, docId);
     if (!doc) {
       throw new DocNotFoundError(
-        `Document ${docId} not found in project ${projectId}`,
+        `Document ${docId} not found in project ${spaceId}`,
       );
     }
     if (doc.deleted && !options?.includeDeleted) {
       throw new DocNotFoundError(`Document ${docId} has been deleted`);
     }
     if (doc.inStorage && doc.storageKey) {
-      return hydrateColdTierDocHelper(this.coldContext, projectId, doc);
+      return hydrateColdTierDocHelper(this.coldContext, spaceId, doc);
     }
     return doc;
   }
 
   public async getDocsByIds(
-    projectId: string,
+    spaceId: string,
     docIds: string[],
   ): Promise<DocResponseDto[]> {
-    const docs = await this.docRepository.getDocsByIds(projectId, docIds);
+    const docs = await this.docRepository.getDocsByIds(spaceId, docIds);
     const hydrated = await Promise.all(
       docs.map((doc) =>
         doc.inStorage && doc.storageKey
-          ? hydrateColdTierDocHelper(this.coldContext, projectId, doc)
+          ? hydrateColdTierDocHelper(this.coldContext, spaceId, doc)
           : Promise.resolve(doc),
       ),
     );
@@ -149,26 +148,26 @@ export class DocstoreService {
   }
 
   private async getAllDocEntities(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<TextDoc[]> {
-    const docs = await this.docRepository.getAllDocs(projectId, pageId);
+    const docs = await this.docRepository.getAllDocs(spaceId, pageId);
     return mapWithConcurrency<TextDoc, TextDoc>(
       docs,
       COLD_HYDRATION_CONCURRENCY,
       async (doc: TextDoc) =>
         doc.inStorage && doc.storageKey
-          ? hydrateColdTierDocHelper(this.coldContext, projectId, doc)
+          ? hydrateColdTierDocHelper(this.coldContext, spaceId, doc)
           : doc,
     );
   }
 
   public async getDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     options?: { includeDeleted?: boolean },
   ): Promise<DocResponseDto> {
-    const doc = await this.getDocEntity(projectId, docId, options);
+    const doc = await this.getDocEntity(spaceId, docId, options);
     return this.mapToDto(doc);
   }
 
@@ -177,37 +176,34 @@ export class DocstoreService {
     return doc ? this.mapToDto(doc) : null;
   }
 
-  public async peekDoc(
-    projectId: string,
-    docId: string,
-  ): Promise<PeekDocResult> {
-    const doc = await this.docRepository.getDoc(projectId, docId);
+  public async peekDoc(spaceId: string, docId: string): Promise<PeekDocResult> {
+    const doc = await this.docRepository.getDoc(spaceId, docId);
     if (!doc) {
       throw new DocNotFoundError(
-        `Document ${docId} not found in project ${projectId}`,
+        `Document ${docId} not found in project ${spaceId}`,
       );
     }
     return peekArchivedDocHelper(this.docPersistor, doc);
   }
 
   public async getAllDocs(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<DocResponseDto[]> {
-    const docs = await this.getAllDocEntities(projectId, pageId);
+    const docs = await this.getAllDocEntities(spaceId, pageId);
     return docs.map((d) => this.mapToDto(d));
   }
 
   public async getAllDeletedDocs(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<DocResponseDto[]> {
-    const docs = await this.docRepository.getAllDeletedDocs(projectId, pageId);
+    const docs = await this.docRepository.getAllDeletedDocs(spaceId, pageId);
     return docs.map((d) => this.mapToDto(d));
   }
 
   public async createDoc(
-    projectId: string,
+    spaceId: string,
     dto: CreateDocDto,
   ): Promise<DocResponseDto> {
     const lines =
@@ -217,7 +213,7 @@ export class DocstoreService {
     const hash = computeDocSha256(lines);
     const doc = await this.docRepository.createDoc({
       ...(dto.id ? { id: dto.id } : {}),
-      projectId,
+      spaceId,
       ...(dto.pageId ? { pageId: dto.pageId } : {}),
       path: dto.path,
       lines,
@@ -230,7 +226,7 @@ export class DocstoreService {
   }
 
   public async updateDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     dto: UpdateDocDto,
   ): Promise<UpdateDocResult> {
@@ -238,15 +234,15 @@ export class DocstoreService {
     const expectedRev = dto.expectedRev ?? dto.rev;
     LineArray.validateLinesSize(lines);
 
-    let currentDoc = await this.docRepository.getDoc(projectId, docId);
+    let currentDoc = await this.docRepository.getDoc(spaceId, docId);
     if (!currentDoc || currentDoc.deleted) {
       throw new DocNotFoundError(
-        `Document ${docId} not found in project ${projectId}`,
+        `Document ${docId} not found in project ${spaceId}`,
       );
     }
 
     if (currentDoc.inStorage && currentDoc.storageKey) {
-      currentDoc = await this.getDocEntity(projectId, docId, {
+      currentDoc = await this.getDocEntity(spaceId, docId, {
         includeDeleted: true,
       }).catch(() => currentDoc!);
     }
@@ -275,7 +271,7 @@ export class DocstoreService {
 
     const hash = computeDocSha256(lines);
     const { doc, modified } = await this.docRepository.updateDoc(
-      projectId,
+      spaceId,
       docId,
       {
         lines,
@@ -289,11 +285,11 @@ export class DocstoreService {
   }
 
   public async patchDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     dto: PatchDocDto,
   ): Promise<DocResponseDto> {
-    const doc = await this.docRepository.patchDoc(projectId, docId, {
+    const doc = await this.docRepository.patchDoc(spaceId, docId, {
       deleted: dto.deleted,
       name: dto.name ?? dto.path,
       deletedAt: dto.deletedAt ? new Date(dto.deletedAt) : undefined,
@@ -303,13 +299,13 @@ export class DocstoreService {
   }
 
   public async deleteDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     options?: { soft?: boolean },
   ): Promise<void> {
     const soft = options?.soft !== false;
     if (soft) {
-      await this.docRepository.patchDoc(projectId, docId, {
+      await this.docRepository.patchDoc(spaceId, docId, {
         deleted: true,
         deletedAt: new Date(),
       });
@@ -317,9 +313,9 @@ export class DocstoreService {
     }
 
     const existing = await this.docRepository
-      .getDoc(projectId, docId)
+      .getDoc(spaceId, docId)
       .catch(() => null);
-    await this.docRepository.destroyDoc(projectId, docId);
+    await this.docRepository.destroyDoc(spaceId, docId);
     if (
       existing?.inStorage &&
       existing.storageKey &&
@@ -331,20 +327,20 @@ export class DocstoreService {
     }
   }
 
-  public archiveDoc(projectId: string, docId: string): Promise<void> {
+  public archiveDoc(spaceId: string, docId: string): Promise<void> {
     return archiveSingleDocHelper(
       this.coldContext,
-      projectId,
+      spaceId,
       docId,
       (json) => this.encodeArchivePayload(json),
       (pid, did, rev) => this.buildArchiveStorageKey(pid, did, rev),
     );
   }
 
-  public archiveAllDocs(projectId: string): Promise<number> {
+  public archiveAllDocs(spaceId: string): Promise<number> {
     return archiveAllProjectDocsHelper(
       this.coldContext,
-      projectId,
+      spaceId,
       (json) => this.encodeArchivePayload(json),
       (pid, did, rev) => this.buildArchiveStorageKey(pid, did, rev),
     );

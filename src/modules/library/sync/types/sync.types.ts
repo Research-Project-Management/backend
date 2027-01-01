@@ -16,7 +16,7 @@ export interface CompactableChange {
   id?: string;
   seq: bigint | number | string;
   userId?: string | null;
-  projectId?: string | null;
+  spaceId?: string | null;
   entityType: string;
   entityId: string;
   action: string;

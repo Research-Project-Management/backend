@@ -168,7 +168,7 @@ export class CurationController {
     }
     const parsedLimit = limit ? Number(limit) : undefined;
     return this.ingestionService.findReviewCases(
-      { userId, projectId: this.projectScope(spaceId, authz) },
+      { userId, spaceId: this.projectScope(spaceId, authz) },
       {
         status,
         limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
@@ -191,7 +191,7 @@ export class CurationController {
       return null;
     }
     return this.ingestionService.updateReviewCaseStatus(
-      { userId, projectId: this.projectScope(spaceId, authz) },
+      { userId, spaceId: this.projectScope(spaceId, authz) },
       id,
       dto.status,
     );

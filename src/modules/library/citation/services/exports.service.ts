@@ -68,35 +68,35 @@ export class ExportsService {
       deletedAt: null,
     };
 
-    const effectiveSpaceId = normalizeSpaceId(dto.spaceId);
+    const requestedSpaceId = normalizeSpaceId(dto.spaceId);
     // The route is space-first. A personal space is the authenticated user's
     // canonical Space.id; only a different space needs project membership.
-    const effectiveProjectId =
-      effectiveSpaceId && effectiveSpaceId !== userId
-        ? effectiveSpaceId
+    const effectiveSpaceId =
+      requestedSpaceId && requestedSpaceId !== userId
+        ? requestedSpaceId
         : undefined;
-    if (effectiveProjectId) {
+    if (effectiveSpaceId) {
       const [member, collection] = await Promise.all([
-        this.exportsRepo.findProjectMember(effectiveProjectId, userId),
+        this.exportsRepo.findProjectMember(effectiveSpaceId, userId),
         dto.collectionId
           ? this.exportsRepo.findCollection(dto.collectionId)
           : Promise.resolve(null),
       ]);
       if (!member) {
         throw new NotFoundException(
-          `Project ${effectiveProjectId} not found or access denied`,
+          `Project ${effectiveSpaceId} not found or access denied`,
         );
       }
-      scopeWhere = { spaceId: effectiveProjectId, deletedAt: null };
+      scopeWhere = { spaceId: effectiveSpaceId, deletedAt: null };
       if (dto.collectionId) {
-        const colProjectId =
-          getStringField(collection, 'projectId') ??
+        const colSpaceId =
+          getStringField(collection, 'spaceId') ??
           (collection && collection.spaceId !== collection.createdById
             ? collection.spaceId
             : null);
         if (
           !collection ||
-          (colProjectId ?? collection.spaceId) !== effectiveProjectId
+          (colSpaceId ?? collection.spaceId) !== effectiveSpaceId
         ) {
           throw new NotFoundException(
             `Collection ${dto.collectionId} not found or access denied`,
@@ -112,8 +112,8 @@ export class ExportsService {
           `Collection ${dto.collectionId} not found or access denied`,
         );
       }
-      const colProjectId =
-        getStringField(collection, 'projectId') ??
+      const colSpaceId =
+        getStringField(collection, 'spaceId') ??
         (collection.spaceId &&
         collection.spaceId !== collection.createdById &&
         collection.spaceId !== userId
@@ -123,9 +123,9 @@ export class ExportsService {
         getStringField(collection, 'userId') ??
         collection.createdById ??
         collection.spaceId;
-      if (colProjectId) {
+      if (colSpaceId) {
         const member = await this.exportsRepo.findProjectMember(
-          colProjectId,
+          colSpaceId,
           userId,
         );
         if (!member) {
@@ -133,7 +133,7 @@ export class ExportsService {
             `Collection ${dto.collectionId} not found or access denied`,
           );
         }
-        scopeWhere = { spaceId: colProjectId, deletedAt: null };
+        scopeWhere = { spaceId: colSpaceId, deletedAt: null };
       } else if (colUserId !== userId && collection.spaceId !== userId) {
         throw new NotFoundException(
           `Collection ${dto.collectionId} not found or access denied`,
@@ -205,23 +205,23 @@ export class ExportsService {
     });
   }
 
-  async exportBundle(userId: string, collectionId: string, projectId?: string) {
+  async exportBundle(userId: string, collectionId: string, spaceId?: string) {
     const collection = await this.exportsRepo.findCollection(collectionId);
 
     if (!collection) {
       throw new NotFoundException(`Collection ${collectionId} not found`);
     }
 
-    const normalizedProjectId = normalizeSpaceId(projectId);
+    const normalizedSpaceId = normalizeSpaceId(spaceId);
     let scopeWhere: Prisma.LibraryItemWhereInput;
 
-    const colProjectId =
-      getStringField(collection, 'projectId') ??
+    const colSpaceId =
+      getStringField(collection, 'spaceId') ??
       (collection.spaceId &&
       collection.spaceId !== collection.createdById &&
       collection.spaceId !== userId
         ? collection.spaceId
-        : normalizedProjectId && collection.spaceId === normalizedProjectId
+        : normalizedSpaceId && collection.spaceId === normalizedSpaceId
           ? collection.spaceId
           : null);
     const colUserId =
@@ -229,12 +229,12 @@ export class ExportsService {
       collection.createdById ??
       collection.spaceId;
 
-    if (colProjectId) {
-      if (normalizedProjectId && colProjectId !== normalizedProjectId) {
+    if (colSpaceId) {
+      if (normalizedSpaceId && colSpaceId !== normalizedSpaceId) {
         throw new NotFoundException(`Collection ${collectionId} not found`);
       }
       const member = await this.exportsRepo.findProjectMember(
-        colProjectId,
+        colSpaceId,
         userId,
       );
       if (!member) {
@@ -242,7 +242,7 @@ export class ExportsService {
           `Collection ${collectionId} not found or access denied`,
         );
       }
-      scopeWhere = { spaceId: colProjectId, deletedAt: null };
+      scopeWhere = { spaceId: colSpaceId, deletedAt: null };
     } else {
       if (colUserId !== userId && collection.spaceId !== userId) {
         throw new NotFoundException(`Collection ${collectionId} not found`);
@@ -303,12 +303,12 @@ export class ExportsService {
   }
 
   /**
-   * Alias for exportAnnotatedItemPdf allowing direct (userId, itemId, projectId, attachmentId) invocation.
+   * Alias for exportAnnotatedItemPdf allowing direct (userId, itemId, spaceId, attachmentId) invocation.
    */
   async exportAnnotatedPdf(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
     attachmentId?: string,
   ): Promise<{
     filename: string;
@@ -320,7 +320,7 @@ export class ExportsService {
       userId,
       itemId,
       undefined,
-      projectId,
+      spaceId,
       attachmentId,
     );
   }
@@ -332,7 +332,7 @@ export class ExportsService {
     userId: string,
     itemId: string,
     rawPdfBuffer?: Buffer,
-    projectId?: string,
+    spaceId?: string,
     attachmentId?: string,
   ): Promise<{
     filename: string;
@@ -340,19 +340,19 @@ export class ExportsService {
     buffer: Buffer;
     base64: string;
   }> {
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const needMemberCheck =
-      Boolean(effectiveProjectId && userId) &&
+      Boolean(effectiveSpaceId && userId) &&
       typeof this.exportsRepo.findProjectMember === 'function';
     const [member, item] = await Promise.all([
       needMemberCheck
-        ? this.exportsRepo.findProjectMember(effectiveProjectId!, userId)
+        ? this.exportsRepo.findProjectMember(effectiveSpaceId!, userId)
         : Promise.resolve(true),
-      this.exportsRepo.findItemById(userId, itemId, effectiveProjectId),
+      this.exportsRepo.findItemById(userId, itemId, effectiveSpaceId),
     ]);
     if (needMemberCheck && !member) {
       throw new NotFoundException(
-        `Project ${effectiveProjectId} not found or access denied`,
+        `Project ${effectiveSpaceId} not found or access denied`,
       );
     }
 
@@ -384,7 +384,7 @@ export class ExportsService {
         const fileOutput = await this.filesPort.readOwnedFile({
           fileId: pdfAttachment.fileId,
           userId,
-          ...(effectiveProjectId ? { spaceId: effectiveProjectId } : {}),
+          ...(effectiveSpaceId ? { spaceId: effectiveSpaceId } : {}),
         });
         if (fileOutput?.buffer) {
           bufferToUse = fileOutput.buffer;
@@ -437,7 +437,7 @@ export class ExportsService {
   async exportByCitationKeys(
     userId: string,
     keys: string[],
-    projectId?: string,
+    spaceId?: string,
     format: ExportFormatType = 'bibtex',
   ): Promise<{
     content: string;
@@ -472,10 +472,10 @@ export class ExportsService {
     ).slice(0, 1000);
     const normalizedKeys = trimmedKeys.map((k) => k.toLowerCase());
 
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
 
     const scopeWhere: Prisma.LibraryItemWhereInput = {
-      spaceId: effectiveProjectId || userId,
+      spaceId: effectiveSpaceId || userId,
       deletedAt: null,
     };
 
@@ -494,16 +494,16 @@ export class ExportsService {
       ],
     };
 
-    const needMemberCheck = Boolean(effectiveProjectId && userId);
+    const needMemberCheck = Boolean(effectiveSpaceId && userId);
     const [member, initialItems] = await Promise.all([
       needMemberCheck
-        ? this.exportsRepo.findProjectMember(effectiveProjectId!, userId)
+        ? this.exportsRepo.findProjectMember(effectiveSpaceId!, userId)
         : Promise.resolve(true),
       this.exportsRepo.findItemsByScope(targetedScopeWhere),
     ]);
     if (needMemberCheck && !member) {
       throw new NotFoundException(
-        `Project ${effectiveProjectId} not found or access denied`,
+        `Project ${effectiveSpaceId} not found or access denied`,
       );
     }
     const itemById = new Map<string, ExportItemRecord>();

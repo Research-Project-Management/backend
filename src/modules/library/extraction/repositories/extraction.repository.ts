@@ -677,7 +677,7 @@ export class ExtractionRepository {
       userId: string;
       itemId: string;
       rawTags: string[];
-      projectId?: string | null;
+      spaceId?: string | null;
       skipVersionIncrement?: boolean;
     },
     tx?: Prisma.TransactionClient,
@@ -691,7 +691,7 @@ export class ExtractionRepository {
       params.userId,
       normalized,
       'automatic',
-      params.projectId ?? null,
+      params.spaceId ?? null,
     );
 
     if (resolvedTags.length > 0) {
@@ -761,7 +761,7 @@ export class ExtractionRepository {
       userId: string;
       itemId: string;
       notes: Array<{ content: string; type?: string }>;
-      projectId?: string | null;
+      spaceId?: string | null;
       skipVersionIncrement?: boolean;
     },
     tx?: Prisma.TransactionClient,
@@ -777,7 +777,7 @@ export class ExtractionRepository {
 
     const spaceId = resolveSpaceId({
       userId: params.userId,
-      spaceId: params.projectId,
+      spaceId: params.spaceId,
     });
     const toCreate: Prisma.LibraryNoteCreateManyInput[] = [];
     for (const n of params.notes) {

@@ -25,7 +25,7 @@ export function emitReviewEvent(
   if (!spaceId || !eventEmitter) return;
   try {
     eventEmitter.emit('pages.project.event', {
-      projectId: spaceId,
+      spaceId,
       event,
       payload,
     });

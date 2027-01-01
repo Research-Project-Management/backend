@@ -149,6 +149,7 @@ export async function executeAskSweepTrial(
           sweepId: sweep.id,
           name: plan.runName,
           status: 'running',
+          captureSource: 'system',
           device: input.device ?? null,
           gitBranch: input.gitBranch ?? null,
           gitCommit: input.gitCommit ?? null,

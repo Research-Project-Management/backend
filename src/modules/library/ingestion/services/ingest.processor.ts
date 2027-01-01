@@ -70,12 +70,12 @@ export class IngestionQueueConsumer
       return;
     }
 
-    const { runId, projectId, envelope } = job.data;
+    const { runId, spaceId, envelope } = job.data;
     const startTime = Date.now();
     const isFinalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
 
     this.logger.log(
-      `[BULLMQ_START] Processing ingestion job ${job.id} (run: ${runId}) for project ${projectId} (attempt: ${job.attemptsMade + 1}/${job.opts.attempts || 1})`,
+      `[BULLMQ_START] Processing ingestion job ${job.id} (run: ${runId}) for project ${spaceId} (attempt: ${job.attemptsMade + 1}/${job.opts.attempts || 1})`,
     );
 
     try {
@@ -96,7 +96,7 @@ export class IngestionQueueConsumer
 
       await this.pipeline.executePipeline(
         runId,
-        projectId,
+        spaceId,
         { ...envelope, isFinalAttempt },
         { isFinalAttempt },
       );
@@ -117,7 +117,7 @@ export class IngestionQueueConsumer
 
       await transitionRunToFailedIfActive({
         repo: this.repo,
-        spaceId: projectId,
+        spaceId: spaceId,
         runId,
         status: isTerminalFailure
           ? IngestionStatus.FAILED_FINAL

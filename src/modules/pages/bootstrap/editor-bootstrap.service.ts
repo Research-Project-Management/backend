@@ -69,7 +69,7 @@ export class EditorBootstrapService {
     params: BootstrapEditorParams,
   ): Promise<EditorBootstrapResponseDto> {
     const requestedFileKey = params.requestedFileId?.trim() || 'root';
-    const resolvedAuthSpaceId = this.pageService.resolveActiveProjectId(
+    const resolvedAuthSpaceId = this.pageService.resolveActiveSpaceId(
       params.authorizedSpaceId as string | { id: string } | null | undefined,
     );
     if (!params.userId) {
@@ -88,7 +88,7 @@ export class EditorBootstrapService {
   ): Promise<EditorBootstrapResponseDto> {
     const spaceId =
       resolvedAuthSpaceId ||
-      (await this.pageService.resolveProjectId(params.pageOrSpaceId));
+      (await this.pageService.resolveSpaceId(params.pageOrSpaceId));
     if (!spaceId) {
       throw new NotFoundException({
         statusCode: 404,

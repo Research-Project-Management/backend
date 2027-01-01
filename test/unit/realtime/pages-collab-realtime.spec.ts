@@ -675,7 +675,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         }),
       );
 
-      expect(await facade.flushProject('space-1')).toBe(2);
+      expect(await facade.flushSpace('space-1')).toBe(2);
       facade.broadcastCompileProgress('space-1', { status: 'compiling' });
       expect(publish).toHaveBeenLastCalledWith({
         type: 'pages:project-event',
@@ -683,7 +683,7 @@ describe('Realtime Platform & Standalone Service Seam', () => {
         event: PAGES_EVENTS.COMPILE_PROGRESS,
         payload: { status: 'compiling' },
       });
-      expect(await facade.getProjectPresence('space-1')).toHaveLength(1);
+      expect(await facade.getSpacePresence('space-1')).toHaveLength(1);
       expect(await facade.getDocPresence('space-1', 'doc-1')).toHaveLength(1);
     });
   });

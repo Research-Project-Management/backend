@@ -68,7 +68,7 @@ const FORBIDDEN_PROMOTION_KEYS = new Set([
   'prototype',
   'deletedAt',
   'deletedById',
-  'projectId',
+  'spaceId',
   'userId',
   'id',
   'version',
@@ -850,8 +850,8 @@ export class ItemsMapper {
     if (typeof it.spaceId === 'string' && it.spaceId) {
       if (it.userId === undefined && typeof it.createdById === 'string')
         it.userId = it.createdById;
-      if (it.projectId === undefined)
-        it.projectId = it.spaceId !== it.createdById ? it.spaceId : null;
+      if (it.spaceId === undefined)
+        it.spaceId = it.spaceId !== it.createdById ? it.spaceId : null;
     }
     if (Array.isArray(it.states)) {
       const matchedState = userId

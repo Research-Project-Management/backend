@@ -31,7 +31,7 @@ import type {
   RenameAttachmentDto,
   BatchRenameAttachmentsDto,
 } from '@/modules/library/extraction/dto/attachments.dto';
-import { UserId, AttachmentId, ProjectId } from '@/modules/library/core';
+import { UserId, AttachmentId, SpaceId } from '@/modules/library/core';
 
 @Injectable()
 export class AttachmentRenamerService {
@@ -55,12 +55,12 @@ export class AttachmentRenamerService {
   private async invalidateAttachmentCache(
     itemId: string,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     await executeStandardLibraryCacheInvalidation(
       this.cacheCoordinator ?? this.catalogFacade,
       this.cache,
-      { userId, spaceId: projectId, itemIds: [itemId] },
+      { userId, spaceId: spaceId, itemIds: [itemId] },
       (msg) =>
         this.logger.warn(
           `Failed to invalidate attachment rename cache: ${msg}`,
@@ -71,13 +71,13 @@ export class AttachmentRenamerService {
   private async assertItemExists(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     if (this.catalogFacade) {
       const exists = await this.catalogFacade.itemExists(
         userId,
         itemId,
-        projectId,
+        spaceId,
       );
       if (!exists) {
         throw new NotFoundException(`Item ${itemId} not found`);
@@ -89,14 +89,14 @@ export class AttachmentRenamerService {
     userId: UserId | string,
     attachmentId: AttachmentId | string,
     dto: RenameAttachmentDto,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const attachment = await this.attachmentsRepo.findFirst(
       {
         id: attachmentId,
         deletedAt: null,
-        item: { spaceId: validProjectId || userId, deletedAt: null },
+        item: { spaceId: validSpaceId || userId, deletedAt: null },
       },
       {
         item: {
@@ -113,7 +113,7 @@ export class AttachmentRenamerService {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
     }
 
-    await this.assertItemExists(userId, attachment.itemId, projectId);
+    await this.assertItemExists(userId, attachment.itemId, spaceId);
 
     const oldFilename = attachment.filename || 'document.pdf';
     let newFilename = '';
@@ -141,10 +141,8 @@ export class AttachmentRenamerService {
       return { attachment, oldFilename, newFilename };
     }
 
-    const effectiveProjectId =
-      validProjectId ||
-      getStringField(attachment.item, 'projectId') ||
-      undefined;
+    const effectiveSpaceId =
+      validSpaceId || getStringField(attachment.item, 'spaceId') || undefined;
 
     let updated: Awaited<
       ReturnType<typeof this.attachmentsRepo.renameAttachment>
@@ -160,7 +158,7 @@ export class AttachmentRenamerService {
             attachment.fileId ?? undefined,
             tx,
           );
-          const eventScope = { userId, spaceId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveSpaceId };
           await helpers.appendChange(eventScope, {
             entityType: 'Attachment',
             entityId: attachmentId,
@@ -196,7 +194,7 @@ export class AttachmentRenamerService {
             this.invalidateAttachmentCache(
               attachment.itemId,
               userId,
-              effectiveProjectId,
+              effectiveSpaceId,
             ),
           );
           return renamed;
@@ -214,7 +212,7 @@ export class AttachmentRenamerService {
       await this.invalidateAttachmentCache(
         attachment.itemId,
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     }
 
@@ -224,7 +222,7 @@ export class AttachmentRenamerService {
   async batchRenameAttachments(
     userId: string,
     dto: BatchRenameAttachmentsDto,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     renamedCount: number;
     results: Array<{
@@ -235,10 +233,10 @@ export class AttachmentRenamerService {
     }>;
   }> {
     const pattern = dto.pattern || DEFAULT_RENAME_PATTERN;
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const whereClause: Prisma.AttachmentWhereInput = {
       deletedAt: null,
-      item: { spaceId: validProjectId || userId, deletedAt: null },
+      item: { spaceId: validSpaceId || userId, deletedAt: null },
     };
 
     if (dto.attachmentIds && dto.attachmentIds.length > 0) {
@@ -257,7 +255,7 @@ export class AttachmentRenamerService {
       filename?: string | null;
       fileId?: string | null;
       item?: Parameters<typeof formatAttachmentFilename>[1] & {
-        projectId?: string | null;
+        spaceId?: string | null;
       };
     }
     const attachments = (await this.attachmentsRepo.findMany(whereClause, {
@@ -285,7 +283,7 @@ export class AttachmentRenamerService {
     await Promise.all(
       uniqueAttachmentItemIds.map(async (candidateItemId) => {
         try {
-          await this.assertItemExists(userId, candidateItemId, projectId);
+          await this.assertItemExists(userId, candidateItemId, spaceId);
           verifiedItemIds.add(candidateItemId);
         } catch (err: unknown) {
           invalidItemIds.add(candidateItemId);
@@ -300,7 +298,7 @@ export class AttachmentRenamerService {
     const updatesToPersist: Array<{
       id: string;
       itemId: string;
-      projectId?: string;
+      spaceId?: string;
       filename: string;
       fileId?: string;
     }> = [];
@@ -321,7 +319,7 @@ export class AttachmentRenamerService {
           updatesToPersist.push({
             id: attachment.id,
             itemId: attachment.itemId,
-            projectId: projectId || attachment.item?.projectId || undefined,
+            spaceId: spaceId || attachment.item?.spaceId || undefined,
             filename: newFilename,
             fileId: attachment.fileId ?? undefined,
           });
@@ -344,16 +342,16 @@ export class AttachmentRenamerService {
     if (updatesToPersist.length > 0) {
       const uniqueRenamedItemIds = new Map<string, string | undefined>();
       for (const u of updatesToPersist) {
-        uniqueRenamedItemIds.set(u.itemId, u.projectId);
+        uniqueRenamedItemIds.set(u.itemId, u.spaceId);
       }
       const invalidateRenamedItems = async () => {
         await Promise.all(
           Array.from(uniqueRenamedItemIds.entries()).map(
-            ([renamedItemId, itemProjectId]) =>
+            ([renamedItemId, itemSpaceId]) =>
               this.invalidateAttachmentCache(
                 renamedItemId,
                 userId,
-                itemProjectId,
+                itemSpaceId,
               ),
           ),
         );
@@ -364,10 +362,10 @@ export class AttachmentRenamerService {
           async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
             ranPostCommitHook = typeof helpers?.onAfterCommit === 'function';
             await this.attachmentsRepo.batchRename(updatesToPersist, tx);
-            const eventScope = { userId, spaceId: validProjectId };
+            const eventScope = { userId, spaceId: validSpaceId };
             const changeEntries = updatesToPersist.map((u) => ({
               userId,
-              projectId: u.projectId || validProjectId,
+              spaceId: u.spaceId || validSpaceId,
               entityType: 'Attachment',
               entityId: u.id,
               action: 'update' as const,
@@ -385,7 +383,7 @@ export class AttachmentRenamerService {
               for (const u of updatesToPersist) {
                 const scope = {
                   userId,
-                  spaceId: u.projectId || validProjectId,
+                  spaceId: u.spaceId || validSpaceId,
                 };
                 await helpers.appendChange(scope, {
                   entityType: 'Attachment',
@@ -407,7 +405,7 @@ export class AttachmentRenamerService {
             const outboxEvents = [
               ...updatesToPersist.map((u) => ({
                 userId,
-                spaceId: u.projectId || validProjectId,
+                spaceId: u.spaceId || validSpaceId,
                 aggregateId: u.id,
                 eventType: LIBRARY_EVENT_TYPES.ATTACHMENT_UPDATED,
                 payload: {
@@ -418,7 +416,7 @@ export class AttachmentRenamerService {
               })),
               ...uniqueItems.map((itemId) => ({
                 userId,
-                spaceId: validProjectId,
+                spaceId: validSpaceId,
                 aggregateId: itemId,
                 eventType: LIBRARY_EVENT_TYPES.ITEM_UPDATED,
                 payload: { id: itemId },
@@ -431,7 +429,7 @@ export class AttachmentRenamerService {
               for (const u of updatesToPersist) {
                 const scope = {
                   userId,
-                  spaceId: u.projectId || validProjectId,
+                  spaceId: u.spaceId || validSpaceId,
                 };
                 await helpers.publishOutbox(
                   scope,

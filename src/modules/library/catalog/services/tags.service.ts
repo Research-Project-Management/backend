@@ -84,7 +84,7 @@ export class TagsService {
     options?: { includeInactive?: boolean; spaceId?: SpaceId | string },
   ) {
     const validSpaceId = normalizeSpaceId(options?.spaceId);
-    const scopeKey = validSpaceId ? `proj:${validSpaceId}` : String(userId);
+    const scopeKey = validSpaceId ? `space:${validSpaceId}` : String(userId);
     const version = await this.getScopeVersion(scopeKey);
     const baseKey = LIBRARY_REDIS_KEYS.tags(scopeKey, version);
     const cacheKey = options?.includeInactive ? `${baseKey}:all` : baseKey;

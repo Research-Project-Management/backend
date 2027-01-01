@@ -390,8 +390,8 @@ export class EvaluationsService {
           r.benchmarkName?.trim() ||
           (typeof hp.benchmark === 'string' && hp.benchmark.trim()) ||
           (typeof hp.dataset === 'string' && hp.dataset.trim()) ||
-          expCode ||
-          'default';
+          expCode;
+        if (!bench) return null;
         return {
           runId: r.id,
           methodName,

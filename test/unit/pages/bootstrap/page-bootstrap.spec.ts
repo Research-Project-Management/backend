@@ -519,7 +519,6 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
       const getAllNodes = jest.fn().mockResolvedValue([
         new PageNodeEntity({
           id: 'node-root',
-          projectId: SPACE_ID,
           spaceId: SPACE_ID,
           pageId: PAGE_ID,
           type: 'DOC',
@@ -577,8 +576,8 @@ describe('Page Duplication, Scaffolding & Editor Bootstrap Seam', () => {
           pageGithubLink: { findFirst: githubFindFirst },
         } as unknown as PrismaService,
         {
-          resolveActiveProjectId: (p?: string) => p,
-          resolveProjectId: async () => SPACE_ID,
+          resolveActiveSpaceId: (p?: string) => p,
+          resolveSpaceId: async () => SPACE_ID,
           getLiveCollaboration: () => null,
         } as never,
         {} as DocstoreService,

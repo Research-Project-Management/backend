@@ -60,7 +60,7 @@ export interface AttachmentEntity {
 
 export interface CreateAttachmentInput {
   userId?: string;
-  projectId?: string;
+  spaceId?: string;
   itemId?: string;
   title?: string;
   filename: string;
@@ -339,7 +339,6 @@ export interface ClaimedAttachmentRecord {
     spaceId?: string;
     createdById?: string;
     userId?: string;
-    projectId?: string | null;
     title?: string;
     doi?: string | null;
     arxivId?: string | null;

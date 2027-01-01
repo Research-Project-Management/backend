@@ -40,7 +40,7 @@ export interface LibraryItemSummary {
 export interface ILibraryFacade {
   listCollections(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<
     Array<{
       id: string;
@@ -56,7 +56,7 @@ export interface ILibraryFacade {
   exportByCitationKeys(
     userId: string,
     citeKeys: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     content: string;
     count: number;
@@ -66,13 +66,13 @@ export interface ILibraryFacade {
   getItem(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<LibraryItemSummary | null>;
-  countItems(userId: string, options?: { projectId?: string }): Promise<number>;
+  countItems(userId: string, options?: { spaceId?: string }): Promise<number>;
   searchItems(
     userId: string,
     query: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<LibraryItemSummary[]>;
   extractDocumentFromBuffer(
     buffer: Buffer,
@@ -82,16 +82,16 @@ export interface ILibraryFacade {
     attachmentId: string,
     status: string,
     metadataPatch?: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void>;
   updateItemAiMetadata(
     itemId: string,
     aiMetadataPatch: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void>;
   findAttachmentByFileId(
     fileId: string,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<{
     id: string;
     itemId: string;
@@ -125,7 +125,7 @@ export class LibraryFacade implements ILibraryFacade {
 
   async listCollections(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<
     Array<{
       id: string;
@@ -134,7 +134,7 @@ export class LibraryFacade implements ILibraryFacade {
       _count?: { collectionItems?: number };
     }>
   > {
-    return this.catalogFacade.listCollections(userId, projectId);
+    return this.catalogFacade.listCollections(userId, spaceId);
   }
 
   async exportLibrary(
@@ -149,26 +149,22 @@ export class LibraryFacade implements ILibraryFacade {
   async exportByCitationKeys(
     userId: string,
     citeKeys: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     content: string;
     count: number;
     foundKeys: string[];
     missingKeys: string[];
   }> {
-    return this.citationFacade.exportByCitationKeys(
-      userId,
-      citeKeys,
-      projectId,
-    );
+    return this.citationFacade.exportByCitationKeys(userId, citeKeys, spaceId);
   }
 
   async getItem(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<LibraryItemSummary | null> {
-    const item = await this.catalogFacade.getItem(userId, itemId, projectId);
+    const item = await this.catalogFacade.getItem(userId, itemId, spaceId);
     if (!item) return null;
 
     return {
@@ -184,11 +180,11 @@ export class LibraryFacade implements ILibraryFacade {
 
   async countItems(
     userId: string,
-    options?: { projectId?: string },
+    options?: { spaceId?: string },
   ): Promise<number> {
     return this.catalogFacade.countItems(userId, {
       view: 'all',
-      ...(options?.projectId ? { projectId: options.projectId } : {}),
+      ...(options?.spaceId ? { spaceId: options.spaceId } : {}),
     });
   }
 
@@ -224,7 +220,7 @@ export class LibraryFacade implements ILibraryFacade {
 
   async findAttachmentByFileId(
     fileId: string,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<{
     id: string;
     itemId: string;
@@ -237,7 +233,7 @@ export class LibraryFacade implements ILibraryFacade {
     attachmentId: string,
     status: string,
     metadataPatch?: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void> {
     await this.catalogFacade.updateAttachmentProcessingStatus(
       attachmentId,
@@ -250,7 +246,7 @@ export class LibraryFacade implements ILibraryFacade {
   async updateItemAiMetadata(
     itemId: string,
     aiMetadataPatch: Record<string, unknown>,
-    scope?: { userId?: string; projectId?: string },
+    scope?: { userId?: string; spaceId?: string },
   ): Promise<void> {
     await this.catalogFacade.updateItemAiMetadata(
       itemId,

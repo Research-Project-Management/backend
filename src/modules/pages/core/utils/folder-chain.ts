@@ -57,7 +57,7 @@ export async function ensurePrismaFolderChain(
       })
     | null
     | undefined,
-  projectId: string,
+  spaceId: string,
   folderChain: readonly ParsedFolderSegment[],
   pageId?: string | null,
 ): Promise<string | null> {
@@ -65,7 +65,7 @@ export async function ensurePrismaFolderChain(
     return null;
   }
 
-  const effectivePageId = await ensureCanonicalPageId(db, projectId, pageId);
+  const effectivePageId = await ensureCanonicalPageId(db, spaceId, pageId);
 
   let preFetchedByPath: Map<
     string,
@@ -75,7 +75,7 @@ export async function ensurePrismaFolderChain(
     try {
       const existingNodes = await db.pageNode.findMany({
         where: {
-          spaceId: projectId,
+          spaceId: spaceId,
           pageId: effectivePageId,
           path: { in: folderChain.map((f) => f.path) },
         },
@@ -108,7 +108,7 @@ export async function ensurePrismaFolderChain(
       })) ??
       (await db.pageNode.findFirst?.({
         where: {
-          spaceId: projectId,
+          spaceId: spaceId,
           pageId: effectivePageId,
           path: folder.path,
         },
@@ -117,7 +117,7 @@ export async function ensurePrismaFolderChain(
       try {
         folderNode = await db.pageNode.create({
           data: {
-            spaceId: projectId,
+            spaceId: spaceId,
             pageId: effectivePageId,
             parentId,
             type: 'FOLDER',
@@ -140,7 +140,7 @@ export async function ensurePrismaFolderChain(
             })) ??
             (await db.pageNode.findFirst?.({
               where: {
-                spaceId: projectId,
+                spaceId: spaceId,
                 pageId: effectivePageId,
                 path: folder.path,
               },

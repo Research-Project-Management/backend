@@ -13,7 +13,12 @@ import type {
 import { resolveMetricDirection } from './metric-direction.domain';
 import { compareSeedDistributions } from './statistics.domain';
 
-export type LatexFormatStyle = 'booktabs' | 'ieee' | 'plain';
+export type LatexFormatStyle = 'booktabs' | 'standard';
+
+/** Normalize legacy persisted/API values at the boundary. */
+export function normalizeLatexFormatStyle(value: unknown): LatexFormatStyle {
+  return value === 'booktabs' ? 'booktabs' : 'standard';
+}
 
 export interface LatexExportOptions {
   readonly style: LatexFormatStyle;
@@ -40,12 +45,7 @@ const LATEX_STRATEGIES = {
     midRule: '\\midrule',
     bottomRule: '\\bottomrule',
   },
-  ieee: {
-    topRule: '\\hline\\hline',
-    midRule: '\\hline',
-    bottomRule: '\\hline\\hline',
-  },
-  plain: { topRule: '\\hline', midRule: '\\hline', bottomRule: '\\hline' },
+  standard: { topRule: '\\hline', midRule: '\\hline', bottomRule: '\\hline' },
 } as const satisfies Record<LatexFormatStyle, LatexStrategy>;
 
 const SEED_KEYS = new Set(['seed', 'random_seed', 'trial_id']);

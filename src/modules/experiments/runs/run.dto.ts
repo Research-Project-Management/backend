@@ -21,6 +21,13 @@ import {
   type RunStatus,
 } from '../core/types/experiments.type';
 
+/** Normalize legacy export-style values at the HTTP boundary. */
+export function normalizeLatexFormatStyle(
+  value: unknown,
+): 'booktabs' | 'standard' {
+  return value === 'booktabs' ? 'booktabs' : 'standard';
+}
+
 export class CreateRunDto {
   @IsUUID()
   experimentId!: string;
@@ -46,6 +53,11 @@ export class CreateRunDto {
   @IsString()
   @MaxLength(128)
   device?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  gitRepository?: string;
 
   @IsOptional()
   @IsString()
@@ -150,6 +162,11 @@ export class UpdateRunDto {
   @IsOptional()
   @IsString()
   device?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  gitRepository?: string | null;
 
   @IsOptional()
   @IsString()
@@ -325,8 +342,8 @@ export class ExportLatexDto {
   metricKeys!: string[];
 
   @IsOptional()
-  @IsIn(['booktabs', 'ieee', 'plain'])
-  style?: 'booktabs' | 'ieee' | 'plain';
+  @IsIn(['booktabs', 'standard', 'ieee', 'plain'])
+  style?: 'booktabs' | 'standard' | 'ieee' | 'plain';
 
   @IsOptional()
   @IsString()

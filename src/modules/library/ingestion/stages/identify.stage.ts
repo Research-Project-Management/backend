@@ -235,7 +235,6 @@ const IDENTIFIER_CANDIDATE_APPLIERS: Readonly<
 interface IdentifyExecutionContext {
   spaceId?: string;
   userId?: string;
-  projectId?: string;
 }
 
 type IdentifyPayloadStrategy<K extends SubmissionKind = SubmissionKind> = (
@@ -328,15 +327,10 @@ export class IdentifyStage implements IWorkflowStage<
   }
 
   async execute(input: IdentifyStageInput): Promise<MetadataCandidate[]> {
-    const { runId: _runId, payload, spaceId, userId, projectId } = input;
+    const { runId: _runId, payload, spaceId, userId } = input;
     const context: IdentifyExecutionContext = {
       spaceId,
       userId,
-      projectId:
-        projectId ??
-        (spaceId && spaceId !== 'user' && spaceId !== userId
-          ? spaceId
-          : undefined),
     };
 
     switch (payload.kind) {
@@ -458,7 +452,7 @@ export class IdentifyStage implements IWorkflowStage<
 
   private async resolveRecordContent(
     payload: SubmissionPayload & { kind: 'RECORD' },
-    context?: { userId?: string; projectId?: string; spaceId?: string },
+    context?: { userId?: string; spaceId?: string },
   ): Promise<string> {
     let content = payload.content || '';
     if (
@@ -467,7 +461,7 @@ export class IdentifyStage implements IWorkflowStage<
       this.filesPort?.readOwnedFile
     ) {
       try {
-        const effectiveSpaceId = context?.spaceId ?? context?.projectId;
+        const effectiveSpaceId = context?.spaceId ?? context?.spaceId;
         const file = await this.filesPort.readOwnedFile({
           fileId: payload.fileId,
           ...(context?.userId ? { userId: context.userId } : {}),
@@ -516,7 +510,7 @@ export class IdentifyStage implements IWorkflowStage<
   async resolveFileCandidate(
     payload: SubmissionPayload & { kind: 'FILE' },
     spaceId?: string,
-    context?: { userId?: string; projectId?: string; spaceId?: string },
+    context?: { userId?: string; spaceId?: string },
   ): Promise<MetadataCandidate | null> {
     if (!this.fileResolver) return null;
     return this.fileResolver.resolve(payload, context ?? spaceId);

@@ -88,7 +88,7 @@ export class PipelineBatchExecutor {
     spaceId: string;
     runId: string;
     envelope: IngestionSubmissionEnvelope;
-    resolvedScope: { userId: string; projectId?: string };
+    resolvedScope: { userId: string; spaceId?: string };
     aggregate: IngestionRunAggregate;
     session: IngestionSagaSession;
     normalizedCandidates: MetadataCandidate[];
@@ -407,7 +407,7 @@ export class PipelineBatchExecutor {
         if (matchRes.matchType === 'EXACT' && matchRes.targetItemId) {
           await this.sideEffects.enrichAndLinkDuplicateItem({
             userId: resolvedScope.userId,
-            projectId: resolvedScope.projectId,
+            spaceId: resolvedScope.spaceId,
             targetItemId: matchRes.targetItemId,
             candidateItem: itemDecision.proposedItem,
             envelope,
@@ -436,7 +436,7 @@ export class PipelineBatchExecutor {
           });
 
           const created = await this.commit.execute({
-            spaceId: resolvedScope.projectId || resolvedScope.userId,
+            spaceId: resolvedScope.spaceId || resolvedScope.userId,
             item: itemDecision.proposedItem,
             options: {
               collectionIds: envelope.collectionIds,
@@ -477,7 +477,7 @@ export class PipelineBatchExecutor {
 
             await this.sideEffects.materializeNotes(
               resolvedScope.userId,
-              resolvedScope.projectId,
+              resolvedScope.spaceId,
               created.id,
               itemDecision.proposedItem?.notes,
               created,

@@ -36,12 +36,12 @@ export class ExtractionFacade implements IExtractionFacade {
   async getItemAttachments(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity[]> {
     const res = await this.attachmentsService.getItemAttachments(
       userId,
       itemId,
-      projectId,
+      spaceId,
     );
     return res.attachments || [];
   }
@@ -50,22 +50,22 @@ export class ExtractionFacade implements IExtractionFacade {
     userId: string,
     attachmentId: string,
     itemId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity | null> {
     const res = await this.attachmentsService.getItemAttachment(
       userId,
       itemId,
       attachmentId,
-      projectId,
+      spaceId,
     );
     return res?.attachment || null;
   }
 
   async createAttachment(
     data: CreateAttachmentInput,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity> {
-    return await this.attachmentsService.createAttachment(data, projectId);
+    return await this.attachmentsService.createAttachment(data, spaceId);
   }
 
   async extractDocumentFromBuffer(
@@ -94,13 +94,13 @@ export class ExtractionFacade implements IExtractionFacade {
     url: string,
     itemId: string,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AttachmentEntity> {
     const res = await this.webSnapshotService.captureAndAttach(
       url,
       itemId,
       userId,
-      projectId ? { projectId } : undefined,
+      spaceId ? { spaceId } : undefined,
     );
     return res.attachment;
   }
@@ -129,35 +129,31 @@ export class ExtractionFacade implements IExtractionFacade {
     attachmentId: string,
     pageIndex?: number,
     type?: AnnotationType,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity[]> {
     return this.annotationsService.getAnnotationsByAttachment(
       userId,
       attachmentId,
       pageIndex,
       type,
-      projectId,
+      spaceId,
     );
   }
 
   async getAnnotation(
     userId: string,
     annotationId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity | null> {
-    return this.annotationsService.getAnnotation(
-      userId,
-      annotationId,
-      projectId,
-    );
+    return this.annotationsService.getAnnotation(userId, annotationId, spaceId);
   }
 
   async createAnnotation(
     userId: string,
     data: CreateAnnotationData,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity> {
-    return this.annotationsService.createAnnotation(userId, data, projectId);
+    return this.annotationsService.createAnnotation(userId, data, spaceId);
   }
 
   async updateAnnotation(
@@ -165,14 +161,14 @@ export class ExtractionFacade implements IExtractionFacade {
     annotationId: string,
     expectedVersion: number,
     data: UpdateAnnotationData,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<AnnotationEntity> {
     return this.annotationsService.updateAnnotation(
       userId,
       annotationId,
       expectedVersion,
       data,
-      projectId,
+      spaceId,
     );
   }
 
@@ -180,13 +176,13 @@ export class ExtractionFacade implements IExtractionFacade {
     userId: string,
     annotationId: string,
     expectedVersion?: number,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
     return this.annotationsService.deleteAnnotation(
       userId,
       annotationId,
       expectedVersion,
-      projectId,
+      spaceId,
     );
   }
 
@@ -194,13 +190,13 @@ export class ExtractionFacade implements IExtractionFacade {
     userId: string,
     attachmentId: string,
     data: BatchAnnotationsData,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<BatchAnnotationsResult> {
     return this.annotationsService.batchUpsertAnnotations(
       userId,
       attachmentId,
       data,
-      projectId,
+      spaceId,
     );
   }
 }

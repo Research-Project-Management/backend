@@ -68,14 +68,14 @@ export class AttachmentController {
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Res() res: FastifyReply,
     @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const projectId = paramProjectId || queryProjectId;
+    const spaceId = paramSpaceId || querySpaceId;
     const thumbnail = await this.attachmentsService.getThumbnail(
       userId,
       attachmentId,
-      projectId,
+      spaceId,
     );
 
     res.header('Content-Type', thumbnail?.mimeType || 'image/webp');
@@ -92,13 +92,13 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Param('itemId', new ParseUUIDPipe()) itemId: string,
     @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     return this.attachmentsService.getItemAttachments(
       userId,
       itemId,
-      paramProjectId || queryProjectId,
+      paramSpaceId || querySpaceId,
     );
   }
 
@@ -110,15 +110,15 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Query('itemId', new ParseUUIDPipe({ optional: true })) itemId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Query('spaceId') querySpaceId?: string,
     @Param('spaceId')
-    paramProjectId?: string,
+    paramSpaceId?: string,
   ) {
     return this.attachmentsService.getItemAttachment(
       userId,
       itemId,
       attachmentId,
-      paramProjectId || queryProjectId,
+      paramSpaceId || querySpaceId,
     );
   }
 
@@ -132,9 +132,9 @@ export class AttachmentController {
     @Param('itemId', new ParseUUIDPipe({ optional: true }))
     paramItemId: string | undefined,
     @Body() dto: CreateAttachmentDto,
-    @Query('spaceId') queryProjectId?: string,
+    @Query('spaceId') querySpaceId?: string,
     @Param('spaceId')
-    paramProjectId?: string,
+    paramSpaceId?: string,
   ) {
     const itemId = paramItemId || dto.itemId;
     if (!itemId) {
@@ -158,7 +158,7 @@ export class AttachmentController {
         userId,
         itemId,
       },
-      paramProjectId || queryProjectId,
+      paramSpaceId || querySpaceId,
     );
   }
 
@@ -173,13 +173,13 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     return this.attachmentsService.reExtractAttachment(
       userId,
       attachmentId,
-      paramProjectId || queryProjectId,
+      paramSpaceId || querySpaceId,
     );
   }
 
@@ -191,13 +191,13 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Param('spaceId')
-    paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     return this.attachmentsService.deleteAttachment(
       userId,
       attachmentId,
-      paramProjectId || queryProjectId,
+      paramSpaceId || querySpaceId,
     );
   }
 
@@ -212,25 +212,25 @@ export class AttachmentController {
     @Param('itemId', new ParseUUIDPipe({ optional: true }))
     paramItemId?: string,
     @Query('itemId') queryItemId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Query('spaceId') querySpaceId?: string,
     @Param('spaceId')
-    paramProjectId?: string,
+    paramSpaceId?: string,
   ) {
-    const effectiveProjectId = paramProjectId || queryProjectId;
+    const effectiveSpaceId = paramSpaceId || querySpaceId;
     const resolvedItemId =
       paramItemId ||
       queryItemId ||
       (await this.resolveAttachmentItemId(
         attachmentId,
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
       ));
 
     return this.attachmentsService.setPrimaryAttachment(
       userId,
       resolvedItemId,
       attachmentId,
-      effectiveProjectId,
+      effectiveSpaceId,
     );
   }
 
@@ -242,15 +242,15 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
     @Body() dto: RenameAttachmentDto,
-    @Query('spaceId') queryProjectId?: string,
+    @Query('spaceId') querySpaceId?: string,
     @Param('spaceId')
-    paramProjectId?: string,
+    paramSpaceId?: string,
   ) {
     return this.attachmentsService.renameAttachment(
       userId,
       attachmentId,
       dto,
-      paramProjectId || queryProjectId,
+      paramSpaceId || querySpaceId,
     );
   }
 
@@ -263,14 +263,14 @@ export class AttachmentController {
   async batchRenameAttachments(
     @CurrentUser('id') userId: string,
     @Body() dto: BatchRenameAttachmentsDto,
-    @Query('spaceId') queryProjectId?: string,
+    @Query('spaceId') querySpaceId?: string,
     @Param('spaceId')
-    paramProjectId?: string,
+    paramSpaceId?: string,
   ) {
     return this.attachmentsService.batchRenameAttachments(
       userId,
       dto,
-      paramProjectId || queryProjectId,
+      paramSpaceId || querySpaceId,
     );
   }
 
@@ -286,35 +286,35 @@ export class AttachmentController {
     @CurrentUser('id') userId: string,
     @Param('itemId', new ParseUUIDPipe()) itemId: string,
     @Body() body: CaptureSnapshotDto,
-    @Query('spaceId') queryProjectId?: string,
+    @Query('spaceId') querySpaceId?: string,
     @Param('spaceId')
-    paramProjectId?: string,
+    paramSpaceId?: string,
   ) {
     if (!this.webSnapshotService) {
       throw new NotFoundException(
         'Web snapshot capability is disabled or unconfigured',
       );
     }
-    const projectId = paramProjectId || queryProjectId;
+    const spaceId = paramSpaceId || querySpaceId;
     const targetUrl =
       body?.url?.trim() ||
-      (await this.attachmentsService.resolveItemUrl(itemId, userId, projectId));
+      (await this.attachmentsService.resolveItemUrl(itemId, userId, spaceId));
     return this.webSnapshotService.captureAndAttach(targetUrl, itemId, userId, {
       title: body?.title,
-      projectId,
+      spaceId,
     });
   }
 
   private async resolveAttachmentItemId(
     attachmentId: string,
     userId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<string> {
     const attachment = await this.attachmentsService.assertAttachmentExists(
       attachmentId,
       userId,
       undefined,
-      projectId,
+      spaceId,
     );
     return attachment?.itemId || '';
   }

@@ -198,20 +198,6 @@
           "label": {
             "type": "string"
           },
-          "minimizeKeys": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "sampleMetrics": {
-            "additionalProperties": true,
-            "type": "object"
-          },
-          "sampleParams": {
-            "additionalProperties": true,
-            "type": "object"
-          },
           "subfields": {
             "items": {
               "$ref": "#/components/schemas/AcmSubfieldResponseDto"
@@ -219,15 +205,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "id",
-          "label",
-          "acmCategory",
-          "subfields",
-          "sampleParams",
-          "sampleMetrics",
-          "minimizeKeys"
-        ],
+        "required": ["id", "label", "acmCategory", "subfields"],
         "type": "object"
       },
       "AcmSubfieldResponseDto": {
@@ -912,7 +890,21 @@
         "type": "object"
       },
       "AppendMessagesDto": {
-        "properties": {},
+        "properties": {
+          "documentIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMessageInputDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["messages"],
         "type": "object"
       },
       "AppendMetricsDto": {
@@ -4343,6 +4335,61 @@
         "required": ["success", "spaceId"],
         "type": "object"
       },
+      "ClientTurnContextDto": {
+        "properties": {
+          "active_module": {
+            "type": "string"
+          },
+          "allowed_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "attached_sources": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "blocked_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "experiments": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "images": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "reader_context": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "search_mode": {
+            "type": "string"
+          },
+          "source_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "ClsiCompilersHealthDto": {
         "properties": {
           "biber": {
@@ -5547,6 +5594,14 @@
             "type": "string"
           },
           "domain": {
+            "enum": [
+              "ai-ml",
+              "systems",
+              "networks",
+              "databases",
+              "security",
+              "software-eng"
+            ],
             "type": "string"
           },
           "hypothesis": {
@@ -5562,7 +5617,7 @@
             "type": "string"
           }
         },
-        "required": ["code", "name"],
+        "required": ["code", "name", "domain"],
         "type": "object"
       },
       "CreateGithubRepoDto": {
@@ -5990,7 +6045,30 @@
         "type": "object"
       },
       "CreateSessionDto": {
-        "properties": {},
+        "properties": {
+          "documentIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SessionMessageInputDto"
+            },
+            "type": "array"
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "spaceId": {
+            "description": "Canonical Space.id",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CreateStateDto": {
@@ -6810,9 +6888,6 @@
             },
             "type": "array"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rejected": {
             "items": {
               "type": "string"
@@ -6820,6 +6895,9 @@
             "type": "array"
           },
           "rootPageId": {
+            "type": "string"
+          },
+          "spaceId": {
             "type": "string"
           },
           "synced": {
@@ -6836,7 +6914,7 @@
           "synced",
           "total",
           "rootPageId",
-          "projectId",
+          "spaceId",
           "flushedLiveSessions",
           "rejected"
         ],
@@ -7251,6 +7329,45 @@
         ],
         "type": "object"
       },
+      "EvaluationCapabilityResponseDto": {
+        "properties": {
+          "acceptedSignalTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "manualInputSupported": {
+            "type": "boolean"
+          },
+          "rendererAvailable": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": ["available", "planned"],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "description",
+          "acceptedSignalTypes",
+          "manualInputSupported",
+          "rendererAvailable",
+          "status"
+        ],
+        "type": "object"
+      },
       "ExecuteSavedSearchMetaDto": {
         "properties": {
           "cursor": {
@@ -7598,6 +7715,10 @@
             "type": "string"
           },
           "gitCommit": {
+            "nullable": true,
+            "type": "string"
+          },
+          "gitRepository": {
             "nullable": true,
             "type": "string"
           },
@@ -9364,7 +9485,18 @@
         "type": "object"
       },
       "GetKnowledgeBulkDto": {
-        "properties": {},
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spaceId": {
+            "description": "Canonical Space.id",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "GitRepoInfoResponseDto": {
@@ -10332,10 +10464,6 @@
             "nullable": true,
             "type": "object"
           },
-          "projectId": {
-            "nullable": true,
-            "type": "string"
-          },
           "reason": {
             "example": "POSSIBLE_DUPLICATE",
             "type": "string"
@@ -10346,6 +10474,10 @@
           },
           "resolvedAt": {
             "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "spaceId": {
             "nullable": true,
             "type": "string"
           },
@@ -10427,12 +10559,12 @@
             "example": 3,
             "type": "number"
           },
-          "projectId": {
-            "example": "project-uuid",
-            "type": "string"
-          },
           "runId": {
             "example": "run-uuid",
+            "type": "string"
+          },
+          "spaceId": {
+            "example": "project-uuid",
             "type": "string"
           },
           "startedAt": {
@@ -10454,7 +10586,7 @@
         },
         "required": [
           "runId",
-          "projectId",
+          "spaceId",
           "status",
           "total",
           "processed",
@@ -10517,10 +10649,6 @@
             "example": 1,
             "type": "number"
           },
-          "projectId": {
-            "example": "project-uuid",
-            "type": "string"
-          },
           "resolutionStatus": {
             "example": "RESOLVED",
             "type": "string"
@@ -10536,7 +10664,7 @@
             "type": "string"
           },
           "spaceId": {
-            "example": "space-uuid",
+            "example": "project-uuid",
             "type": "string"
           },
           "stages": {
@@ -10564,7 +10692,7 @@
         },
         "required": [
           "id",
-          "projectId",
+          "spaceId",
           "sourceType",
           "status",
           "totalItems",
@@ -11818,11 +11946,6 @@
             "nullable": true,
             "type": "string"
           },
-          "projectId": {
-            "format": "uuid",
-            "nullable": true,
-            "type": "string"
-          },
           "publicationDate": {
             "nullable": true,
             "type": "string"
@@ -11840,6 +11963,11 @@
             "type": "string"
           },
           "shortTitle": {
+            "nullable": true,
+            "type": "string"
+          },
+          "spaceId": {
+            "format": "uuid",
             "nullable": true,
             "type": "string"
           },
@@ -13970,9 +14098,6 @@
             "nullable": true,
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rev": {
             "type": "number"
           },
@@ -13991,7 +14116,6 @@
         },
         "required": [
           "id",
-          "projectId",
           "spaceId",
           "pageId",
           "name",
@@ -15021,7 +15145,7 @@
           "name": {
             "type": "string"
           },
-          "projectId": {
+          "spaceId": {
             "nullable": true,
             "type": "string"
           },
@@ -16822,7 +16946,169 @@
         "type": "object"
       },
       "QueryDto": {
-        "properties": {},
+        "properties": {
+          "activeFileId": {
+            "type": "string"
+          },
+          "activeFilePath": {
+            "type": "string"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "compileErrors": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "context": {
+            "$ref": "#/components/schemas/ClientTurnContextDto"
+          },
+          "contextAfter": {
+            "type": "string"
+          },
+          "contextBefore": {
+            "type": "string"
+          },
+          "currentEnvironment": {
+            "type": "string"
+          },
+          "currentSection": {
+            "type": "string"
+          },
+          "cursorColumn": {
+            "type": "number"
+          },
+          "cursorContext": {
+            "type": "string"
+          },
+          "cursorLine": {
+            "type": "number"
+          },
+          "documentIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "documentStructure": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "documentStructureSummary": {
+            "type": "string"
+          },
+          "ephemeral": {
+            "type": "boolean"
+          },
+          "evidenceScope": {
+            "enum": ["space", "web", "any"],
+            "type": "string"
+          },
+          "fileContent": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "groundingRequired": {
+            "type": "boolean"
+          },
+          "intentHint": {
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/QueryMessageDto"
+            },
+            "type": "array"
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "selection": {
+            "type": "string"
+          },
+          "selectionEndColumn": {
+            "type": "number"
+          },
+          "selectionEndLine": {
+            "type": "number"
+          },
+          "selectionStartColumn": {
+            "type": "number"
+          },
+          "selectionStartLine": {
+            "type": "number"
+          },
+          "spaceId": {
+            "description": "Canonical Space.id, never a project id or alias",
+            "type": "string"
+          },
+          "spaceType": {
+            "enum": ["personal", "project"],
+            "type": "string"
+          },
+          "useRag": {
+            "type": "boolean"
+          },
+          "userSelection": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "webSearchSites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["spaceId", "spaceType"],
+        "type": "object"
+      },
+      "QueryMessageDto": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "content": {
+            "type": "string"
+          },
+          "role": {
+            "enum": ["user", "assistant", "system"],
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["role", "content"],
         "type": "object"
       },
       "QueueMetricsResponseDto": {
@@ -17379,7 +17665,12 @@
         "type": "object"
       },
       "RenameSessionDto": {
-        "properties": {},
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": ["title"],
         "type": "object"
       },
       "ReorderCollectionsDto": {
@@ -17752,17 +18043,17 @@
           "id": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rev": {
             "type": "number"
+          },
+          "spaceId": {
+            "type": "string"
           },
           "version": {
             "type": "number"
           }
         },
-        "required": ["id", "content", "version", "rev", "projectId"],
+        "required": ["id", "content", "version", "rev", "spaceId"],
         "type": "object"
       },
       "RestoreArchivesOutcomeDto": {
@@ -17922,7 +18213,43 @@
         "type": "object"
       },
       "ResumeDto": {
-        "properties": {},
+        "properties": {
+          "chatId": {
+            "type": "string"
+          },
+          "decision": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "documentIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "evidenceScope": {
+            "enum": ["space", "web", "any"],
+            "type": "string"
+          },
+          "groundingRequired": {
+            "type": "boolean"
+          },
+          "modelId": {
+            "type": "string"
+          },
+          "pageId": {
+            "type": "string"
+          },
+          "spaceId": {
+            "description": "Canonical Space.id, never a project id or alias",
+            "type": "string"
+          },
+          "spaceType": {
+            "enum": ["personal", "project"],
+            "type": "string"
+          }
+        },
+        "required": ["decision", "spaceId", "spaceType", "chatId"],
         "type": "object"
       },
       "RetractionCheckResultResponseDto": {
@@ -18214,7 +18541,14 @@
         "type": "object"
       },
       "RevertTurnDto": {
-        "properties": {},
+        "properties": {
+          "entityIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "ReviewAuthorResponseDto": {
@@ -18381,14 +18715,14 @@
             },
             "type": "array"
           },
-          "projectId": {
+          "spaceId": {
             "type": "string"
           },
           "totals": {
             "$ref": "#/components/schemas/ReviewCountsResponseDto"
           }
         },
-        "required": ["projectId", "files", "totals"],
+        "required": ["spaceId", "files", "totals"],
         "type": "object"
       },
       "ReviewRoundResponseDto": {
@@ -18441,14 +18775,14 @@
             "example": true,
             "type": "boolean"
           },
-          "projectId": {
-            "type": "string"
-          },
           "review": {
             "$ref": "#/components/schemas/ReviewRoundResponseDto"
+          },
+          "spaceId": {
+            "type": "string"
           }
         },
-        "required": ["ok", "docId", "projectId", "review"],
+        "required": ["ok", "docId", "spaceId", "review"],
         "type": "object"
       },
       "ReviewUpdateCommentDto": {
@@ -18488,7 +18822,18 @@
         "type": "object"
       },
       "RewindThreadDto": {
-        "properties": {},
+        "properties": {
+          "checkpointId": {
+            "type": "string"
+          },
+          "revertTraceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["checkpointId"],
         "type": "object"
       },
       "RliableMethodAggregateDto": {
@@ -18731,6 +19076,10 @@
       },
       "RunExperimentRefDto": {
         "properties": {
+          "captureSource": {
+            "enum": ["manual", "sdk", "system"],
+            "type": "string"
+          },
           "code": {
             "type": "string"
           },
@@ -18742,7 +19091,7 @@
             "type": "string"
           }
         },
-        "required": ["id", "code", "name"],
+        "required": ["id", "code", "name", "captureSource"],
         "type": "object"
       },
       "RunFacetsCountsDto": {
@@ -19376,9 +19725,6 @@
           "path": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "rev": {
             "nullable": true,
             "type": "number"
@@ -19402,7 +19748,6 @@
         },
         "required": [
           "id",
-          "projectId",
           "spaceId",
           "pageId",
           "parentId",
@@ -19421,6 +19766,29 @@
           "updatedAt",
           "children"
         ],
+        "type": "object"
+      },
+      "SessionMessageInputDto": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "content": {
+            "type": "string"
+          },
+          "role": {
+            "enum": ["user"],
+            "type": "string"
+          },
+          "selectionContext": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": ["role", "content"],
         "type": "object"
       },
       "SessionSummaryResponseDto": {
@@ -19615,9 +19983,6 @@
           "pageId": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "spaceId": {
             "type": "string"
           },
@@ -19630,7 +19995,7 @@
         },
         "required": [
           "id",
-          "projectId",
+          "spaceId",
           "version",
           "isAutomatic",
           "fileCount",
@@ -20706,13 +21071,13 @@
             "example": "chg-uuid",
             "type": "string"
           },
-          "projectId": {
-            "example": "project-uuid",
-            "nullable": true,
-            "type": "string"
-          },
           "seq": {
             "example": "1042",
+            "type": "string"
+          },
+          "spaceId": {
+            "example": "project-uuid",
+            "nullable": true,
             "type": "string"
           },
           "userId": {
@@ -21052,13 +21417,13 @@
             "example": "tomb-uuid",
             "type": "string"
           },
-          "projectId": {
-            "example": "project-uuid",
-            "nullable": true,
-            "type": "string"
-          },
           "seq": {
             "example": "980",
+            "type": "string"
+          },
+          "spaceId": {
+            "example": "project-uuid",
+            "nullable": true,
             "type": "string"
           },
           "userId": {
@@ -23252,9 +23617,6 @@
           "pageId": {
             "type": "string"
           },
-          "projectId": {
-            "type": "string"
-          },
           "spaceId": {
             "type": "string"
           },
@@ -23267,7 +23629,7 @@
         },
         "required": [
           "id",
-          "projectId",
+          "spaceId",
           "version",
           "isAutomatic",
           "fileCount",
@@ -26489,6 +26851,39 @@
       "post": {
         "operationId": "KnowledgeController_uploadDocument",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "chatId": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "promoteToKb": {
+                    "type": "boolean"
+                  },
+                  "spaceId": {
+                    "description": "Canonical Space.id",
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": ["file"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {
@@ -30486,6 +30881,60 @@
           }
         },
         "summary": "List branches for a GitHub repository",
+        "tags": ["Integrations"]
+      }
+    },
+    "/api/v1/integrations/github/commit": {
+      "get": {
+        "operationId": "IntegrationsController_getGithubCommit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repoFullName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "Resolve the current commit for a GitHub branch",
         "tags": ["Integrations"]
       }
     },
@@ -37923,6 +38372,59 @@
                     "data": {
                       "items": {
                         "$ref": "#/components/schemas/AcmDomainSpecResponseDto"
+                      },
+                      "type": "array"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["success", "data", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "tags": ["Experiments"]
+      }
+    },
+    "/api/v1/spaces/{spaceId}/experiments/evaluation-capabilities": {
+      "get": {
+        "operationId": "ExperimentsController_listEvaluationCapabilities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "spaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/EvaluationCapabilityResponseDto"
                       },
                       "type": "array"
                     },

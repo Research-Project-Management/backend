@@ -34,12 +34,12 @@ export class StructureRepository {
     const depth = NodePathVo.depth(params.path);
     const canonicalPageId = await ensureCanonicalPageId(
       this.prisma,
-      params.projectId,
+      params.spaceId,
       params.pageId,
     );
     const created = await this.prisma.pageNode.create({
       data: {
-        spaceId: params.projectId,
+        spaceId: params.spaceId,
         pageId: canonicalPageId,
         parentId: params.parentId || null,
         type: params.type,
@@ -61,7 +61,7 @@ export class StructureRepository {
     ) {
       await Promise.resolve(
         this.prisma.page.updateMany({
-          where: { id: canonicalPageId, spaceId: params.projectId },
+          where: { id: canonicalPageId, spaceId: params.spaceId },
           data: { rootDocId: created.docId },
         }),
       ).catch(() => null);
@@ -75,12 +75,12 @@ export class StructureRepository {
   }
 
   public async findById(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
   ): Promise<PageNodeEntity | null> {
     const raw = await this.prisma.pageNode.findFirst({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         OR: [{ id: nodeId }, { docId: nodeId }, { fileId: nodeId }],
       },
       include: NODE_HYDRATION_INCLUDE,
@@ -90,7 +90,7 @@ export class StructureRepository {
     const byPage = await this.prisma.pageNode
       .findFirst({
         where: {
-          pageId: projectId,
+          pageId: spaceId,
           OR: [{ id: nodeId }, { docId: nodeId }, { fileId: nodeId }],
         },
         include: NODE_HYDRATION_INCLUDE,
@@ -100,7 +100,7 @@ export class StructureRepository {
   }
 
   public async findByPath(
-    projectId: string,
+    spaceId: string,
     path: string,
     pageId?: string | null,
   ): Promise<PageNodeEntity | null> {
@@ -108,7 +108,7 @@ export class StructureRepository {
     const trimmedPageId = pageId?.trim() || undefined;
     if (trimmedPageId) {
       const scoped = await this.prisma.pageNode.findFirst({
-        where: { spaceId: projectId, pageId: trimmedPageId, path: normalized },
+        where: { spaceId: spaceId, pageId: trimmedPageId, path: normalized },
         include: NODE_HYDRATION_INCLUDE,
       });
       return scoped ? mapHydratedRowToPageNodeEntity(scoped) : null;
@@ -116,8 +116,8 @@ export class StructureRepository {
     const raw = await this.prisma.pageNode.findFirst({
       where: {
         OR: [
-          { spaceId: projectId, path: normalized },
-          { pageId: projectId, path: normalized },
+          { spaceId: spaceId, path: normalized },
+          { pageId: spaceId, path: normalized },
         ],
       },
       include: NODE_HYDRATION_INCLUDE,
@@ -126,14 +126,14 @@ export class StructureRepository {
   }
 
   public async findByFileId(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     pageId?: string | null,
   ): Promise<PageNodeEntity | null> {
     const trimmedPageId = pageId?.trim() || undefined;
     const raw = await this.prisma.pageNode.findFirst({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         fileId,
         ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
       },
@@ -143,24 +143,22 @@ export class StructureRepository {
   }
 
   public async getAllNodes(
-    projectId: string,
+    spaceId: string,
     pageId?: string | null,
   ): Promise<PageNodeEntity[]> {
     const trimmedPageId = pageId?.trim() || undefined;
     const nodes = await this.prisma.pageNode.findMany({
       where: trimmedPageId
-        ? { spaceId: projectId, pageId: trimmedPageId }
-        : { spaceId: projectId },
+        ? { spaceId: spaceId, pageId: trimmedPageId }
+        : { spaceId: spaceId },
       include: NODE_HYDRATION_INCLUDE,
       orderBy: [{ depth: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
     });
     const activeNodes = trimmedPageId
       ? nodes
-      : nodes.filter(
-          (n) => !(n as HydratedPageNodeRow).page?.deletedAt,
-        );
+      : nodes.filter((n) => !(n as HydratedPageNodeRow).page?.deletedAt);
     const scoped = trimmedPageId
-      ? filterRecordsByPageScope(activeNodes, trimmedPageId, projectId)
+      ? filterRecordsByPageScope(activeNodes, trimmedPageId, spaceId)
       : activeNodes;
     return scoped.map((n) =>
       mapHydratedRowToPageNodeEntity(n as HydratedPageNodeRow),
@@ -168,7 +166,7 @@ export class StructureRepository {
   }
 
   public async getRootDoc(
-    projectId: string,
+    spaceId: string,
     pageId?: string | null,
   ): Promise<PageNodeEntity | null> {
     const trimmedPageId = pageId?.trim() || undefined;
@@ -187,7 +185,7 @@ export class StructureRepository {
                 })
               : this.prisma.page.findFirst?.({
                   where: {
-                    spaceId: projectId,
+                    spaceId: spaceId,
                     ...(trimmedPageId ? { id: trimmedPageId } : {}),
                     deletedAt: null,
                   },
@@ -205,7 +203,7 @@ export class StructureRepository {
     if (
       !pageRow ||
       pageRow.deletedAt ||
-      (pageRow.spaceId && pageRow.spaceId !== projectId) ||
+      (pageRow.spaceId && pageRow.spaceId !== spaceId) ||
       !pageRow.rootDocId
     ) {
       return null;
@@ -213,7 +211,7 @@ export class StructureRepository {
 
     const rootNode = await this.prisma.pageNode.findFirst({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         pageId: pageRow.id,
         docId: pageRow.rootDocId,
         type: 'DOC',
@@ -225,10 +223,10 @@ export class StructureRepository {
       : null;
   }
 
-  public async setRootDoc(projectId: string, nodeId: string): Promise<void> {
+  public async setRootDoc(spaceId: string, nodeId: string): Promise<void> {
     const targetNode = await this.prisma.pageNode.findFirst({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         OR: [{ id: nodeId }, { docId: nodeId }],
       },
     });
@@ -242,26 +240,25 @@ export class StructureRepository {
     }
 
     const targetPageId =
-      targetNode.pageId ||
-      (await ensureCanonicalPageId(this.prisma, projectId));
+      targetNode.pageId || (await ensureCanonicalPageId(this.prisma, spaceId));
 
     if (this.prisma.page?.updateMany) {
       await this.prisma.page.updateMany({
-        where: { id: targetPageId, spaceId: projectId },
+        where: { id: targetPageId, spaceId: spaceId },
         data: { rootDocId: targetNode.docId },
       });
     }
   }
 
   public async unsetRootDoc(
-    projectId: string,
+    spaceId: string,
     pageId?: string | null,
   ): Promise<void> {
     const trimmedPageId = pageId?.trim() || undefined;
     if (this.prisma.page?.updateMany) {
       await this.prisma.page.updateMany({
         where: {
-          spaceId: projectId,
+          spaceId: spaceId,
           ...(trimmedPageId ? { id: trimmedPageId } : {}),
           rootDocId: { not: null },
         },
@@ -271,7 +268,7 @@ export class StructureRepository {
   }
 
   public async moveSubtree(
-    projectId: string,
+    spaceId: string,
     sourcePath: string,
     destPath: string,
     newParentId: string | null,
@@ -279,7 +276,7 @@ export class StructureRepository {
   ): Promise<void> {
     await moveSubtreeHelper(
       this.prisma,
-      projectId,
+      spaceId,
       sourcePath,
       destPath,
       newParentId,
@@ -288,14 +285,14 @@ export class StructureRepository {
   }
 
   public async renameNode(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
     newName: string,
     newPath: string,
   ): Promise<PageNodeEntity> {
     const normalizedNewPath = NodePathVo.normalize(newPath);
     if (typeof this.prisma.pageNode?.findFirst === 'function') {
-      const existingTarget = await this.findById(projectId, nodeId);
+      const existingTarget = await this.findById(spaceId, nodeId);
       if (!existingTarget) {
         throw new NotFoundException({
           statusCode: 404,
@@ -308,19 +305,19 @@ export class StructureRepository {
         existingTarget.path !== normalizedNewPath
       ) {
         await this.moveSubtree(
-          projectId,
+          spaceId,
           existingTarget.path,
           normalizedNewPath,
           existingTarget.parentId,
           { nodeId, pageId: existingTarget.pageId },
         );
-        return (await this.findById(projectId, nodeId))!;
+        return (await this.findById(spaceId, nodeId))!;
       }
     }
 
     return await renameSingleNodeHelper(
       this.prisma,
-      projectId,
+      spaceId,
       nodeId,
       newName,
       normalizedNewPath,
@@ -328,20 +325,20 @@ export class StructureRepository {
   }
 
   public async deleteSubtree(
-    projectId: string,
+    spaceId: string,
     path: string,
     pageId?: string | null,
   ): Promise<PageNodeEntity[]> {
-    return await deleteSubtreeHelper(this.prisma, projectId, path, pageId);
+    return await deleteSubtreeHelper(this.prisma, spaceId, path, pageId);
   }
 
   public async updateSortOrder(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
     sortOrder: number,
   ): Promise<void> {
     const result = await this.prisma.pageNode.updateMany({
-      where: { id: nodeId, spaceId: projectId },
+      where: { id: nodeId, spaceId: spaceId },
       data: { sortOrder },
     });
     if (result.count === 0) {
@@ -354,14 +351,14 @@ export class StructureRepository {
   }
 
   public async updateNodeFileId(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
     fileId: string,
     sizeBytes?: number,
     hash?: string | null,
   ): Promise<PageNodeEntity> {
     const result = await this.prisma.pageNode.updateMany({
-      where: { id: nodeId, spaceId: projectId },
+      where: { id: nodeId, spaceId: spaceId },
       data: {
         fileId,
       },
@@ -374,7 +371,7 @@ export class StructureRepository {
       });
     }
     const updated = await this.prisma.pageNode.findFirst({
-      where: { id: nodeId, spaceId: projectId },
+      where: { id: nodeId, spaceId: spaceId },
       include: NODE_HYDRATION_INCLUDE,
     });
     return mapHydratedRowToPageNodeEntity(updated!, {
@@ -384,22 +381,22 @@ export class StructureRepository {
   }
 
   public async countNodes(
-    projectId: string,
+    spaceId: string,
     pageId?: string | null,
   ): Promise<number> {
     const trimmedPageId = pageId?.trim() || undefined;
     if (trimmedPageId) {
       return await this.prisma.pageNode.count({
-        where: { spaceId: projectId, pageId: trimmedPageId },
+        where: { spaceId: spaceId, pageId: trimmedPageId },
       });
     }
     return await this.prisma.pageNode.count({
-      where: { spaceId: projectId },
+      where: { spaceId: spaceId },
     });
   }
 
   public async docExistsInProject(
-    projectId: string,
+    spaceId: string,
     docId: string,
     pageId?: string | null,
   ): Promise<boolean> {
@@ -407,7 +404,7 @@ export class StructureRepository {
     const doc = await this.prisma.pageDoc.findFirst({
       where: {
         id: docId,
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: null,
         ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
       },
@@ -417,7 +414,7 @@ export class StructureRepository {
   }
 
   public async fileExistsInProject(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     pageId?: string | null,
   ): Promise<boolean> {
@@ -425,7 +422,7 @@ export class StructureRepository {
     const file = await this.prisma.pageFile.findFirst({
       where: {
         id: fileId,
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: null,
         ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
       },

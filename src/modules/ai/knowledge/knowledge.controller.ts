@@ -12,7 +12,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { FastifyRequest } from 'fastify';
 import '@fastify/multipart';
 import { ApiEnvelopeResponse } from '@/core';
@@ -45,6 +51,21 @@ export class KnowledgeController {
 
   @Post('upload')
   @UseGuards(VerifiedEmailGuard)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        spaceId: { type: 'string', description: 'Canonical Space.id' },
+        chatId: { type: 'string' },
+        title: { type: 'string' },
+        tags: { type: 'string' },
+        promoteToKb: { type: 'boolean' },
+      },
+    },
+  })
   @ApiEnvelopeResponse(KnowledgeUploadResponseDto, {
     status: HttpStatus.CREATED,
   })

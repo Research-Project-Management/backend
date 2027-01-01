@@ -7,8 +7,10 @@ export interface CreateRunInput {
   sweepId?: string;
   protocolId?: string;
   name: string;
+  captureSource?: 'manual' | 'sdk' | 'system' | 'clone';
   status?: RunStatus;
   device?: string;
+  gitRepository?: string;
   gitBranch?: string;
   gitCommit?: string;
   durationMs?: number;
@@ -35,6 +37,7 @@ export interface UpdateRunInput {
   protocolId?: string | null;
   status?: RunStatus;
   device?: string | null;
+  gitRepository?: string | null;
   gitBranch?: string | null;
   gitCommit?: string | null;
   durationMs?: number | null;

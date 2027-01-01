@@ -26,7 +26,7 @@ import {
 import { RedisCacheService } from '@/core';
 import { IngestionRepository } from '@/modules/library/ingestion/repositories/ingestion.repository';
 import { DuplicateClusterResult } from '@/modules/library/ingestion/types/ingestion.types';
-import { UserId, ProjectId } from '@/modules/library/core';
+import { UserId, SpaceId } from '@/modules/library/core';
 import {
   normalizeTitleForDedupe,
   tokenizeTitleWords,
@@ -94,10 +94,10 @@ export class DuplicateDetectorService {
     private readonly cacheCoordinator?: IItemCacheInvalidator,
   ) {}
 
-  normalizeScopeProjectId(
-    rawProjectId?: ProjectId | string | null,
+  normalizeScopeSpaceId(
+    rawSpaceId?: SpaceId | string | null,
   ): string | undefined {
-    return normalizeSpaceId(rawProjectId);
+    return normalizeSpaceId(rawSpaceId);
   }
 
   getDismissedPeerIds(item: {
@@ -373,7 +373,7 @@ export class DuplicateDetectorService {
   async dismissDuplicates(
     userId: UserId | string,
     itemIds: string[],
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ): Promise<{ dismissed: boolean; itemIds: string[] }> {
     const uniqueIds = sortLockKeys(
       (itemIds || []).filter((id) => typeof id === 'string' && id.trim()),
@@ -384,12 +384,12 @@ export class DuplicateDetectorService {
       );
     }
 
-    const effectiveProjectId = this.normalizeScopeProjectId(projectId);
+    const effectiveSpaceId = this.normalizeScopeSpaceId(spaceId);
     const rawItems = this.catalogFacade
       ? await this.catalogFacade.findByIds(
           String(userId),
           uniqueIds,
-          effectiveProjectId,
+          effectiveSpaceId,
         )
       : [];
     const items = [...rawItems].sort((a, b) =>
@@ -403,13 +403,13 @@ export class DuplicateDetectorService {
     }
 
     for (const item of items) {
-      const rawProjId = Reflect.get(item, 'projectId');
-      const itemScope = this.normalizeScopeProjectId(
+      const rawProjId = Reflect.get(item, 'spaceId');
+      const itemScope = this.normalizeScopeSpaceId(
         typeof rawProjId === 'string' || rawProjId === null
           ? rawProjId
           : undefined,
       );
-      if (itemScope !== effectiveProjectId) {
+      if (itemScope !== effectiveSpaceId) {
         throw new BadRequestException(
           'Cannot dismiss duplicates across different library scopes',
         );
@@ -421,7 +421,7 @@ export class DuplicateDetectorService {
         async (tx: Prisma.TransactionClient, helpers?: TransactionHelpers) => {
           const eventScope = {
             userId: String(userId),
-            spaceId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
           };
           const updatedResults = await Promise.all(
             items.map(async (item) => {
@@ -486,7 +486,7 @@ export class DuplicateDetectorService {
                     ...domainMapped,
                     metadata: isRecord(rawMeta) ? rawMeta : {},
                   },
-                  effectiveProjectId,
+                  effectiveSpaceId,
                 ),
               };
             });
@@ -497,7 +497,7 @@ export class DuplicateDetectorService {
                 payload: {
                   itemId: item.id,
                   userId: String(userId),
-                  projectId: effectiveProjectId,
+                  spaceId: effectiveSpaceId,
                   dismissedDuplicateIds,
                 },
               }),
@@ -531,7 +531,7 @@ export class DuplicateDetectorService {
     await invalidateIngestionItemCache({
       itemIds: uniqueIds,
       userId: String(userId),
-      projectId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
       cacheCoordinator: this.cacheCoordinator,
       catalogFacade: this.catalogFacade,
       cache: this.cache,
@@ -544,34 +544,34 @@ export class DuplicateDetectorService {
 
   async detectDuplicates(
     userId: UserId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ): Promise<DuplicateClusterResult[]> {
-    const effectiveProjectId = this.normalizeScopeProjectId(projectId);
-    const flightKey = `detect:${String(userId)}:${effectiveProjectId ?? 'personal'}`;
+    const effectiveSpaceId = this.normalizeScopeSpaceId(spaceId);
+    const flightKey = `detect:${String(userId)}:${effectiveSpaceId ?? 'personal'}`;
     return this.detectSingleFlight.execute(flightKey, () =>
       this.detectBulkhead.run(() =>
-        this.executeDetectDuplicates(userId, effectiveProjectId),
+        this.executeDetectDuplicates(userId, effectiveSpaceId),
       ),
     );
   }
 
   private async executeDetectDuplicates(
     userId: UserId | string,
-    effectiveProjectId?: string,
+    effectiveSpaceId?: string,
   ): Promise<DuplicateClusterResult[]> {
     const [items, suspectsResult] = await Promise.all([
       this.catalogFacade
         ? this.catalogFacade.findDuplicateCandidateItems(
             userId,
             undefined,
-            effectiveProjectId,
+            effectiveSpaceId,
           )
         : Promise.resolve([]),
       this.ingestionRepo
         ? this.ingestionRepo
             .findIngestionDuplicateSuspects({
               userId: String(userId),
-              projectId: effectiveProjectId,
+              spaceId: effectiveSpaceId,
             })
             .catch((err: unknown) => {
               this.logger.warn(
@@ -647,7 +647,7 @@ export class DuplicateDetectorService {
         const fullRawItems = await this.catalogFacade.findByIds(
           String(userId),
           Array.from(groupedItemIds),
-          effectiveProjectId,
+          effectiveSpaceId,
           { includeContent: false },
         );
         if (Array.isArray(fullRawItems)) {
@@ -696,7 +696,7 @@ export class DuplicateDetectorService {
   }
 
   async checkDuplicates(
-    scope: { userId: string; projectId?: string | null },
+    scope: { userId: string; spaceId?: string | null },
     candidate: {
       doi?: string | null;
       arxivId?: string | null;

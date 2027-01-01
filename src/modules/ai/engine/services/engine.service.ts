@@ -39,20 +39,32 @@ export class EngineService implements IAiEnginePort {
   ) {}
 
   async health(): Promise<AiHealthStatus> {
-    const res = await tryCatch(
-      this.http.requestJson<Record<string, unknown>>('/health', {
-        method: 'GET',
-        timeoutMs: AI_ENGINE_TIMEOUTS_MS.HEALTH,
-        skipCircuitBreaker: true,
-      }),
-    );
+    const [readiness, internalProbe] = await Promise.all([
+      tryCatch(
+        this.http.requestJson<Record<string, unknown>>('/health/ready', {
+          method: 'GET',
+          timeoutMs: AI_ENGINE_TIMEOUTS_MS.HEALTH,
+          skipCircuitBreaker: true,
+        }),
+      ),
+      // /health/ready is intentionally public. The internal probe verifies
+      // the BE -> AI trust seam as well, so a mismatched X-Internal-Key cannot
+      // be reported as a healthy AI connection.
+      tryCatch(
+        this.http.requestJson<Record<string, unknown>>('/health/resilience', {
+          method: 'GET',
+          timeoutMs: AI_ENGINE_TIMEOUTS_MS.HEALTH,
+          skipCircuitBreaker: true,
+        }),
+      ),
+    ]);
 
-    if (res.ok) {
-      const upstreamStatus = res.value.status;
+    if (readiness.ok && internalProbe.ok) {
+      const upstreamStatus = readiness.value.status;
       return {
         status: upstreamStatus === 'ok' ? 'ok' : 'degraded',
         service: 'flux-ai',
-        upstream: res.value,
+        upstream: readiness.value,
         timestamp: new Date().toISOString(),
       };
     }
@@ -60,8 +72,10 @@ export class EngineService implements IAiEnginePort {
     return {
       status: 'degraded',
       service: 'flux-ai',
-      upstream: 'unreachable',
-      error: getErrorMessage(res.error),
+      upstream: readiness.ok ? readiness.value : 'unreachable',
+      error: !readiness.ok
+        ? getErrorMessage(readiness.error)
+        : getErrorMessage(internalProbe.error),
       timestamp: new Date().toISOString(),
     };
   }

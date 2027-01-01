@@ -13,7 +13,7 @@ import {
   ensureCanonicalPageId,
   ensurePrismaFolderChain,
   getRecordSpaceId,
-  resolveActiveProjectId,
+  resolveActiveSpaceId,
 } from '@/modules/pages/core';
 import { DocstoreService, hydratePageDocLines } from '@/modules/pages/docstore';
 import {
@@ -27,7 +27,7 @@ const RESTORE_CONCURRENCY = 8;
 async function ensureRestoredAssetNode(
   prisma: PrismaService,
   params: {
-    projectId: string;
+    spaceId: string;
     pageId?: string | null;
     rawPath: string;
     fallbackLeaf: string;
@@ -38,7 +38,7 @@ async function ensureRestoredAssetNode(
   const baseParsed = NodePathVo.parse(params.rawPath, params.fallbackLeaf);
   const existingNode = await prisma.pageNode.findFirst({
     where: {
-      spaceId: params.projectId,
+      spaceId: params.spaceId,
       ...(params.type === 'DOC'
         ? { docId: params.assetId }
         : { fileId: params.assetId }),
@@ -48,12 +48,12 @@ async function ensureRestoredAssetNode(
 
   const canonicalPageId = await ensureCanonicalPageId(
     prisma,
-    params.projectId,
+    params.spaceId,
     params.pageId,
   );
   const parentId = await ensurePrismaFolderChain(
     prisma,
-    params.projectId,
+    params.spaceId,
     baseParsed.folderChain,
     canonicalPageId,
   );
@@ -62,7 +62,7 @@ async function ensureRestoredAssetNode(
   let candidate = buildRestoredCandidatePath(baseParsed, 0);
   let pathConflict = await prisma.pageNode.findFirst?.({
     where: {
-      spaceId: params.projectId,
+      spaceId: params.spaceId,
       pageId: canonicalPageId,
       path: candidate.normalizedPath,
     },
@@ -78,7 +78,7 @@ async function ensureRestoredAssetNode(
       attempt <= MAX_RESTORED_SUFFIX_ATTEMPTS
         ? await prisma.pageNode.findFirst?.({
             where: {
-              spaceId: params.projectId,
+              spaceId: params.spaceId,
               pageId: canonicalPageId,
               path: candidate.normalizedPath,
             },
@@ -90,14 +90,14 @@ async function ensureRestoredAssetNode(
     if (params.type === 'DOC') {
       await prisma.pageDoc
         ?.updateMany?.({
-          where: { id: params.assetId, spaceId: params.projectId },
+          where: { id: params.assetId, spaceId: params.spaceId },
           data: { lastKnownPath: candidate.relativePath },
         })
         ?.catch(() => null);
     } else {
       await prisma.pageFile
         ?.updateMany?.({
-          where: { id: params.assetId, spaceId: params.projectId },
+          where: { id: params.assetId, spaceId: params.spaceId },
           data: { lastKnownPath: candidate.relativePath },
         })
         ?.catch(() => null);
@@ -106,7 +106,7 @@ async function ensureRestoredAssetNode(
 
   const node = await prisma.pageNode.create({
     data: {
-      spaceId: params.projectId,
+      spaceId: params.spaceId,
       pageId: canonicalPageId,
       parentId,
       name: candidate.leafName,
@@ -127,7 +127,7 @@ export async function restoreDeletedDocOrFile(
   docstoreService: DocstoreService,
   eventEmitter: EventEmitter2 | undefined,
   pageId: string,
-  targetProjectId?: string,
+  targetSpaceId?: string,
 ) {
   const deletedPage = prisma.page?.findUnique
     ? await Promise.resolve(
@@ -147,7 +147,7 @@ export async function restoreDeletedDocOrFile(
   if (
     deletedPage &&
     deletedPage.deletedAt &&
-    (!targetProjectId || deletedPage.spaceId === targetProjectId)
+    (!targetSpaceId || deletedPage.spaceId === targetSpaceId)
   ) {
     const spaceId = deletedPage.spaceId;
     const [pageDocs, pageFiles] = await Promise.all([
@@ -198,14 +198,14 @@ export async function restoreDeletedDocOrFile(
 
     await mapWithConcurrency(restoreTasks, RESTORE_CONCURRENCY, (task) =>
       ensureRestoredAssetNode(prisma, {
-        projectId: spaceId,
+        spaceId,
         pageId: deletedPage.id,
         ...task,
       }),
     );
 
     eventEmitter?.emit('pages.file-tree.change', {
-      projectId: spaceId,
+      spaceId,
       pageId: deletedPage.id,
       change: { action: 'create', node: { id: deletedPage.id } },
     });
@@ -215,28 +215,28 @@ export async function restoreDeletedDocOrFile(
       page: {
         id: deletedPage.id,
         title: deletedPage.title,
-        projectId: spaceId,
+        spaceId,
       },
     };
   }
 
-  const doc = targetProjectId
+  const doc = targetSpaceId
     ? await prisma.pageDoc.findFirst({
-        where: { id: pageId, spaceId: targetProjectId },
+        where: { id: pageId, spaceId: targetSpaceId },
       })
     : await prisma.pageDoc.findUnique({ where: { id: pageId } });
 
   if (doc) {
-    const docProjectId = getRecordSpaceId(doc);
+    const docSpaceId = getRecordSpaceId(doc);
     const docPageId = doc.pageId ?? null;
-    await docstoreService.patchDoc(docProjectId, pageId, { deleted: false });
+    await docstoreService.patchDoc(docSpaceId, pageId, { deleted: false });
 
     const rawDocPath =
       doc.lastKnownPath || (doc as { path?: string }).path || 'restored.tex';
     const { node: existingNode, parsed } = await ensureRestoredAssetNode(
       prisma,
       {
-        projectId: docProjectId,
+        spaceId: docSpaceId,
         pageId: docPageId,
         rawPath: rawDocPath,
         fallbackLeaf: 'restored.tex',
@@ -250,7 +250,7 @@ export async function restoreDeletedDocOrFile(
         prisma.page.updateMany({
           where: {
             id: docPageId,
-            spaceId: docProjectId,
+            spaceId: docSpaceId,
             deletedAt: { not: null },
           },
           data: { deletedAt: null },
@@ -265,14 +265,14 @@ export async function restoreDeletedDocOrFile(
     ) {
       await Promise.resolve(
         prisma.page.updateMany({
-          where: { id: docPageId, spaceId: docProjectId, rootDocId: null },
+          where: { id: docPageId, spaceId: docSpaceId, rootDocId: null },
           data: { rootDocId: doc.id },
         }),
       ).catch(() => undefined);
     }
 
     eventEmitter?.emit('pages.file-tree.change', {
-      projectId: docProjectId,
+      spaceId: docSpaceId,
       change: { action: 'create', node: existingNode },
     });
 
@@ -283,19 +283,19 @@ export async function restoreDeletedDocOrFile(
         id: doc.id,
         title: parsed.relativePath,
         content: lines.join('\n'),
-        projectId: docProjectId,
+        spaceId: docSpaceId,
       },
     };
   }
 
-  const file = targetProjectId
+  const file = targetSpaceId
     ? await prisma.pageFile.findFirst({
-        where: { id: pageId, spaceId: targetProjectId },
+        where: { id: pageId, spaceId: targetSpaceId },
       })
     : await prisma.pageFile.findUnique({ where: { id: pageId } });
 
   if (file) {
-    const fileProjectId = getRecordSpaceId(file);
+    const fileSpaceId = getRecordSpaceId(file);
     const filePageId = file.pageId ?? null;
     await prisma.pageFile.update({
       where: { id: pageId },
@@ -305,7 +305,7 @@ export async function restoreDeletedDocOrFile(
     const rawFilePath =
       file.lastKnownPath || (file as { name?: string }).name || 'restored.bin';
     const { node: existingNode } = await ensureRestoredAssetNode(prisma, {
-      projectId: fileProjectId,
+      spaceId: fileSpaceId,
       pageId: filePageId,
       rawPath: rawFilePath,
       fallbackLeaf: 'restored.bin',
@@ -314,7 +314,7 @@ export async function restoreDeletedDocOrFile(
     });
 
     eventEmitter?.emit('pages.file-tree.change', {
-      projectId: fileProjectId,
+      spaceId: fileSpaceId,
       change: { action: 'create', node: existingNode },
     });
 
@@ -323,7 +323,7 @@ export async function restoreDeletedDocOrFile(
       page: {
         id: file.id,
         title: rawFilePath,
-        projectId: fileProjectId,
+        spaceId: fileSpaceId,
       },
     };
   }
@@ -378,7 +378,6 @@ export async function getTrashPagesInSpace(
       status: page.status,
       thumbnail: page.thumbnail ?? undefined,
       pdfThumbnail: page.thumbnail ?? undefined,
-      projectId: spaceId,
       spaceId,
       author: {
         id: creator?.id ?? page.createdById ?? undefined,
@@ -400,17 +399,17 @@ export async function purgePagePermanentlyInSpace(
   domainEventBus: PageDomainEventBus,
   eventEmitter: EventEmitter2 | undefined,
   pageId: string,
-  authorizedProjectId?: string | { id: string } | null,
+  authorizedSpaceId?: string | { id: string } | null,
 ) {
   if (!isUuid(pageId)) {
     throw new NotFoundException(`Page ${pageId} not found`);
   }
-  const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+  const targetSpaceId = resolveActiveSpaceId(authorizedSpaceId);
   const pageRow = await prisma.page.findUnique({
     where: { id: pageId },
     select: { id: true, spaceId: true, deletedAt: true },
   });
-  if (!pageRow || (targetProjectId && pageRow.spaceId !== targetProjectId)) {
+  if (!pageRow || (targetSpaceId && pageRow.spaceId !== targetSpaceId)) {
     throw new NotFoundException(`Page ${pageId} not found`);
   }
   if (!pageRow.deletedAt) {
@@ -434,7 +433,7 @@ export async function purgePagePermanentlyInSpace(
   if (pageDocs.length > 0) {
     await domainEventBus.publish({
       type: 'page.nodes.deleted',
-      projectId: spaceId,
+      spaceId,
       deletedDocIds: pageDocs.map((d) => d.id),
       deletedFileIds: pageFiles.map((f) => f.id),
       hadRootDoc: true,
@@ -451,7 +450,7 @@ export async function purgePagePermanentlyInSpace(
   });
 
   eventEmitter?.emit('pages.page.deleted', {
-    projectId: spaceId,
+    spaceId,
     pageId: pageRow.id,
     deletedFiles: pageFiles,
     deletedDocs: pageDocs,

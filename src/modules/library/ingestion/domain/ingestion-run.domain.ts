@@ -124,7 +124,7 @@ export class IngestionStatusVo {
 interface CreateIngestionRunProps {
   id?: string;
   userId: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   sourceType: string;
   totalItems?: number;
 }
@@ -132,7 +132,7 @@ interface CreateIngestionRunProps {
 interface ReconstituteIngestionRunProps {
   id: string;
   userId: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   sourceType: string;
   status: string;
   totalItems: number;
@@ -150,7 +150,7 @@ interface ReconstituteIngestionRunProps {
 interface IngestionRunState {
   readonly id: string;
   readonly userId: string;
-  readonly projectId?: string | null;
+  readonly spaceId?: string | null;
   readonly sourceType: string;
   status: IngestionStatusVo;
   totalItems: number;
@@ -174,7 +174,7 @@ export class IngestionRunAggregate {
   private constructor(props: {
     id: string;
     userId: string;
-    projectId?: string | null;
+    spaceId?: string | null;
     sourceType: string;
     status: IngestionStatusVo;
     totalItems: number;
@@ -191,7 +191,7 @@ export class IngestionRunAggregate {
     this.state = {
       id: props.id,
       userId: props.userId,
-      projectId: props.projectId,
+      spaceId: props.spaceId,
       sourceType: props.sourceType,
       status: props.status,
       totalItems: props.totalItems,
@@ -214,7 +214,7 @@ export class IngestionRunAggregate {
     return new IngestionRunAggregate({
       id,
       userId: props.userId,
-      projectId: props.projectId,
+      spaceId: props.spaceId,
       sourceType: props.sourceType,
       status: IngestionStatusVo.create('RUNNING'),
       totalItems: props.totalItems || 1,
@@ -230,7 +230,7 @@ export class IngestionRunAggregate {
     return new IngestionRunAggregate({
       id: props.id,
       userId: props.userId,
-      projectId: props.projectId,
+      spaceId: props.spaceId,
       sourceType: props.sourceType,
       status: IngestionStatusVo.create(props.status),
       totalItems: props.totalItems,
@@ -252,8 +252,8 @@ export class IngestionRunAggregate {
   public get userId(): string {
     return this.state.userId;
   }
-  public get projectId(): string | null | undefined {
-    return this.state.projectId;
+  public get spaceId(): string | null | undefined {
+    return this.state.spaceId;
   }
   public get sourceType(): string {
     return this.state.sourceType;

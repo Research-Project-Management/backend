@@ -147,6 +147,38 @@ export class IntegrationsController {
     return await this.githubSync.listGithubBranches(userId, repoFullName);
   }
 
+  @Get('github/commit')
+  @ApiOperation({ summary: 'Resolve the current commit for a GitHub branch' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'object',
+      required: ['success', 'data', 'timestamp'],
+      properties: {
+        success: { type: 'boolean', enum: [true] },
+        data: { type: 'string' },
+        timestamp: { type: 'string', format: 'date-time' },
+        requestId: { type: 'string' },
+      },
+    },
+  })
+  async getGithubCommit(
+    @CurrentUser('id') userId: string,
+    @Query('repoFullName') repoFullName: string,
+    @Query('branch') branch: string,
+  ) {
+    if (!repoFullName || !branch) {
+      throw new BadRequestException(
+        'repoFullName and branch query parameters are required',
+      );
+    }
+    return await this.githubSync.getGithubBranchCommit(
+      userId,
+      repoFullName,
+      branch,
+    );
+  }
+
   @Post('github/repos')
   @ApiOperation({ summary: 'Create a new GitHub repository' })
   @ApiEnvelopeResponse(GithubRepoCreatedResponseDto, {

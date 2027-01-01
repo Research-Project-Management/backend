@@ -64,7 +64,7 @@ export class IngestionController {
     @Optional() protected readonly feedRetrievalService?: FeedRetrievalService,
   ) {}
 
-  private projectScope(
+  private spaceScope(
     spaceId: string,
     authz: AuthzContext | null,
   ): string | undefined {
@@ -99,7 +99,7 @@ export class IngestionController {
     return this.ingestionService.submitFromDto({
       dto,
       userId,
-      projectId: this.projectScope(spaceId, authz),
+      spaceId: this.spaceScope(spaceId, authz),
       idempotencyKey: effectiveIdempotencyKey,
     });
   }
@@ -120,7 +120,7 @@ export class IngestionController {
     return this.ingestionService.getRunStatus(
       userId,
       runId,
-      this.projectScope(spaceId, authz),
+      this.spaceScope(spaceId, authz),
     );
   }
 
@@ -140,7 +140,7 @@ export class IngestionController {
     return this.ingestionService.getRunProgress(
       userId,
       runId,
-      this.projectScope(spaceId, authz),
+      this.spaceScope(spaceId, authz),
     );
   }
 
@@ -163,7 +163,7 @@ export class IngestionController {
     return this.ingestionService.retryRun(
       userId,
       runId,
-      this.projectScope(spaceId, authz),
+      this.spaceScope(spaceId, authz),
     );
   }
 
@@ -186,7 +186,7 @@ export class IngestionController {
     return this.ingestionService.ingestUnifiedDto({
       dto,
       userId,
-      projectId: this.projectScope(spaceId, authz),
+      spaceId: this.spaceScope(spaceId, authz),
       idempotencyKey: effectiveIdempotencyKey,
     });
   }
@@ -205,7 +205,6 @@ export class IngestionController {
   ) {
     return this.urlCaptureService.captureUrl(dto.url, {
       spaceId,
-      projectId: this.projectScope(spaceId, authz),
       userId,
     });
   }
@@ -221,7 +220,7 @@ export class IngestionController {
     @CurrentAuthz() authz: AuthzContext | null,
   ) {
     return this.urlCaptureService.confirmCapturedUrl(
-      this.projectScope(spaceId, authz),
+      this.spaceScope(spaceId, authz),
       userId,
       dto,
     );
@@ -243,7 +242,7 @@ export class IngestionController {
     return this.ingestionService.getRunStatus(
       userId,
       runId,
-      this.projectScope(spaceId, authz),
+      this.spaceScope(spaceId, authz),
     );
   }
 

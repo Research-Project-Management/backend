@@ -80,8 +80,8 @@ export class DocstoreRepository {
       : typeof record.lines === 'string'
         ? record.lines.split('\n')
         : [];
-    const projectId =
-      record.spaceId ?? (record as { projectId?: string }).projectId ?? '';
+    const spaceId =
+      record.spaceId ?? (record as { spaceId?: string }).spaceId ?? '';
     const resolvedPath =
       record.node?.path ||
       record.lastKnownPath ||
@@ -90,8 +90,8 @@ export class DocstoreRepository {
 
     return new TextDoc({
       id: record.id,
-      projectId,
-      pageId: record.pageId ?? projectId,
+      spaceId,
+      pageId: record.pageId ?? spaceId,
       path: resolvedPath,
       lines: rawLines,
       rev: record.rev,
@@ -110,13 +110,10 @@ export class DocstoreRepository {
     });
   }
 
-  public async getDoc(
-    projectId: string,
-    docId: string,
-  ): Promise<TextDoc | null> {
-    if (!isUuid(projectId) || !isUuid(docId)) return null;
+  public async getDoc(spaceId: string, docId: string): Promise<TextDoc | null> {
+    if (!isUuid(spaceId) || !isUuid(docId)) return null;
     const record = await this.prisma.pageDoc.findFirst({
-      where: { id: docId, spaceId: projectId },
+      where: { id: docId, spaceId: spaceId },
     });
     DocstoreMetrics.recordRead();
     return record ? this.mapToEntity(record) : null;
@@ -132,14 +129,14 @@ export class DocstoreRepository {
   }
 
   public async getDocsByIds(
-    projectId: string,
+    spaceId: string,
     docIds: string[],
   ): Promise<TextDoc[]> {
     const validIds = Array.from(new Set(docIds.filter((id) => isUuid(id))));
     if (validIds.length === 0) return [];
     const records = await this.prisma.pageDoc.findMany({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         id: { in: validIds },
         deletedAt: null,
       },
@@ -149,34 +146,34 @@ export class DocstoreRepository {
   }
 
   public async getAllDocs(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<TextDoc[]> {
     const hasPageScope = Boolean(pageId && isUuid(pageId));
     const rawRecords = await this.prisma.pageDoc.findMany({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: null,
         ...(hasPageScope ? { pageId } : {}),
       },
       orderBy: { lastKnownPath: 'asc' },
     });
     const records = hasPageScope
-      ? filterRecordsByPageScope(rawRecords, pageId, projectId)
+      ? filterRecordsByPageScope(rawRecords, pageId, spaceId)
       : rawRecords;
     DocstoreMetrics.recordRead();
     return records.map((r) => this.mapToEntity(r));
   }
 
   public async getAllDeletedDocs(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<TextDoc[]> {
     const hasScopedPage =
-      typeof pageId === 'string' && pageId !== projectId && isUuid(pageId);
+      typeof pageId === 'string' && pageId !== spaceId && isUuid(pageId);
     const records = await this.prisma.pageDoc.findMany({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: { not: null },
         ...(hasScopedPage ? { pageId } : {}),
       },
@@ -193,14 +190,14 @@ export class DocstoreRepository {
     const client = data.tx ?? this.prisma;
     const effectivePageId = await ensureCanonicalPageId(
       client,
-      data.projectId,
+      data.spaceId,
       data.pageId,
       { preferredPageId: data.id },
     );
     const record = await client.pageDoc.create({
       data: {
         ...(data.id ? { id: data.id } : {}),
-        spaceId: data.projectId,
+        spaceId: data.spaceId,
         pageId: effectivePageId,
         lastKnownPath: cleanPath,
         lines: data.lines,
@@ -223,7 +220,7 @@ export class DocstoreRepository {
   }
 
   public async updateDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     data: UpdateDocData,
   ): Promise<{ doc: TextDoc; modified: boolean }> {
@@ -252,12 +249,12 @@ export class DocstoreRepository {
       let baseDoc = data.currentDoc;
       if (!baseDoc) {
         const current = await this.prisma.pageDoc.findFirst({
-          where: { id: docId, spaceId: projectId },
+          where: { id: docId, spaceId: spaceId },
         });
 
         if (!current) {
           throw new DocNotFoundError(
-            `Document ${docId} not found in project ${projectId}`,
+            `Document ${docId} not found in project ${spaceId}`,
           );
         }
         baseDoc = this.mapToEntity(current);
@@ -283,7 +280,7 @@ export class DocstoreRepository {
       const updateResult = await this.prisma.pageDoc.updateMany({
         where: {
           id: docId,
-          spaceId: projectId,
+          spaceId: spaceId,
           rev: data.expectedRev,
           deletedAt: null,
         },
@@ -301,7 +298,7 @@ export class DocstoreRepository {
 
       if (updateResult.count === 0) {
         const recheck = await this.prisma.pageDoc.findFirst({
-          where: { id: docId, spaceId: projectId },
+          where: { id: docId, spaceId: spaceId },
           select: { rev: true },
         });
         DocstoreMetrics.recordOccConflict();
@@ -317,7 +314,7 @@ export class DocstoreRepository {
 
       const updatedDoc = new TextDoc({
         id: baseDoc.id,
-        projectId: baseDoc.projectId,
+        spaceId: baseDoc.spaceId,
         pageId: baseDoc.pageId,
         path: baseDoc.path,
         lines: data.lines,
@@ -341,11 +338,11 @@ export class DocstoreRepository {
     // 2. Resolve the logical version from the latest row, then use CAS for the
     // actual write so concurrent REST/Yjs writers cannot assign duplicate versions.
     const baseRecord = await this.prisma.pageDoc.findFirst({
-      where: { id: docId, spaceId: projectId, deletedAt: null },
+      where: { id: docId, spaceId: spaceId, deletedAt: null },
     });
     if (!baseRecord) {
       throw new DocNotFoundError(
-        `Document ${docId} not found in space ${projectId}`,
+        `Document ${docId} not found in space ${spaceId}`,
       );
     }
     const baseDoc = this.mapToEntity(baseRecord);
@@ -354,7 +351,7 @@ export class DocstoreRepository {
     const directResult = await this.prisma.pageDoc.updateMany({
       where: {
         id: docId,
-        spaceId: projectId,
+        spaceId: spaceId,
         rev: baseRecord.rev,
         deletedAt: null,
       },
@@ -376,7 +373,7 @@ export class DocstoreRepository {
 
     if (directResult.count === 0) {
       const latest = await this.prisma.pageDoc.findFirst({
-        where: { id: docId, spaceId: projectId, deletedAt: null },
+        where: { id: docId, spaceId: spaceId, deletedAt: null },
         select: { rev: true },
       });
       DocstoreMetrics.recordOccConflict();
@@ -391,11 +388,11 @@ export class DocstoreRepository {
     }
 
     const updated = await this.prisma.pageDoc.findFirst({
-      where: { id: docId, spaceId: projectId, deletedAt: null },
+      where: { id: docId, spaceId: spaceId, deletedAt: null },
     });
     if (!updated) {
       throw new DocNotFoundError(
-        `Document ${docId} not found in space ${projectId}`,
+        `Document ${docId} not found in space ${spaceId}`,
       );
     }
 
@@ -404,7 +401,7 @@ export class DocstoreRepository {
   }
 
   public async patchDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     patch: PatchDocData,
   ): Promise<TextDoc> {
@@ -412,12 +409,12 @@ export class DocstoreRepository {
       db: Pick<PrismaService, 'pageDoc' | 'pageNode'>,
     ) => {
       const current = await db.pageDoc.findFirst({
-        where: { id: docId, spaceId: projectId },
+        where: { id: docId, spaceId: spaceId },
       });
 
       if (!current) {
         throw new DocNotFoundError(
-          `Document ${docId} not found in project ${projectId}`,
+          `Document ${docId} not found in project ${spaceId}`,
         );
       }
 
@@ -460,7 +457,7 @@ export class DocstoreRepository {
       if (patch.deleted === true) {
         await db.pageNode?.deleteMany({
           where: {
-            spaceId: projectId,
+            spaceId: spaceId,
             OR: [{ docId }, { id: docId }],
           },
         });
@@ -468,13 +465,13 @@ export class DocstoreRepository {
         const parsed = NodePathVo.parse(nextLastKnownPath, nextLastKnownPath);
         const parentId = await ensurePrismaFolderChain(
           db,
-          projectId,
+          spaceId,
           parsed.folderChain,
           current.pageId,
         );
         await db.pageNode?.updateMany({
           where: {
-            spaceId: projectId,
+            spaceId: spaceId,
             OR: [{ docId }, { id: docId }],
           },
           data: {
@@ -511,7 +508,7 @@ export class DocstoreRepository {
   }
 
   public async markAsArchived(
-    projectId: string,
+    spaceId: string,
     docId: string,
     storageKey: string,
     rev: number,
@@ -520,7 +517,7 @@ export class DocstoreRepository {
     const result = await this.prisma.pageDoc.updateMany({
       where: {
         id: docId,
-        spaceId: projectId,
+        spaceId: spaceId,
         rev,
       },
       data: {
@@ -533,7 +530,7 @@ export class DocstoreRepository {
   }
 
   public async unarchiveDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     lines: string[],
     ranges?: DocRanges,
@@ -543,7 +540,7 @@ export class DocstoreRepository {
     const existing =
       typeof this.prisma.pageDoc.findFirst === 'function'
         ? await this.prisma.pageDoc.findFirst({
-            where: { id: docId, spaceId: projectId },
+            where: { id: docId, spaceId: spaceId },
             select: { ranges: true },
           })
         : null;
@@ -560,7 +557,7 @@ export class DocstoreRepository {
     const mergedRanges = { ...existingRanges, ...incomingRanges };
 
     await this.prisma.pageDoc.updateMany({
-      where: { id: docId, spaceId: projectId, inStorage: true },
+      where: { id: docId, spaceId: spaceId, inStorage: true },
       data: {
         inStorage: false,
         storageKey: null,
@@ -571,27 +568,27 @@ export class DocstoreRepository {
     });
 
     const current = await this.prisma.pageDoc.findFirst({
-      where: { id: docId, spaceId: projectId },
+      where: { id: docId, spaceId: spaceId },
     });
     if (!current) {
       throw new DocNotFoundError(
-        `Document ${docId} not found in space ${projectId}`,
+        `Document ${docId} not found in space ${spaceId}`,
       );
     }
     return this.mapToEntity(current);
   }
 
-  public async destroyDoc(projectId: string, docId: string): Promise<boolean> {
+  public async destroyDoc(spaceId: string, docId: string): Promise<boolean> {
     await this.prisma.pageNode
       ?.deleteMany({
         where: {
-          spaceId: projectId,
+          spaceId: spaceId,
           OR: [{ docId }, { id: docId }],
         },
       })
       ?.catch(() => undefined);
     const result = await this.prisma.pageDoc.deleteMany({
-      where: { id: docId, spaceId: projectId },
+      where: { id: docId, spaceId: spaceId },
     });
     return result.count > 0;
   }

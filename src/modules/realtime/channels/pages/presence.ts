@@ -104,7 +104,7 @@ export class RoomPresenceStore {
   private readonly logger = new Logger(RoomPresenceStore.name);
 
   private readonly sessions = new Map<string, UserPresence>();
-  private readonly projectRooms = new Map<string, Set<string>>();
+  private readonly spaceRooms = new Map<string, Set<string>>();
   private readonly docRooms = new Map<string, Set<string>>();
   private readonly lastCursorRedisSync = new Map<string, number>();
 
@@ -131,8 +131,8 @@ export class RoomPresenceStore {
     return !!(this.redis && this.redis.isReady() && this.redis.getClient());
   }
 
-  private docKey(projectId: string, docId: string): string {
-    return `${projectId}:${docId}`;
+  private docKey(spaceId: string, docId: string): string {
+    return `${spaceId}:${docId}`;
   }
 
   public getDeterministicColor(userId: string): string {
@@ -155,10 +155,10 @@ export class RoomPresenceStore {
     }
     this.sessions.set(session.socketId, session);
 
-    let room = this.projectRooms.get(session.spaceId);
+    let room = this.spaceRooms.get(session.spaceId);
     if (!room) {
       room = new Set();
-      this.projectRooms.set(session.spaceId, room);
+      this.spaceRooms.set(session.spaceId, room);
     }
     room.add(session.socketId);
 
@@ -183,7 +183,7 @@ export class RoomPresenceStore {
   }
 
   public async removeProjectSession(
-    projectId: string,
+    spaceId: string,
     socketId: string,
   ): Promise<UserPresence | null> {
     const session = this.sessions.get(socketId);
@@ -192,23 +192,23 @@ export class RoomPresenceStore {
     this.sessions.delete(socketId);
     this.lastCursorRedisSync.delete(socketId);
 
-    const projectRoom = this.projectRooms.get(projectId);
-    if (projectRoom) {
-      projectRoom.delete(socketId);
-      if (projectRoom.size === 0) {
-        this.projectRooms.delete(projectId);
+    const spaceRoom = this.spaceRooms.get(spaceId);
+    if (spaceRoom) {
+      spaceRoom.delete(socketId);
+      if (spaceRoom.size === 0) {
+        this.spaceRooms.delete(spaceId);
       }
     }
 
     if (activeDocId) {
-      await this.leaveDocRoom(projectId, activeDocId, socketId);
+      await this.leaveDocRoom(spaceId, activeDocId, socketId);
     }
 
     if (this.isRedisActive()) {
       try {
         const client = this.redis!.getClient()!;
         const sessionKey = PAGES_REDIS_KEYS.presence(socketId);
-        const projectKey = PAGES_REDIS_KEYS.projectRoom(projectId);
+        const projectKey = PAGES_REDIS_KEYS.projectRoom(spaceId);
 
         if (!activeDocId) {
           const raw = await client.get(sessionKey);
@@ -229,7 +229,7 @@ export class RoomPresenceStore {
         if (activeDocId) {
           tasks.push(
             client.srem(
-              PAGES_REDIS_KEYS.docRoom(projectId, activeDocId),
+              PAGES_REDIS_KEYS.docRoom(spaceId, activeDocId),
               socketId,
             ),
           );
@@ -243,11 +243,11 @@ export class RoomPresenceStore {
     return session ?? null;
   }
 
-  public async getProjectSessions(projectId: string): Promise<UserPresence[]> {
+  public async getSpaceSessions(spaceId: string): Promise<UserPresence[]> {
     if (this.isRedisActive()) {
       try {
         const client = this.redis!.getClient()!;
-        const projectKey = PAGES_REDIS_KEYS.projectRoom(projectId);
+        const projectKey = PAGES_REDIS_KEYS.projectRoom(spaceId);
         const socketIds = await client.smembers(projectKey);
 
         if (!socketIds || socketIds.length === 0) {
@@ -279,22 +279,31 @@ export class RoomPresenceStore {
         }
 
         if (staleSockets.length > 0) {
-          for (let offset = 0; offset < staleSockets.length; offset += REDIS_MGET_CHUNK_SIZE) {
+          for (
+            let offset = 0;
+            offset < staleSockets.length;
+            offset += REDIS_MGET_CHUNK_SIZE
+          ) {
             await client
-              .srem(projectKey, staleSockets.slice(offset, offset + REDIS_MGET_CHUNK_SIZE))
+              .srem(
+                projectKey,
+                staleSockets.slice(offset, offset + REDIS_MGET_CHUNK_SIZE),
+              )
               .catch((err: unknown) => {
-                this.logger.warn(`Redis srem stale project sockets error: ${String(err)}`);
+                this.logger.warn(
+                  `Redis srem stale project sockets error: ${String(err)}`,
+                );
               });
           }
         }
 
         return results;
       } catch (err) {
-        this.logger.warn(`Redis getProjectSessions error: ${String(err)}`);
+        this.logger.warn(`Redis getSpaceSessions error: ${String(err)}`);
       }
     }
 
-    const socketIds = this.projectRooms.get(projectId);
+    const socketIds = this.spaceRooms.get(spaceId);
     if (!socketIds) return [];
 
     const result: UserPresence[] = [];
@@ -306,7 +315,7 @@ export class RoomPresenceStore {
   }
 
   public async joinDocRoom(
-    projectId: string,
+    spaceId: string,
     docId: string,
     socketId: string,
   ): Promise<UserPresence[]> {
@@ -314,12 +323,12 @@ export class RoomPresenceStore {
     if (!session) return [];
 
     if (session.activeDocId && session.activeDocId !== docId) {
-      await this.leaveDocRoom(projectId, session.activeDocId, socketId);
+      await this.leaveDocRoom(spaceId, session.activeDocId, socketId);
     }
 
     session.activeDocId = docId;
 
-    const key = this.docKey(projectId, docId);
+    const key = this.docKey(spaceId, docId);
     let docRoom = this.docRooms.get(key);
     if (!docRoom) {
       docRoom = new Set();
@@ -330,7 +339,7 @@ export class RoomPresenceStore {
     if (this.isRedisActive()) {
       try {
         const client = this.redis!.getClient()!;
-        const docRoomKey = PAGES_REDIS_KEYS.docRoom(projectId, docId);
+        const docRoomKey = PAGES_REDIS_KEYS.docRoom(spaceId, docId);
         await Promise.all([
           client.sadd(docRoomKey, socketId),
           client.expire(docRoomKey, this.sessionTtlSeconds * 2),
@@ -346,11 +355,11 @@ export class RoomPresenceStore {
       }
     }
 
-    return this.getDocSessions(projectId, docId);
+    return this.getDocSessions(spaceId, docId);
   }
 
   public async leaveDocRoom(
-    projectId: string,
+    spaceId: string,
     docId: string,
     socketId: string,
   ): Promise<void> {
@@ -361,7 +370,7 @@ export class RoomPresenceStore {
       session.cursor = null;
     }
 
-    const key = this.docKey(projectId, docId);
+    const key = this.docKey(spaceId, docId);
     const docRoom = this.docRooms.get(key);
     if (docRoom) {
       docRoom.delete(socketId);
@@ -374,7 +383,7 @@ export class RoomPresenceStore {
       try {
         const client = this.redis!.getClient()!;
         const tasks: Promise<unknown>[] = [
-          client.srem(PAGES_REDIS_KEYS.docRoom(projectId, docId), socketId),
+          client.srem(PAGES_REDIS_KEYS.docRoom(spaceId, docId), socketId),
         ];
         if (session) {
           tasks.push(
@@ -394,13 +403,13 @@ export class RoomPresenceStore {
   }
 
   public async getDocSessions(
-    projectId: string,
+    spaceId: string,
     docId: string,
   ): Promise<UserPresence[]> {
     if (this.isRedisActive()) {
       try {
         const client = this.redis!.getClient()!;
-        const docKey = PAGES_REDIS_KEYS.docRoom(projectId, docId);
+        const docKey = PAGES_REDIS_KEYS.docRoom(spaceId, docId);
         const socketIds = await client.smembers(docKey);
 
         if (!socketIds || socketIds.length === 0) {
@@ -432,11 +441,20 @@ export class RoomPresenceStore {
         }
 
         if (staleSockets.length > 0) {
-          for (let offset = 0; offset < staleSockets.length; offset += REDIS_MGET_CHUNK_SIZE) {
+          for (
+            let offset = 0;
+            offset < staleSockets.length;
+            offset += REDIS_MGET_CHUNK_SIZE
+          ) {
             await client
-              .srem(docKey, staleSockets.slice(offset, offset + REDIS_MGET_CHUNK_SIZE))
+              .srem(
+                docKey,
+                staleSockets.slice(offset, offset + REDIS_MGET_CHUNK_SIZE),
+              )
               .catch((err: unknown) => {
-                this.logger.warn(`Redis srem stale doc sockets error: ${String(err)}`);
+                this.logger.warn(
+                  `Redis srem stale doc sockets error: ${String(err)}`,
+                );
               });
           }
         }
@@ -447,7 +465,7 @@ export class RoomPresenceStore {
       }
     }
 
-    const key = this.docKey(projectId, docId);
+    const key = this.docKey(spaceId, docId);
     const socketIds = this.docRooms.get(key);
     if (!socketIds) return [];
 
@@ -460,7 +478,7 @@ export class RoomPresenceStore {
   }
 
   public async updateSessionCursor(
-    projectId: string,
+    spaceId: string,
     docId: string,
     socketId: string,
     cursor: CursorPosition,

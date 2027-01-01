@@ -58,16 +58,16 @@ export class StateRepository {
     userId: string,
     itemIds: string[],
     tx?: Prisma.TransactionClient,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<StateEntity[]> {
     const client = this.getClient(tx);
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     return client.libraryItemState.findMany({
       where: {
         userId,
         itemId: { in: itemIds },
         item: {
-          spaceId: validProjectId ?? userId,
+          spaceId: validSpaceId ?? userId,
           deletedAt: null,
         },
       },

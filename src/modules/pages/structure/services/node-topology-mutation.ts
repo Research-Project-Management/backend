@@ -28,11 +28,11 @@ function buildTopologyBroadcastNode(
 
 export async function moveNodeHelper(
   ctx: NodeMutationContext,
-  projectId: string,
+  spaceId: string,
   nodeId: string,
   dto: MoveNodeDto,
 ): Promise<PageNodeEntity> {
-  const targetNode = await ctx.repository.findById(projectId, nodeId);
+  const targetNode = await ctx.repository.findById(spaceId, nodeId);
   if (!targetNode) {
     throw new NodeNotFoundError(nodeId);
   }
@@ -45,7 +45,7 @@ export async function moveNodeHelper(
     const parsedCandidate = NodePathVo.parse(dto.destPath);
     targetNode.validateMoveTo(parsedCandidate.normalizedPath);
     const preConflict = await ctx.repository.findByPath(
-      projectId,
+      spaceId,
       parsedCandidate.normalizedPath,
       nodePageId,
     );
@@ -54,7 +54,7 @@ export async function moveNodeHelper(
     }
   }
   const { parentNode: destParent, computedPath: destPath } =
-    await resolveOrMaterializeParentFolder(ctx.repository, projectId, {
+    await resolveOrMaterializeParentFolder(ctx.repository, spaceId, {
       parentId: targetParentId,
       explicitPath: targetParentId ? undefined : dto.destPath,
       leafName: targetNode.name,
@@ -66,7 +66,7 @@ export async function moveNodeHelper(
   targetNode.validateMoveTo(destPath);
 
   const existing = await ctx.repository.findByPath(
-    projectId,
+    spaceId,
     destPath,
     nodePageId,
   );
@@ -75,14 +75,14 @@ export async function moveNodeHelper(
   }
 
   const oldPath = targetNode.path;
-  await ctx.repository.moveSubtree(projectId, oldPath, destPath, newParentId, {
+  await ctx.repository.moveSubtree(spaceId, oldPath, destPath, newParentId, {
     nodeId: targetNode.id,
     pageId: nodePageId ?? null,
   });
 
-  const node = (await ctx.repository.findById(projectId, targetNode.id))!;
+  const node = (await ctx.repository.findById(spaceId, targetNode.id))!;
 
-  ctx.realtimeService?.broadcastFileTreeChange(projectId, {
+  ctx.realtimeService?.broadcastFileTreeChange(spaceId, {
     action: 'move',
     node: buildTopologyBroadcastNode(node, oldPath),
   });
@@ -91,11 +91,11 @@ export async function moveNodeHelper(
 
 export async function renameNodeHelper(
   ctx: NodeMutationContext,
-  projectId: string,
+  spaceId: string,
   nodeId: string,
   dto: RenameNodeDto,
 ): Promise<PageNodeEntity> {
-  const existingNode = await ctx.repository.findById(projectId, nodeId);
+  const existingNode = await ctx.repository.findById(spaceId, nodeId);
   if (!existingNode) {
     throw new NodeNotFoundError(nodeId);
   }
@@ -113,7 +113,7 @@ export async function renameNodeHelper(
     if (parsed.parentPath !== currentParentPath) {
       existingNode.validateMoveTo(parsed.normalizedPath);
       const preConflict = await ctx.repository.findByPath(
-        projectId,
+        spaceId,
         parsed.normalizedPath,
         nodePageId,
       );
@@ -121,7 +121,7 @@ export async function renameNodeHelper(
         throw new DuplicateNodePathError(parsed.normalizedPath);
       }
       const { parentNode: destParent, computedPath: destPath } =
-        await resolveOrMaterializeParentFolder(ctx.repository, projectId, {
+        await resolveOrMaterializeParentFolder(ctx.repository, spaceId, {
           explicitPath: parsed.normalizedPath,
           leafName: parsed.leafName,
           parentRoleLabel: 'Destination parent',
@@ -129,7 +129,7 @@ export async function renameNodeHelper(
         });
       existingNode.validateMoveTo(destPath);
       const conflict = await ctx.repository.findByPath(
-        projectId,
+        spaceId,
         destPath,
         nodePageId,
       );
@@ -137,17 +137,17 @@ export async function renameNodeHelper(
         throw new DuplicateNodePathError(destPath);
       }
       await ctx.repository.moveSubtree(
-        projectId,
+        spaceId,
         existingNode.path,
         destPath,
         destParent ? destParent.id : null,
         { nodeId: existingNode.id, pageId: nodePageId ?? null },
       );
       const movedAndRenamed = (await ctx.repository.findById(
-        projectId,
+        spaceId,
         existingNode.id,
       ))!;
-      ctx.realtimeService?.broadcastFileTreeChange(projectId, {
+      ctx.realtimeService?.broadcastFileTreeChange(spaceId, {
         action: 'rename',
         node: buildTopologyBroadcastNode(movedAndRenamed, previousPath),
       });
@@ -166,7 +166,7 @@ export async function renameNodeHelper(
     const { oldPath, newPath } = existingNode.renameTo(newName);
 
     const conflict = await ctx.repository.findByPath(
-      projectId,
+      spaceId,
       newPath,
       nodePageId,
     );
@@ -176,16 +176,16 @@ export async function renameNodeHelper(
 
     if (existingNode.isFolder()) {
       await ctx.repository.moveSubtree(
-        projectId,
+        spaceId,
         oldPath,
         newPath,
         existingNode.parentId,
         { nodeId: existingNode.id, pageId: nodePageId ?? null },
       );
-      node = (await ctx.repository.findById(projectId, existingNode.id))!;
+      node = (await ctx.repository.findById(spaceId, existingNode.id))!;
     } else {
       node = await ctx.repository.renameNode(
-        projectId,
+        spaceId,
         existingNode.id,
         newName,
         newPath,
@@ -193,7 +193,7 @@ export async function renameNodeHelper(
     }
   }
 
-  ctx.realtimeService?.broadcastFileTreeChange(projectId, {
+  ctx.realtimeService?.broadcastFileTreeChange(spaceId, {
     action: 'rename',
     node: buildTopologyBroadcastNode(node, previousPath),
   });
@@ -202,16 +202,16 @@ export async function renameNodeHelper(
 
 export async function deleteNodeHelper(
   ctx: NodeMutationContext,
-  projectId: string,
+  spaceId: string,
   nodeId: string,
   autoDetectRootDocFn: (
-    projectId: string,
+    spaceId: string,
     docContents: Map<string, string[]>,
     existingNodes?: PageNodeEntity[],
     pageId?: string | null,
   ) => Promise<PageNodeEntity | null>,
 ): Promise<PageNodeEntity[]> {
-  const node = await ctx.repository.findById(projectId, nodeId);
+  const node = await ctx.repository.findById(spaceId, nodeId);
   if (!node) {
     throw new NodeNotFoundError(nodeId);
   }
@@ -220,7 +220,7 @@ export async function deleteNodeHelper(
   const nodePageId = node.pageId || undefined;
 
   const deletedNodes = await ctx.repository.deleteSubtree(
-    projectId,
+    spaceId,
     node.path,
     nodePageId ?? null,
   );
@@ -246,7 +246,7 @@ export async function deleteNodeHelper(
 
   await ctx.domainEventBus.publish({
     type: 'page.nodes.deleted',
-    projectId,
+    spaceId: spaceId,
     deletedDocIds: docIds,
     deletedFileIds: fileIds,
     hadRootDoc,
@@ -254,12 +254,12 @@ export async function deleteNodeHelper(
   });
 
   if (hadRootDoc) {
-    await ctx.repository.unsetRootDoc(projectId, nodePageId ?? null);
+    await ctx.repository.unsetRootDoc(spaceId, nodePageId ?? null);
     const docContentsMap = new Map<string, string[]>();
     if (ctx.docstoreService) {
       let allDocs: Array<{ id?: string; _id?: string; lines?: string[] }> = [];
       try {
-        allDocs = await ctx.docstoreService.getAllDocs(projectId, nodePageId);
+        allDocs = await ctx.docstoreService.getAllDocs(spaceId, nodePageId);
       } catch (_docReadErr) {
         // non-blocking fallback to filename-based root detection
       }
@@ -271,14 +271,14 @@ export async function deleteNodeHelper(
       }
     }
     await autoDetectRootDocFn(
-      projectId,
+      spaceId,
       docContentsMap,
       undefined,
       nodePageId ?? null,
     ).catch(() => null);
   }
 
-  ctx.realtimeService?.broadcastFileTreeChange(projectId, {
+  ctx.realtimeService?.broadcastFileTreeChange(spaceId, {
     action: 'delete',
     node: {
       id: nodeId,

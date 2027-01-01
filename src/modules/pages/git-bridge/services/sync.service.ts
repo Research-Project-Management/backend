@@ -546,7 +546,7 @@ export class SyncService {
   ): Promise<void> {
     return this.eventBus.publish({
       type: 'page.document.mutated',
-      projectId: spaceId,
+      spaceId,
       docId,
       lines,
       policy: { mode: 'overwrite', reason: 'git-sync' },

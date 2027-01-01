@@ -26,7 +26,7 @@ export class SyncChangeRecordDto {
     nullable: true,
     example: 'project-uuid',
   })
-  projectId!: string | null;
+  spaceId!: string | null;
 
   @ApiProperty({ example: 'item' })
   entityType!: string;
@@ -86,7 +86,7 @@ export class SyncTombstoneRecordDto {
     nullable: true,
     example: 'project-uuid',
   })
-  projectId!: string | null;
+  spaceId!: string | null;
 
   @ApiProperty({ example: 'item' })
   entityType!: string;

@@ -25,7 +25,10 @@ export type ExternalTextOverwriteReason =
 
 export type ExternalTextSyncPolicy =
   | { readonly mode: 'rebase'; readonly baseText: string }
-  | { readonly mode: 'overwrite'; readonly reason: ExternalTextOverwriteReason };
+  | {
+      readonly mode: 'overwrite';
+      readonly reason: ExternalTextOverwriteReason;
+    };
 
 export type ApplyExternalTextOptions = ExternalTextSyncPolicy;
 
@@ -65,7 +68,7 @@ export abstract class LiveCollaborationPort {
    * @returns true when a live session existed and was updated.
    */
   abstract applyExternalText(
-    projectId: string,
+    spaceId: string,
     docId: string,
     text: string,
     policy: ExternalTextSyncPolicy,
@@ -76,7 +79,7 @@ export abstract class LiveCollaborationPort {
    * (or cold Redis CRDT snapshot), returning 0-based line/column coordinates or null.
    */
   abstract resolveRelativeRange(
-    projectId: string,
+    spaceId: string,
     docId: string,
     anchorStart: Uint8Array,
     anchorEnd?: Uint8Array | null,
@@ -88,7 +91,7 @@ export abstract class LiveCollaborationPort {
    * Y.Doc snapshot, single Myers diff pass, and single `LineOffsetsIndex` in O(B + N*D + K log L).
    */
   async resolveRelativeRangesBatch(
-    projectId: string,
+    spaceId: string,
     docId: string,
     items: ReadonlyArray<RelativeRangeBatchItem>,
     targetText?: string,
@@ -105,7 +108,7 @@ export abstract class LiveCollaborationPort {
         item.endAnchorBase64,
       );
       const resolved = await this.resolveRelativeRange(
-        projectId,
+        spaceId,
         docId,
         startBytes,
         endBytes,
@@ -120,7 +123,7 @@ export abstract class LiveCollaborationPort {
 
   /** Users connected over WebSocket to the document (or the whole project if docId is null). */
   abstract getPresence(
-    projectId: string,
+    spaceId: string,
     docId: string | null,
   ): Promise<LivePresenceUser[]>;
 
@@ -128,20 +131,20 @@ export abstract class LiveCollaborationPort {
    * Flushes in-memory live sessions for the given docs to Docstore.
    * @returns ids of docs that had an active live session and were flushed.
    */
-  abstract flushDocs(projectId: string, docIds: string[]): Promise<string[]>;
+  abstract flushDocs(spaceId: string, docIds: string[]): Promise<string[]>;
 
   /**
    * Flushes a single in-memory live session for the given doc to Docstore.
    */
-  flushDoc(projectId: string, docId: string): Promise<string[]> {
-    return this.flushDocs(projectId, [docId]);
+  flushDoc(spaceId: string, docId: string): Promise<string[]> {
+    return this.flushDocs(spaceId, [docId]);
   }
 
   /**
    * Immediately terminates any active in-memory Yjs session for a deleted document,
    * cancelling pending debounce timers so deleted documents are never re-flushed to Postgres.
    */
-  abstract evictDoc(projectId: string, docId: string): Promise<void>;
+  abstract evictDoc(spaceId: string, docId: string): Promise<void>;
 }
 
 /**
@@ -153,7 +156,7 @@ export class NoopLiveCollaborationAdapter extends LiveCollaborationPort {
   public readonly isNoop = true;
 
   public async applyExternalText(
-    _projectId: string,
+    _spaceId: string,
     _docId: string,
     _text: string,
     _policy: ExternalTextSyncPolicy,
@@ -162,7 +165,7 @@ export class NoopLiveCollaborationAdapter extends LiveCollaborationPort {
   }
 
   public async resolveRelativeRange(
-    _projectId: string,
+    _spaceId: string,
     _docId: string,
     _anchorStart: Uint8Array,
     _anchorEnd?: Uint8Array | null,
@@ -172,7 +175,7 @@ export class NoopLiveCollaborationAdapter extends LiveCollaborationPort {
   }
 
   public override async resolveRelativeRangesBatch(
-    _projectId: string,
+    _spaceId: string,
     _docId: string,
     _items: ReadonlyArray<RelativeRangeBatchItem>,
     _targetText?: string,
@@ -181,20 +184,20 @@ export class NoopLiveCollaborationAdapter extends LiveCollaborationPort {
   }
 
   public async getPresence(
-    _projectId: string,
+    _spaceId: string,
     _docId: string | null,
   ): Promise<LivePresenceUser[]> {
     return [];
   }
 
   public async flushDocs(
-    _projectId: string,
+    _spaceId: string,
     _docIds: string[],
   ): Promise<string[]> {
     return [];
   }
 
-  public async evictDoc(_projectId: string, _docId: string): Promise<void> {
+  public async evictDoc(_spaceId: string, _docId: string): Promise<void> {
     return;
   }
 }

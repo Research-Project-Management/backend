@@ -27,7 +27,7 @@ export interface RestoreSingleFileResult {
 
 export async function restoreOrCreateDoc(
   docstoreService: DocstoreService,
-  projectId: string,
+  spaceId: string,
   filePath: string,
   lines: string[],
   candidateDocId?: string | null,
@@ -43,7 +43,7 @@ export async function restoreOrCreateDoc(
 
   if (targetDocId) {
     const updated = await docstoreService
-      .updateDoc(projectId, targetDocId, { lines })
+      .updateDoc(spaceId, targetDocId, { lines })
       .catch(() => {
         targetDocId = null;
         return null;
@@ -55,7 +55,7 @@ export async function restoreOrCreateDoc(
   }
 
   if (!targetDocId) {
-    const createdDoc = await docstoreService.createDoc(projectId, {
+    const createdDoc = await docstoreService.createDoc(spaceId, {
       path: filePath,
       lines,
       ...(pageId ? { pageId } : {}),
@@ -75,7 +75,7 @@ export async function restoreOrCreateDoc(
 
 export async function publishOrSyncRestoredDoc(
   deps: Pick<RestorerDeps, 'domainEventBus' | 'liveCollab'>,
-  projectId: string,
+  spaceId: string,
   docId: string,
   lines: string[],
   rev?: number,
@@ -85,7 +85,7 @@ export async function publishOrSyncRestoredDoc(
   if (deps.domainEventBus) {
     await deps.domainEventBus.publish({
       type: 'page.document.mutated',
-      projectId,
+      spaceId,
       docId,
       lines,
       policy,
@@ -96,14 +96,14 @@ export async function publishOrSyncRestoredDoc(
     });
   } else {
     await deps.liveCollab
-      .applyExternalText(projectId, docId, lines.join('\n'), policy)
+      .applyExternalText(spaceId, docId, lines.join('\n'), policy)
       .catch(() => false);
   }
 }
 
 export async function createPreRestoreSafetySnapshot(
   deps: RestorerDeps,
-  projectId: string,
+  spaceId: string,
   snapshot: Snapshot,
   targetPageId?: string,
 ): Promise<void> {
@@ -126,18 +126,17 @@ export async function createPreRestoreSafetySnapshot(
         deps.filesPort,
       );
     const backupFilesMap = await collector.collectCurrentState(
-      projectId,
+      spaceId,
       targetPageId,
     );
     if (backupFilesMap.size === 0) return;
 
     const latestVersion = await resolvedHistoryRepo.getLatestVersion(
-      projectId,
+      spaceId,
       targetPageId,
     );
     const safetySnapshot = Snapshot.create({
-      projectId,
-      spaceId: projectId,
+      spaceId: spaceId,
       pageId: targetPageId,
       version: latestVersion + 1,
       summary: `Pre-restore automatic safety snapshot before restoring to v${snapshot.version}`,
@@ -154,7 +153,7 @@ export async function createPreRestoreSafetySnapshot(
 
 export async function restoreSingleFileToStateHelper(
   deps: RestorerDeps,
-  projectId: string,
+  spaceId: string,
   snapshot: Snapshot,
   pathname: string,
   hintFileId?: string,
@@ -182,14 +181,14 @@ export async function restoreSingleFileToStateHelper(
 
   if (parentDir && parentDir !== '.' && parentDir !== '/') {
     try {
-      await deps.structureService.mkdirp(projectId, parentDir, targetPageId);
+      await deps.structureService.mkdirp(spaceId, parentDir, targetPageId);
     } catch (err) {
       deps.logger.warn(`Could not ensure directory ${parentDir}: ${err}`);
     }
   }
 
   const currentNodes = await deps.structureService.getAllNodes(
-    projectId,
+    spaceId,
     undefined,
     targetPageId,
   );
@@ -209,16 +208,16 @@ export async function restoreSingleFileToStateHelper(
 
     if (existingNode?.docId) {
       await deps.liveCollab
-        .flushDocs(projectId, [existingNode.docId])
+        .flushDocs(spaceId, [existingNode.docId])
         .catch(() => []);
     }
 
-    await undeleteDocRecord(deps.prisma, projectId, fileVo.docId);
+    await undeleteDocRecord(deps.prisma, spaceId, fileVo.docId);
 
     if (existingNode && existingNode.isDoc() && existingNode.docId) {
-      await undeleteDocRecord(deps.prisma, projectId, existingNode.docId);
+      await undeleteDocRecord(deps.prisma, spaceId, existingNode.docId);
       const updated = await deps.docstoreService.updateDoc(
-        projectId,
+        spaceId,
         existingNode.docId,
         { lines },
       );
@@ -227,12 +226,12 @@ export async function restoreSingleFileToStateHelper(
       docIdToSync = existingNode.docId;
     } else {
       if (existingNode) {
-        await deps.structureService.deleteNode(projectId, existingNode.id);
+        await deps.structureService.deleteNode(spaceId, existingNode.id);
       }
 
       const { docId, rev, version } = await restoreOrCreateDoc(
         deps.docstoreService,
-        projectId,
+        spaceId,
         targetPath,
         lines,
         fileVo.docId ?? hintFileId,
@@ -243,7 +242,7 @@ export async function restoreSingleFileToStateHelper(
       syncedVersion = version;
 
       await deps.structureService.createNode(
-        projectId,
+        spaceId,
         {
           name: fileName,
           path: targetPath,
@@ -258,7 +257,7 @@ export async function restoreSingleFileToStateHelper(
     if (docIdToSync) {
       await publishOrSyncRestoredDoc(
         deps,
-        projectId,
+        spaceId,
         docIdToSync,
         lines,
         syncedRev,
@@ -277,14 +276,14 @@ export async function restoreSingleFileToStateHelper(
   if (fileVo.type === 'file' && (fileVo.fileId || fileVo.storageKey)) {
     const restoredFileId = await restorePinnedBinaryFile(
       deps,
-      projectId,
+      spaceId,
       targetPath,
       fileVo,
       targetPageId,
     );
     if (restoredFileId) {
       await syncRestoredFileNode(deps, {
-        projectId,
+        spaceId,
         fileName,
         filePath: targetPath,
         restoredFileId,

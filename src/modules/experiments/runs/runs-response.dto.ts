@@ -10,6 +10,9 @@ export class RunExperimentRefDto {
 
   @ApiProperty()
   name!: string;
+
+  @ApiProperty({ enum: ['manual', 'sdk', 'system'] })
+  captureSource!: 'manual' | 'sdk' | 'system' | 'clone';
 }
 
 export class ExperimentRunResponseDto {
@@ -36,6 +39,9 @@ export class ExperimentRunResponseDto {
 
   @ApiPropertyOptional({ type: String, nullable: true })
   device?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  gitRepository?: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
   gitBranch?: string | null;

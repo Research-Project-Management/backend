@@ -120,7 +120,13 @@ describe('AI ChatService Stream & Document Access', () => {
       const query = 'Summarize FluxKV memory reduction';
       await chatService.stream(
         mockUserId,
-        { query, spaceType: 'personal', webSearchSites: ['arxiv.org'] },
+        {
+          query,
+          spaceType: 'personal',
+          webSearchSites: ['arxiv.org'],
+          groundingRequired: true,
+          evidenceScope: 'web',
+        },
         mockReply,
       );
 
@@ -132,6 +138,8 @@ describe('AI ChatService Stream & Document Access', () => {
         mockEngine.chatStream.mock.calls[0];
       expect(streamReq.chat_id).toBe(mockChatId);
       expect(streamReq.space_id).toBe(mockPersonalSpaceId);
+      expect(streamReq.grounding_required).toBe(true);
+      expect(streamReq.evidence_scope).toBe('web');
       expect(streamReq.context).toEqual(
         expect.objectContaining({ allowed_domains: ['arxiv.org'] }),
       );

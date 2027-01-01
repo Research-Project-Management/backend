@@ -7,10 +7,7 @@ import {
   RealtimeException,
   RealtimeValidationFailedException,
 } from '../../../core/errors';
-import {
-  PAGES_REALTIME_DEFAULTS,
-  PagesRealtimeConfigService,
-} from '../config';
+import { PAGES_REALTIME_DEFAULTS, PagesRealtimeConfigService } from '../config';
 import type { SyncMessageResult } from '../types';
 import type { YjsSizeTrackedSession } from './util';
 
@@ -257,7 +254,7 @@ export class YjsSyncProtocol {
 
   public handleSyncMessage(
     session: YjsSizeTrackedSession,
-    projectId: string,
+    spaceId: string,
     docId: string,
     data: unknown,
     origin: string,
@@ -328,7 +325,7 @@ export class YjsSyncProtocol {
         throw err;
       }
       this.logger.warn(
-        `Failed to decode or process sync message for ${projectId}:${docId}: ${err instanceof Error ? err.message : String(err)}`,
+        `Failed to decode or process sync message for ${spaceId}:${docId}: ${err instanceof Error ? err.message : String(err)}`,
       );
       return { reply: null, broadcastUpdate: null };
     }

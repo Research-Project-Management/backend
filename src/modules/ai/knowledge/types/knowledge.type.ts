@@ -3,7 +3,7 @@ export interface KnowledgeFileJobData {
   authorId: string;
   filename: string;
   mimeType: string;
-  projectId?: string | null;
+  spaceId?: string | null;
 }
 
 export interface KnowledgeDocumentItem {

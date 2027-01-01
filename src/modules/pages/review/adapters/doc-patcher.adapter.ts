@@ -154,7 +154,7 @@ export class DocPatcher {
     const doc = await this.docstoreService.getDoc(spaceId, docId);
     return {
       targetDocId: docId,
-      docSpaceId: doc.projectId || spaceId,
+      docSpaceId: doc.spaceId || spaceId,
       lines: doc.lines || [''],
       version: doc.version ?? 0,
       rev: doc.rev ?? 0,
@@ -243,7 +243,7 @@ export class DocPatcher {
         if (this.domainEventBus) {
           await this.domainEventBus.publish({
             type: 'page.document.mutated',
-            projectId: loaded.docSpaceId,
+            spaceId: loaded.docSpaceId,
             docId: loaded.targetDocId,
             lines: persistedLines,
             policy,

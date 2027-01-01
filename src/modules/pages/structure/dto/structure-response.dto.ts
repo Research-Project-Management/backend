@@ -224,9 +224,6 @@ export class SerializedNodeResponseDto {
   id!: string;
 
   @ApiProperty()
-  projectId!: string;
-
-  @ApiProperty()
   spaceId!: string;
 
   @ApiProperty({ type: String, nullable: true })

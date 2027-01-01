@@ -236,7 +236,7 @@ export function diffEvaluationSamples(params: {
   for (const cand of params.candidateRows) {
     const base = baseById.get(cand.sampleId);
     if (!base) continue;
-    const slice = (cand.slice ?? base.slice ?? 'default').trim() || 'default';
+    const slice = (cand.slice ?? base.slice ?? '').trim();
     if (cleanSlice && slice.toLowerCase() !== cleanSlice) continue;
 
     const baseOk = isRowCorrect(base);

@@ -22,6 +22,7 @@ import {
 
 interface LibraryBootstrapOptions {
   spaceId?: string;
+  spaceType?: 'personal' | 'project';
   includeItems?: boolean;
   view?:
     | 'all'
@@ -138,7 +139,7 @@ export class LibraryBootstrapService {
       .slice(0, 16);
 
     const flightKey = [
-      validSpaceId ? `proj:${validSpaceId}` : `user:${userId}`,
+      validSpaceId ? `space:${validSpaceId}` : `user:${userId}`,
       userId,
       shouldIncludeItems ? 'items:1' : 'items:0',
       optionsHash,
@@ -200,7 +201,7 @@ export class LibraryBootstrapService {
       const itemTypesList = this.typesService.getAllItemTypes();
 
       return {
-        spaceType: validSpaceId ? 'project' : 'personal',
+        spaceType: options.spaceType ?? (validSpaceId ? 'project' : 'personal'),
         spaceId: validSpaceId ?? userId,
         ...(degradedBranches.length > 0
           ? { degraded: true, degradedBranches }
@@ -215,7 +216,8 @@ export class LibraryBootstrapService {
           ? {
               syncVersion: {
                 version: latestSeq.toString(),
-                spaceType: validSpaceId ? 'project' : 'personal',
+                spaceType:
+                  options.spaceType ?? (validSpaceId ? 'project' : 'personal'),
                 spaceId: validSpaceId ?? userId,
               },
             }

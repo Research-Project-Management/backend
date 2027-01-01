@@ -16,7 +16,7 @@ import {
   NodePathVo,
   PageDomainEventBus,
   getRecordSpaceId,
-  resolveActiveProjectId,
+  resolveActiveSpaceId,
   resolveSpaceRootDocIds,
 } from '@/modules/pages/core';
 import { DocstoreService, ScopeRepository } from '@/modules/pages/docstore';
@@ -50,7 +50,7 @@ export class PageTrashService {
     if (!isUuid(pageId)) {
       throw new BadRequestException('Invalid page ID');
     }
-    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+    const targetProjectId = resolveActiveSpaceId(authorizedProjectId);
     const pageRow = this.prisma.page?.findUnique
       ? await Promise.resolve(
           this.prisma.page.findUnique({
@@ -214,7 +214,7 @@ export class PageTrashService {
       if (aggregateSpaceId && deletedDocIds.length > 0) {
         await this.domainEventBus.publish({
           type: 'page.nodes.deleted',
-          projectId: aggregateSpaceId,
+          spaceId: aggregateSpaceId,
           deletedDocIds,
           deletedFileIds,
           hadRootDoc: true,
@@ -224,7 +224,7 @@ export class PageTrashService {
 
       if (aggregateSpaceId) {
         this.eventEmitter?.emit('pages.file-tree.change', {
-          projectId: aggregateSpaceId,
+          spaceId: aggregateSpaceId,
           pageId: pageRow.id,
           change: { action: 'delete', node: { id: pageRow.id } },
         });
@@ -233,10 +233,10 @@ export class PageTrashService {
     }
 
     if (doc) {
-      const docProjectId = getRecordSpaceId(doc);
+      const docSpaceId = getRecordSpaceId(doc);
       const rootDocIds = await resolveSpaceRootDocIds(
         this.prisma,
-        docProjectId,
+        docSpaceId,
         doc.pageId,
       );
       const deletedRootDoc = rootDocIds.has(doc.id);
@@ -245,7 +245,7 @@ export class PageTrashService {
         ? await Promise.resolve(
             this.prisma.pageNode.findFirst({
               where: {
-                spaceId: docProjectId,
+                spaceId: docSpaceId,
                 OR: [{ docId: doc.id }, { id: pageId }],
               },
               select: { path: true },
@@ -257,7 +257,7 @@ export class PageTrashService {
         : undefined;
 
       await Promise.all([
-        this.docstoreService.patchDoc(docProjectId, doc.id, {
+        this.docstoreService.patchDoc(docSpaceId, doc.id, {
           deleted: true,
           deletedAt: new Date().toISOString(),
           ...(preservedRelPath ? { path: preservedRelPath } : {}),
@@ -265,7 +265,7 @@ export class PageTrashService {
         this.prisma.pageNode
           .deleteMany({
             where: {
-              spaceId: docProjectId,
+              spaceId: docSpaceId,
               OR: [{ docId: doc.id }, { id: pageId }],
             },
           })
@@ -278,7 +278,7 @@ export class PageTrashService {
           await Promise.resolve(
             this.prisma.page.updateMany({
               where: {
-                spaceId: docProjectId,
+                spaceId: docSpaceId,
                 ...(docPageId ? { id: docPageId } : {}),
                 rootDocId: doc.id,
               },
@@ -289,7 +289,7 @@ export class PageTrashService {
         const nextRootCandidate = await this.prisma.pageNode
           .findFirst({
             where: {
-              spaceId: docProjectId,
+              spaceId: docSpaceId,
               ...(docPageId ? { pageId: docPageId } : {}),
               type: 'DOC',
               name: { endsWith: '.tex' },
@@ -301,7 +301,7 @@ export class PageTrashService {
           await Promise.resolve(
             this.prisma.page.updateMany({
               where: {
-                spaceId: docProjectId,
+                spaceId: docSpaceId,
                 id: docPageId || nextRootCandidate.pageId,
               },
               data: { rootDocId: nextRootCandidate.docId },
@@ -312,7 +312,7 @@ export class PageTrashService {
 
       await this.domainEventBus.publish({
         type: 'page.nodes.deleted',
-        projectId: docProjectId,
+        spaceId: docSpaceId,
         deletedDocIds: [doc.id],
         deletedFileIds: [],
         hadRootDoc: deletedRootDoc,
@@ -320,7 +320,7 @@ export class PageTrashService {
       });
 
       this.eventEmitter?.emit('pages.file-tree.change', {
-        projectId: docProjectId,
+        spaceId: docSpaceId,
         change: { action: 'delete', node: { id: pageId, docId: doc.id } },
       });
     }
@@ -338,7 +338,7 @@ export class PageTrashService {
     if (!isUuid(pageId)) {
       throw new BadRequestException('A valid UUID is required for pageId');
     }
-    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+    const targetProjectId = resolveActiveSpaceId(authorizedProjectId);
     return restoreDeletedDocOrFile(
       this.prisma,
       this.docstoreService,

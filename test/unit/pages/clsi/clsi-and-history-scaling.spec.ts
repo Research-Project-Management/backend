@@ -641,7 +641,7 @@ describe('CLSI Multi-Target Isolation, Aux Recovery & 500-File History Scale', (
       ([rel, content], idx) =>
         new PageNodeEntity({
           id: `node-${idx}`,
-          projectId: spaceId,
+          spaceId,
           pageId,
           name: path.posix.basename(rel),
           path: `/${rel}`,
@@ -725,7 +725,7 @@ describe('CLSI Multi-Target Isolation, Aux Recovery & 500-File History Scale', (
       (_, i) =>
         new PageNodeEntity({
           id: `extra-${i}`,
-          projectId: spaceId,
+          spaceId,
           name: `e${i}.tex`,
           path: `/extra/e${i}.tex`,
           type: 'DOC',
@@ -743,7 +743,6 @@ describe('CLSI Multi-Target Isolation, Aux Recovery & 500-File History Scale', (
       }),
     );
     const snapV1 = Snapshot.create({
-      projectId: spaceId,
       spaceId,
       pageId,
       version: 1,
@@ -771,7 +770,6 @@ describe('CLSI Multi-Target Isolation, Aux Recovery & 500-File History Scale', (
       );
     }
     const snapV2 = Snapshot.create({
-      projectId: spaceId,
       spaceId,
       pageId,
       version: 2,

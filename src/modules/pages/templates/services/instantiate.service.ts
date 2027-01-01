@@ -144,7 +144,7 @@ export class InstantiateService {
     }
 
     this.eventEmitter?.emit('pages.file-tree.change', {
-      projectId: spaceId,
+      spaceId,
       change: {
         action: 'page_created_from_template',
         pageId: plan.pageId,

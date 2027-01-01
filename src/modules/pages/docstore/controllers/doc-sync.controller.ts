@@ -31,8 +31,8 @@ import {
   LiveCollaborationPort,
   NOOP_LIVE_COLLABORATION,
   getRecordSpaceId,
-  resolveActiveProjectId,
-  resolveProjectIdByEntityId,
+  resolveActiveSpaceId,
+  resolveSpaceIdByEntityId,
 } from '@/modules/pages/core';
 import { DocstoreService } from '../docstore.service';
 import {
@@ -77,18 +77,18 @@ export class DocSyncController {
         'A valid UUID is required for sync-incremental',
       );
     }
-    const activeProjectId = resolveActiveProjectId(project);
+    const activeProjectId = resolveActiveSpaceId(project);
     const doc = activeProjectId
       ? await this.pageScopeRepo.findDocInProject(
           activeProjectId,
           effectiveTargetId,
         )
       : null;
-    const projectId =
+    const spaceId =
       getRecordSpaceId(doc) ||
       activeProjectId ||
-      (await resolveProjectIdByEntityId(this.prisma, effectiveTargetId));
-    if (!projectId) {
+      (await resolveSpaceIdByEntityId(this.prisma, effectiveTargetId));
+    if (!spaceId) {
       throw new NotFoundException(
         `Document/project ${effectiveTargetId} not found`,
       );
@@ -96,12 +96,12 @@ export class DocSyncController {
 
     const targetPageId =
       (doc as { pageId?: string | null } | null)?.pageId ||
-      (rootPageId && isUuid(rootPageId) && rootPageId !== projectId
+      (rootPageId && isUuid(rootPageId) && rootPageId !== spaceId
         ? rootPageId
         : undefined);
     const requested = (body?.dirtyFileIds || []).filter((id) => isUuid(id));
     const allDocs = await this.docstoreService.getAllDocs(
-      projectId,
+      spaceId,
       targetPageId,
     );
     const docs = body?.forceAll
@@ -111,11 +111,11 @@ export class DocSyncController {
       .map((d) => d.id)
       .filter((id): id is string => Boolean(id));
 
-    const flushedLive = await this.liveCollab.flushDocs(projectId, docIds);
+    const flushedLive = await this.liveCollab.flushDocs(spaceId, docIds);
 
     if (this.eventEmitter) {
       this.eventEmitter.emit('pages.project.event', {
-        projectId,
+        spaceId,
         event: 'compiler:sync',
         payload: {
           rootPageId,
@@ -129,7 +129,7 @@ export class DocSyncController {
       synced: docIds,
       total: docIds.length,
       rootPageId,
-      projectId,
+      spaceId,
       flushedLiveSessions: flushedLive,
       rejected: requested.filter((id) => !docIds.includes(id)),
     };
@@ -142,7 +142,7 @@ export class DocSyncController {
     summary: 'Flush all active live collaboration sessions in space',
   })
   @ApiEnvelopeResponse(SpaceUpdaterFlushResponseDto)
-  async flushProject(
+  async flushSpace(
     @Param('spaceId') routeSpaceId: string,
     @ResolvedSpace() resolvedSpace?: string | { id?: string },
   ) {

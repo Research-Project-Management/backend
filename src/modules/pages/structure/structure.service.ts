@@ -91,25 +91,25 @@ export class StructureService {
       repository: this.repository,
       logger: this.logger,
       docstoreService: this.docstoreService,
-      autoDetectRootDoc: (projectId, docContents, existingNodes, pageId) =>
-        this.autoDetectRootDoc(projectId, docContents, existingNodes, pageId),
+      autoDetectRootDoc: (spaceId, docContents, existingNodes, pageId) =>
+        this.autoDetectRootDoc(spaceId, docContents, existingNodes, pageId),
     };
   }
 
   public async getFileTree(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<TreeNodeDto[]> {
-    const nodes = await this.repository.getAllNodes(projectId, pageId);
+    const nodes = await this.repository.getAllNodes(spaceId, pageId);
     return FileTreeBuilder.buildTreeHierarchy(nodes);
   }
 
   public async getAllNodes(
-    projectId: string,
+    spaceId: string,
     parentId?: string,
     pageId?: string,
   ): Promise<PageNodeEntity[]> {
-    const nodes = await this.repository.getAllNodes(projectId, pageId);
+    const nodes = await this.repository.getAllNodes(spaceId, pageId);
     const trimmedParentId = parentId?.trim();
     if (!trimmedParentId) {
       return nodes;
@@ -127,45 +127,45 @@ export class StructureService {
   }
 
   public async getNodeById(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
   ): Promise<PageNodeEntity | null> {
-    return await this.repository.findById(projectId, nodeId);
+    return await this.repository.findById(spaceId, nodeId);
   }
 
   public async getNodeByPath(
-    projectId: string,
+    spaceId: string,
     path: string,
     pageId?: string,
   ): Promise<PageNodeEntity | null> {
-    return await this.repository.findByPath(projectId, path, pageId);
+    return await this.repository.findByPath(spaceId, path, pageId);
   }
 
   public async createNode(
-    projectId: string,
+    spaceId: string,
     dto: CreateNodeDto,
     pageId?: string,
   ): Promise<PageNodeEntity> {
     return await createNodeHelper(
       this.getMutationContext(),
-      projectId,
+      spaceId,
       dto,
       pageId,
     );
   }
 
   public async mkdirp(
-    projectId: string,
+    spaceId: string,
     dirPath: string,
     pageId?: string,
   ): Promise<PageNodeEntity> {
     const node = await mkdirpInternalHelper(
       this.repository,
-      projectId,
+      spaceId,
       dirPath,
       pageId,
     );
-    this.realtimeService?.broadcastFileTreeChange(projectId, {
+    this.realtimeService?.broadcastFileTreeChange(spaceId, {
       action: 'mkdirp',
       node,
     });
@@ -173,38 +173,38 @@ export class StructureService {
   }
 
   public async moveNode(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
     dto: MoveNodeDto,
   ): Promise<PageNodeEntity> {
     return await moveNodeHelper(
       this.getMutationContext(),
-      projectId,
+      spaceId,
       nodeId,
       dto,
     );
   }
 
   public async renameNode(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
     dto: RenameNodeDto,
   ): Promise<PageNodeEntity> {
     return await renameNodeHelper(
       this.getMutationContext(),
-      projectId,
+      spaceId,
       nodeId,
       dto,
     );
   }
 
   public async deleteNode(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
   ): Promise<PageNodeEntity[]> {
     return await deleteNodeHelper(
       this.getMutationContext(),
-      projectId,
+      spaceId,
       nodeId,
       (pId, docContents, existingNodes, pgId) =>
         this.autoDetectRootDoc(pId, docContents, existingNodes, pgId),
@@ -212,27 +212,27 @@ export class StructureService {
   }
 
   public async getRootDoc(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<PageNodeEntity | null> {
-    return await this.repository.getRootDoc(projectId, pageId);
+    return await this.repository.getRootDoc(spaceId, pageId);
   }
 
   public async setRootDoc(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
   ): Promise<PageNodeEntity> {
-    const found = await this.repository.findById(projectId, nodeId);
+    const found = await this.repository.findById(spaceId, nodeId);
     if (!found) {
       throw new NodeNotFoundError(nodeId);
     }
     found.assertCanBeRootDoc();
 
-    await this.repository.setRootDoc(projectId, found.id);
+    await this.repository.setRootDoc(spaceId, found.id);
     found.markAsRootDoc(true);
-    const node = (await this.repository.findById(projectId, found.id)) ?? found;
+    const node = (await this.repository.findById(spaceId, found.id)) ?? found;
 
-    this.realtimeService?.broadcastFileTreeChange(projectId, {
+    this.realtimeService?.broadcastFileTreeChange(spaceId, {
       action: 'set-root',
       node,
     });
@@ -240,48 +240,46 @@ export class StructureService {
   }
 
   public async autoDetectRootDoc(
-    projectId: string,
+    spaceId: string,
     docContents: Map<string, string[]>,
     existingNodes?: PageNodeEntity[],
     pageId?: string | null,
   ): Promise<PageNodeEntity | null> {
     const existing = existingNodes
       ? (existingNodes.find((n) => n.isRootDoc) ?? null)
-      : await this.repository.getRootDoc(projectId, pageId);
+      : await this.repository.getRootDoc(spaceId, pageId);
     if (existing) {
       return existing;
     }
 
     const allNodes =
-      existingNodes ?? (await this.repository.getAllNodes(projectId, pageId));
+      existingNodes ?? (await this.repository.getAllNodes(spaceId, pageId));
     const detected = FileTreeBuilder.detectRootDoc(allNodes, docContents);
 
     if (detected) {
-      await this.repository.setRootDoc(projectId, detected.id);
+      await this.repository.setRootDoc(spaceId, detected.id);
       this.logger.log(
-        `Auto-detected root document '${detected.path}' for project ${projectId}`,
+        `Auto-detected root document '${detected.path}' for project ${spaceId}`,
       );
 
-      return (
-        (await this.repository.findById(projectId, detected.id)) ?? detected
-      );
+      return (await this.repository.findById(spaceId, detected.id)) ?? detected;
     }
 
     return null;
   }
 
   public async reorderNode(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
     sortOrder: number,
   ): Promise<void> {
-    const existing = await this.repository.findById(projectId, nodeId);
+    const existing = await this.repository.findById(spaceId, nodeId);
     const targetId = existing ? existing.id : nodeId;
-    await this.repository.updateSortOrder(projectId, targetId, sortOrder);
+    await this.repository.updateSortOrder(spaceId, targetId, sortOrder);
   }
 
   public async updateNodeFileId(
-    projectId: string,
+    spaceId: string,
     nodeId: string,
     fileId: string,
     sizeBytes?: number,
@@ -293,13 +291,13 @@ export class StructureService {
       );
     }
     const node = await this.repository.updateNodeFileId(
-      projectId,
+      spaceId,
       nodeId,
       fileId,
       sizeBytes,
       hash,
     );
-    this.realtimeService?.broadcastFileTreeChange(projectId, {
+    this.realtimeService?.broadcastFileTreeChange(spaceId, {
       action: 'update',
       node,
     });
@@ -307,7 +305,7 @@ export class StructureService {
   }
 
   public async getProjectSymbols(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
     preloadedNodes?: PageNodeEntity[],
   ): Promise<ProjectSymbolsResponseDto> {
@@ -315,14 +313,14 @@ export class StructureService {
       this.getSymbolsContext(),
       this.docSymbolsCache,
       StructureService.MAX_DOC_SYMBOL_CACHE_ENTRIES,
-      projectId,
+      spaceId,
       pageId,
       preloadedNodes,
     );
   }
 
   public async getProjectOutline(
-    projectId: string,
+    spaceId: string,
     options?: { filePath?: string; docId?: string; content?: string },
     pageId?: string,
   ): Promise<{
@@ -332,7 +330,7 @@ export class StructureService {
   }> {
     return await getProjectOutlineHelper(
       this.getSymbolsContext(),
-      projectId,
+      spaceId,
       options,
       pageId,
       this.docSymbolsCache,

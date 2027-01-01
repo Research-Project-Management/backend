@@ -69,14 +69,16 @@ export function computeRliableMultiBenchmarkReport(params: {
   readonly bootstrapIterations?: number;
   readonly seed?: number;
 }): RliableMultiBenchmarkReport {
-  const valid = params.records.filter((r) => Number.isFinite(r.score));
+  const valid = params.records.filter(
+    (r) => Number.isFinite(r.score) && r.benchmarkName.trim().length > 0,
+  );
   if (valid.length === 0) {
     return { benchmarks: [], baselineMethod: null, methods: [] };
   }
 
   const direction = params.direction ?? 'maximize';
   const benchmarks = Array.from(
-    new Set(valid.map((r) => r.benchmarkName.trim() || 'default')),
+    new Set(valid.map((r) => r.benchmarkName.trim())),
   ).sort((a, b) => a.localeCompare(b));
 
   const explicitBaseline =
@@ -88,9 +90,7 @@ export function computeRliableMultiBenchmarkReport(params: {
   // Compute baseline reference mean per benchmark
   const baselineMeanByBench = new Map<string, number>();
   for (const bench of benchmarks) {
-    const benchRows = valid.filter(
-      (r) => (r.benchmarkName.trim() || 'default') === bench,
-    );
+    const benchRows = valid.filter((r) => r.benchmarkName.trim() === bench);
     const baseRows = explicitBaseline
       ? benchRows.filter((r) => r.methodName === explicitBaseline)
       : [];
@@ -103,7 +103,7 @@ export function computeRliableMultiBenchmarkReport(params: {
   // Group normalized scores by method -> benchmark -> number[]
   const byMethod = new Map<string, Map<string, number[]>>();
   for (const r of valid) {
-    const bench = r.benchmarkName.trim() || 'default';
+    const bench = r.benchmarkName.trim();
     const baseMean = baselineMeanByBench.get(bench) ?? 1;
     const normScore = normalizeToBaselineRatio(r.score, baseMean, direction);
 

@@ -19,8 +19,8 @@ import {
   NOOP_LIVE_COLLABORATION,
   getRecordSpaceId,
   isRecordDeleted,
-  resolveActiveProjectId,
-  resolveProjectIdByEntityId,
+  resolveActiveSpaceId,
+  resolveSpaceIdByEntityId,
   resolveSpaceRootDocIds,
 } from '@/modules/pages/core';
 import {
@@ -52,13 +52,13 @@ export class PageQueryService {
 
   public async getPageById(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
-    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+    const targetSpaceId = resolveActiveSpaceId(authorizedSpaceId);
     const record = await findPageRecordWithNode(
       this.prisma,
       pageId,
-      targetProjectId,
+      targetSpaceId,
     );
 
     if (!record || isRecordDeleted(record)) {
@@ -69,16 +69,16 @@ export class PageQueryService {
       });
     }
 
-    const recordProjectId = getRecordSpaceId(record);
-    if (recordProjectId) {
+    const recordSpaceId = getRecordSpaceId(record);
+    if (recordSpaceId) {
       const flushed = await this.liveCollab
-        .flushDocs(recordProjectId, [pageId])
+        .flushDocs(recordSpaceId, [pageId])
         .catch(() => []);
       if (flushed.length > 0) {
         const refreshed = await findPageRecordWithNode(
           this.prisma,
           pageId,
-          recordProjectId,
+          recordSpaceId,
         );
         if (refreshed && !isRecordDeleted(refreshed)) {
           return await formatPageByIdResponse(this.docstoreService, refreshed);
@@ -89,11 +89,11 @@ export class PageQueryService {
     return await formatPageByIdResponse(this.docstoreService, record);
   }
 
-  public async getProjectPages(
-    projectId: string,
+  public async getSpacePages(
+    spaceId: string,
     query?: { status?: string; search?: string },
   ) {
-    if (!isUuid(projectId)) {
+    if (!isUuid(spaceId)) {
       return { pages: [], total: 0, isEmpty: true };
     }
     try {
@@ -108,7 +108,7 @@ export class PageQueryService {
       if (this.prisma.page?.findMany) {
         const pageRows = await this.prisma.page.findMany({
           where: {
-            spaceId: projectId,
+            spaceId,
             deletedAt: null,
             ...(normalizedStatus ? { status: normalizedStatus } : {}),
             ...(trimmedSearch
@@ -195,7 +195,7 @@ export class PageQueryService {
             rootDocId: page.rootDocId ?? null,
             thumbnail: page.thumbnail ?? undefined,
             pdfThumbnail: page.thumbnail ?? undefined,
-            spaceId: projectId,
+            spaceId,
             author: {
               id: creator?.id ?? page.createdById ?? undefined,
               name: authorName,
@@ -218,13 +218,13 @@ export class PageQueryService {
         };
       }
 
-      const rootDocIds = await resolveSpaceRootDocIds(this.prisma, projectId);
+      const rootDocIds = await resolveSpaceRootDocIds(this.prisma, spaceId);
       const rootDocIdList = Array.from(rootDocIds);
       const [rootNodes, space, project] = await Promise.all([
         rootDocIdList.length > 0
           ? this.prisma.pageNode.findMany({
               where: {
-                spaceId: projectId,
+                spaceId,
                 type: 'DOC',
                 docId: { in: rootDocIdList },
                 doc: { deletedAt: null },
@@ -236,7 +236,7 @@ export class PageQueryService {
         this.prisma.space?.findUnique
           ? Promise.resolve(
               this.prisma.space.findUnique({
-                where: { id: projectId },
+                where: { id: spaceId },
                 include: {
                   project: {
                     select: {
@@ -262,7 +262,7 @@ export class PageQueryService {
             ).catch(() => null)
           : Promise.resolve(null),
         this.prisma.project.findUnique({
-          where: { id: projectId },
+          where: { id: spaceId },
           select: {
             id: true,
             createdBy: {
@@ -287,7 +287,7 @@ export class PageQueryService {
 
       const pages = await formatRootNodesAsProjectPages(
         this.docstoreService,
-        projectId,
+        spaceId,
         authorName,
         rootNodes,
         query?.search,
@@ -306,7 +306,7 @@ export class PageQueryService {
       ) {
         throw err;
       }
-      this.logger.error(`Error fetching docs for project ${projectId}`, err);
+      this.logger.error(`Error fetching docs for space ${spaceId}`, err);
       throw new InternalServerErrorException(
         'Failed to fetch project documents and pages',
       );
@@ -315,22 +315,21 @@ export class PageQueryService {
 
   public async getPageFiles(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
     options?: { includeContent?: boolean },
   ) {
     if (!isUuid(pageId)) return { files: [] };
-    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
-    const resolvedProjectId =
-      targetProjectId ??
-      (await resolveProjectIdByEntityId(this.prisma, pageId));
-    if (resolvedProjectId) {
-      await this.liveCollab.flushDocs(resolvedProjectId, []).catch(() => []);
+    const targetSpaceId = resolveActiveSpaceId(authorizedSpaceId);
+    const resolvedSpaceId =
+      targetSpaceId ?? (await resolveSpaceIdByEntityId(this.prisma, pageId));
+    if (resolvedSpaceId) {
+      await this.liveCollab.flushDocs(resolvedSpaceId, []).catch(() => []);
     }
     return await resolvePageFilesList(
       this.prisma,
       this.docstoreService,
       pageId,
-      targetProjectId,
+      targetSpaceId,
       options,
     );
   }

@@ -60,7 +60,10 @@ async function migrateOpenReviewAnchorsToCompactedDoc(
       return copy;
     };
 
-    const pendingOps: Array<ReturnType<typeof prisma.docChange.update> | ReturnType<typeof prisma.docComment.update>> = [];
+    const pendingOps: Array<
+      | ReturnType<typeof prisma.docChange.update>
+      | ReturnType<typeof prisma.docComment.update>
+    > = [];
 
     for (const ch of pendingChanges) {
       if (!ch.anchorStart) continue;
@@ -77,7 +80,9 @@ async function migrateOpenReviewAnchorsToCompactedDoc(
           where: { id: ch.id },
           data: {
             anchorStart: encodeAt(range.startLine, range.startCol),
-            anchorEnd: ch.anchorEnd ? encodeAt(range.endLine, range.endCol) : null,
+            anchorEnd: ch.anchorEnd
+              ? encodeAt(range.endLine, range.endCol)
+              : null,
           },
         }),
       );
@@ -98,7 +103,9 @@ async function migrateOpenReviewAnchorsToCompactedDoc(
           where: { id: cm.id },
           data: {
             anchorStart: encodeAt(range.startLine, range.startCol),
-            anchorEnd: cm.anchorEnd ? encodeAt(range.endLine, range.endCol) : null,
+            anchorEnd: cm.anchorEnd
+              ? encodeAt(range.endLine, range.endCol)
+              : null,
           },
         }),
       );
@@ -126,7 +133,7 @@ export interface ColdCompactionDeps {
 
 export async function compactColdDocSnapshotIfNeeded(
   deps: ColdCompactionDeps,
-  projectId: string,
+  spaceId: string,
   docId: string,
   session: YjsSizeTrackedSession,
   thresholdOverrideBytes?: number,
@@ -134,7 +141,7 @@ export async function compactColdDocSnapshotIfNeeded(
   if (!deps.redis || !deps.redis.isReady()) return;
   if (session.firstUnflushedAt !== undefined) return;
   const roomSize =
-    deps.server?.sockets?.adapter?.rooms?.get(PAGES_ROOMS.doc(projectId, docId))
+    deps.server?.sockets?.adapter?.rooms?.get(PAGES_ROOMS.doc(spaceId, docId))
       ?.size ?? 0;
   if (roomSize > 0) return;
 
@@ -179,14 +186,14 @@ export async function compactColdDocSnapshotIfNeeded(
 
     const compactedBytes = await saveBinaryToRedisHelper(
       deps.redis,
-      projectId,
+      spaceId,
       docId,
       compactedDoc,
       session.lastFlushedRev,
       deps.redisSnapshotTtlSeconds,
     );
     deps.logger.log(
-      `Compacted cold zero-client Y.Doc snapshot for ${projectId}:${docId} (${currentBinaryBytes} -> ${compactedBytes} bytes, structs=${structCount})`,
+      `Compacted cold zero-client Y.Doc snapshot for ${spaceId}:${docId} (${currentBinaryBytes} -> ${compactedBytes} bytes, structs=${structCount})`,
     );
   } finally {
     compactedDoc.destroy();

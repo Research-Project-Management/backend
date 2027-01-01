@@ -112,7 +112,7 @@ export class ReviewStatusService {
     const rowSpaceId = row?.doc?.spaceId ?? row?.spaceId;
     if (row && (!rowSpaceId || rowSpaceId === spaceId)) {
       const review = this.toReviewInfo(row);
-      return { ok: true, docId, projectId: spaceId, review };
+      return { ok: true, docId, spaceId, review };
     }
 
     const doc = await this.docstoreService.getDoc(spaceId, docId);
@@ -120,7 +120,7 @@ export class ReviewStatusService {
       status: 'draft',
       roundNumber: 1,
     };
-    return { ok: true, docId, projectId: spaceId, review };
+    return { ok: true, docId, spaceId, review };
   }
 
   public async updateStatus(
@@ -231,13 +231,13 @@ export class ReviewStatusService {
 
     emitReviewEvent(this.eventEmitter, spaceId, REVIEW_EVENTS.STATUS_CHANGED, {
       docId,
-      projectId: spaceId,
+      spaceId,
       review: updatedReview,
       previousStatus: prevReview.status,
       updatedById: userId,
     });
 
-    return { ok: true, docId, projectId: spaceId, review: updatedReview };
+    return { ok: true, docId, spaceId, review: updatedReview };
   }
 
   public async getOverview(
@@ -245,17 +245,17 @@ export class ReviewStatusService {
     explicitReqPageId?: string,
     authSpace?: string | { id: string } | null,
   ) {
-    const resolvedActive = this.pageService.resolveActiveProjectId(authSpace);
+    const resolvedActive = this.pageService.resolveActiveSpaceId(authSpace);
     const spaceId =
       resolvedActive ||
       (isUuid(routeTargetId)
-        ? (await this.pageService.resolveProjectId(routeTargetId)) ||
+        ? (await this.pageService.resolveSpaceId(routeTargetId)) ||
           routeTargetId
         : routeTargetId);
 
     if (!spaceId || !isUuid(spaceId)) {
       return {
-        projectId: spaceId || routeTargetId,
+        spaceId: spaceId || routeTargetId,
         files: [],
         totals: {
           openCommentsCount: 0,
@@ -427,7 +427,7 @@ export class ReviewStatusService {
     });
 
     return {
-      projectId: spaceId,
+      spaceId,
       files,
       totals: {
         openCommentsCount: totalOpenComments,

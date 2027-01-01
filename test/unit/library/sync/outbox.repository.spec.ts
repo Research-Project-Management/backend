@@ -1,7 +1,7 @@
 import { OutboxRepository } from '@/modules/library/sync/repositories/outbox.repository';
 
 describe('OutboxRepository', () => {
-  it('claims events from the Prisma table and supports legacy tenant columns', async () => {
+  it('claims events from the canonical space-scoped Prisma table', async () => {
     const queryRaw = jest.fn(
       async (_query: TemplateStringsArray, ..._values: unknown[]) => [],
     );
@@ -11,19 +11,16 @@ describe('OutboxRepository', () => {
 
     const sql = queryRaw.mock.calls[0][0].join('');
     expect(sql.match(/"public"\."outbox_events"/g)).toHaveLength(3);
-    expect(sql).toContain("to_jsonb(outbox_events) ->> 'project_id'");
-    expect(sql).toContain("to_jsonb(outbox_events) ->> 'user_id'");
+    expect(sql).toContain("to_jsonb(outbox_events) ->> 'space_id'");
     expect(sql).toContain('e.space_id AS "spaceId"');
     expect(sql).toContain('e.actor_id AS "actorId"');
     expect(sql).not.toContain('to_jsonb(e)');
 
     queryRaw.mockResolvedValueOnce([
       {
-        id: 'evt-legacy',
-        spaceId: '',
-        actorId: null,
-        userId: 'user-1',
-        projectId: 'proj-1',
+        id: 'evt-space',
+        spaceId: 'space-1',
+        actorId: 'user-1',
         aggregateId: 'agg-1',
         eventType: 'library.item.created',
         payload: {},
@@ -44,9 +41,7 @@ describe('OutboxRepository', () => {
     ]);
     const claimed = await repository.claimBatch();
     expect(claimed).toHaveLength(1);
-    expect(claimed[0].event.spaceId).toBe('proj-1');
-    expect(
-      (claimed[0].event as unknown as Record<string, unknown>).userId,
-    ).toBe('user-1');
+    expect(claimed[0].event.spaceId).toBe('space-1');
+    expect(claimed[0].event.actorId).toBe('user-1');
   });
 });

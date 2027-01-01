@@ -107,7 +107,6 @@ export class FileSnapshotVo {
   }
 }
 
-
 /**
  * history/core/domain/entities/snapshot.ts
  * Domain Aggregate Entity representing an immutable project snapshot at a specific version.
@@ -115,8 +114,7 @@ export class FileSnapshotVo {
 
 export interface CreateSnapshotProps {
   id?: string;
-  projectId: string;
-  spaceId?: string;
+  spaceId: string;
   pageId?: string;
   version: number;
   summary?: string | null;
@@ -147,7 +145,7 @@ export class Snapshot {
 
   private constructor(props: CreateSnapshotProps) {
     this._id = props.id ?? crypto.randomUUID();
-    this._spaceId = props.spaceId ?? props.projectId;
+    this._spaceId = props.spaceId;
     this._pageId = props.pageId;
     this._version = props.version;
     this._summary = props.summary ?? null;
@@ -187,9 +185,6 @@ export class Snapshot {
 
   public get id(): string {
     return this._id;
-  }
-  public get projectId(): string {
-    return this._spaceId;
   }
   public get spaceId(): string {
     return this._spaceId;
@@ -247,7 +242,6 @@ export class Snapshot {
     return record;
   }
 }
-
 
 /**
  * history/domain/snapshot.ts

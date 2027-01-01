@@ -22,7 +22,7 @@ import {
 
 export async function moveSubtreeHelper(
   prisma: PrismaService,
-  projectId: string,
+  spaceId: string,
   sourcePath: string,
   destPath: string,
   newParentId: string | null,
@@ -48,18 +48,18 @@ export async function moveSubtreeHelper(
       const canUseAdvisoryLock =
         typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function';
       if (canUseAdvisoryLock) {
-        const lockScope = `page_tree:${optionPageId || projectId}`;
+        const lockScope = `page_tree:${optionPageId || spaceId}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockScope}))`;
       }
 
       const targetRoot = options?.nodeId
         ? await tx.pageNode.findFirst?.({
-            where: { id: options.nodeId, spaceId: projectId },
+            where: { id: options.nodeId, spaceId: spaceId },
           })
         : optionPageId
           ? await tx.pageNode.findFirst?.({
               where: {
-                spaceId: projectId,
+                spaceId: spaceId,
                 pageId: optionPageId,
                 path: normSource,
               },
@@ -67,8 +67,8 @@ export async function moveSubtreeHelper(
           : await tx.pageNode.findFirst?.({
               where: {
                 OR: [
-                  { spaceId: projectId, path: normSource },
-                  { pageId: projectId, path: normSource },
+                  { spaceId: spaceId, path: normSource },
+                  { pageId: spaceId, path: normSource },
                 ],
               },
             });
@@ -92,7 +92,7 @@ export async function moveSubtreeHelper(
         });
       }
 
-      const originalPageId = optionPageId || targetRoot.pageId || projectId;
+      const originalPageId = optionPageId || targetRoot.pageId || spaceId;
       const sourcePageIdForDescendants = targetRoot.pageId || originalPageId;
       const promotedPageId =
         optionPageId && targetRoot.pageId !== optionPageId
@@ -112,7 +112,7 @@ export async function moveSubtreeHelper(
 
       await syncBackingAssetPath(
         tx,
-        projectId,
+        spaceId,
         movedRoot,
         normDest,
         promotedPageId,
@@ -127,7 +127,7 @@ export async function moveSubtreeHelper(
         if (depthDelta > 0 && typeof tx.pageNode?.aggregate === 'function') {
           const agg = await tx.pageNode.aggregate({
             where: {
-              spaceId: projectId,
+              spaceId: spaceId,
               pageId: sourcePageIdForDescendants,
               path: { startsWith: sourcePrefix },
             },
@@ -158,7 +158,7 @@ export async function moveSubtreeHelper(
             const rows = await txRaw<Array<{ maxLen: number | null }>>`
               SELECT MAX(LENGTH(path))::int AS "maxLen"
               FROM page_nodes
-              WHERE space_id = ${projectId}::uuid
+              WHERE space_id = ${spaceId}::uuid
                 AND page_id = ${sourcePageIdForDescendants}::uuid
                 AND LEFT(path, ${prefixLenCheck}::int) = ${sourcePrefix}
             `.catch(() => []);
@@ -172,7 +172,7 @@ export async function moveSubtreeHelper(
           } else if (typeof tx.pageNode?.findMany === 'function') {
             const pathRows = await tx.pageNode.findMany({
               where: {
-                spaceId: projectId,
+                spaceId: spaceId,
                 pageId: sourcePageIdForDescendants,
                 path: { startsWith: sourcePrefix },
               },
@@ -200,7 +200,7 @@ export async function moveSubtreeHelper(
               depth = depth + ${depthDelta}::int,
               page_id = ${movedPageId}::uuid,
               updated_at = NOW()
-          WHERE space_id = ${projectId}::uuid
+          WHERE space_id = ${spaceId}::uuid
             AND page_id = ${sourcePageIdForDescendants}::uuid
             AND LEFT(path, ${prefixLen}::int) = ${sourcePrefix}
         `;
@@ -212,7 +212,7 @@ export async function moveSubtreeHelper(
               updated_at = NOW()
           FROM page_nodes n
           WHERE n.doc_id = d.id
-            AND n.space_id = ${projectId}::uuid
+            AND n.space_id = ${spaceId}::uuid
             AND n.page_id = ${movedPageId}::uuid
             AND LEFT(n.path, ${destPrefixLen}::int) = ${destPrefix}
         `;
@@ -224,7 +224,7 @@ export async function moveSubtreeHelper(
               updated_at = NOW()
           FROM page_nodes n
           WHERE n.file_id = f.id
-            AND n.space_id = ${projectId}::uuid
+            AND n.space_id = ${spaceId}::uuid
             AND n.page_id = ${movedPageId}::uuid
             AND LEFT(n.path, ${destPrefixLen}::int) = ${destPrefix}
         `;
@@ -233,7 +233,7 @@ export async function moveSubtreeHelper(
 
       const descendants = await tx.pageNode.findMany({
         where: {
-          spaceId: projectId,
+          spaceId: spaceId,
           pageId: sourcePageIdForDescendants,
           path: { startsWith: sourcePrefix },
         },
@@ -285,7 +285,7 @@ export async function moveSubtreeHelper(
 
             await syncBackingAssetPath(
               tx,
-              projectId,
+              spaceId,
               descendant,
               rebased.path,
               promotedPageId,
@@ -304,7 +304,7 @@ export async function moveSubtreeHelper(
 
 export async function renameSingleNodeHelper(
   prisma: PrismaService,
-  projectId: string,
+  spaceId: string,
   nodeId: string,
   newName: string,
   normalizedNewPath: string,
@@ -314,7 +314,7 @@ export async function renameSingleNodeHelper(
     db: Pick<Prisma.TransactionClient, 'pageNode' | 'pageDoc' | 'pageFile'>,
   ): Promise<HydratedPageNodeRow> => {
     const result = await db.pageNode.updateMany({
-      where: { id: nodeId, spaceId: projectId },
+      where: { id: nodeId, spaceId: spaceId },
       data: {
         name: newName,
         path: normalizedNewPath,
@@ -329,10 +329,10 @@ export async function renameSingleNodeHelper(
       });
     }
     const updated = await db.pageNode.findFirst({
-      where: { id: nodeId, spaceId: projectId },
+      where: { id: nodeId, spaceId: spaceId },
       include: NODE_HYDRATION_INCLUDE,
     });
-    await syncBackingAssetPath(db, projectId, updated, normalizedNewPath);
+    await syncBackingAssetPath(db, spaceId, updated, normalizedNewPath);
     return updated!;
   };
 
@@ -355,7 +355,7 @@ export async function renameSingleNodeHelper(
 
 export async function deleteSubtreeHelper(
   prisma: PrismaService,
-  projectId: string,
+  spaceId: string,
   path: string,
   pageId?: string | null,
 ): Promise<PageNodeEntity[]> {
@@ -372,7 +372,7 @@ export async function deleteSubtreeHelper(
   ) => {
     const targets = await db.pageNode.findMany({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
         OR: [{ path: normalized }, { path: { startsWith: prefix } }],
       },
@@ -388,7 +388,7 @@ export async function deleteSubtreeHelper(
     const hasFileTargets = targets.some((t) => Boolean(t.fileId));
     const canUseBulkSql =
       typeof db.$executeRaw === 'function' &&
-      isUuid(projectId) &&
+      isUuid(spaceId) &&
       (!trimmedPageId || isUuid(trimmedPageId));
 
     if (canUseBulkSql) {
@@ -402,8 +402,8 @@ export async function deleteSubtreeHelper(
               updated_at = ${now}
           FROM page_nodes n
           WHERE n.doc_id = d.id
-            AND d.space_id = ${projectId}::uuid
-            AND n.space_id = ${projectId}::uuid
+            AND d.space_id = ${spaceId}::uuid
+            AND n.space_id = ${spaceId}::uuid
             AND (${scopedPageId}::uuid IS NULL OR n.page_id = ${scopedPageId}::uuid)
             AND (n.path = ${normalized} OR LEFT(n.path, ${prefixLen}::int) = ${prefix})
         `;
@@ -417,15 +417,15 @@ export async function deleteSubtreeHelper(
               updated_at = ${now}
           FROM page_nodes n
           WHERE n.file_id = f.id
-            AND f.space_id = ${projectId}::uuid
-            AND n.space_id = ${projectId}::uuid
+            AND f.space_id = ${spaceId}::uuid
+            AND n.space_id = ${spaceId}::uuid
             AND (${scopedPageId}::uuid IS NULL OR n.page_id = ${scopedPageId}::uuid)
             AND (n.path = ${normalized} OR LEFT(n.path, ${prefixLen}::int) = ${prefix})
         `;
       }
 
       await db.pageNode.deleteMany({
-        where: { id: { in: targetIds }, spaceId: projectId },
+        where: { id: { in: targetIds }, spaceId: spaceId },
       });
       return targets;
     }
@@ -455,7 +455,7 @@ export async function deleteSubtreeHelper(
       if (t.docId && relativePath && db.pageDoc?.updateMany) {
         ops.push(
           db.pageDoc.updateMany({
-            where: { id: t.docId, spaceId: projectId },
+            where: { id: t.docId, spaceId: spaceId },
             data: { lastKnownPath: relativePath },
           }),
         );
@@ -463,7 +463,7 @@ export async function deleteSubtreeHelper(
       if (t.fileId && relativePath && db.pageFile?.updateMany) {
         ops.push(
           db.pageFile.updateMany({
-            where: { id: t.fileId, spaceId: projectId },
+            where: { id: t.fileId, spaceId: spaceId },
             data: { lastKnownPath: relativePath },
           }),
         );
@@ -471,14 +471,14 @@ export async function deleteSubtreeHelper(
     }
     ops.push(
       db.pageNode.deleteMany({
-        where: { id: { in: targetIds }, spaceId: projectId },
+        where: { id: { in: targetIds }, spaceId: spaceId },
       }),
     );
 
     if (docIds.length > 0 && db.pageDoc?.updateMany) {
       ops.push(
         db.pageDoc.updateMany({
-          where: { id: { in: docIds }, spaceId: projectId, deletedAt: null },
+          where: { id: { in: docIds }, spaceId: spaceId, deletedAt: null },
           data: { deletedAt: now },
         }),
       );
@@ -487,7 +487,7 @@ export async function deleteSubtreeHelper(
     if (fileIds.length > 0 && db.pageFile?.updateMany) {
       ops.push(
         db.pageFile.updateMany({
-          where: { id: { in: fileIds }, spaceId: projectId, deletedAt: null },
+          where: { id: { in: fileIds }, spaceId: spaceId, deletedAt: null },
           data: { deletedAt: now },
         }),
       );

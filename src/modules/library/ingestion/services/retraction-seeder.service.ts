@@ -418,8 +418,8 @@ export class RetractionItemEventsSubscriber {
         itemId,
         userId,
         spaceId:
-          typeof effectivePayload.projectId === 'string'
-            ? effectivePayload.projectId
+          typeof effectivePayload.spaceId === 'string'
+            ? effectivePayload.spaceId
             : undefined,
         attachmentId: getStringField(effectivePayload, 'attachmentId'),
         extractedMetadata: { ...extractedMetaRec },
@@ -438,11 +438,11 @@ export class RetractionItemEventsSubscriber {
     aggregateId?: string;
     itemId?: string;
     userId?: string | null;
-    projectId?: string | null;
+    spaceId?: string | null;
     payload?: {
       updatedFields?: string[];
       userId?: string;
-      projectId?: string;
+      spaceId?: string;
       itemId?: string;
       doi?: string;
       pmid?: string;
@@ -461,7 +461,7 @@ export class RetractionItemEventsSubscriber {
       | {
           updatedFields?: string[];
           userId?: string;
-          projectId?: string;
+          spaceId?: string;
           source?: string;
           doi?: string | null;
           pmid?: string | null;
@@ -498,7 +498,7 @@ export class RetractionItemEventsSubscriber {
       await this.retraction.checkItem(
         userId,
         itemId,
-        event.projectId ?? event.payload?.projectId ?? undefined,
+        event.spaceId ?? event.payload?.spaceId ?? undefined,
       );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);

@@ -30,13 +30,18 @@ export interface ColdArchiveContext {
   readonly inflightUnarchives: Map<string, Promise<TextDoc>>;
 }
 
-export function buildArchiveStorageKeyHelper(projectId: string, docId: string, rev: number): string {
-  return `${projectId}/${docId}-${rev}.json`;
+export function buildArchiveStorageKeyHelper(
+  spaceId: string,
+  docId: string,
+  rev: number,
+): string {
+  return `${spaceId}/${docId}-${rev}.json`;
 }
 
 async function readStreamToBuffer(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];
-  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  for await (const chunk of stream)
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   return Buffer.concat(chunks);
 }
 
@@ -63,7 +68,8 @@ export async function encodeArchivePayloadHelper(payloadJson: string): Promise<{
 }> {
   const rawBuffer = Buffer.from(payloadJson, 'utf8');
   const shouldCompress =
-    process.env.DOCSTORE_ARCHIVE_GZIP !== 'false' && rawBuffer.byteLength >= 4096;
+    process.env.DOCSTORE_ARCHIVE_GZIP !== 'false' &&
+    rawBuffer.byteLength >= 4096;
   const finalBuffer = shouldCompress ? await gzipAsync(rawBuffer) : rawBuffer;
   return {
     buffer: finalBuffer,
@@ -73,26 +79,34 @@ export async function encodeArchivePayloadHelper(payloadJson: string): Promise<{
 }
 
 export function serializeArchivePayloadHelper(doc: TextDoc): string {
-  const payload = JSON.stringify({ lines: doc.lines, ranges: doc.ranges, schema_v: 1 });
+  const payload = JSON.stringify({
+    lines: doc.lines,
+    ranges: doc.ranges,
+    schema_v: 1,
+  });
   if (payload.indexOf('\u0000') !== -1) {
-    throw new NullByteDetectedError(`Null byte detected when archiving doc ${doc.id}`);
+    throw new NullByteDetectedError(
+      `Null byte detected when archiving doc ${doc.id}`,
+    );
   }
   return payload;
 }
 
 export async function hydrateColdTierDocHelper(
   ctx: ColdArchiveContext,
-  projectId: string,
+  spaceId: string,
   doc: TextDoc,
 ): Promise<TextDoc> {
   if (!doc.inStorage || !doc.storageKey) return doc;
-  const inflightKey = `${projectId}:${doc.id}`;
+  const inflightKey = `${spaceId}:${doc.id}`;
   const existingInflight = ctx.inflightUnarchives.get(inflightKey);
   if (existingInflight) return existingInflight;
 
   const storageKey = doc.storageKey;
   const unarchiveTask = (async (): Promise<TextDoc> => {
-    ctx.logger.log(`Hydrating cold-tier document ${doc.id} from key ${storageKey}`);
+    ctx.logger.log(
+      `Hydrating cold-tier document ${doc.id} from key ${storageKey}`,
+    );
     const stream = await ctx.docPersistor.getObjectStream(storageKey);
     const expectedMd5 = await ctx.docPersistor.getObjectMd5Hash(storageKey);
     const rawBuffer = await readStreamToBuffer(stream);
@@ -108,13 +122,15 @@ export async function hydrateColdTierDocHelper(
 
     const decoded = await decodeArchivedPayloadHelper(rawBuffer);
     const unarchived = await ctx.docRepository.unarchiveDoc(
-      projectId,
+      spaceId,
       doc.id,
       decoded.lines,
       decoded.ranges || { changes: [], comments: [] },
     );
     if (ctx.docPersistor?.deleteObject) {
-      await Promise.resolve(ctx.docPersistor.deleteObject(storageKey)).catch(() => undefined);
+      await Promise.resolve(ctx.docPersistor.deleteObject(storageKey)).catch(
+        () => undefined,
+      );
     }
     return unarchived;
   })();
@@ -134,11 +150,13 @@ export async function peekArchivedDocHelper(
   if (!doc.inStorage) return { doc, status: 'active' };
   if (!doc.storageKey) return { doc, status: 'archived' };
 
-  const rawBuffer = await readStreamToBuffer(await docPersistor.getObjectStream(doc.storageKey));
+  const rawBuffer = await readStreamToBuffer(
+    await docPersistor.getObjectStream(doc.storageKey),
+  );
   const decoded = await decodeArchivedPayloadHelper(rawBuffer);
   const peekedDoc = new TextDoc({
     id: doc.id,
-    projectId: doc.projectId,
+    spaceId: doc.spaceId,
     path: doc.path,
     lines: decoded.lines,
     rev: doc.rev,
@@ -158,50 +176,76 @@ export async function peekArchivedDocHelper(
 
 export async function persistArchivedPayloadHelper(
   ctx: ColdArchiveContext,
-  projectId: string,
+  spaceId: string,
   doc: TextDoc,
   payload: string,
   clearLines: boolean,
-  encodeFn: (payloadJson: string) => Promise<{ buffer: Buffer; sourceMd5: string }>,
-  keyFn: (projectId: string, docId: string, rev: number) => string,
+  encodeFn: (
+    payloadJson: string,
+  ) => Promise<{ buffer: Buffer; sourceMd5: string }>,
+  keyFn: (spaceId: string, docId: string, rev: number) => string,
 ): Promise<boolean> {
-  const key = keyFn(projectId, doc.id, doc.rev);
+  const key = keyFn(spaceId, doc.id, doc.rev);
   const { buffer, sourceMd5 } = await encodeFn(payload);
   await ctx.docPersistor.sendStream(key, Readable.from(buffer), { sourceMd5 });
-  const archived = await ctx.docRepository.markAsArchived(projectId, doc.id, key, doc.rev, clearLines);
+  const archived = await ctx.docRepository.markAsArchived(
+    spaceId,
+    doc.id,
+    key,
+    doc.rev,
+    clearLines,
+  );
   if (!archived) {
-    await Promise.resolve(ctx.docPersistor.deleteObject(key)).catch(() => undefined);
-    ctx.logger.warn(`Skipped marking document ${doc.id} as archived due to concurrent rev modification`);
+    await Promise.resolve(ctx.docPersistor.deleteObject(key)).catch(
+      () => undefined,
+    );
+    ctx.logger.warn(
+      `Skipped marking document ${doc.id} as archived due to concurrent rev modification`,
+    );
   }
   return archived;
 }
 
 export async function archiveSingleDocHelper(
   ctx: ColdArchiveContext,
-  projectId: string,
+  spaceId: string,
   docId: string,
-  encodeFn: (payloadJson: string) => Promise<{ buffer: Buffer; sourceMd5: string }>,
-  keyFn: (projectId: string, docId: string, rev: number) => string,
+  encodeFn: (
+    payloadJson: string,
+  ) => Promise<{ buffer: Buffer; sourceMd5: string }>,
+  keyFn: (spaceId: string, docId: string, rev: number) => string,
 ): Promise<void> {
-  const doc = await ctx.docRepository.getDoc(projectId, docId);
+  const doc = await ctx.docRepository.getDoc(spaceId, docId);
   if (!doc) throw new DocNotFoundError(docId);
   if (doc.inStorage) return;
 
   const clearLines = ctx.docPersistor.isDurableStorageConfigured
     ? ctx.docPersistor.isDurableStorageConfigured()
     : true;
-  if (await persistArchivedPayloadHelper(ctx, projectId, doc, serializeArchivePayloadHelper(doc), clearLines, encodeFn, keyFn)) {
+  if (
+    await persistArchivedPayloadHelper(
+      ctx,
+      spaceId,
+      doc,
+      serializeArchivePayloadHelper(doc),
+      clearLines,
+      encodeFn,
+      keyFn,
+    )
+  ) {
     ctx.logger.log(`Archived single document ${docId} to S3 cold tier`);
   }
 }
 
 export async function archiveAllProjectDocsHelper(
   ctx: ColdArchiveContext,
-  projectId: string,
-  encodeFn: (payloadJson: string) => Promise<{ buffer: Buffer; sourceMd5: string }>,
-  keyFn: (projectId: string, docId: string, rev: number) => string,
+  spaceId: string,
+  encodeFn: (
+    payloadJson: string,
+  ) => Promise<{ buffer: Buffer; sourceMd5: string }>,
+  keyFn: (spaceId: string, docId: string, rev: number) => string,
 ): Promise<number> {
-  const docs = await ctx.docRepository.getAllDocs(projectId);
+  const docs = await ctx.docRepository.getAllDocs(spaceId);
   const clearLines = ctx.docPersistor.isDurableStorageConfigured
     ? ctx.docPersistor.isDurableStorageConfigured()
     : true;
@@ -212,9 +256,21 @@ export async function archiveAllProjectDocsHelper(
     payloads,
     COLD_HYDRATION_CONCURRENCY,
     async ({ doc, payload }) =>
-      (await persistArchivedPayloadHelper(ctx, projectId, doc, payload, clearLines, encodeFn, keyFn)) ? 1 : 0,
+      (await persistArchivedPayloadHelper(
+        ctx,
+        spaceId,
+        doc,
+        payload,
+        clearLines,
+        encodeFn,
+        keyFn,
+      ))
+        ? 1
+        : 0,
   );
   const count = results.reduce<number>((sum, v) => sum + v, 0);
-  ctx.logger.log(`Archived ${count} documents for project ${projectId} to S3 cold tier`);
+  ctx.logger.log(
+    `Archived ${count} documents for project ${spaceId} to S3 cold tier`,
+  );
   return count;
 }

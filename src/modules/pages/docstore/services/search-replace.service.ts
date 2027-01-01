@@ -78,14 +78,14 @@ export class SearchReplaceService {
   }
 
   private async syncLiveDoc(
-    projectId: string,
+    spaceId: string,
     docId: string,
     lines: string[],
     rawContent: string,
   ): Promise<boolean> {
     try {
       return await this.liveCollab.applyExternalText(
-        projectId,
+        spaceId,
         docId,
         lines.join('\n'),
         { mode: 'rebase', baseText: rawContent },
@@ -93,19 +93,19 @@ export class SearchReplaceService {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(
-        `Failed to sync REST write into live session ${projectId}:${docId}: ${message}`,
+        `Failed to sync REST write into live session ${spaceId}:${docId}: ${message}`,
       );
       return false;
     }
   }
 
   private async getHydratedDocLines(
-    projectId: string,
+    spaceId: string,
     doc: { id: string; lines: unknown; inStorage?: boolean },
   ): Promise<string[]> {
     if (doc.inStorage) {
       const hydrated = await this.docstoreService
-        .getDoc(projectId, doc.id)
+        .getDoc(spaceId, doc.id)
         .catch(() => null);
       if (hydrated && Array.isArray(hydrated.lines)) {
         return hydrated.lines;
@@ -122,9 +122,9 @@ export class SearchReplaceService {
     return [];
   }
 
-  public async searchDocuments(projectId: string, body: SearchDocumentsParams) {
+  public async searchDocuments(spaceId: string, body: SearchDocumentsParams) {
     const query = body?.query || '';
-    if (!query || !isUuid(projectId)) {
+    if (!query || !isUuid(spaceId)) {
       return {
         query,
         totalFiles: 0,
@@ -148,7 +148,7 @@ export class SearchReplaceService {
 
     try {
       const where: Prisma.PageDocWhereInput = {
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: null,
       };
       if (body?.pageId && isUuid(body.pageId)) {
@@ -162,7 +162,7 @@ export class SearchReplaceService {
         Array.isArray(body?.fileIds) && body.fileIds.length > 0
           ? body.fileIds.filter((id) => isUuid(id))
           : [];
-      await this.liveCollab.flushDocs(projectId, targetDocIds).catch(() => []);
+      await this.liveCollab.flushDocs(spaceId, targetDocIds).catch(() => []);
 
       const [docs, rootDocIds] = await Promise.all([
         this.prisma.pageDoc.findMany({
@@ -179,7 +179,7 @@ export class SearchReplaceService {
         body?.pageId && isUuid(body.pageId) && this.prisma.page?.findMany
           ? Promise.resolve(
               this.prisma.page.findMany({
-                where: { id: body.pageId, spaceId: projectId, deletedAt: null },
+                where: { id: body.pageId, spaceId: spaceId, deletedAt: null },
                 select: { rootDocId: true },
               }),
             ).then(
@@ -190,7 +190,7 @@ export class SearchReplaceService {
                     .filter((id): id is string => Boolean(id)),
                 ),
             )
-          : resolveSpaceRootDocIds(this.prisma, projectId),
+          : resolveSpaceRootDocIds(this.prisma, spaceId),
       ]);
 
       const maxResults = clampSearchMaxResults(body?.maxResults);
@@ -202,7 +202,7 @@ export class SearchReplaceService {
       const coldDocs = docs.filter((d) => d.inStorage);
       if (coldDocs.length > 1) {
         await mapWithConcurrency(coldDocs, DOC_BATCH_CONCURRENCY, async (d) => {
-          const lines = await this.getHydratedDocLines(projectId, d);
+          const lines = await this.getHydratedDocLines(spaceId, d);
           hydratedLinesByDocId.set(d.id, lines);
         });
       }
@@ -211,7 +211,7 @@ export class SearchReplaceService {
         if (truncated) break;
         const lines =
           hydratedLinesByDocId.get(doc.id) ??
-          (await this.getHydratedDocLines(projectId, doc));
+          (await this.getHydratedDocLines(spaceId, doc));
         const matches: BoundedLineMatch[] = [];
 
         for (let i = 0; i < lines.length; i++) {
@@ -259,7 +259,7 @@ export class SearchReplaceService {
       };
     } catch (err: unknown) {
       this.logger.warn(
-        `Project search failed for ${projectId}: ${err instanceof Error ? err.message : String(err)}`,
+        `Project search failed for ${spaceId}: ${err instanceof Error ? err.message : String(err)}`,
       );
       return {
         query,
@@ -271,14 +271,11 @@ export class SearchReplaceService {
     }
   }
 
-  public async replaceDocuments(
-    projectId: string,
-    body: ReplaceDocumentsParams,
-  ) {
+  public async replaceDocuments(spaceId: string, body: ReplaceDocumentsParams) {
     const query = body?.query;
     const replaceWith = body?.replaceWith ?? '';
-    if (!isUuid(projectId)) {
-      throw new BadRequestException('A valid UUID is required for projectId');
+    if (!isUuid(spaceId)) {
+      throw new BadRequestException('A valid UUID is required for spaceId');
     }
     if (!query) {
       throw new BadRequestException('query is required');
@@ -296,7 +293,7 @@ export class SearchReplaceService {
     }
 
     const where: Prisma.PageDocWhereInput = {
-      spaceId: projectId,
+      spaceId: spaceId,
       deletedAt: null,
     };
     if (body?.pageId && isUuid(body.pageId)) {
@@ -314,7 +311,7 @@ export class SearchReplaceService {
       })
     ).map((d) => d.id);
     if (candidateIds.length > 0) {
-      await this.liveCollab.flushDocs(projectId, candidateIds);
+      await this.liveCollab.flushDocs(spaceId, candidateIds);
     }
 
     const docs = await this.prisma.pageDoc.findMany({
@@ -333,7 +330,7 @@ export class SearchReplaceService {
       docs,
       DOC_BATCH_CONCURRENCY,
       async (doc) => {
-        const docLines = await this.getHydratedDocLines(projectId, doc);
+        const docLines = await this.getHydratedDocLines(spaceId, doc);
         const rawContent = docLines.join('\n');
         const { text: newContent, count } = replaceInText(
           rawContent,
@@ -347,18 +344,14 @@ export class SearchReplaceService {
 
         const lines = newContent.split('\n');
         try {
-          const result = await this.docstoreService.updateDoc(
-            projectId,
-            doc.id,
-            {
-              lines,
-              expectedRev: doc.rev,
-            },
-          );
+          const result = await this.docstoreService.updateDoc(spaceId, doc.id, {
+            lines,
+            expectedRev: doc.rev,
+          });
           if (this.domainEventBus) {
             await this.domainEventBus.publish({
               type: 'page.document.mutated',
-              projectId,
+              spaceId: spaceId,
               docId: doc.id,
               lines,
               policy: { mode: 'rebase', baseText: rawContent },
@@ -367,13 +360,13 @@ export class SearchReplaceService {
               occurredAt: Date.now(),
             });
           } else {
-            await this.syncLiveDoc(projectId, doc.id, lines, rawContent);
+            await this.syncLiveDoc(spaceId, doc.id, lines, rawContent);
           }
 
           if (this.eventEmitter) {
             try {
               this.eventEmitter.emit('pages.project.event', {
-                projectId,
+                spaceId,
                 event: 'doc:content-updated',
                 payload: {
                   docId: doc.id,

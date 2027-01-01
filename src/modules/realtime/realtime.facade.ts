@@ -14,7 +14,7 @@ import {
 import { RealtimeControlClient } from './internal/client';
 
 interface RealtimeYjsFlusher {
-  flushProject(projectId: string): Promise<number>;
+  flushSpace(spaceId: string): Promise<number>;
 }
 
 interface RealtimeProjectBroadcaster {
@@ -51,19 +51,19 @@ export class RealtimeFacade {
     };
   }
 
-  public async flushProject(projectId: string): Promise<number> {
+  public async flushSpace(spaceId: string): Promise<number> {
     if (this.yjs) {
-      return await this.yjs.flushProject(projectId);
+      return await this.yjs.flushSpace(spaceId);
     }
     if (this.controlClient) {
-      const flushed = await this.controlClient.flushDocs(projectId, []);
+      const flushed = await this.controlClient.flushDocs(spaceId, []);
       return flushed.length;
     }
     return 0;
   }
 
-  public async flushProjectBeforeCompile(projectId: string): Promise<number> {
-    return await this.flushProject(projectId);
+  public async flushSpaceBeforeCompile(spaceId: string): Promise<number> {
+    return await this.flushSpace(spaceId);
   }
 
   public broadcastFileTreeChange(
@@ -119,13 +119,13 @@ export class RealtimeFacade {
     });
   }
 
-  public async getProjectPresence(projectId: string): Promise<UserPresence[]> {
+  public async getSpacePresence(spaceId: string): Promise<UserPresence[]> {
     if (this.roomStore) {
-      return await this.roomStore.getProjectSessions(projectId);
+      return await this.roomStore.getSpaceSessions(spaceId);
     }
     if (this.controlClient) {
-      const users = await this.controlClient.getPresence(projectId, null);
-      return users.map((u) => this.toUserPresence(projectId, u));
+      const users = await this.controlClient.getPresence(spaceId, null);
+      return users.map((u) => this.toUserPresence(spaceId, u));
     }
     return [];
   }

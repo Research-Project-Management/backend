@@ -85,7 +85,7 @@ export {
 interface IngestionItemCacheInvalidationParams {
   itemIds: string[];
   userId?: string | null;
-  projectId?: string | null;
+  spaceId?: string | null;
   cacheCoordinator?: IItemCacheInvalidator;
   catalogFacade?: ICatalogFacade;
   cache?: RedisCacheService;
@@ -100,7 +100,7 @@ export async function invalidateIngestionItemCache(
   const {
     itemIds,
     userId,
-    projectId,
+    spaceId,
     cacheCoordinator,
     catalogFacade,
     cache,
@@ -109,7 +109,7 @@ export async function invalidateIngestionItemCache(
     contextLabel,
   } = params;
   if (!itemIds || itemIds.length === 0) return;
-  const validProjectId = normalizeSpaceId(projectId);
+  const validSpaceId = normalizeSpaceId(spaceId);
   const invalidator = cacheCoordinator?.invalidateForWrite
     ? cacheCoordinator
     : catalogFacade?.invalidateForWrite
@@ -121,24 +121,23 @@ export async function invalidateIngestionItemCache(
     !(invalidator?.invalidateForWrite && userId)
   ) {
     const scopeKeys = new Set<string>();
-    const spaceId = validProjectId || userId || undefined;
-    if (spaceId) scopeKeys.add(spaceId);
-    if (validProjectId) scopeKeys.add(`proj:${validProjectId}`);
+    const resolvedSpaceId = validSpaceId || userId || undefined;
+    if (resolvedSpaceId) scopeKeys.add(resolvedSpaceId);
+    if (validSpaceId) scopeKeys.add(`space:${validSpaceId}`);
     if (userId) scopeKeys.add(userId);
     for (const key of scopeKeys)
       extraKeys.push(
         LIBRARY_REDIS_KEYS.collections(key),
         LIBRARY_REDIS_KEYS.collectionTree(key),
       );
-    if (userId)
-      extraKeys.push(LIBRARY_REDIS_KEYS.counts(userId, validProjectId));
+    if (userId) extraKeys.push(LIBRARY_REDIS_KEYS.counts(userId, validSpaceId));
   }
   await executeStandardLibraryCacheInvalidation(
     invalidator,
     cache,
     {
       userId: userId ?? undefined,
-      spaceId: validProjectId,
+      spaceId: validSpaceId,
       itemIds,
       extraKeys: extraKeys.length > 0 ? extraKeys : undefined,
     },
@@ -157,7 +156,7 @@ export async function invalidateMergedItemsCache(params: {
   primaryId: string;
   uniqueDupIds: string[];
   userId: string;
-  effectiveProjectId?: string;
+  effectiveSpaceId?: string;
 }): Promise<void> {
   const {
     cache,
@@ -167,12 +166,12 @@ export async function invalidateMergedItemsCache(params: {
     primaryId,
     uniqueDupIds,
     userId,
-    effectiveProjectId,
+    effectiveSpaceId,
   } = params;
   await invalidateIngestionItemCache({
     itemIds: [primaryId, ...uniqueDupIds],
     userId,
-    projectId: effectiveProjectId,
+    spaceId: effectiveSpaceId,
     cacheCoordinator,
     catalogFacade,
     cache,
@@ -1015,7 +1014,7 @@ export async function softDeleteDuplicatesAndRecordOutboxInTx(params: {
   primaryId: string;
   duplicates: Array<{ id: string; metadata?: unknown }>;
   userId: string;
-  effectiveProjectId?: string;
+  effectiveSpaceId?: string;
   now: Date;
 }): Promise<void> {
   const {
@@ -1025,7 +1024,7 @@ export async function softDeleteDuplicatesAndRecordOutboxInTx(params: {
     primaryId,
     duplicates,
     userId,
-    effectiveProjectId,
+    effectiveSpaceId,
     now,
   } = params;
   const orderedDuplicates = [...duplicates].sort((a, b) =>
@@ -1080,7 +1079,7 @@ export async function softDeleteDuplicatesAndRecordOutboxInTx(params: {
       mergedIntoId: primaryId,
       reason: 'merged_into',
       userId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
     },
   }));
 

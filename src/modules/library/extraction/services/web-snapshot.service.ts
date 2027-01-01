@@ -117,7 +117,7 @@ export interface SnapshotResult {
 interface CaptureAndAttachOptions {
   title?: string;
   uploadedById?: string;
-  projectId?: string;
+  spaceId?: string;
 }
 
 @Injectable()
@@ -362,7 +362,7 @@ export class WebSnapshotService {
     await this.attachmentsService.assertItemExists(
       userId,
       itemId,
-      options?.projectId,
+      options?.spaceId,
     );
 
     this.logger.log(`Capturing web snapshot for item ${itemId} from ${url}`);
@@ -396,7 +396,7 @@ export class WebSnapshotService {
     let lastUploadError: unknown;
     const buffer = Buffer.from(snapshot.htmlContent, 'utf-8');
 
-    const targetSpaceId = options?.projectId || userId;
+    const targetSpaceId = options?.spaceId || userId;
     if (hasFileUploader && this.filesPort) {
       try {
         const uploadInput = {
@@ -463,10 +463,10 @@ export class WebSnapshotService {
     };
     let attachment: Awaited<ReturnType<AttachmentsService['createAttachment']>>;
     try {
-      attachment = options?.projectId
+      attachment = options?.spaceId
         ? await this.attachmentsService.createAttachment(
             createPayload,
-            options.projectId,
+            options.spaceId,
           )
         : await this.attachmentsService.createAttachment(createPayload);
     } catch (attachErr) {

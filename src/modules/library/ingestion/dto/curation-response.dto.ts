@@ -263,7 +263,7 @@ export class IngestionReviewCaseResponseDto {
   userId?: string | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
-  projectId?: string | null;
+  spaceId?: string | null;
 
   @ApiProperty({ example: 'run-uuid' })
   ingestionRunId!: string;

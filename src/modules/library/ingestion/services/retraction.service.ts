@@ -59,7 +59,7 @@ export interface RetractionSyncResult {
 interface SyncCandidate {
   id: string;
   userId?: string | null;
-  projectId?: string | null;
+  spaceId?: string | null;
   doi?: string | null;
   pmid?: string | null;
   isRetracted?: boolean | null;
@@ -231,7 +231,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
     const updatedDeltaItems: Array<{
       id: string;
       userId?: string | null;
-      projectId?: string | null;
+      spaceId?: string | null;
     }> = [];
     const DELTA_CONCURRENCY = 5;
 
@@ -256,7 +256,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
               updatedDeltaItems.push({
                 id: item.id,
                 userId: (item as { userId?: string | null }).userId,
-                projectId: (item as { projectId?: string | null }).projectId,
+                spaceId: (item as { spaceId?: string | null }).spaceId,
               });
             }
           }
@@ -267,18 +267,18 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
     if (updatedDeltaItems.length > 0) {
       const groupedByScope = new Map<
         string,
-        { userId?: string | null; projectId?: string | null; itemIds: string[] }
+        { userId?: string | null; spaceId?: string | null; itemIds: string[] }
       >();
       for (const item of updatedDeltaItems) {
-        const validProjectId = normalizeSpaceId(item.projectId);
-        const scopeKey = `${item.userId || ''}:${validProjectId || ''}`;
+        const validSpaceId = normalizeSpaceId(item.spaceId);
+        const scopeKey = `${item.userId || ''}:${validSpaceId || ''}`;
         const existingGroup = groupedByScope.get(scopeKey);
         if (existingGroup) {
           existingGroup.itemIds.push(item.id);
         } else {
           groupedByScope.set(scopeKey, {
             userId: item.userId,
-            projectId: validProjectId,
+            spaceId: validSpaceId,
             itemIds: [item.id],
           });
         }
@@ -288,7 +288,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
           invalidateIngestionItemCache({
             itemIds: group.itemIds,
             userId: group.userId,
-            projectId: group.projectId,
+            spaceId: group.spaceId,
             cacheCoordinator: this.cacheCoordinator,
             catalogFacade: this.catalogFacade,
             cache: this.cache,
@@ -323,7 +323,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
 
   async syncStaleLibraryItems(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     options?: RetractionSyncOptions,
   ): Promise<RetractionSyncResult> {
     const startTime = Date.now();
@@ -335,7 +335,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
     const items = await this.repo.findStaleItemsForSync(
       userId,
       staleBefore,
-      projectId,
+      spaceId,
       limit,
     );
 
@@ -346,7 +346,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
     const scopedItems = items.map((it) => ({
       ...it,
       userId: (it as { userId?: string }).userId || userId,
-      projectId: (it as { projectId?: string | null }).projectId ?? projectId,
+      spaceId: (it as { spaceId?: string | null }).spaceId ?? spaceId,
     }));
 
     const result = await this.processItems(scopedItems, concurrency, startTime);
@@ -439,18 +439,18 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
     if (updatedItems.length > 0) {
       const groupedByScope = new Map<
         string,
-        { userId?: string | null; projectId?: string | null; itemIds: string[] }
+        { userId?: string | null; spaceId?: string | null; itemIds: string[] }
       >();
       for (const item of updatedItems) {
-        const validProjectId = normalizeSpaceId(item.projectId);
-        const scopeKey = `${item.userId || ''}:${validProjectId || ''}`;
+        const validSpaceId = normalizeSpaceId(item.spaceId);
+        const scopeKey = `${item.userId || ''}:${validSpaceId || ''}`;
         const existingGroup = groupedByScope.get(scopeKey);
         if (existingGroup) {
           existingGroup.itemIds.push(item.id);
         } else {
           groupedByScope.set(scopeKey, {
             userId: item.userId,
-            projectId: validProjectId,
+            spaceId: validSpaceId,
             itemIds: [item.id],
           });
         }
@@ -460,7 +460,7 @@ export class RetractionSyncService implements OnModuleInit, OnModuleDestroy {
           invalidateIngestionItemCache({
             itemIds: group.itemIds,
             userId: group.userId,
-            projectId: group.projectId,
+            spaceId: group.spaceId,
             cacheCoordinator: this.cacheCoordinator,
             catalogFacade: this.catalogFacade,
             cache: this.cache,
@@ -506,12 +506,12 @@ export class RetractionService {
   private async invalidateRetractionCache(
     itemIds: string[],
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     await invalidateIngestionItemCache({
       itemIds,
       userId,
-      projectId,
+      spaceId: spaceId,
       cacheCoordinator: this.cacheCoordinator,
       catalogFacade: this.catalogFacade,
       cache: this.cache,
@@ -523,9 +523,9 @@ export class RetractionService {
   async checkItem(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<RetractionCheckResult> {
-    const item = await this.repo.findItemById(userId, itemId, projectId);
+    const item = await this.repo.findItemById(userId, itemId, spaceId);
     if (!item) {
       throw new NotFoundException(`Item ${itemId} not found`);
     }
@@ -554,16 +554,15 @@ export class RetractionService {
     const lookup = await this.retractionScanner.lookup(item.doi, pmid);
     const now = new Date();
     const itemRec = item as {
-      projectId?: string | null;
-      spaceId?: string;
+      spaceId?: string | null;
       createdById?: string;
     };
-    const itemProjectId =
-      itemRec.projectId ??
+    const itemSpaceId =
+      itemRec.spaceId ??
       (itemRec.spaceId && itemRec.spaceId !== itemRec.createdById
         ? itemRec.spaceId
         : undefined);
-    const effectiveProjectId = projectId || itemProjectId || undefined;
+    const effectiveSpaceId = spaceId || itemSpaceId || undefined;
 
     if (lookup.status === 'retracted') {
       const isActuallyRetracted =
@@ -577,11 +576,7 @@ export class RetractionService {
         lookup.details,
         now,
       );
-      await this.invalidateRetractionCache(
-        [itemId],
-        userId,
-        effectiveProjectId,
-      );
+      await this.invalidateRetractionCache([itemId], userId, effectiveSpaceId);
       return {
         itemId,
         isRetracted: isActuallyRetracted,
@@ -601,7 +596,7 @@ export class RetractionService {
         await this.invalidateRetractionCache(
           [itemId],
           userId,
-          effectiveProjectId,
+          effectiveSpaceId,
         );
       }
       return {
@@ -631,12 +626,12 @@ export class RetractionService {
   async checkLibrary(
     userId: string,
     dto?: BatchCheckRetractionDto,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{ scanned: number; newlyRetracted: number }> {
     const items = await this.repo.findItemsForScan(
       userId,
       dto?.itemIds,
-      projectId,
+      spaceId,
     );
     let newlyRetracted = 0;
     const updatedItemIds: string[] = [];
@@ -690,7 +685,7 @@ export class RetractionService {
     }
 
     if (updatedItemIds.length > 0) {
-      await this.invalidateRetractionCache(updatedItemIds, userId, projectId);
+      await this.invalidateRetractionCache(updatedItemIds, userId, spaceId);
     }
 
     return {
@@ -703,9 +698,9 @@ export class RetractionService {
     userId: string,
     itemId: string,
     dto: FlagRetractionDto,
-    projectId?: string,
+    spaceId?: string,
   ) {
-    const item = await this.repo.findItemById(userId, itemId, projectId);
+    const item = await this.repo.findItemById(userId, itemId, spaceId);
     if (!item) {
       throw new NotFoundException(`Item ${itemId} not found`);
     }
@@ -728,26 +723,25 @@ export class RetractionService {
     );
 
     const itemRec = item as {
-      projectId?: string | null;
-      spaceId?: string;
+      spaceId?: string | null;
       createdById?: string;
     };
-    const itemProjectId =
-      itemRec.projectId ??
+    const itemSpaceId =
+      itemRec.spaceId ??
       (itemRec.spaceId && itemRec.spaceId !== itemRec.createdById
         ? itemRec.spaceId
         : undefined);
     await this.invalidateRetractionCache(
       [itemId],
       userId,
-      projectId || itemProjectId || undefined,
+      spaceId || itemSpaceId || undefined,
     );
 
     return updated;
   }
 
-  async removeManualFlag(userId: string, itemId: string, projectId?: string) {
-    const item = await this.repo.findItemById(userId, itemId, projectId);
+  async removeManualFlag(userId: string, itemId: string, spaceId?: string) {
+    const item = await this.repo.findItemById(userId, itemId, spaceId);
     if (!item) {
       throw new NotFoundException(`Item ${itemId} not found`);
     }
@@ -761,30 +755,29 @@ export class RetractionService {
     );
 
     const itemRec = item as {
-      projectId?: string | null;
-      spaceId?: string;
+      spaceId?: string | null;
       createdById?: string;
     };
-    const itemProjectId =
-      itemRec.projectId ??
+    const itemSpaceId =
+      itemRec.spaceId ??
       (itemRec.spaceId && itemRec.spaceId !== itemRec.createdById
         ? itemRec.spaceId
         : undefined);
     await this.invalidateRetractionCache(
       [itemId],
       userId,
-      projectId || itemProjectId || undefined,
+      spaceId || itemSpaceId || undefined,
     );
 
     return updated;
   }
 
-  async getRetractedItems(userId: string, projectId?: string) {
-    return this.repo.findRetractedItems(userId, projectId);
+  async getRetractedItems(userId: string, spaceId?: string) {
+    return this.repo.findRetractedItems(userId, spaceId);
   }
 
-  async getStats(userId: string, projectId?: string): Promise<RetractionStats> {
-    return this.repo.getStats(userId, projectId);
+  async getStats(userId: string, spaceId?: string): Promise<RetractionStats> {
+    return this.repo.getStats(userId, spaceId);
   }
 
   async getDatabaseStats(): Promise<RetractionDatabaseStats> {
@@ -802,9 +795,9 @@ export class RetractionService {
 
   async syncLibrary(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
     options?: RetractionSyncOptions,
   ): Promise<RetractionSyncResult> {
-    return this.syncService.syncStaleLibraryItems(userId, projectId, options);
+    return this.syncService.syncStaleLibraryItems(userId, spaceId, options);
   }
 }

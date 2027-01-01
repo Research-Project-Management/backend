@@ -397,7 +397,7 @@ describe('Pages Templates Seam', () => {
       expect(acquireBlob).toHaveBeenCalledWith(BLOB_LOGO);
       expect(emit).toHaveBeenCalledWith(
         'pages.file-tree.change',
-        expect.objectContaining({ projectId: USER_ALICE }),
+        expect.objectContaining({ spaceId: USER_ALICE }),
       );
     });
   });

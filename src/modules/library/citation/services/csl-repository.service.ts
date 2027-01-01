@@ -225,9 +225,9 @@ export class CslRepositoryService implements OnModuleInit {
       try {
         dbRow =
           (await this.exportsRepo.findCustomStyle(scopeKey, normalized)) ??
-          (!scopeKey.startsWith('proj:') && scopeKey !== 'global'
+          (!scopeKey.startsWith('space:') && scopeKey !== 'global'
             ? await this.exportsRepo.findCustomStyle(
-                `proj:${scopeKey}`,
+                `space:${scopeKey}`,
                 normalized,
               )
             : null);
@@ -440,7 +440,6 @@ export class CslRepositoryService implements OnModuleInit {
         xmlContent: cslXml,
         sha256,
         userId: actorUserId,
-        projectId: scopeKey.startsWith('proj:') ? scopeKey.slice(5) : undefined,
       });
     }
 

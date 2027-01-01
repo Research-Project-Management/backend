@@ -288,7 +288,7 @@ export class IngestionSagaOrchestrator {
 export function resolveScope(
   spaceId: string,
   envelope: IngestionSubmissionEnvelope,
-): { userId: string; projectId?: string } {
+): { userId: string; spaceId?: string } {
   const isProject =
     Boolean(spaceId) &&
     spaceId !== 'user' &&
@@ -296,8 +296,8 @@ export function resolveScope(
     spaceId !== envelope.userId &&
     isUUID(spaceId);
   const userId = envelope.userId || (spaceId !== 'user' ? spaceId : 'system');
-  const projectId = envelope.projectId || (isProject ? spaceId : undefined);
-  return { userId, projectId };
+  const resolvedSpaceId = envelope.spaceId || (isProject ? spaceId : undefined);
+  return { userId, spaceId: resolvedSpaceId };
 }
 
 export function getSubmissionPayloadLabel(
@@ -411,7 +411,7 @@ interface IngestionExecutionLog {
 
 export interface IngestionRunProgressResult {
   runId: string;
-  projectId: string;
+  spaceId: string;
   status: string;
   currentStage?: string;
   total: number;
@@ -508,10 +508,10 @@ export class IngestionRunReporterService {
   async getRunStatus(
     userIdOrSpaceId: string,
     runId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<IngestionRunSnapshot> {
-    const scope = projectId
-      ? { userId: userIdOrSpaceId, projectId }
+    const scope = spaceId
+      ? { userId: userIdOrSpaceId, spaceId }
       : userIdOrSpaceId;
     const run = await this.repo.findRunById(scope, runId);
     if (!run) {
@@ -559,8 +559,7 @@ export class IngestionRunReporterService {
     const runRec: Record<string, unknown> = { ...run };
     const snapshot: IngestionRunSnapshot = {
       ...run,
-      projectId:
-        getStringField(runRec, 'projectId') ?? projectId ?? run.spaceId,
+      spaceId: getStringField(runRec, 'spaceId') ?? run.spaceId ?? undefined,
       sourceType:
         getStringField(runRec, 'sourceType') ??
         (isRecord(run.inputParams) && isRecord(run.inputParams.payload)
@@ -598,12 +597,12 @@ export class IngestionRunReporterService {
   async getRunProgress(
     userIdOrSpaceId: string,
     runId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<IngestionRunProgressResult> {
-    const scope = projectId
-      ? { userId: userIdOrSpaceId, projectId }
+    const scope = spaceId
+      ? { userId: userIdOrSpaceId, spaceId }
       : userIdOrSpaceId;
-    const effectiveSpaceId = projectId || userIdOrSpaceId;
+    const effectiveSpaceId = spaceId || userIdOrSpaceId;
     const run = await this.repo.findRunById(scope, runId);
     if (!run) {
       throw new NotFoundException(`Ingestion run '${runId}' not found`);
@@ -686,7 +685,7 @@ export class IngestionRunReporterService {
 
     return {
       runId: run.id,
-      projectId: effectiveSpaceId,
+      spaceId: effectiveSpaceId,
       status: isBlocked ? 'BLOCKED' : run.status,
       currentStage: run.currentStage || undefined,
       total,
@@ -705,16 +704,16 @@ export class IngestionRunReporterService {
   async retryRun(
     userIdOrSpaceId: string,
     runId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     runId: string;
     status: IngestionStatus;
     message: string;
   }> {
-    const scope = projectId
-      ? { userId: userIdOrSpaceId, projectId }
+    const scope = spaceId
+      ? { userId: userIdOrSpaceId, spaceId }
       : userIdOrSpaceId;
-    const effectiveSpaceId = projectId || userIdOrSpaceId;
+    const effectiveSpaceId = spaceId || userIdOrSpaceId;
     const run = await this.repo.findRunById(scope, runId);
     if (!run) {
       throw new NotFoundException(`Ingestion run '${runId}' not found`);
@@ -764,30 +763,29 @@ export class IngestionRunReporterService {
     }
 
     const runRec: Record<string, unknown> = { ...run };
-    const rawRunProjectId = getStringField(runRec, 'projectId');
     const rawRunSpaceId = getStringField(runRec, 'spaceId') ?? run.spaceId;
     const rawRunCreatedById =
       getStringField(runRec, 'createdById') ?? run.createdById;
     const rawRunUserId = getStringField(runRec, 'userId');
-    const runProjectId =
-      rawRunProjectId ??
+    const runSpaceId =
+      rawRunSpaceId ??
       (rawRunSpaceId && rawRunSpaceId !== rawRunCreatedById
         ? rawRunSpaceId
         : undefined);
-    const resolvedProjectId =
-      projectId && projectId !== 'user' && projectId !== userIdOrSpaceId
-        ? projectId
-        : (runProjectId ?? undefined);
+    const resolvedSpaceId =
+      spaceId && spaceId !== 'user' && spaceId !== userIdOrSpaceId
+        ? spaceId
+        : (runSpaceId ?? undefined);
     const resolvedUserId = rawRunUserId || rawRunCreatedById || userIdOrSpaceId;
     const queueTargetScope =
-      resolvedProjectId || resolvedUserId || effectiveSpaceId;
+      resolvedSpaceId || resolvedUserId || effectiveSpaceId;
 
     let finalStatus: IngestionStatus = IngestionStatus.PENDING;
     try {
       await this.queue.enqueue(runId, queueTargetScope, {
         ...envelope,
         userId: resolvedUserId,
-        projectId: resolvedProjectId,
+        spaceId: resolvedSpaceId,
       });
       this.logger.log(
         `Retry initiated and re-enqueued for run ${runId} (scope: ${queueTargetScope})`,

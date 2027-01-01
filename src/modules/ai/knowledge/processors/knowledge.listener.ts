@@ -8,13 +8,13 @@ interface FileUploadedEvent {
   authorId: string;
   filename: string;
   mimeType: string;
-  projectId?: string | null;
+  spaceId?: string | null;
 }
 
 interface FileTrashedEvent {
   fileId: string;
   authorId: string;
-  projectId?: string | null;
+  spaceId?: string | null;
 }
 
 interface ProjectPermanentlyDeletedEvent {
@@ -22,7 +22,7 @@ interface ProjectPermanentlyDeletedEvent {
 }
 
 interface ProjectTimelineUpdatedEvent {
-  projectId: string;
+  spaceId: string;
   events: EngineTimelineEventInput[];
 }
 import type {
@@ -75,7 +75,7 @@ export class KnowledgeEventListener {
       authorId: event.authorId,
       filename: event.filename,
       mimeType: event.mimeType,
-      projectId: event.projectId ?? null,
+      spaceId: event.spaceId ?? null,
     };
 
     try {
@@ -99,7 +99,7 @@ export class KnowledgeEventListener {
     const payload = {
       fileId: event.fileId,
       authorId: event.authorId,
-      projectId: event.projectId ?? null,
+      spaceId: event.spaceId ?? null,
     };
 
     try {
@@ -136,20 +136,20 @@ export class KnowledgeEventListener {
   async handleProjectTimelineUpdated(
     event: ProjectTimelineUpdatedEvent,
   ): Promise<void> {
-    const projectId = event?.projectId?.trim();
-    if (!projectId || !this.isEnabled()) {
+    const spaceId = event?.spaceId?.trim();
+    if (!spaceId || !this.isEnabled()) {
       return;
     }
 
     try {
       const events = Array.isArray(event.events) ? event.events : [];
       if (events.length === 0) {
-        await this.ingestService.removeTimelineDigest(projectId);
+        await this.ingestService.removeTimelineDigest(spaceId);
         return;
       }
 
       const digest: EngineTimelineDigestInput = {
-        space_id: projectId,
+        space_id: spaceId,
         digest_source_id: 'project-updates',
         period_label: 'Project Updates Timeline',
         events,
@@ -160,7 +160,7 @@ export class KnowledgeEventListener {
       }
     } catch (err: unknown) {
       this.logger.warn(
-        `Failed syncing AI timeline digest for project ${projectId}: ${getErrorMessage(err)}`,
+        `Failed syncing AI timeline digest for space ${spaceId}: ${getErrorMessage(err)}`,
       );
     }
   }

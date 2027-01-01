@@ -21,10 +21,7 @@ import { Server, Socket } from 'socket.io';
 
 import { REALTIME_NAMESPACES, createWsCorsOptions } from '../../core/config';
 import { WsAuthService, createWsConnectionMiddleware } from '../../core/auth';
-import {
-  RealtimeException,
-  WsAllExceptionsFilter,
-} from '../../core/errors';
+import { RealtimeException, WsAllExceptionsFilter } from '../../core/errors';
 import { WsRateLimiter } from '../../core/rate-limit';
 import { emitToLocalRoom } from '../../core/rooms';
 import { PAGES_EVENTS, PAGES_ROOMS } from './config';
@@ -115,7 +112,7 @@ export class PagesGateway
     @MessageBody() dto: JoinProjectDto,
   ) {
     try {
-      return await this.sessionService.joinProject(client, dto, this.server);
+      return await this.sessionService.joinSpace(client, dto, this.server);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(
@@ -136,7 +133,7 @@ export class PagesGateway
       if (!clientData.spaceId || clientData.spaceId !== dto.spaceId) {
         return { success: true };
       }
-      await this.sessionService.leaveProject(client, dto.spaceId, this.server, {
+      await this.sessionService.leaveSpace(client, dto.spaceId, this.server, {
         leaveSocketRoom: true,
         broadcastLeave: true,
       });

@@ -18,7 +18,7 @@ const DOC_ID = '33333333-3333-4333-8333-333333333333';
 
 describe('Pages Docstore, OCC & Metadata Seam', () => {
   describe('TextDoc & DocstoreRepository range preservation', () => {
-    it('exposes canonical spaceId/projectId on TextDoc and merges existing PageDoc.ranges on unarchive', async () => {
+    it('exposes canonical spaceId on TextDoc and merges existing PageDoc.ranges on unarchive', async () => {
       const doc = new TextDoc({
         id: DOC_ID,
         spaceId: SPACE_ID,
@@ -29,7 +29,6 @@ describe('Pages Docstore, OCC & Metadata Seam', () => {
         version: 4,
       });
       expect(doc.spaceId).toBe(SPACE_ID);
-      expect(doc.projectId).toBe(SPACE_ID);
       expect(doc.pageId).toBe(PAGE_ID);
 
       const now = new Date('2026-07-01T00:00:00Z');
@@ -197,7 +196,7 @@ describe('Pages Docstore, OCC & Metadata Seam', () => {
           rev: (record.rev as number) + 1,
           doc: {
             id: DOC_ID,
-            projectId: SPACE_ID,
+            spaceId: SPACE_ID,
             path: 'main.tex',
             lines: ['first line', 'second line'],
             rev: (record.rev as number) + 1,

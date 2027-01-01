@@ -126,7 +126,7 @@ export function extractClientTurnOptions(
     typeof raw.experiments === 'object' &&
     !Array.isArray(raw.experiments)
   ) {
-    const exp = raw.experiments as Record<string, unknown>;
+    const exp = raw.experiments;
     const sanitizedExp: Record<string, unknown> = {};
     if (typeof exp.active_view === 'string' && exp.active_view.trim()) {
       sanitizedExp.active_view = exp.active_view.trim().slice(0, 64);
@@ -386,6 +386,10 @@ export function buildEngineChatRequest(params: {
     page_id: pageId,
     document_ids: documentIds,
     intent_hint: resolvedIntent,
+    ...(dto.groundingRequired !== undefined
+      ? { grounding_required: dto.groundingRequired }
+      : {}),
+    ...(dto.evidenceScope ? { evidence_scope: dto.evidenceScope } : {}),
     ...(requestedModelId ? { model_id: requestedModelId } : {}),
     context,
     ...(params.delegationToken
@@ -425,6 +429,12 @@ export function buildEngineResumeRequest(params: {
     chat_id: params.chatId,
     page_id: params.pageId ?? null,
     document_ids: params.documentIds,
+    ...(params.dto.groundingRequired !== undefined
+      ? { grounding_required: params.dto.groundingRequired }
+      : {}),
+    ...(params.dto.evidenceScope
+      ? { evidence_scope: params.dto.evidenceScope }
+      : {}),
     ...(requestedModelId ? { model_id: requestedModelId } : {}),
     context,
     ...(params.delegationToken

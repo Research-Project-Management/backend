@@ -26,9 +26,11 @@ import { LibraryScopeAccessResponseDto } from '@/modules/library/catalog/dto/lib
 import { JwtAuthGuard, CurrentUser } from '@/modules/identity/auth';
 import {
   AuthzGuard,
+  CurrentAuthz,
   Permission,
   RequirePermission,
 } from '@/modules/identity/authz';
+import type { AuthzContext } from '@/modules/identity/authz';
 import {
   normalizeSpaceId,
   resolveProjectSpaceId,
@@ -182,6 +184,7 @@ export class LibraryWorkspaceController {
     @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Query() query?: BootstrapQueryDto,
     @Req() req?: RequestWithAccessHint,
+    @CurrentAuthz() authz?: AuthzContext | null,
   ) {
     if (!isUuid(spaceId) && spaceId.toLowerCase() !== 'user') {
       throw new BadRequestException('spaceId must be a UUID or user');
@@ -195,6 +198,13 @@ export class LibraryWorkspaceController {
       {
         ...baseOptions,
         includeItems,
+        ...(authz
+          ? {
+              spaceType: authz.isPersonalSpace
+                ? ('personal' as const)
+                : ('project' as const),
+            }
+          : {}),
       },
       this.extractAccessHint(req),
     );
@@ -218,6 +228,7 @@ export class LibraryWorkspaceController {
     @Param('spaceId', LibrarySpaceIdPipe) spaceId: string,
     @Query('attachmentId') attachmentId?: string,
     @Req() req?: RequestWithAccessHint,
+    @CurrentAuthz() authz?: AuthzContext | null,
   ) {
     if (!isUuid(id)) {
       throw new NotFoundException(`Item ${id} not found in library`);
@@ -226,7 +237,17 @@ export class LibraryWorkspaceController {
     const result = await this.readerBootstrapService?.getReaderBootstrap(
       userId,
       id,
-      { spaceId: resolvedSpaceId, attachmentId },
+      {
+        spaceId: resolvedSpaceId,
+        attachmentId,
+        ...(authz
+          ? {
+              spaceType: authz.isPersonalSpace
+                ? ('personal' as const)
+                : ('project' as const),
+            }
+          : {}),
+      },
       this.extractAccessHint(req),
     );
     if (!result) {

@@ -36,7 +36,7 @@ export class LibraryItemResponseDto {
   userId?: string;
 
   @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
-  projectId?: string | null;
+  spaceId?: string | null;
 
   @ApiProperty()
   version!: number;

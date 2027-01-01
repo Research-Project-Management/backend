@@ -12,13 +12,13 @@ export class ScopeRepository {
 
   /**
    * Resolves a document within a project either by its UUID or by relative file path.
-   * Scoped strictly by projectId to eliminate cross-tenant IDOR / path traversal.
+   * Scoped strictly by spaceId to eliminate cross-tenant IDOR / path traversal.
    */
   async findDocInProject(
-    projectId: string,
+    spaceId: string,
     identifier: string,
   ): Promise<PageDoc | null> {
-    if (!projectId || !identifier) return null;
+    if (!spaceId || !identifier) return null;
 
     if (isUuid(identifier)) {
       const idOrNodeFilter: Prisma.PageDocWhereInput[] = [
@@ -27,7 +27,7 @@ export class ScopeRepository {
       ];
       const doc = await this.prisma.pageDoc.findFirst({
         where: {
-          spaceId: projectId,
+          spaceId: spaceId,
           deletedAt: null,
           OR: idOrNodeFilter,
         },
@@ -37,7 +37,7 @@ export class ScopeRepository {
       const byPageScope = await this.prisma.pageDoc
         .findFirst({
           where: {
-            pageId: projectId,
+            pageId: spaceId,
             deletedAt: null,
             OR: idOrNodeFilter,
           },
@@ -58,7 +58,7 @@ export class ScopeRepository {
 
     const byProjectPath = await this.prisma.pageDoc.findFirst({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: null,
         OR: pathCandidates,
       },
@@ -68,7 +68,7 @@ export class ScopeRepository {
     return this.prisma.pageDoc
       .findFirst({
         where: {
-          pageId: projectId,
+          pageId: spaceId,
           deletedAt: null,
           OR: pathCandidates,
         },

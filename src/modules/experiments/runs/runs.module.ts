@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PageModule, StructureModule } from '@/modules/pages';
+import { IntegrationsModule } from '@/modules/integrations/integrations.module';
 import { ExperimentsCoreModule } from '../core/core.module';
 import { AnalyticsService } from './analytics.service';
 import { EvaluationsController } from './evaluations.controller';
@@ -15,7 +16,12 @@ import { RunService } from './run.service';
 import { RunsController } from './runs.controller';
 
 @Module({
-  imports: [ExperimentsCoreModule, PageModule, StructureModule],
+  imports: [
+    ExperimentsCoreModule,
+    PageModule,
+    StructureModule,
+    IntegrationsModule,
+  ],
   controllers: [RunsController, EvaluationsController],
   providers: [
     RunRepository,

@@ -14,6 +14,7 @@ import {
   ACM_DOMAIN_SPECS,
   normalizeExperimentCode,
 } from './domain/experiment.domain';
+import { EVALUATION_CAPABILITIES } from './domain/evaluation-capability.domain';
 import { ExperimentsCacheService } from './experiments-cache.service';
 import { ExperimentRepository } from './experiment.repository';
 import type { AcmDomain, ConclusionStatus } from './types/experiments.type';
@@ -34,6 +35,10 @@ export class ExperimentService {
 
   listDomainSpecs() {
     return Object.values(ACM_DOMAIN_SPECS);
+  }
+
+  listEvaluationCapabilities() {
+    return EVALUATION_CAPABILITIES;
   }
 
   list(spaceId: string, includeDeleted = false, paperRefId?: string) {
@@ -99,7 +104,7 @@ export class ExperimentService {
     userId: string;
     code: string;
     name: string;
-    domain?: AcmDomain;
+    domain: AcmDomain;
     hypothesis?: string;
     conclusionStatus?: ConclusionStatus;
     conclusionSummary?: string;
@@ -115,7 +120,7 @@ export class ExperimentService {
       createdById: input.userId,
       code: normalizeExperimentCode(input.code),
       name: input.name.trim(),
-      domain: input.domain ?? 'ai-ml',
+      domain: input.domain,
       hypothesis: input.hypothesis ?? null,
       conclusionStatus: input.conclusionStatus ?? 'open',
       conclusionSummary: input.conclusionSummary ?? null,

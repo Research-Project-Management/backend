@@ -172,7 +172,6 @@ export class UrlCaptureProvider {
     targetUrl: string,
     context?: {
       spaceId?: string;
-      projectId?: string;
       userId?: string;
     },
   ): Promise<CapturedItemMetadata> {
@@ -460,11 +459,10 @@ export class UrlCaptureProvider {
     meta: CapturedItemMetadata,
     context?: {
       spaceId?: string;
-      projectId?: string;
       userId?: string;
     },
   ): CapturedItemMetadata {
-    const ws = context?.spaceId || context?.projectId || 'unassigned';
+    const ws = context?.spaceId || 'unassigned';
     const user = context?.userId || 'unassigned';
     const issuedAt = Date.now();
     const expiresAt = issuedAt + this.tokenTtlMs;
@@ -501,7 +499,6 @@ export class UrlCaptureProvider {
     token?: string,
     context?: {
       spaceId?: string;
-      projectId?: string;
       userId?: string;
     },
   ): PreviewTokenVerificationResult {
@@ -524,7 +521,7 @@ export class UrlCaptureProvider {
       return { valid: false, reason: 'token_expired' };
     }
 
-    const ws = context?.spaceId || context?.projectId || 'unassigned';
+    const ws = context?.spaceId || 'unassigned';
     const user = context?.userId || 'unassigned';
 
     const metadataDigest = this.calculateMetadataDigest(canonicalMeta);

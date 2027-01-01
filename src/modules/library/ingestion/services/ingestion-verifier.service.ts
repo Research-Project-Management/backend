@@ -466,19 +466,19 @@ export class QualityService {
     private readonly catalogFacade?: ICatalogFacade,
   ) {}
 
-  async getQualityAudit(userId: string, projectId?: string) {
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const flightKey = `audit:${userId}:${effectiveProjectId ?? 'personal'}`;
+  async getQualityAudit(userId: string, spaceId?: string) {
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const flightKey = `audit:${userId}:${effectiveSpaceId ?? 'personal'}`;
     return this.auditSingleFlight.execute(flightKey, () =>
       this.auditBulkhead.run(() =>
-        this.executeQualityAudit(userId, effectiveProjectId),
+        this.executeQualityAudit(userId, effectiveSpaceId),
       ),
     );
   }
 
-  private async executeQualityAudit(userId: string, projectId?: string) {
+  private async executeQualityAudit(userId: string, spaceId?: string) {
     const items = this.catalogFacade
-      ? await this.catalogFacade.findQualityAuditItems(userId, 2000, projectId)
+      ? await this.catalogFacade.findQualityAuditItems(userId, 2000, spaceId)
       : [];
 
     let totalScore = 0;

@@ -59,10 +59,10 @@ function stripCrossUserItemState(
   changeUserId: string | null | undefined,
   requestingUserId: string,
   entityType: string | null | undefined,
-  projectId?: string,
+  spaceId?: string,
 ): unknown {
   if (
-    !projectId ||
+    !spaceId ||
     !isRecord(data) ||
     entityType?.toLowerCase() !== 'item' ||
     (changeUserId && changeUserId === requestingUserId)
@@ -102,12 +102,12 @@ export class SyncController {
     private readonly outboxMetrics?: OutboxMetrics,
   ) {}
 
-  private resolveProjectId(
+  private resolveSpaceId(
     userId: string,
-    routeProjectId?: string,
-    queryProjectId?: string,
+    routeSpaceId?: string,
+    querySpaceId?: string,
   ): string | undefined {
-    return resolveProjectSpaceId(routeProjectId ?? queryProjectId, userId);
+    return resolveProjectSpaceId(routeSpaceId ?? querySpaceId, userId);
   }
 
   @Get('version')
@@ -120,21 +120,17 @@ export class SyncController {
   @ApiEnvelopeResponse(SyncVersionResponseDto)
   async getSyncVersion(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') routeProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const projectId = this.resolveProjectId(
-      userId,
-      routeProjectId,
-      queryProjectId,
-    );
-    const scope = projectId ? { spaceId: projectId } : { userId };
+    const spaceId = this.resolveSpaceId(userId, routeSpaceId, querySpaceId);
+    const scope = spaceId ? { spaceId: spaceId } : { userId };
     const latestSeq = await this.transactionService.getLatestSequence(scope);
 
     return {
       version: latestSeq.toString(),
-      spaceType: projectId ? 'project' : 'personal',
-      spaceId: projectId ?? userId,
+      spaceType: spaceId ? 'project' : 'personal',
+      spaceId: spaceId ?? userId,
     };
   }
 
@@ -149,15 +145,11 @@ export class SyncController {
   async getChanges(
     @CurrentUser('id') userId: string,
     @Query() query: SyncQueryDto,
-    @Param('spaceId') routeProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const projectId = this.resolveProjectId(
-      userId,
-      routeProjectId,
-      queryProjectId,
-    );
-    const scope = projectId ? { spaceId: projectId, userId } : { userId };
+    const spaceId = this.resolveSpaceId(userId, routeSpaceId, querySpaceId);
+    const scope = spaceId ? { spaceId: spaceId, userId } : { userId };
     const sinceSeq = parseSafeBigInt(query.since) ?? 0n;
     const limit = query.limit ?? 100;
 
@@ -185,7 +177,7 @@ export class SyncController {
 
     const hasMore = changes.length > limit;
     const windowChanges = changes.slice(0, limit);
-    const rawPaged = projectId
+    const rawPaged = spaceId
       ? windowChanges.filter((c) => {
           const typeLower = c.entityType?.toLowerCase();
           if (typeLower === 'state' || typeLower === 'attachmentreadingstate') {
@@ -210,18 +202,17 @@ export class SyncController {
       nextCursor: hasMore ? highWaterMarkSeq.toString() : null,
       changes: pagedChanges.map((c) => {
         const cUserId = getStringField(c, 'userId');
-        const cProjectId = getStringField(c, 'projectId');
         const cSpaceId = getStringField(c, 'spaceId');
         const effectiveUserId = cUserId ?? c.actorId ?? null;
-        const effectiveProjectId =
-          cProjectId ??
-          (projectId ||
+        const effectiveSpaceId =
+          cSpaceId ??
+          (spaceId ||
             (cSpaceId && cSpaceId !== effectiveUserId ? cSpaceId : null));
         return {
           id: c.id,
           seq: c.seq.toString(),
           userId: effectiveUserId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
           entityType: c.entityType,
           entityId: c.entityId,
           action: c.action,
@@ -231,7 +222,7 @@ export class SyncController {
             effectiveUserId,
             userId,
             c.entityType,
-            projectId,
+            spaceId,
           ),
           createdAt: c.createdAt,
         };
@@ -250,15 +241,11 @@ export class SyncController {
   async getTombstones(
     @CurrentUser('id') userId: string,
     @Query() query: SyncQueryDto,
-    @Param('spaceId') routeProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const projectId = this.resolveProjectId(
-      userId,
-      routeProjectId,
-      queryProjectId,
-    );
-    const scope = projectId ? { spaceId: projectId, userId } : { userId };
+    const spaceId = this.resolveSpaceId(userId, routeSpaceId, querySpaceId);
+    const scope = spaceId ? { spaceId: spaceId, userId } : { userId };
     const sinceSeq = parseSafeBigInt(query.since);
     const limit = query.limit ?? 100;
 
@@ -303,18 +290,17 @@ export class SyncController {
       nextCursor: hasMore ? highWaterMarkSeq.toString() : null,
       tombstones: pagedTombstones.map((t) => {
         const tUserId = getStringField(t, 'userId');
-        const tProjectId = getStringField(t, 'projectId');
         const tSpaceId = getStringField(t, 'spaceId');
         const effectiveUserId = tUserId ?? t.deletedById ?? null;
-        const effectiveProjectId =
-          tProjectId ??
-          (projectId ||
+        const effectiveSpaceId =
+          tSpaceId ??
+          (spaceId ||
             (tSpaceId && tSpaceId !== effectiveUserId ? tSpaceId : null));
         return {
           id: t.id,
           seq: t.seq.toString(),
           userId: effectiveUserId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
           entityType: t.entityType,
           entityId: t.entityId,
           deletedById: t.deletedById,

@@ -27,7 +27,6 @@ export type PrismaSnapshotFileWithBlob = PrismaSnapshotFile & {
 export type PrismaLabelWithSnapshot = PrismaLabel & {
   snapshot?: { spaceId: string; version: number } | null;
   spaceId?: string;
-  projectId?: string;
   version?: number;
 };
 
@@ -49,7 +48,7 @@ export class HistoryMapper {
     const spaceId =
       prisma.snapshot?.spaceId ??
       prisma.spaceId ??
-      prisma.projectId ??
+      prisma.spaceId ??
       fallbackContext?.spaceId ??
       '';
     const version =
@@ -59,7 +58,6 @@ export class HistoryMapper {
       1;
     return VersionLabel.create({
       id: prisma.id,
-      projectId: spaceId,
       spaceId,
       pageId: prisma.pageId,
       snapshotId: prisma.snapshotId,
@@ -114,7 +112,6 @@ export class HistoryMapper {
   public static toDomainHeader(record: {
     id: string;
     spaceId?: string;
-    projectId?: string;
     pageId?: string;
     version: number;
     summary: string | null;
@@ -128,7 +125,7 @@ export class HistoryMapper {
     _count?: { files?: number };
     labels?: PrismaLabelWithSnapshot[];
   }): Snapshot {
-    const spaceId = record.spaceId ?? record.projectId ?? '';
+    const spaceId = record.spaceId ?? record.spaceId ?? '';
     const labels = record.labels
       ? record.labels.map((l) =>
           this.toDomainLabel(l, { spaceId, version: record.version }),
@@ -141,7 +138,6 @@ export class HistoryMapper {
 
     return Snapshot.create({
       id: record.id,
-      projectId: spaceId,
       spaceId,
       pageId: record.pageId,
       version: record.version,
@@ -157,9 +153,9 @@ export class HistoryMapper {
   }
 
   public static toDomain(
-    prisma: PrismaSnapshotWithRelations & { projectId?: string },
+    prisma: PrismaSnapshotWithRelations & { spaceId?: string },
   ): Snapshot {
-    const spaceId = prisma.spaceId ?? prisma.projectId ?? '';
+    const spaceId = prisma.spaceId ?? prisma.spaceId ?? '';
     const filesMap = this.parseSnapshotFiles(prisma.files);
     const labels = prisma.labels
       ? prisma.labels.map((l) =>
@@ -169,7 +165,6 @@ export class HistoryMapper {
 
     return Snapshot.create({
       id: prisma.id,
-      projectId: spaceId,
       spaceId,
       pageId: prisma.pageId,
       version: prisma.version,
@@ -210,7 +205,9 @@ export async function resolveCasFileBlobId(
   const cleanHash = params.contentHash?.trim().toLowerCase() || '';
   if (/^[0-9a-f]{64}$/.test(cleanHash)) {
     if (typeof filesPort?.findBlobByHash === 'function') {
-      const byPort = await filesPort.findBlobByHash(cleanHash).catch(() => null);
+      const byPort = await filesPort
+        .findBlobByHash(cleanHash)
+        .catch(() => null);
       if (byPort?.id) return byPort.id;
     }
     if (prisma?.fileBlob?.findFirst) {

@@ -126,7 +126,7 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         {
           getDoc: jest.fn().mockResolvedValue({
             id: DOC_ID,
-            projectId: SPACE_ID,
+            spaceId: SPACE_ID,
             lines: ['\\section{Start}'],
             rev: 1,
             version: 1,
@@ -166,14 +166,14 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         .fn()
         .mockResolvedValueOnce({
           id: DOC_ID,
-          projectId: SPACE_ID,
+          spaceId: SPACE_ID,
           lines: ['line 1', 'line 2', 'line 3'],
           rev: 1,
           version: 1,
         })
         .mockResolvedValueOnce({
           id: DOC_ID,
-          projectId: SPACE_ID,
+          spaceId: SPACE_ID,
           lines: ['remote line 1', 'line 2', 'line 3'],
           rev: 2,
           version: 2,
@@ -293,8 +293,8 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         resolveUserNames: jest.fn().mockResolvedValue(new Map()),
       };
       const pageServiceMock = {
-        resolveActiveProjectId: jest.fn().mockReturnValue(SPACE_ID),
-        resolveProjectId: jest.fn().mockResolvedValue(SPACE_ID),
+        resolveActiveSpaceId: jest.fn().mockReturnValue(SPACE_ID),
+        resolveSpaceId: jest.fn().mockResolvedValue(SPACE_ID),
       };
 
       const failingService = new SuggestionsService(
@@ -467,8 +467,8 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         } as never,
         { resolveUserNames: jest.fn().mockResolvedValue(new Map()) } as never,
         {
-          resolveActiveProjectId: () => SPACE_ID,
-          resolveProjectId: jest.fn().mockResolvedValue(OTHER_SPACE_ID),
+          resolveActiveSpaceId: () => SPACE_ID,
+          resolveSpaceId: jest.fn().mockResolvedValue(OTHER_SPACE_ID),
         } as never,
       );
       await expect(
@@ -530,8 +530,8 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         } as never,
         { resolveUserNames: jest.fn().mockResolvedValue(new Map()) },
         {
-          resolveActiveProjectId: () => SPACE_ID,
-          resolveProjectId: async () => SPACE_ID,
+          resolveActiveSpaceId: () => SPACE_ID,
+          resolveSpaceId: async () => SPACE_ID,
         } as never,
       );
 
@@ -628,8 +628,8 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         } as never,
         { resolveUserNames: jest.fn().mockResolvedValue(new Map()) },
         {
-          resolveActiveProjectId: () => SPACE_ID,
-          resolveProjectId: async () => SPACE_ID,
+          resolveActiveSpaceId: () => SPACE_ID,
+          resolveSpaceId: async () => SPACE_ID,
         } as never,
         { emit: emitMock } as never,
       );
@@ -645,7 +645,7 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         SPACE_ID,
       );
       expect(emitMock).toHaveBeenLastCalledWith('pages.project.event', {
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         event: REVIEW_EVENTS.REPLY_ADDED,
         payload: expect.objectContaining({
           docId: DOC_ID,
@@ -667,7 +667,7 @@ describe('Pages Review, Track Changes & Live Doc Collaboration Seam', () => {
         Role.CONTRIBUTOR,
       );
       expect(emitMock).toHaveBeenLastCalledWith('pages.project.event', {
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         event: REVIEW_EVENTS.REPLY_UPDATED,
         payload: expect.objectContaining({
           mentionedUserIds: [OTHER_USER_ID],

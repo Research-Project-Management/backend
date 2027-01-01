@@ -132,9 +132,6 @@ export class DocResponseDto {
   @ApiPropertyOptional({ description: 'Owning workspace space identifier' })
   spaceId?: string;
 
-  @ApiPropertyOptional({ description: 'Owning project identifier' })
-  projectId?: string;
-
   @ApiPropertyOptional({
     description: 'Owning Page identifier',
     nullable: true,

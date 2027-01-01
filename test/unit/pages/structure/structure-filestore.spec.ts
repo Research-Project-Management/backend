@@ -152,7 +152,7 @@ describe('Pages Structure & Filestore Seam', () => {
 
       const file = PageBinaryAsset.reconstitute({
         id: FILE_ID,
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         pageId: PAGE_ID,
         blobId: BLOB_OLD_ID,
         name: 'figures/plot.png',
@@ -167,7 +167,6 @@ describe('Pages Structure & Filestore Seam', () => {
 
       const node = new PageNodeEntity({
         id: 'node-1',
-        projectId: SPACE_ID,
         spaceId: SPACE_ID,
         pageId: PAGE_ID,
         type: 'FILE',
@@ -388,7 +387,7 @@ describe('Pages Structure & Filestore Seam', () => {
       // Cross-page parent attachment & cyclic move guards
       const folderInPageA = new PageNodeEntity({
         id: 'folder-a',
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         pageId: SPACE_ID,
         type: 'FOLDER',
         name: 'chapters',
@@ -396,7 +395,7 @@ describe('Pages Structure & Filestore Seam', () => {
       });
       const folderInPageB = new PageNodeEntity({
         id: 'folder-b',
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         pageId: PAGE_ID,
         type: 'FOLDER',
         name: 'other',
@@ -555,7 +554,7 @@ describe('Pages Structure & Filestore Seam', () => {
       // Soft-delete retains CAS ref for Trash restore
       const activeEntity = PageBinaryAsset.reconstitute({
         id: FILE_ID,
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         pageId: PAGE_ID,
         blobId: BLOB_OLD_ID,
         name: 'figures/diagram.png',
@@ -575,7 +574,7 @@ describe('Pages Structure & Filestore Seam', () => {
       // Restore re-activates soft-deleted asset without double-acquiring blob or quota
       const deletedEntity = PageBinaryAsset.reconstitute({
         id: FILE_ID,
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         pageId: PAGE_ID,
         blobId: BLOB_OLD_ID,
         name: 'figures/diagram.png',
@@ -647,7 +646,7 @@ describe('Pages Structure & Filestore Seam', () => {
       // Overwrite with new content releases previous blobId
       const existingFile = PageBinaryAsset.reconstitute({
         id: FILE_ID,
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         pageId: PAGE_ID,
         blobId: BLOB_OLD_ID,
         name: 'fig.png',

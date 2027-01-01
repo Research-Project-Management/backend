@@ -28,7 +28,7 @@ export class ExportService {
   }
 
   public async collectProjectEntries(
-    projectId: string,
+    spaceId: string,
     includePdf = false,
     cleanArxivOrPageId: boolean | string = false,
     pageId?: string,
@@ -38,7 +38,7 @@ export class ExportService {
     const resolvedPageId =
       typeof cleanArxivOrPageId === 'string' ? cleanArxivOrPageId : pageId;
     return this.aggregator.collectProjectEntries(
-      projectId,
+      spaceId,
       includePdf,
       cleanArxiv,
       resolvedPageId,
@@ -46,13 +46,13 @@ export class ExportService {
   }
 
   public async exportProjectZip(
-    projectId: string,
+    spaceId: string,
     query?: ExportZipQueryDto,
   ): Promise<ExportProjectZipOutput> {
     const profile = resolveExportProfile(query);
 
     const collected = await this.aggregator.collectProjectEntries(
-      projectId,
+      spaceId,
       profile.includePdf,
       profile.cleanArxiv,
       query?.pageId,
@@ -67,7 +67,7 @@ export class ExportService {
 
     const zipBuffer = this.zipEngine.buildZip(files);
     const manifest = new ArchiveManifest({
-      projectId,
+      spaceId,
       projectName: resolvedName,
       fileCount: files.length,
       totalSizeBytes: zipBuffer.length,
@@ -78,12 +78,12 @@ export class ExportService {
   }
 
   public async exportProjectZipStream(
-    projectId: string,
+    spaceId: string,
     query?: ExportZipQueryDto,
   ): Promise<ExportProjectZipStreamOutput> {
     if (query?.version && this.snapshotService) {
       const versionResult = await this.snapshotService.exportVersionZipStream(
-        projectId,
+        spaceId,
         Number(query.version),
         query.projectName,
         query.pageId,
@@ -99,7 +99,7 @@ export class ExportService {
     const profile = resolveExportProfile(query);
 
     const collected = await this.aggregator.collectLazyProjectEntries(
-      projectId,
+      spaceId,
       profile.includePdf,
       profile.cleanArxiv,
       query?.pageId,

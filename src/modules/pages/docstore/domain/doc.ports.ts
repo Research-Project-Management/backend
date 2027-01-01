@@ -9,7 +9,7 @@ import { DocRanges } from './doc-range';
 
 export interface CreateDocData {
   id?: string;
-  projectId: string;
+  spaceId: string;
   pageId?: string | null;
   path: string;
   lines: string[];

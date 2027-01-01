@@ -51,7 +51,7 @@ export class KnowledgeQueueProducer {
   async enqueueDelete(params: {
     fileId: string;
     authorId: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<boolean> {
     if (!this.queue) return false;
     try {

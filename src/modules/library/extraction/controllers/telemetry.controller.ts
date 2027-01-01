@@ -67,11 +67,11 @@ export class ExtractionTelemetryController {
     @CurrentUser('id') userId?: string,
     @Param('spaceId') spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(spaceId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const attachmentStatusCounts = this.attachmentsService
       ? await this.attachmentsService.getExtractionStatusBreakdown(
-          userId || effectiveProjectId
-            ? { userId, projectId: effectiveProjectId }
+          userId || effectiveSpaceId
+            ? { userId, spaceId: effectiveSpaceId }
             : undefined,
         )
       : {};

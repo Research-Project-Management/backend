@@ -29,6 +29,7 @@ import {
 import { ExperimentService } from './experiment.service';
 import {
   AcmDomainSpecResponseDto,
+  EvaluationCapabilityResponseDto,
   ExperimentDeleteResponseDto,
   ExperimentDeletionImpactResponseDto,
   ExperimentPermanentDeleteResponseDto,
@@ -81,6 +82,17 @@ export class ExperimentsController {
   ) {
     await this.access.resolveSpaceAccess(userId, spaceId, 'read');
     return this.service.listDomainSpecs();
+  }
+
+  @Get('evaluation-capabilities')
+  @RequirePermission(Permission.EXPERIMENT_READ)
+  @ApiEnvelopeResponse(EvaluationCapabilityResponseDto, { isArray: true })
+  async listEvaluationCapabilities(
+    @CurrentUser('id') userId: string,
+    @Param('spaceId') spaceId: string,
+  ) {
+    await this.access.resolveSpaceAccess(userId, spaceId, 'read');
+    return this.service.listEvaluationCapabilities();
   }
 
   @Get('library-papers')

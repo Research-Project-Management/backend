@@ -14,8 +14,8 @@ import {
   LiveCollaborationPort,
   NOOP_LIVE_COLLABORATION,
   PageDomainEventBus,
-  resolveActiveProjectId,
-  resolveProjectIdByEntityId,
+  resolveActiveSpaceId,
+  resolveSpaceIdByEntityId,
 } from '@/modules/pages/core';
 import {
   DocstoreService,
@@ -149,20 +149,19 @@ export class PageService {
     return this.liveCollab;
   }
 
-  public async resolveProjectId(id: string): Promise<string | null> {
-    return resolveProjectIdByEntityId(this.prisma, id);
+  public async resolveSpaceId(id: string): Promise<string | null> {
+    return resolveSpaceIdByEntityId(this.prisma, id);
   }
 
-  public resolveActiveProjectId(
+  public resolveActiveSpaceId(
     project?: string | { id: string } | null,
   ): string | undefined {
-    return resolveActiveProjectId(project);
+    return resolveActiveSpaceId(project);
   }
 
   public async getHydratedDocLines(doc: {
     id: string;
     spaceId?: string;
-    projectId?: string;
     lines: unknown;
     inStorage?: boolean;
   }): Promise<string[]> {
@@ -171,101 +170,101 @@ export class PageService {
 
   public getPageById(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
-    return this.queryService.getPageById(pageId, authorizedProjectId);
+    return this.queryService.getPageById(pageId, authorizedSpaceId);
   }
 
   public createProjectPage(
-    projectId: string,
+    spaceId: string,
     body: CreateProjectPageParams,
     userId: string | null,
   ) {
     return this.projectPageScaffoldService.createProjectPage(
-      projectId,
+      spaceId,
       body,
       userId,
     );
   }
 
   public getProjectPages(
-    projectId: string,
+    spaceId: string,
     query?: { status?: string; search?: string },
   ) {
-    return this.queryService.getProjectPages(projectId, query);
+    return this.queryService.getSpacePages(spaceId, query);
   }
 
   public updatePageContent(
     docId: string,
     body: UpdatePageContentParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
     return this.contentService.updatePageContent(
       docId,
       body,
-      authorizedProjectId,
+      authorizedSpaceId,
     );
   }
 
   public updatePageMetadata(
     pageId: string,
     body: UpdatePageMetadataParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
     return this.contentService.updatePageMetadata(
       pageId,
       body,
-      authorizedProjectId,
+      authorizedSpaceId,
     );
   }
 
   public updateThumbnail(
     pageId: string,
     pdfThumbnail: string = '',
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
     return this.contentService.updateThumbnail(
       pageId,
       pdfThumbnail,
-      authorizedProjectId,
+      authorizedSpaceId,
     );
   }
 
   public getPageFiles(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
     options?: { includeContent?: boolean },
   ) {
-    return this.queryService.getPageFiles(pageId, authorizedProjectId, options);
+    return this.queryService.getPageFiles(pageId, authorizedSpaceId, options);
   }
 
   public createPageFile(
     pageId: string,
     body: CreatePageFileParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
-    return this.fileService.createPageFile(pageId, body, authorizedProjectId);
+    return this.fileService.createPageFile(pageId, body, authorizedSpaceId);
   }
 
   public importFileFromProject(
-    targetProjectOrPageId: string,
+    targetSpaceOrPageId: string,
     body: ImportFromProjectParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
     userId?: string | null,
   ) {
     return this.fileService.importFileFromProject(
-      targetProjectOrPageId,
+      targetSpaceOrPageId,
       body,
-      authorizedProjectId,
+      authorizedSpaceId,
       userId,
     );
   }
 
   public deletePage(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
-    return this.trashService.deletePage(pageId, authorizedProjectId);
+    return this.trashService.deletePage(pageId, authorizedSpaceId);
   }
 
   public getTrashPages(spaceId: string) {
@@ -274,44 +273,44 @@ export class PageService {
 
   public purgePagePermanently(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
-    return this.trashService.purgePagePermanently(pageId, authorizedProjectId);
+    return this.trashService.purgePagePermanently(pageId, authorizedSpaceId);
   }
 
   public restorePage(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
-    return this.trashService.restorePage(pageId, authorizedProjectId);
+    return this.trashService.restorePage(pageId, authorizedSpaceId);
   }
 
   public duplicatePage(
     pageId: string,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
     userId?: string | null,
   ) {
     return this.duplicateService.duplicatePage(
       pageId,
-      authorizedProjectId,
+      authorizedSpaceId,
       userId,
     );
   }
 
-  public getPageLabels(projectId: string, pageId: string) {
-    return this.labelsService.getPageLabels(projectId, pageId);
+  public getPageLabels(spaceId: string, pageId: string) {
+    return this.labelsService.getPageLabels(spaceId, pageId);
   }
 
   public assignPageLabels(
-    projectId: string,
+    spaceId: string,
     pageId: string,
     labelIds?: string[],
   ) {
-    return this.labelsService.assignPageLabels(projectId, pageId, labelIds);
+    return this.labelsService.assignPageLabels(spaceId, pageId, labelIds);
   }
 
-  public removePageLabel(projectId: string, pageId: string, labelId: string) {
-    return this.labelsService.removePageLabel(projectId, pageId, labelId);
+  public removePageLabel(spaceId: string, pageId: string, labelId: string) {
+    return this.labelsService.removePageLabel(spaceId, pageId, labelId);
   }
 
   public getStarredPageIds(spaceId: string, userId: string) {

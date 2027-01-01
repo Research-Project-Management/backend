@@ -40,8 +40,8 @@ export class CitationIndexService implements OnModuleInit {
       typeof this.domainEventBus.subscribe === 'function'
     ) {
       this.domainEventBus.subscribe('page.document.mutated', async (event) => {
-        if (event?.projectId) {
-          await this.invalidateSpace(event.projectId);
+        if (event?.spaceId) {
+          await this.invalidateSpace(event.spaceId);
         }
       });
     }
@@ -51,9 +51,8 @@ export class CitationIndexService implements OnModuleInit {
   public async handlePagePurged(payload?: {
     pageId?: string;
     spaceId?: string;
-    projectId?: string;
   }): Promise<void> {
-    const scopeId = payload?.spaceId || payload?.projectId || payload?.pageId;
+    const scopeId = payload?.spaceId || payload?.pageId;
     if (!scopeId) return;
     await this.invalidateSpace(scopeId, payload?.pageId).catch((err) => {
       this.logger.warn(

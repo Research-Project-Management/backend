@@ -14,7 +14,6 @@ export type PageNodeType = 'FOLDER' | 'DOC' | 'FILE';
 
 export interface SerializedTreeNode {
   id: string;
-  projectId?: string;
   spaceId?: string;
   pageId?: string | null;
   name: string;
@@ -33,8 +32,7 @@ export interface SerializedTreeNode {
 
 export interface PageNodeProps {
   id: string;
-  projectId: string;
-  spaceId?: string;
+  spaceId: string;
   pageId?: string | null;
   parentId?: string | null;
   type: PageNodeType;
@@ -61,7 +59,7 @@ export class PageNodeEntity {
     Pick<
       PageNodeProps,
       | 'id'
-      | 'projectId'
+      | 'spaceId'
       | 'type'
       | 'name'
       | 'path'
@@ -104,8 +102,8 @@ export class PageNodeEntity {
 
     this.props = {
       ...props,
-      projectId: props.spaceId ?? props.projectId,
-      pageId: props.pageId ?? props.spaceId ?? props.projectId,
+      spaceId: props.spaceId ?? props.spaceId,
+      pageId: props.pageId ?? props.spaceId ?? props.spaceId,
       path: NodePathVo.normalize(props.path),
       depth: NodePathVo.depth(props.path),
       isRootDoc: props.isRootDoc ?? false,
@@ -120,16 +118,12 @@ export class PageNodeEntity {
     return this.props.id;
   }
 
-  public get projectId(): string {
-    return this.props.projectId;
-  }
-
   public get spaceId(): string {
-    return this.props.projectId;
+    return this.props.spaceId;
   }
 
   public get pageId(): string | null {
-    return this.props.pageId ?? this.props.projectId;
+    return this.props.pageId ?? this.props.spaceId;
   }
 
   public get parentId(): string | null {
@@ -302,7 +296,6 @@ export class PageNodeEntity {
   public toTreeNode(children: SerializedTreeNode[] = []): SerializedTreeNode {
     return {
       id: this.id,
-      projectId: this.projectId,
       spaceId: this.spaceId,
       pageId: this.pageId,
       name: this.name,
@@ -323,7 +316,6 @@ export class PageNodeEntity {
   public toJSON(): Record<string, unknown> {
     return {
       id: this.id,
-      projectId: this.projectId,
       spaceId: this.spaceId,
       pageId: this.pageId,
       parentId: this.parentId,

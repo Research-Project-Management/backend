@@ -666,9 +666,9 @@ export function mapFlattenedStateHelper<T extends Record<string, unknown>>(
 
 export function stripPersonalOverlayForSharedScope<T>(
   item: T,
-  projectId?: string | null,
+  spaceId?: string | null,
 ): T {
-  if (!projectId || !isRecord(item)) return item;
+  if (!spaceId || !isRecord(item)) return item;
   const clone = { ...item };
   const cloneRec: Record<string, unknown> = clone;
   for (const k of [

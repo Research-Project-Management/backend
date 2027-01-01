@@ -16,6 +16,7 @@ function isItemDetailRecord(v: Record<string, unknown>): v is ItemDetail {
 
 interface ReaderBootstrapOptions {
   spaceId?: string;
+  spaceType?: 'personal' | 'project';
   attachmentId?: string;
 }
 
@@ -87,7 +88,7 @@ export class ReaderBootstrapService {
     const requestedAttachmentId = options.attachmentId?.trim() || undefined;
     const flightKey = [
       'reader-bootstrap',
-      validSpaceId ? `proj:${validSpaceId}` : `user:${userId}`,
+      validSpaceId ? `space:${validSpaceId}` : `user:${userId}`,
       userId,
       itemId,
       requestedAttachmentId || 'primary',
@@ -282,7 +283,9 @@ export class ReaderBootstrapService {
       const resolvedItem: ItemDetail = itemRec;
 
       return {
-        spaceType: validSpaceId ? ('project' as const) : ('personal' as const),
+        spaceType:
+          options.spaceType ??
+          (validSpaceId ? ('project' as const) : ('personal' as const)),
         spaceId: validSpaceId ?? userId,
         ...(degradedBranches.length > 0
           ? { degraded: true, degradedBranches }

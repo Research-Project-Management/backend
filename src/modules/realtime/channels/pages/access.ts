@@ -21,7 +21,7 @@ export interface RealtimeProjectAccess {
 }
 
 interface CachedAccessEntry {
-  projectId: string;
+  spaceId: string;
   access: RealtimeProjectAccess;
   expiresAt: number;
 }
@@ -30,7 +30,7 @@ interface CachedAccessEntry {
 export class RealtimeAccessService {
   private readonly logger = new Logger(RealtimeAccessService.name);
   private readonly cache = new Map<string, CachedAccessEntry>();
-  private readonly keysByProject = new Map<string, Set<string>>();
+  private readonly keysBySpace = new Map<string, Set<string>>();
 
   constructor(
     private readonly accessService: AuthzService,
@@ -43,18 +43,18 @@ export class RealtimeAccessService {
     const existing = this.cache.get(key);
     this.cache.delete(key);
     if (existing) {
-      const set = this.keysByProject.get(existing.projectId);
+      const set = this.keysBySpace.get(existing.spaceId);
       if (set) {
         set.delete(key);
         if (set.size === 0) {
-          this.keysByProject.delete(existing.projectId);
+          this.keysBySpace.delete(existing.spaceId);
         }
       }
     }
   }
 
   private setCacheEntry(
-    projectId: string,
+    spaceId: string,
     key: string,
     access: RealtimeProjectAccess,
     now: number,
@@ -78,42 +78,42 @@ export class RealtimeAccessService {
     }
 
     this.cache.set(key, {
-      projectId,
+      spaceId,
       access,
       expiresAt: now + ttlSeconds * 1000,
     });
-    let set = this.keysByProject.get(projectId);
+    let set = this.keysBySpace.get(spaceId);
     if (!set) {
       set = new Set<string>();
-      this.keysByProject.set(projectId, set);
+      this.keysBySpace.set(spaceId, set);
     }
     set.add(key);
   }
 
-  private getCacheKey(projectId: string, userId: string): string {
-    return `${projectId}:${userId}`;
+  private getCacheKey(spaceId: string, userId: string): string {
+    return `${spaceId}:${userId}`;
   }
 
-  public evictCache(projectId: string, userId?: string): void {
+  public evictCache(spaceId: string, userId?: string): void {
     if (userId) {
-      this.deleteCacheKey(this.getCacheKey(projectId, userId));
+      this.deleteCacheKey(this.getCacheKey(spaceId, userId));
       return;
     }
-    const projectKeys = this.keysByProject.get(projectId);
-    if (!projectKeys) return;
-    for (const key of projectKeys) {
+    const spaceKeys = this.keysBySpace.get(spaceId);
+    if (!spaceKeys) return;
+    for (const key of spaceKeys) {
       this.cache.delete(key);
     }
-    this.keysByProject.delete(projectId);
+    this.keysBySpace.delete(spaceId);
   }
 
   public async getProjectAccess(
-    projectId: string,
+    spaceId: string,
     userId: string,
   ): Promise<RealtimeProjectAccess> {
-    projectId = resolvePersonalSpaceId(projectId, userId);
+    spaceId = resolvePersonalSpaceId(spaceId, userId);
 
-    if (!projectId || !userId || !isUuid(projectId) || !isUuid(userId)) {
+    if (!spaceId || !userId || !isUuid(spaceId) || !isUuid(userId)) {
       return {
         canRead: false,
         canWrite: false,
@@ -122,7 +122,7 @@ export class RealtimeAccessService {
       };
     }
 
-    const cacheKey = this.getCacheKey(projectId, userId);
+    const cacheKey = this.getCacheKey(spaceId, userId);
     const cached = this.cache.get(cacheKey);
     const now = Date.now();
 
@@ -135,7 +135,7 @@ export class RealtimeAccessService {
       this.deleteCacheKey(cacheKey);
     }
 
-    if (projectId.toLowerCase() === userId.toLowerCase()) {
+    if (spaceId.toLowerCase() === userId.toLowerCase()) {
       const ownerResult: RealtimeProjectAccess = {
         canRead: true,
         canWrite: true,
@@ -143,13 +143,13 @@ export class RealtimeAccessService {
         role: Role.OWNER,
         decision: 'allowed',
       };
-      this.setCacheEntry(projectId, cacheKey, ownerResult, now);
+      this.setCacheEntry(spaceId, cacheKey, ownerResult, now);
       return ownerResult;
     }
 
     try {
       let context = await this.accessService.getMemberAccessContext(
-        projectId,
+        spaceId,
         userId,
       );
 
@@ -158,7 +158,7 @@ export class RealtimeAccessService {
           this.prisma.space?.findUnique
             ? Promise.resolve(
                 this.prisma.space.findUnique({
-                  where: { id: projectId },
+                  where: { id: spaceId },
                   select: { type: true, ownerUserId: true, projectId: true },
                 }),
               ).catch(() => null)
@@ -166,7 +166,7 @@ export class RealtimeAccessService {
           this.prisma.page?.findUnique
             ? Promise.resolve(
                 this.prisma.page.findUnique({
-                  where: { id: projectId },
+                  where: { id: spaceId },
                   select: {
                     spaceId: true,
                     createdById: true,
@@ -178,7 +178,7 @@ export class RealtimeAccessService {
           this.prisma.pageDoc?.findUnique
             ? Promise.resolve(
                 this.prisma.pageDoc.findUnique({
-                  where: { id: projectId },
+                  where: { id: spaceId },
                   select: { spaceId: true, deletedAt: true },
                 }),
               ).catch(() => null)
@@ -193,7 +193,7 @@ export class RealtimeAccessService {
             role: Role.OWNER,
             decision: 'allowed',
           };
-          this.setCacheEntry(projectId, cacheKey, ownerAccess, now);
+          this.setCacheEntry(spaceId, cacheKey, ownerAccess, now);
           return ownerAccess;
         };
 
@@ -203,7 +203,7 @@ export class RealtimeAccessService {
         if (
           space?.projectId &&
           isUuid(space.projectId) &&
-          space.projectId !== projectId
+          space.projectId !== spaceId
         ) {
           context = await this.accessService.getMemberAccessContext(
             space.projectId,
@@ -218,7 +218,7 @@ export class RealtimeAccessService {
           if (
             page.spaceId &&
             isUuid(page.spaceId) &&
-            page.spaceId !== projectId
+            page.spaceId !== spaceId
           ) {
             context = await this.accessService.getMemberAccessContext(
               page.spaceId,
@@ -245,13 +245,13 @@ export class RealtimeAccessService {
           if (
             pageDoc.spaceId &&
             isUuid(pageDoc.spaceId) &&
-            pageDoc.spaceId !== projectId
+            pageDoc.spaceId !== spaceId
           ) {
             const parentAccess = await this.getProjectAccess(
               pageDoc.spaceId,
               userId,
             );
-            this.setCacheEntry(projectId, cacheKey, parentAccess, now);
+            this.setCacheEntry(spaceId, cacheKey, parentAccess, now);
             return parentAccess;
           }
         }
@@ -264,7 +264,7 @@ export class RealtimeAccessService {
           role: 'none',
           decision: 'denied',
         };
-        this.setCacheEntry(projectId, cacheKey, deniedResult, now);
+        this.setCacheEntry(spaceId, cacheKey, deniedResult, now);
         return deniedResult;
       }
 
@@ -284,11 +284,11 @@ export class RealtimeAccessService {
         decision: 'allowed',
       };
 
-      this.setCacheEntry(projectId, cacheKey, accessResult, now);
+      this.setCacheEntry(spaceId, cacheKey, accessResult, now);
       return accessResult;
     } catch (err: unknown) {
       this.logger.error(
-        `Failed to resolve member access context for user ${userId} in project ${projectId}: ${(err as Error)?.message}`,
+        `Failed to resolve member access context for user ${userId} in project ${spaceId}: ${(err as Error)?.message}`,
       );
       return {
         canRead: false,
@@ -349,7 +349,7 @@ export class RealtimeAccessService {
   }
 
   public async checkAccess(
-    projectId: string,
+    spaceId: string,
     userId: string,
     requiredLevel: WsAccessLevel,
   ): Promise<RealtimeAccessDecision> {
@@ -357,7 +357,7 @@ export class RealtimeAccessService {
       return 'allowed';
     }
 
-    const access = await this.getProjectAccess(projectId, userId);
+    const access = await this.getProjectAccess(spaceId, userId);
 
     if (access.decision === 'unavailable') {
       return 'unavailable';
@@ -382,12 +382,12 @@ export class RealtimeAccessService {
     return 'denied';
   }
 
-  public async validateDocInProject(
-    projectId: string,
+  public async validateDocInSpace(
+    spaceId: string,
     docId: string,
     expectedPageId?: string,
   ): Promise<boolean> {
-    if (!projectId || !docId || !isUuid(projectId) || !isUuid(docId)) {
+    if (!spaceId || !docId || !isUuid(spaceId) || !isUuid(docId)) {
       return false;
     }
 
@@ -398,27 +398,27 @@ export class RealtimeAccessService {
           if (doc.deleted) {
             return false;
           }
-          if (doc.projectId === projectId) {
+          if (doc.spaceId === spaceId) {
             if (expectedPageId && doc.pageId && doc.pageId !== expectedPageId) {
               return false;
             }
             return true;
           }
           if (
-            doc.projectId &&
-            isUuid(doc.projectId) &&
+            doc.spaceId &&
+            isUuid(doc.spaceId) &&
             this.prisma.page?.findUnique
           ) {
             const page = await Promise.resolve(
               this.prisma.page.findUnique({
-                where: { id: doc.projectId },
+                where: { id: doc.spaceId },
                 select: { id: true, spaceId: true, deletedAt: true },
               }),
             ).catch(() => null);
             if (
               page &&
               !page.deletedAt &&
-              (page.id === projectId || page.spaceId === projectId) &&
+              (page.id === spaceId || page.spaceId === spaceId) &&
               (!expectedPageId || page.id === expectedPageId)
             ) {
               return true;
@@ -445,14 +445,14 @@ export class RealtimeAccessService {
         return false;
       }
 
-      if (doc.spaceId === projectId) {
+      if (doc.spaceId === spaceId) {
         if (expectedPageId && doc.pageId && doc.pageId !== expectedPageId) {
           return false;
         }
         return true;
       }
 
-      if (doc.pageId === projectId) {
+      if (doc.pageId === spaceId) {
         return !expectedPageId || doc.pageId === expectedPageId;
       }
 
@@ -471,7 +471,7 @@ export class RealtimeAccessService {
         if (
           page &&
           !page.deletedAt &&
-          (page.id === projectId || page.spaceId === projectId) &&
+          (page.id === spaceId || page.spaceId === spaceId) &&
           (!expectedPageId || page.id === expectedPageId)
         ) {
           return true;
@@ -481,7 +481,7 @@ export class RealtimeAccessService {
       return false;
     } catch (err: unknown) {
       this.logger.error(
-        `Database outage while verifying doc ownership for doc ${docId} in project ${projectId}: ${(err as Error)?.message}`,
+        `Database outage while verifying doc ownership for doc ${docId} in space ${spaceId}: ${(err as Error)?.message}`,
       );
       throw new RealtimeServiceUnavailableException(
         'Service temporarily unavailable: database error verifying document ownership',

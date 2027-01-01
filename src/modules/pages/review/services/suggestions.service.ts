@@ -34,7 +34,7 @@ export interface ResolvedPageSummary {
   content: string;
   version: number;
   rev: number;
-  projectId: string;
+  spaceId: string;
 }
 
 export interface BatchResolveResult {
@@ -326,7 +326,7 @@ export class SuggestionsService {
                 content: batchOutcome.lines.join('\n'),
                 version: batchOutcome.version,
                 rev: batchOutcome.rev,
-                projectId: batchOutcome.spaceId,
+                spaceId: batchOutcome.spaceId,
               };
             }
           } catch (err: unknown) {
@@ -413,7 +413,7 @@ export class SuggestionsService {
           content: patchOutcome.lines.join('\n'),
           version: patchOutcome.version,
           rev: patchOutcome.rev,
-          projectId: patchOutcome.spaceId,
+          spaceId: patchOutcome.spaceId,
         };
       }
     } catch (err: unknown) {

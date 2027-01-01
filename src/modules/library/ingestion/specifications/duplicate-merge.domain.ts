@@ -110,12 +110,12 @@ export const IDENTIFIER_META_KEYS = [
   'issn',
 ] as const;
 export type IngestionScope =
-  { userId?: string; projectId?: string | null } | string;
+  { userId?: string; spaceId?: string | null } | string;
 
 export interface CreateIngestionRunData {
   id?: string;
   userId?: string;
-  projectId?: string | null;
+  spaceId?: string | null;
   traceId?: string | null;
   inputParams: Prisma.InputJsonValue;
   inputHash: string;
@@ -150,9 +150,9 @@ export interface CreateIngestionReviewCaseData {
 export function parseRunScope(
   scope?: IngestionScope,
   fallbackUserId?: string,
-): { userId: string; projectId: string | null } {
+): { userId: string; spaceId: string | null } {
   if (typeof scope === 'object' && scope !== null) {
-    const rawProject = normalizeSpaceId(scope.projectId);
+    const rawProject = normalizeSpaceId(scope.spaceId);
     const resolvedUserId = scope.userId || fallbackUserId;
     if (!resolvedUserId)
       throw new DomainValidationException(
@@ -160,7 +160,7 @@ export function parseRunScope(
       );
     return {
       userId: resolvedUserId,
-      projectId: rawProject && isUUID(rawProject) ? rawProject : null,
+      spaceId: rawProject && isUUID(rawProject) ? rawProject : null,
     };
   }
   const str = typeof scope === 'string' ? scope : '';
@@ -177,7 +177,7 @@ export function parseRunScope(
     );
   return {
     userId: resolvedUserId,
-    projectId: isProject && normalizedProj ? normalizedProj : null,
+    spaceId: isProject && normalizedProj ? normalizedProj : null,
   };
 }
 
@@ -344,7 +344,7 @@ export const VENUE_ALIAS_MERGE_KEYS = [
 export const SYSTEM_RESERVED_MERGE_KEYS = new Set([
   'id',
   'userId',
-  'projectId',
+  'spaceId',
   'deletedAt',
   'createdAt',
   'updatedAt',

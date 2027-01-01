@@ -26,7 +26,7 @@ export interface NodeMutationContext {
 
 export async function mkdirpInternalHelper(
   repository: StructureRepository,
-  projectId: string,
+  spaceId: string,
   dirPath: string,
   pageId?: string,
 ): Promise<PageNodeEntity> {
@@ -44,7 +44,7 @@ export async function mkdirpInternalHelper(
 
   const existingNodes = await Promise.all(
     segmentEntries.map((entry) =>
-      repository.findByPath(projectId, entry.path, pageId),
+      repository.findByPath(spaceId, entry.path, pageId),
     ),
   );
 
@@ -61,8 +61,8 @@ export async function mkdirpInternalHelper(
     if (!found) {
       try {
         found = await repository.createNode({
-          projectId,
-          ...(pageId && pageId !== projectId ? { pageId } : {}),
+          spaceId,
+          ...(pageId && pageId !== spaceId ? { pageId } : {}),
           parentId: parentNode ? parentNode.id : null,
           type: 'FOLDER',
           name: segment,
@@ -75,7 +75,7 @@ export async function mkdirpInternalHelper(
           errObj?.message?.includes('P2002') ||
           err instanceof DuplicateNodePathError
         ) {
-          found = await repository.findByPath(projectId, currentPath, pageId);
+          found = await repository.findByPath(spaceId, currentPath, pageId);
           if (!found || !found.isFolder()) {
             throw new DuplicateNodePathError(currentPath);
           }
@@ -93,7 +93,7 @@ export async function mkdirpInternalHelper(
 
 export async function resolveOrMaterializeParentFolder(
   repository: StructureRepository,
-  projectId: string,
+  spaceId: string,
   options: {
     parentId?: string | null;
     explicitPath?: string;
@@ -107,7 +107,7 @@ export async function resolveOrMaterializeParentFolder(
 }> {
   const roleLabel = options.parentRoleLabel || 'Parent node';
   if (options.parentId) {
-    const parentNode = await repository.findById(projectId, options.parentId);
+    const parentNode = await repository.findById(spaceId, options.parentId);
     if (!parentNode) {
       throw new NodeNotFoundError(options.parentId);
     }
@@ -134,7 +134,7 @@ export async function resolveOrMaterializeParentFolder(
       return { parentNode: null, computedPath: parsed.normalizedPath };
     }
     const existingParent = await repository.findByPath(
-      projectId,
+      spaceId,
       parsed.parentPath,
       options.pageId,
     );
@@ -147,7 +147,7 @@ export async function resolveOrMaterializeParentFolder(
     }
     const createdParent = await mkdirpInternalHelper(
       repository,
-      projectId,
+      spaceId,
       parsed.parentPath,
       options.pageId,
     );

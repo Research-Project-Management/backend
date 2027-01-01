@@ -42,7 +42,7 @@ export class WorkspaceCollectorService {
    *
    * When `docIds` is omitted or empty, flushes all active Y.Doc sessions in the space.
    */
-  public async flushProjectWorkspace(
+  public async flushSpaceWorkspace(
     spaceId: string,
     docIds: string[] = [],
     options?: WorkspaceFlushOptions,
@@ -77,7 +77,7 @@ export class WorkspaceCollectorService {
     docIds: string[],
     options?: WorkspaceFlushOptions,
   ): Promise<string[]> {
-    return this.flushProjectWorkspace(spaceId, docIds, options);
+    return this.flushSpaceWorkspace(spaceId, docIds, options);
   }
 
   /**

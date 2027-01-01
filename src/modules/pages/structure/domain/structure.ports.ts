@@ -6,7 +6,7 @@
 import { PageNodeType } from './node.entity';
 
 export interface CreateNodeParams {
-  projectId: string;
+  spaceId: string;
   pageId?: string | null;
   parentId?: string | null;
   type: PageNodeType;

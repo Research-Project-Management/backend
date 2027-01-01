@@ -20,7 +20,7 @@ import {
   PageDomainEventBus,
   getRecordSpaceId,
   isRecordDeleted,
-  resolveActiveProjectId,
+  resolveActiveSpaceId,
 } from '@/modules/pages/core';
 import {
   DocstoreService,
@@ -82,13 +82,13 @@ export class PageContentService {
   public async updatePageMetadata(
     pageId: string,
     body: UpdatePageMetadataParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
     if (!isUuid(pageId)) {
       throw new BadRequestException('A valid UUID is required for pageId');
     }
 
-    const targetSpaceId = resolveActiveProjectId(authorizedProjectId);
+    const targetSpaceId = resolveActiveSpaceId(authorizedSpaceId);
 
     let pageRow: {
       id: string;
@@ -274,7 +274,6 @@ export class PageContentService {
         texlive: nextTexlive,
         spellLang: nextSpellLang,
         rootDocId: nextRootDocId,
-        projectId: resolvedSpaceId,
         spaceId: resolvedSpaceId,
         updatedAt: new Date().toISOString(),
       },
@@ -284,7 +283,7 @@ export class PageContentService {
   public async updatePageContent(
     docId: string,
     body: UpdatePageContentParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
     if (!isUuid(docId)) {
       throw new BadRequestException('A valid UUID is required for docId');
@@ -299,9 +298,9 @@ export class PageContentService {
         body.expectedRev !== undefined ||
         body.expectedVersion !== undefined
       ) {
-        const targetProjectId = resolveActiveProjectId(authorizedProjectId);
-        const record = targetProjectId
-          ? await this.pageScopeRepo.findDocInProject(targetProjectId, docId)
+        const targetSpaceId = resolveActiveSpaceId(authorizedSpaceId);
+        const record = targetSpaceId
+          ? await this.pageScopeRepo.findDocInProject(targetSpaceId, docId)
           : await this.prisma.pageDoc.findUnique({ where: { id: docId } });
         if (record && !isRecordDeleted(record)) {
           await assertExpectedVersionAndRev(
@@ -312,12 +311,12 @@ export class PageContentService {
           );
         }
       }
-      return await this.updatePageMetadata(docId, body, authorizedProjectId);
+      return await this.updatePageMetadata(docId, body, authorizedSpaceId);
     }
 
-    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
-    let record = targetProjectId
-      ? await this.pageScopeRepo.findDocInProject(targetProjectId, docId)
+    const targetSpaceId = resolveActiveSpaceId(authorizedSpaceId);
+    let record = targetSpaceId
+      ? await this.pageScopeRepo.findDocInProject(targetSpaceId, docId)
       : await this.prisma.pageDoc.findUnique({
           where: { id: docId },
         });
@@ -336,8 +335,8 @@ export class PageContentService {
         .flushDocs(initialSpaceId, [docId])
         .catch(() => []);
       if (Array.isArray(flushed) && flushed.length > 0) {
-        const refreshed = targetProjectId
-          ? await this.pageScopeRepo.findDocInProject(targetProjectId, docId)
+        const refreshed = targetSpaceId
+          ? await this.pageScopeRepo.findDocInProject(targetSpaceId, docId)
           : await this.prisma.pageDoc.findUnique({ where: { id: docId } });
         if (refreshed && !isRecordDeleted(refreshed)) {
           record = refreshed;
@@ -345,7 +344,7 @@ export class PageContentService {
       }
     }
 
-    const recordProjectId = getRecordSpaceId(record);
+    const recordSpaceId = getRecordSpaceId(record);
 
     await assertExpectedVersionAndRev(
       this.docstoreService,
@@ -354,8 +353,6 @@ export class PageContentService {
       body.expectedVersion,
     );
 
-    const hasOcc =
-      body.expectedRev !== undefined || body.expectedVersion !== undefined;
     let previousContent: string | undefined;
     if (!record.inStorage && Array.isArray(record.lines)) {
       previousContent = (record.lines as string[]).join('\n');
@@ -425,10 +422,10 @@ export class PageContentService {
       ? updatedLines.join('\n')
       : String(updatedLines);
 
-    if (this.eventEmitter && recordProjectId) {
+    if (this.eventEmitter && recordSpaceId) {
       try {
         this.eventEmitter.emit('pages.project.event', {
-          projectId: recordProjectId,
+          spaceId: recordSpaceId,
           event: 'doc:content-updated',
           payload: {
             docId,
@@ -444,14 +441,14 @@ export class PageContentService {
     }
 
     let liveSynced = false;
-    if (hasNewContent && recordProjectId) {
+    if (hasNewContent && recordSpaceId) {
       const policy =
         previousContent !== undefined
           ? ({ mode: 'rebase', baseText: previousContent } as const)
           : ({ mode: 'overwrite', reason: 'rest-force' } as const);
       await this.domainEventBus.publish({
         type: 'page.document.mutated',
-        projectId: recordProjectId,
+        spaceId: recordSpaceId,
         docId,
         lines: result.doc.lines || [''],
         policy,
@@ -474,7 +471,7 @@ export class PageContentService {
         description: body.description ?? existingRanges.description ?? '',
         content,
         status: body.status || existingRanges.status || 'ready',
-        projectId: recordProjectId,
+        spaceId: recordSpaceId,
         version: result.doc.version,
         rev: result.doc.rev,
         hash: result.doc.hash ?? null,
@@ -486,13 +483,13 @@ export class PageContentService {
   public async updateThumbnail(
     pageId: string,
     pdfThumbnail: string = '',
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
     if (!isUuid(pageId)) {
       throw new BadRequestException('Invalid page ID');
     }
 
-    const targetSpaceId = resolveActiveProjectId(authorizedProjectId);
+    const targetSpaceId = resolveActiveSpaceId(authorizedSpaceId);
     const directPage = targetSpaceId
       ? await this.pageRepo.findActivePageInSpace(targetSpaceId, pageId)
       : null;

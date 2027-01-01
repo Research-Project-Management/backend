@@ -11,7 +11,7 @@ export class DocSyncIncrementalResponseDto {
   rootPageId!: string;
 
   @ApiProperty()
-  projectId!: string;
+  spaceId!: string;
 
   @ApiProperty({ type: [String] })
   flushedLiveSessions!: string[];

@@ -14,6 +14,8 @@ export interface EngineChatRequest {
   page_id?: string | null;
   document_ids?: string[];
   intent_hint?: string | null;
+  grounding_required?: boolean;
+  evidence_scope?: 'space' | 'web' | 'any' | null;
   model_id?: string | null;
   context?: Record<string, unknown>;
   trace_id?: string;
@@ -27,6 +29,8 @@ export interface EngineResumeRequest {
   chat_id: string;
   page_id?: string | null;
   document_ids?: string[];
+  grounding_required?: boolean;
+  evidence_scope?: 'space' | 'web' | 'any' | null;
   model_id?: string | null;
   context?: Record<string, unknown>;
   trace_id?: string;

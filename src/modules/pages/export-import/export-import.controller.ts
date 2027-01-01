@@ -27,7 +27,7 @@ import {
   ResolvedSpace,
 } from '@/modules/identity/authz';
 import {
-  resolveActiveProjectId,
+  resolveActiveSpaceId,
   resolvePageControllerCoordinates,
 } from '@/modules/pages/core';
 import {
@@ -260,7 +260,7 @@ export class ExportImportController {
     );
 
     return this.convertService.convertDocument({
-      projectId: spaceId,
+      spaceId,
       fileBuffer,
       fileName,
       format,
@@ -286,7 +286,7 @@ export class ExportImportController {
     const effectivePageId =
       pageId?.trim() || resolveExplicitPageId(undefined, req) || pageId;
     const resolvedSpace =
-      resolveActiveProjectId(project) ||
+      resolveActiveSpaceId(project) ||
       (req as { resolvedSpaceId?: string } | undefined)?.resolvedSpaceId ||
       null;
     return this.convertService.exportSingleDocument({

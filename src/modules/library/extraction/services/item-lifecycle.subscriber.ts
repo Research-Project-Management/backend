@@ -69,8 +69,8 @@ export class ItemLifecycleSubscriber {
       let resolvedSpaceId =
         getStringField(payload, 'spaceId') ??
         getStringField(innerPayload, 'spaceId') ??
-        getStringField(payload, 'projectId') ??
-        getStringField(innerPayload, 'projectId') ??
+        getStringField(payload, 'spaceId') ??
+        getStringField(innerPayload, 'spaceId') ??
         getStringField(payload, 'userId') ??
         getStringField(innerPayload, 'userId');
       if (this.filesPort?.deleteFile && this.attachmentsRepo?.findMany) {

@@ -5,7 +5,6 @@ import {
   uuidv7,
   getCountAll,
   getErrorMessage,
-  getStringField,
   toJsonValue,
 } from '@/modules/library/core';
 import type { ChangeLogRepository } from './changelog.repository';
@@ -371,11 +370,7 @@ export class OutboxRepository {
           lease_expires_at,
           created_at,
           ROW_NUMBER() OVER (
-            PARTITION BY COALESCE(
-              to_jsonb(outbox_events) ->> 'space_id',
-              to_jsonb(outbox_events) ->> 'project_id',
-              to_jsonb(outbox_events) ->> 'user_id'
-            )
+            PARTITION BY to_jsonb(outbox_events) ->> 'space_id'
             ORDER BY created_at ASC
           ) AS tenant_seq
         FROM "public"."outbox_events"
@@ -429,20 +424,9 @@ export class OutboxRepository {
     }
 
     return rows.map((r) => {
-      const legacyUserId = getStringField(r, 'userId');
-      const legacyProjectId = getStringField(r, 'projectId');
-      const hasLegacyProjectId = 'projectId' in r;
-      const effectiveSpaceId =
-        r.spaceId || legacyProjectId || legacyUserId || '';
-      const effectiveUserId = legacyUserId || r.actorId || effectiveSpaceId;
-      const effectiveProjectId = hasLegacyProjectId
-        ? (legacyProjectId ?? null)
-        : effectiveSpaceId && effectiveSpaceId !== effectiveUserId
-          ? effectiveSpaceId
-          : null;
       const mappedEvent: ClaimedOutboxEvent['event'] = {
         id: r.id,
-        spaceId: effectiveSpaceId,
+        spaceId: r.spaceId,
         actorId: r.actorId ?? null,
         aggregateId: r.aggregateId,
         eventType: r.eventType,
@@ -459,10 +443,6 @@ export class OutboxRepository {
         updatedAt: new Date(r.updatedAt),
         processedAt: r.processedAt ? new Date(r.processedAt) : null,
       };
-      Object.assign(mappedEvent, {
-        userId: effectiveUserId,
-        projectId: effectiveProjectId,
-      });
       return {
         event: mappedEvent,
         isLeaseRecovery:
@@ -662,7 +642,7 @@ export class OutboxRepository {
   async findIdempotencyRecord(
     idempotencyKey: string,
     userId = 'system',
-    projectId: string | null = null,
+    spaceId: string | null = null,
   ): Promise<{
     status: string;
     expiresAt: Date;
@@ -671,7 +651,7 @@ export class OutboxRepository {
     if (
       typeof this.prisma?.libraryInboxRecord?.findUnique === 'function' &&
       userId === 'system' &&
-      !projectId
+      !spaceId
     ) {
       const { consumer, eventId } = this.splitInboxConsumerKey(idempotencyKey);
       return this.prisma.libraryInboxRecord.findUnique({
@@ -679,15 +659,17 @@ export class OutboxRepository {
       });
     }
     if (!this.prisma?.idempotencyRecord) return null;
-    const spaceId = projectId || userId;
+    const effectiveSpaceId = spaceId || userId;
     if (typeof this.prisma.idempotencyRecord.findUnique === 'function') {
       return this.prisma.idempotencyRecord.findUnique({
-        where: { spaceId_idempotencyKey: { spaceId, idempotencyKey } },
+        where: {
+          spaceId_idempotencyKey: { spaceId: effectiveSpaceId, idempotencyKey },
+        },
       });
     }
     if (typeof this.prisma.idempotencyRecord.findFirst === 'function') {
       return this.prisma.idempotencyRecord.findFirst({
-        where: { spaceId, idempotencyKey },
+        where: { spaceId: effectiveSpaceId, idempotencyKey },
       });
     }
     return null;
@@ -698,7 +680,7 @@ export class OutboxRepository {
     status: string,
     expiresAt: Date,
     userId = 'system',
-    projectId: string | null = null,
+    spaceId: string | null = null,
   ): Promise<{
     status: string;
     expiresAt: Date;
@@ -707,7 +689,7 @@ export class OutboxRepository {
     if (
       typeof this.prisma?.libraryInboxRecord?.upsert === 'function' &&
       userId === 'system' &&
-      !projectId
+      !spaceId
     ) {
       const { consumer, eventId } = this.splitInboxConsumerKey(idempotencyKey);
       return this.upsertInboxRecord(consumer, eventId, status, expiresAt);
@@ -719,12 +701,14 @@ export class OutboxRepository {
       )
         ? userId
         : '00000000-0000-0000-0000-000000000000';
-    const spaceId = projectId || safeUserId;
+    const effectiveSpaceId = spaceId || safeUserId;
     if (typeof this.prisma.idempotencyRecord.upsert === 'function') {
       return this.prisma.idempotencyRecord.upsert({
-        where: { spaceId_idempotencyKey: { spaceId, idempotencyKey } },
+        where: {
+          spaceId_idempotencyKey: { spaceId: effectiveSpaceId, idempotencyKey },
+        },
         create: {
-          spaceId,
+          spaceId: effectiveSpaceId,
           actorId: safeUserId,
           idempotencyKey,
           status,
@@ -740,12 +724,12 @@ export class OutboxRepository {
     idempotencyKey: string,
     statuses?: string[],
     userId = 'system',
-    projectId: string | null = null,
+    spaceId: string | null = null,
   ): Promise<void> {
     if (
       typeof this.prisma?.libraryInboxRecord?.deleteMany === 'function' &&
       userId === 'system' &&
-      !projectId
+      !spaceId
     ) {
       const { consumer, eventId } = this.splitInboxConsumerKey(idempotencyKey);
       await this.deleteInboxRecord(consumer, eventId, statuses);
@@ -753,10 +737,10 @@ export class OutboxRepository {
     }
     if (typeof this.prisma?.idempotencyRecord?.deleteMany !== 'function')
       return;
-    const spaceId = projectId || userId;
+    const effectiveSpaceId = spaceId || userId;
     await this.prisma.idempotencyRecord.deleteMany({
       where: {
-        spaceId,
+        spaceId: effectiveSpaceId,
         idempotencyKey,
         ...(statuses?.length ? { status: { in: statuses } } : {}),
       },

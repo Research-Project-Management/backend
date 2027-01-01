@@ -59,7 +59,7 @@ export class AnnotationsService {
     attachmentId: string,
     itemId?: string | null,
     userId?: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     const annotationKey = LIBRARY_REDIS_KEYS.attachmentAnnotations
       ? LIBRARY_REDIS_KEYS.attachmentAnnotations(attachmentId)
@@ -70,7 +70,7 @@ export class AnnotationsService {
       this.cache,
       {
         userId,
-        spaceId: projectId,
+        spaceId: spaceId,
         itemIds: itemId ? [itemId] : undefined,
         extraKeys: [annotationKey],
         preserveContentCaches: true,
@@ -85,13 +85,13 @@ export class AnnotationsService {
     attachmentId: string,
     pageIndex?: number,
     type?: AnnotationType,
-    projectId?: string,
+    spaceId?: string,
   ) {
     await this.attachmentsService.assertAttachmentExists(
       attachmentId,
       userId,
       undefined,
-      projectId,
+      spaceId,
     );
 
     const cacheKey = LIBRARY_REDIS_KEYS.attachmentAnnotations
@@ -137,14 +137,14 @@ export class AnnotationsService {
     );
   }
 
-  async getAnnotation(userId: string, id: string, projectId?: string) {
+  async getAnnotation(userId: string, id: string, spaceId?: string) {
     const annotation = await this.annotationsRepo.findById(id);
     if (!annotation) return null;
     await this.attachmentsService.assertAttachmentExists(
       annotation.attachmentId,
       userId,
       undefined,
-      projectId,
+      spaceId,
     );
     return annotation;
   }
@@ -154,10 +154,10 @@ export class AnnotationsService {
   async createAnnotation(
     userId: string,
     data: CreateAnnotationData,
-    projectId?: string,
+    spaceId?: string,
   ) {
     let resolvedItemId: string | undefined;
-    let resolvedProjectId: string | undefined;
+    let resolvedSpaceId: string | undefined;
     let postCommitRegistered = false;
     const annotation = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
@@ -165,18 +165,18 @@ export class AnnotationsService {
           data.attachmentId,
           userId,
           tx,
-          projectId,
+          spaceId,
         );
         resolvedItemId = attachment?.itemId;
-        const itemProjectId =
-          getStringField(attachment?.item, 'projectId') ??
+        const itemSpaceId =
+          getStringField(attachment?.item, 'spaceId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId
             : undefined);
-        const effectiveProjectId = projectId || itemProjectId || undefined;
-        resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const effectiveSpaceId = spaceId || itemSpaceId || undefined;
+        resolvedSpaceId = effectiveSpaceId;
+        const eventScope = { userId, spaceId: effectiveSpaceId };
 
         const normalized = this.normalizer.normalizeCreateData({
           ...data,
@@ -206,7 +206,7 @@ export class AnnotationsService {
               data.attachmentId,
               resolvedItemId,
               userId,
-              resolvedProjectId,
+              resolvedSpaceId,
             ),
           );
         }
@@ -219,7 +219,7 @@ export class AnnotationsService {
         data.attachmentId,
         resolvedItemId,
         userId,
-        resolvedProjectId,
+        resolvedSpaceId,
       );
     }
     return annotation;
@@ -230,12 +230,12 @@ export class AnnotationsService {
     id: string,
     expectedVersion: number,
     data: UpdateAnnotationData,
-    projectId?: string,
+    spaceId?: string,
     attachmentId?: string,
   ) {
     let resolvedAttachmentId = attachmentId;
     let resolvedItemId: string | undefined;
-    let resolvedProjectId: string | undefined;
+    let resolvedSpaceId: string | undefined;
     let postCommitRegistered = false;
     const updated = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
@@ -253,23 +253,23 @@ export class AnnotationsService {
           existing.attachmentId,
           userId,
           tx,
-          projectId,
+          spaceId,
         );
         resolvedItemId = attachment?.itemId;
-        const itemProjectId =
-          getStringField(attachment?.item, 'projectId') ??
+        const itemSpaceId =
+          getStringField(attachment?.item, 'spaceId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId
             : undefined);
-        const effectiveProjectId = projectId || itemProjectId || undefined;
-        resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const effectiveSpaceId = spaceId || itemSpaceId || undefined;
+        resolvedSpaceId = effectiveSpaceId;
+        const eventScope = { userId, spaceId: effectiveSpaceId };
 
         await this.assertCanModifyAnnotation(
           userId,
           existing,
-          effectiveProjectId,
+          effectiveSpaceId,
           false,
           tx,
         );
@@ -306,7 +306,7 @@ export class AnnotationsService {
               targetAttId,
               resolvedItemId,
               userId,
-              resolvedProjectId,
+              resolvedSpaceId,
             ),
           );
         }
@@ -319,7 +319,7 @@ export class AnnotationsService {
         resolvedAttachmentId,
         resolvedItemId,
         userId,
-        resolvedProjectId,
+        resolvedSpaceId,
       );
     }
     return updated;
@@ -329,12 +329,12 @@ export class AnnotationsService {
     userId: string,
     id: string,
     expectedVersion?: number,
-    projectId?: string,
+    spaceId?: string,
     attachmentId?: string,
   ) {
     let resolvedAttachmentId = attachmentId;
     let resolvedItemId: string | undefined;
-    let resolvedProjectId: string | undefined;
+    let resolvedSpaceId: string | undefined;
     let postCommitRegistered = false;
     const deleted = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
@@ -352,23 +352,23 @@ export class AnnotationsService {
           existing.attachmentId,
           userId,
           tx,
-          projectId,
+          spaceId,
         );
         resolvedItemId = attachment?.itemId;
-        const itemProjectId =
-          getStringField(attachment?.item, 'projectId') ??
+        const itemSpaceId =
+          getStringField(attachment?.item, 'spaceId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId
             : undefined);
-        const effectiveProjectId = projectId || itemProjectId || undefined;
-        resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const effectiveSpaceId = spaceId || itemSpaceId || undefined;
+        resolvedSpaceId = effectiveSpaceId;
+        const eventScope = { userId, spaceId: effectiveSpaceId };
 
         await this.assertCanModifyAnnotation(
           userId,
           existing,
-          effectiveProjectId,
+          effectiveSpaceId,
           true,
           tx,
         );
@@ -418,7 +418,7 @@ export class AnnotationsService {
                 targetAttId,
                 resolvedItemId,
                 userId,
-                resolvedProjectId,
+                resolvedSpaceId,
               ),
             );
           }
@@ -432,7 +432,7 @@ export class AnnotationsService {
         resolvedAttachmentId,
         resolvedItemId,
         userId,
-        resolvedProjectId,
+        resolvedSpaceId,
       );
     }
     return deleted;
@@ -444,14 +444,14 @@ export class AnnotationsService {
     userId: string,
     attachmentId: string,
     data: BatchAnnotationsData,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<BatchAnnotationsResult> {
     if (data.upserts.length === 0 && data.deletes.length === 0) {
       return { created: [], updated: [], deleted: [] };
     }
 
     let resolvedItemId: string | undefined;
-    let resolvedProjectId: string | undefined;
+    let resolvedSpaceId: string | undefined;
     let postCommitRegistered = false;
 
     const batchResult = await this.libraryTx.executeInTransaction(
@@ -460,18 +460,18 @@ export class AnnotationsService {
           attachmentId,
           userId,
           tx,
-          projectId,
+          spaceId,
         );
         resolvedItemId = attachment?.itemId;
-        const itemProjectId =
-          getStringField(attachment?.item, 'projectId') ??
+        const itemSpaceId =
+          getStringField(attachment?.item, 'spaceId') ??
           (attachment?.item?.spaceId &&
           attachment.item.spaceId !== attachment.item.createdById
             ? attachment.item.spaceId
             : undefined);
-        const effectiveProjectId = projectId || itemProjectId || undefined;
-        resolvedProjectId = effectiveProjectId;
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const effectiveSpaceId = spaceId || itemSpaceId || undefined;
+        resolvedSpaceId = effectiveSpaceId;
+        const eventScope = { userId, spaceId: effectiveSpaceId };
 
         const normalizedUpserts: UpsertAnnotationItem[] = data.upserts.map(
           (item) => {
@@ -527,10 +527,10 @@ export class AnnotationsService {
         );
 
         const isAdmin =
-          effectiveProjectId && data.deletes.length > 0
+          effectiveSpaceId && data.deletes.length > 0
             ? await this.annotationsRepo.isProjectAdmin(
                 userId,
-                effectiveProjectId,
+                effectiveSpaceId,
                 tx,
               )
             : false;
@@ -611,28 +611,28 @@ export class AnnotationsService {
         const deletedAt = new Date();
         const outboxEvents: Array<{
           userId: string;
-          projectId?: string;
+          spaceId?: string;
           aggregateId: string;
           eventType: string;
           payload: unknown;
         }> = [
           ...result.created.map((annotation) => ({
             userId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
             aggregateId: annotation.id,
             eventType: LIBRARY_EVENT_TYPES.ANNOTATION_CREATED,
             payload: annotation,
           })),
           ...result.updated.map((annotation) => ({
             userId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
             aggregateId: annotation.id,
             eventType: LIBRARY_EVENT_TYPES.ANNOTATION_UPDATED,
             payload: annotation,
           })),
           ...result.deleted.map((id) => ({
             userId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
             aggregateId: id,
             eventType: LIBRARY_EVENT_TYPES.ANNOTATION_DELETED,
             payload: {
@@ -666,7 +666,7 @@ export class AnnotationsService {
               attachmentId,
               resolvedItemId,
               userId,
-              resolvedProjectId,
+              resolvedSpaceId,
             ),
           );
         }
@@ -679,7 +679,7 @@ export class AnnotationsService {
         attachmentId,
         resolvedItemId,
         userId,
-        resolvedProjectId,
+        resolvedSpaceId,
       );
     }
     return batchResult;
@@ -690,17 +690,17 @@ export class AnnotationsService {
   private async assertCanModifyAnnotation(
     userId: string,
     annotation: { authorId?: string | null },
-    projectId?: string,
+    spaceId?: string,
     isDelete = false,
     tx?: Prisma.TransactionClient,
   ) {
     if (annotation.authorId === userId) {
       return;
     }
-    if (isDelete && projectId && isUuid(projectId)) {
+    if (isDelete && spaceId && isUuid(spaceId)) {
       const isAdmin = await this.annotationsRepo.isProjectAdmin(
         userId,
-        projectId,
+        spaceId,
         tx,
       );
       if (isAdmin) {

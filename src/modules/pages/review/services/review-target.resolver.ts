@@ -1,5 +1,5 @@
 import { isUuid } from '@/core';
-import { getRecordSpaceId, resolveActiveProjectId } from '@/modules/pages/core';
+import { getRecordSpaceId, resolveActiveSpaceId } from '@/modules/pages/core';
 import { ScopeRepository } from '@/modules/pages/docstore';
 
 export interface ResolvedReviewTarget {
@@ -17,7 +17,7 @@ export async function resolveReviewTarget(params: {
 }): Promise<ResolvedReviewTarget> {
   const { scopeRepo, targetId, authSpace, routeSpaceId } = params;
   const activeSpaceId =
-    resolveActiveProjectId(authSpace) || routeSpaceId?.trim() || undefined;
+    resolveActiveSpaceId(authSpace) || routeSpaceId?.trim() || undefined;
 
   if (!isUuid(targetId)) {
     return { spaceId: activeSpaceId };

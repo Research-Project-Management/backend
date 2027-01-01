@@ -35,8 +35,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 export function removeActiveDocSessionHelper(
   activeDocs: Map<string, YjsSizeTrackedSession>,
-  projectDocKeys: Map<string, Set<string>>,
-  projectId: string,
+  spaceDocKeys: Map<string, Set<string>>,
+  spaceId: string,
   key: string,
   session?: YjsSizeTrackedSession,
 ): void {
@@ -46,11 +46,11 @@ export function removeActiveDocSessionHelper(
     target.flushTimeout = undefined;
   }
   activeDocs.delete(key);
-  const projSet = projectDocKeys.get(projectId);
+  const projSet = spaceDocKeys.get(spaceId);
   if (projSet) {
     projSet.delete(key);
     if (projSet.size === 0) {
-      projectDocKeys.delete(projectId);
+      spaceDocKeys.delete(spaceId);
     }
   }
   target?.doc.destroy();
@@ -67,14 +67,14 @@ const RELEASE_FLUSH_LOCK_LUA = `
 export async function acquireFlushLockHelper(
   redis: RedisCacheService | undefined,
   instanceId: string,
-  projectId: string,
+  spaceId: string,
   docId: string,
   lockTtlMs: number = PAGES_REALTIME_DEFAULTS.yjs.flushLockTtlMs,
 ): Promise<boolean> {
   if (!redis || !redis.isReady()) return true;
   const client = redis.getClient?.();
   if (!client || typeof client.set !== 'function') return true;
-  const lockKey = PAGES_REDIS_KEYS.yjsFlushLock(projectId, docId);
+  const lockKey = PAGES_REDIS_KEYS.yjsFlushLock(spaceId, docId);
   try {
     const res = await client.set(lockKey, instanceId, 'PX', lockTtlMs, 'NX');
     return res === 'OK';
@@ -87,13 +87,13 @@ export async function acquireFlushLockHelper(
 export async function releaseFlushLockHelper(
   redis: RedisCacheService | undefined,
   instanceId: string,
-  projectId: string,
+  spaceId: string,
   docId: string,
 ): Promise<void> {
   if (!redis || !redis.isReady()) return;
   const client = redis.getClient?.();
   if (!client) return;
-  const lockKey = PAGES_REDIS_KEYS.yjsFlushLock(projectId, docId);
+  const lockKey = PAGES_REDIS_KEYS.yjsFlushLock(spaceId, docId);
   if (typeof client.eval === 'function') {
     try {
       await client.eval(RELEASE_FLUSH_LOCK_LUA, 1, lockKey, instanceId);
@@ -117,16 +117,16 @@ export interface YjsRelaySubscriber {
 export async function deleteRedisSnapshotHelper(
   redis: RedisCacheService | undefined,
   logger: Logger,
-  projectId: string,
+  spaceId: string,
   docId: string,
 ): Promise<void> {
   if (redis && redis.isReady()) {
     try {
-      await redis.del(PAGES_REDIS_KEYS.yjsBinary(projectId, docId));
-      await redis.del(PAGES_REDIS_KEYS.yjsMeta(projectId, docId));
+      await redis.del(PAGES_REDIS_KEYS.yjsBinary(spaceId, docId));
+      await redis.del(PAGES_REDIS_KEYS.yjsMeta(spaceId, docId));
     } catch (err: unknown) {
       logger.warn(
-        `Failed to delete Redis CRDT snapshot for ${projectId}:${docId}: ${formatErr(err)}`,
+        `Failed to delete Redis CRDT snapshot for ${spaceId}:${docId}: ${formatErr(err)}`,
       );
     }
   }
@@ -164,7 +164,7 @@ export function applyRedisSnapshotHelper(
 
 export async function saveBinaryToRedisHelper(
   redis: RedisCacheService | undefined,
-  projectId: string,
+  spaceId: string,
   docId: string,
   doc: Y.Doc,
   rev?: number,
@@ -174,7 +174,7 @@ export async function saveBinaryToRedisHelper(
   if (!redis || !redis.isReady()) return 0;
   const binarySnapshot = encodeRedisSnapshotHelper(doc);
   await redis.setBuffer(
-    PAGES_REDIS_KEYS.yjsBinary(projectId, docId),
+    PAGES_REDIS_KEYS.yjsBinary(spaceId, docId),
     binarySnapshot,
     snapshotTtlSeconds,
   );
@@ -186,7 +186,7 @@ export async function saveBinaryToRedisHelper(
   ) {
     await redis
       .set(
-        PAGES_REDIS_KEYS.yjsMeta(projectId, docId),
+        PAGES_REDIS_KEYS.yjsMeta(spaceId, docId),
         { rev, updatedAt: Date.now() },
         snapshotTtlSeconds,
       )
@@ -230,7 +230,7 @@ export function parseClusterRelayMessage(
   if (!isPlainRecord(parsed)) return null;
   if (
     typeof parsed.instanceId !== 'string' ||
-    typeof parsed.projectId !== 'string' ||
+    typeof parsed.spaceId !== 'string' ||
     typeof parsed.docId !== 'string'
   ) {
     return null;
@@ -239,7 +239,7 @@ export function parseClusterRelayMessage(
     return {
       instanceId: parsed.instanceId,
       type: 'evict',
-      projectId: parsed.projectId,
+      spaceId: parsed.spaceId,
       docId: parsed.docId,
     };
   }
@@ -247,7 +247,7 @@ export function parseClusterRelayMessage(
     return {
       instanceId: parsed.instanceId,
       type: 'yjs-update',
-      projectId: parsed.projectId,
+      spaceId: parsed.spaceId,
       docId: parsed.docId,
       updateBase64: parsed.updateBase64,
     };
@@ -264,7 +264,7 @@ export function parseClusterRelayMessage(
     return {
       instanceId: parsed.instanceId,
       type: 'external-text',
-      projectId: parsed.projectId,
+      spaceId: parsed.spaceId,
       docId: parsed.docId,
       text: parsed.text,
       policy,
@@ -314,7 +314,9 @@ export async function initRedisClusterRelayHelper(
     }
     return subscriber;
   } catch (err: unknown) {
-    logger.warn(`Failed to initialize Yjs Redis pub/sub relay: ${formatErr(err)}`);
+    logger.warn(
+      `Failed to initialize Yjs Redis pub/sub relay: ${formatErr(err)}`,
+    );
     return null;
   }
 }
@@ -359,13 +361,13 @@ export function handleClusterRelayMessageHelper(
   ctx: {
     instanceId: string;
     activeDocs: Map<string, YjsSizeTrackedSession>;
-    projectDocKeys: Map<string, Set<string>>;
+    spaceDocKeys: Map<string, Set<string>>;
     server: Server | null;
     redis?: RedisCacheService;
     logger: Logger;
     redisSnapshotTtlSeconds?: number;
     onDocUpdated?: (
-      projectId: string,
+      spaceId: string,
       docId: string,
       session: YjsSizeTrackedSession,
     ) => void;
@@ -373,7 +375,7 @@ export function handleClusterRelayMessageHelper(
   msg: YjsClusterRelayMessage,
 ): void {
   if (!msg || msg.instanceId === ctx.instanceId) return;
-  const key = yjsDocKey(msg.projectId, msg.docId);
+  const key = yjsDocKey(msg.spaceId, msg.docId);
   const session = ctx.activeDocs.get(key);
   if (!session) return;
 
@@ -381,8 +383,8 @@ export function handleClusterRelayMessageHelper(
     case 'evict': {
       removeActiveDocSessionHelper(
         ctx.activeDocs,
-        ctx.projectDocKeys,
-        msg.projectId,
+        ctx.spaceDocKeys,
+        msg.spaceId,
         key,
         session,
       );
@@ -424,10 +426,10 @@ export function handleClusterRelayMessageHelper(
       if (frame && ctx.server) {
         emitToLocalRoom(
           ctx.server,
-          PAGES_ROOMS.doc(msg.projectId, msg.docId),
+          PAGES_ROOMS.doc(msg.spaceId, msg.docId),
           PAGES_EVENTS.YJS_SYNC_UPDATE,
           {
-            spaceId: msg.projectId,
+            spaceId: msg.spaceId,
             docId: msg.docId,
             data: frame,
           },
@@ -435,13 +437,13 @@ export function handleClusterRelayMessageHelper(
       }
 
       if (needsMergedFlush) {
-        ctx.onDocUpdated?.(msg.projectId, msg.docId, session);
+        ctx.onDocUpdated?.(msg.spaceId, msg.docId, session);
       }
 
       if (ctx.redis && ctx.redis.isReady()) {
         void saveBinaryToRedisHelper(
           ctx.redis,
-          msg.projectId,
+          msg.spaceId,
           msg.docId,
           session.doc,
           session.lastFlushedRev,
@@ -455,7 +457,7 @@ export function handleClusterRelayMessageHelper(
           })
           .catch((err: unknown) => {
             ctx.logger.warn(
-              `Failed to persist external-text cluster relay Y.Doc to Redis for ${msg.projectId}:${msg.docId}: ${formatErr(err)}`,
+              `Failed to persist external-text cluster relay Y.Doc to Redis for ${msg.spaceId}:${msg.docId}: ${formatErr(err)}`,
             );
           });
       }

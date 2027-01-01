@@ -34,7 +34,7 @@ describe('Pages Export & Import Seam', () => {
       );
       expect(
         new ArchiveManifest({
-          projectId: 'proj-1',
+          spaceId: 'proj-1',
           projectName: 'paper',
           fileCount: 3,
           totalSizeBytes: 120,
@@ -370,7 +370,7 @@ describe('Pages Export & Import Seam', () => {
 
       const hydrateProjectEntries = jest.fn().mockResolvedValue(
         new ImportSummaryVo({
-          projectId: 'space-1',
+          spaceId: 'space-1',
           totalEntries: 1,
           totalDocs: 1,
           totalFiles: 0,
@@ -388,7 +388,7 @@ describe('Pages Export & Import Seam', () => {
       );
 
       const summary = await convertSvc.convertDocument({
-        projectId: 'space-1',
+        spaceId: 'space-1',
         fileBuffer: Buffer.from('# Markdown Heading\nBody paragraph.', 'utf8'),
         fileName: 'draft.markdown',
         pageId: 'page-9',

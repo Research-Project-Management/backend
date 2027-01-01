@@ -50,20 +50,20 @@ export class HistoryRepository {
   ) {}
 
   private async resolveTargetPageId(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<string> {
-    return ensureCanonicalPageId(this.prisma, projectId, pageId);
+    return ensureCanonicalPageId(this.prisma, spaceId, pageId);
   }
 
   private async resolveNextVersion(
-    projectId: string,
+    spaceId: string,
     fallbackVersion: number,
     pageId?: string,
   ): Promise<number> {
-    const canonicalPageId = await this.resolveTargetPageId(projectId, pageId);
+    const canonicalPageId = await this.resolveTargetPageId(spaceId, pageId);
     const agg = await this.prisma.pageSnapshot.aggregate({
-      where: { spaceId: projectId, pageId: canonicalPageId },
+      where: { spaceId: spaceId, pageId: canonicalPageId },
       _max: { version: true },
     });
     return Math.max(fallbackVersion, (agg?._max?.version ?? 0) + 1);
@@ -73,7 +73,7 @@ export class HistoryRepository {
     let candidateVersion = snapshot.version;
     const maxAttempts = 3;
     const canonicalPageId = await this.resolveTargetPageId(
-      snapshot.projectId,
+      snapshot.spaceId,
       snapshot.pageId,
     );
 
@@ -88,7 +88,7 @@ export class HistoryRepository {
         const created = await this.prisma.pageSnapshot.create({
           data: {
             id: snapshot.id,
-            spaceId: snapshot.projectId,
+            spaceId: snapshot.spaceId,
             pageId: canonicalPageId,
             version: candidateVersion,
             summary: snapshot.summary,
@@ -108,7 +108,7 @@ export class HistoryRepository {
         const code = (err as { code?: string })?.code;
         if (code === 'P2002' && attempt < maxAttempts - 1) {
           candidateVersion = await this.resolveNextVersion(
-            snapshot.projectId,
+            snapshot.spaceId,
             candidateVersion + 1,
             canonicalPageId,
           );
@@ -119,37 +119,37 @@ export class HistoryRepository {
     }
 
     throw new ConflictException(
-      `Failed to save immutable snapshot for project ${snapshot.projectId} after ${maxAttempts} attempts`,
+      `Failed to save immutable snapshot for project ${snapshot.spaceId} after ${maxAttempts} attempts`,
     );
   }
 
   public async findByVersion(
-    projectId: string,
+    spaceId: string,
     version: number,
     pageId?: string,
   ): Promise<Snapshot | null> {
-    const canonicalPageId = await this.resolveTargetPageId(projectId, pageId);
+    const canonicalPageId = await this.resolveTargetPageId(spaceId, pageId);
     const found = await this.prisma.pageSnapshot.findFirst({
-      where: { spaceId: projectId, pageId: canonicalPageId, version },
+      where: { spaceId: spaceId, pageId: canonicalPageId, version },
       include: { files: { include: { blob: true } }, labels: true },
     });
     return found ? HistoryMapper.toDomain(found) : null;
   }
 
   public async getLatestVersion(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<number> {
-    const canonicalPageId = await this.resolveTargetPageId(projectId, pageId);
+    const canonicalPageId = await this.resolveTargetPageId(spaceId, pageId);
     const agg = await this.prisma.pageSnapshot.aggregate({
-      where: { spaceId: projectId, pageId: canonicalPageId },
+      where: { spaceId: spaceId, pageId: canonicalPageId },
       _max: { version: true },
     });
     if (agg?._max?.version !== undefined) {
       return agg._max.version ?? 0;
     }
     const latest = await this.prisma.pageSnapshot.findFirst({
-      where: { spaceId: projectId, pageId: canonicalPageId },
+      where: { spaceId: spaceId, pageId: canonicalPageId },
       orderBy: { version: 'desc' },
       select: { version: true },
     });
@@ -157,12 +157,12 @@ export class HistoryRepository {
   }
 
   public async listVersions(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<Snapshot[]> {
-    const canonicalPageId = await this.resolveTargetPageId(projectId, pageId);
+    const canonicalPageId = await this.resolveTargetPageId(spaceId, pageId);
     const records = await this.prisma.pageSnapshot.findMany({
-      where: { spaceId: projectId, pageId: canonicalPageId },
+      where: { spaceId: spaceId, pageId: canonicalPageId },
       orderBy: { version: 'desc' },
       take: 500,
       select: {
@@ -221,7 +221,7 @@ export class HistoryRepository {
       : null;
     const targetPageId =
       snapRow?.pageId ||
-      (await this.resolveTargetPageId(label.projectId, label.pageId));
+      (await this.resolveTargetPageId(label.spaceId, label.pageId));
 
     const existing = await this.prisma.pageSnapshotLabel.findFirst?.({
       where: { pageId: targetPageId, label: label.label },
@@ -251,44 +251,44 @@ export class HistoryRepository {
         });
 
     return HistoryMapper.toDomainLabel(saved, {
-      spaceId: snapRow?.spaceId ?? label.projectId,
+      spaceId: snapRow?.spaceId ?? label.spaceId,
       version: snapRow?.version ?? label.version,
     });
   }
 
   public async deleteLabel(
-    projectId: string,
+    spaceId: string,
     labelId: string,
     pageId?: string,
   ): Promise<void> {
     const canonicalPageId = pageId
-      ? await this.resolveTargetPageId(projectId, pageId)
+      ? await this.resolveTargetPageId(spaceId, pageId)
       : undefined;
     await this.prisma.pageSnapshotLabel.deleteMany({
       where: {
         id: labelId,
-        snapshot: { spaceId: projectId },
+        snapshot: { spaceId: spaceId },
         ...(canonicalPageId ? { pageId: canonicalPageId } : {}),
       },
     });
   }
 
   public async findLabelByName(
-    projectId: string,
+    spaceId: string,
     label: string,
     pageId?: string,
   ): Promise<VersionLabel | null> {
-    const canonicalPageId = await this.resolveTargetPageId(projectId, pageId);
+    const canonicalPageId = await this.resolveTargetPageId(spaceId, pageId);
     const found = await this.prisma.pageSnapshotLabel.findFirst({
       where: {
         pageId: canonicalPageId,
         label,
-        snapshot: { spaceId: projectId },
+        snapshot: { spaceId: spaceId },
       },
       include: { snapshot: { select: { spaceId: true, version: true } } },
     });
     return found
-      ? HistoryMapper.toDomainLabel(found, { spaceId: projectId })
+      ? HistoryMapper.toDomainLabel(found, { spaceId: spaceId })
       : null;
   }
 

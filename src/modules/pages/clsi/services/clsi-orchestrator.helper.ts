@@ -18,8 +18,7 @@ type BaseCompileProgressPayload = Parameters<
   RealtimeFacade['broadcastCompileProgress']
 >[1];
 
-export interface EnrichedCompileProgressPayload
-  extends BaseCompileProgressPayload {
+export interface EnrichedCompileProgressPayload extends BaseCompileProgressPayload {
   mainFile: string;
   triggeredByUserId?: string;
 }
@@ -128,7 +127,7 @@ export async function flushPreCompileWorkspace(params: {
         await workspaceCollector.flushDocs(effectiveSpaceId, pageDocIds);
       }
     } else if (realtimeService && !targetPageId) {
-      await realtimeService.flushProjectBeforeCompile(effectiveSpaceId);
+      await realtimeService.flushSpaceBeforeCompile(effectiveSpaceId);
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

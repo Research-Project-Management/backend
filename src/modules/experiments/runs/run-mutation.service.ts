@@ -47,11 +47,14 @@ export function buildRunUpdatePatch(
   },
   input: UpdateRunInput,
 ): Prisma.ExperimentRunUncheckedUpdateManyInput {
+  const gitReferenceChanged =
+    input.gitRepository !== undefined || input.gitBranch !== undefined;
   const mutatesScientificRecord =
     input.name !== undefined ||
     input.sweepId !== undefined ||
     input.protocolId !== undefined ||
     input.device !== undefined ||
+    input.gitRepository !== undefined ||
     input.gitBranch !== undefined ||
     input.hyperparameters !== undefined ||
     input.summaryMetrics !== undefined ||
@@ -105,8 +108,15 @@ export function buildRunUpdatePatch(
         }
       : {}),
     ...(input.device !== undefined ? { device: input.device } : {}),
+    ...(input.gitRepository !== undefined
+      ? { gitRepository: input.gitRepository }
+      : {}),
     ...(input.gitBranch !== undefined ? { gitBranch: input.gitBranch } : {}),
-    ...(input.gitCommit !== undefined ? { gitCommit: input.gitCommit } : {}),
+    ...(input.gitCommit !== undefined
+      ? { gitCommit: input.gitCommit }
+      : gitReferenceChanged
+        ? { gitCommit: null }
+        : {}),
     ...(input.hyperparameters !== undefined
       ? {
           hyperparameters: parseParamMap(
@@ -191,6 +201,7 @@ export function buildCloneRunInput(
     protocolId?: string | null;
     name: string;
     device?: string | null;
+    gitRepository?: string | null;
     gitBranch?: string | null;
     gitCommit?: string | null;
     hyperparameters: unknown;
@@ -209,8 +220,10 @@ export function buildCloneRunInput(
     name: `${source.name} (clone)`,
     status: 'running',
     device: source.device ?? undefined,
+    gitRepository: source.gitRepository ?? undefined,
     gitBranch: source.gitBranch ?? undefined,
     gitCommit: source.gitCommit ?? undefined,
+    captureSource: 'clone',
     hyperparameters: parseParamMap(source.hyperparameters),
     tags: Array.isArray(source.tags) ? source.tags : [],
     cliCommand: source.cliCommand ?? undefined,
@@ -255,8 +268,10 @@ export function buildRunCreateData(
     sweepId: input.sweepId ?? null,
     protocolId: input.protocolId ?? null,
     name: input.name.trim(),
+    captureSource: input.captureSource ?? 'manual',
     status: lifecycle.status,
     device: input.device ?? null,
+    gitRepository: input.gitRepository ?? null,
     gitBranch: input.gitBranch ?? null,
     gitCommit: input.gitCommit ?? null,
     durationMs: lifecycle.status === 'running' ? null : lifecycle.durationMs,

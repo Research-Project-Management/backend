@@ -410,4 +410,15 @@ export class GitBridgeRepository {
     });
     return rows.map((r) => r.id);
   }
+
+  public async findSpaceIdByProjectId(
+    projectId: string,
+  ): Promise<string | null> {
+    if (!isUuid(projectId)) return null;
+    const space = await this.prisma.space.findUnique({
+      where: { projectId },
+      select: { id: true },
+    });
+    return space?.id ?? null;
+  }
 }

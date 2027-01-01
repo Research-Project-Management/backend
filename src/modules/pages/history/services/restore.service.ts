@@ -20,7 +20,7 @@ export class RestoreService {
   ) {}
 
   public async restoreVersion(
-    projectId: string,
+    spaceId: string,
     targetVersion: number,
     userId?: string | null,
     pageId?: string,
@@ -30,30 +30,30 @@ export class RestoreService {
     restoreResult: { restoredFilesCount: number; restoredDocIds: string[] };
   }> {
     const targetSnapshot = await this.repository.findByVersion(
-      projectId,
+      spaceId,
       targetVersion,
       pageId,
     );
     if (!targetSnapshot) {
-      throw new VersionNotFoundException(projectId, targetVersion);
+      throw new VersionNotFoundException(spaceId, targetVersion);
     }
 
     const effectivePageId = pageId ?? targetSnapshot.pageId;
     const restoreResult = await this.restorer.restoreToState(
-      projectId,
+      spaceId,
       targetSnapshot,
       effectivePageId,
     );
 
     const newSnapshot = await this.snapshots.createSnapshotDirect({
-      projectId,
+      spaceId,
       pageId: effectivePageId,
       summary: `Restored to version ${targetVersion}`,
       createdById: userId || null,
       isAutomatic: false,
     });
 
-    this.realtimeService?.broadcastSnapshotCreated(projectId, {
+    this.realtimeService?.broadcastSnapshotCreated(spaceId, {
       version: newSnapshot.version,
       summary: newSnapshot.summary,
       label: null,
@@ -67,7 +67,7 @@ export class RestoreService {
   }
 
   public async restoreSingleFile(
-    projectId: string,
+    spaceId: string,
     targetVersion: number,
     dto: RestoreSingleFileDto,
     userId?: string | null,
@@ -75,12 +75,12 @@ export class RestoreService {
   ): Promise<RestoreSingleFileResponseDto> {
     const resolvedPageId = pageId ?? dto.pageId;
     const targetSnapshot = await this.repository.findByVersion(
-      projectId,
+      spaceId,
       targetVersion,
       resolvedPageId,
     );
     if (!targetSnapshot) {
-      throw new VersionNotFoundException(projectId, targetVersion);
+      throw new VersionNotFoundException(spaceId, targetVersion);
     }
 
     if (typeof this.restorer.restoreSingleFileToState !== 'function') {
@@ -91,7 +91,7 @@ export class RestoreService {
     let restoredFile;
     try {
       restoredFile = await this.restorer.restoreSingleFileToState(
-        projectId,
+        spaceId,
         targetSnapshot,
         dto.pathname,
         dto.fileId,
@@ -113,14 +113,14 @@ export class RestoreService {
     }
 
     const newSnapshot = await this.snapshots.createSnapshotDirect({
-      projectId,
+      spaceId,
       pageId: effectivePageId,
       summary: `Restored ${dto.pathname} from Version ${targetVersion}`,
       createdById: userId || null,
       isAutomatic: false,
     });
 
-    this.realtimeService?.broadcastSnapshotCreated(projectId, {
+    this.realtimeService?.broadcastSnapshotCreated(spaceId, {
       version: newSnapshot.version,
       summary: newSnapshot.summary,
       label: null,

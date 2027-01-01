@@ -96,7 +96,7 @@ export interface IngestionStage {
 export interface IngestionReviewCase {
   id: string;
   userId?: string | null;
-  projectId?: string | null;
+  spaceId?: string | null;
   ingestionRunId: string;
   targetItemId?: string | null;
   reason: string;
@@ -125,7 +125,6 @@ export type IngestionStatus =
 export type IngestionCommand =
   | {
       source: 'doi';
-      projectId?: string;
       spaceId?: string;
       doi: string;
       userId?: string;
@@ -135,7 +134,6 @@ export type IngestionCommand =
     }
   | {
       source: 'arxiv';
-      projectId?: string;
       spaceId?: string;
       arxivId: string;
       userId?: string;
@@ -145,7 +143,6 @@ export type IngestionCommand =
     }
   | {
       source: 'pmid';
-      projectId?: string;
       spaceId?: string;
       pmid: string;
       userId?: string;
@@ -155,7 +152,6 @@ export type IngestionCommand =
     }
   | {
       source: 'isbn';
-      projectId?: string;
       spaceId?: string;
       isbn: string;
       userId?: string;
@@ -165,7 +161,6 @@ export type IngestionCommand =
     }
   | {
       source: 'url';
-      projectId?: string;
       spaceId?: string;
       url: string;
       previewToken?: string;
@@ -186,7 +181,6 @@ export type IngestionCommand =
     }
   | {
       source: 'bibtex';
-      projectId?: string;
       spaceId?: string;
       content: string;
       userId?: string;
@@ -196,7 +190,6 @@ export type IngestionCommand =
     }
   | {
       source: 'ris';
-      projectId?: string;
       spaceId?: string;
       content: string;
       userId?: string;
@@ -206,7 +199,6 @@ export type IngestionCommand =
     }
   | {
       source: 'csl_json';
-      projectId?: string;
       spaceId?: string;
       content: string;
       userId?: string;
@@ -216,7 +208,6 @@ export type IngestionCommand =
     }
   | {
       source: 'pdf';
-      projectId?: string;
       spaceId?: string;
       fileId?: string;
       filename?: string;
@@ -227,7 +218,6 @@ export type IngestionCommand =
     }
   | {
       source: 'zotero';
-      projectId?: string;
       spaceId?: string;
       connectionId?: string;
       externalItemKey?: string;
@@ -237,7 +227,6 @@ export type IngestionCommand =
     }
   | {
       source: string;
-      projectId?: string;
       spaceId?: string;
       content?: string;
       doi?: string;
@@ -268,8 +257,7 @@ export interface IngestionResult {
 
 export interface IngestionRunSnapshot {
   id: string;
-  projectId: string;
-  spaceId?: string;
+  spaceId: string;
   sourceType: string;
   status: IngestionStatus;
   currentStage?: string | null;
@@ -357,7 +345,6 @@ export type SubmissionPayload =
   | ConnectorSubmissionInput;
 
 export interface IngestionSubmissionEnvelope {
-  projectId?: string;
   spaceId?: string;
   userId?: string;
   idempotencyKey?: string;
@@ -399,7 +386,6 @@ export interface IdentifyStageInput {
   payload: IngestionSubmissionEnvelope['payload'];
   spaceId?: string;
   userId?: string;
-  projectId?: string;
 }
 
 export interface ResolveStageInput {
@@ -568,7 +554,7 @@ export interface IngestionSubmissionInput {
   tagIds?: string[];
   overrides?: Record<string, unknown>;
   contractVersion?: string;
-  projectId?: string;
+  spaceId?: string;
 }
 
 export interface UnifiedIngestionInput {
@@ -606,7 +592,7 @@ export interface UnifiedIngestionInput {
   silent?: boolean;
   collectionId?: string;
   idempotencyKey?: string;
-  projectId?: string;
+  spaceId?: string;
 }
 
 export const INGESTION_QUEUE_PORT = Symbol('INGESTION_QUEUE_PORT');
@@ -614,7 +600,7 @@ export const INGESTION_QUEUE_PORT = Symbol('INGESTION_QUEUE_PORT');
 export interface IIngestionQueuePort {
   enqueue(
     runId: string,
-    projectId: string,
+    spaceId: string,
     envelope: IngestionSubmissionEnvelope,
   ): Promise<boolean>;
 }
@@ -641,6 +627,6 @@ export interface IRetractionCheckPort {
   checkItem(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<RetractionCheckResult>;
 }

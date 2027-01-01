@@ -9,8 +9,6 @@ export class PageBinaryAssetResponseDto {
   @ApiProperty({ type: String })
   id!: string;
   @ApiProperty({ type: String })
-  projectId!: string;
-  @ApiProperty({ type: String })
   spaceId!: string;
   @ApiProperty({ type: String, nullable: true })
   pageId!: string | null;
@@ -40,8 +38,7 @@ export class PageBinaryAssetResponseDto {
   ): PageBinaryAssetResponseDto {
     const dto = new PageBinaryAssetResponseDto();
     dto.id = entity.id;
-    dto.projectId = entity.projectId;
-    dto.spaceId = entity.projectId;
+    dto.spaceId = entity.spaceId;
     dto.pageId = entity.pageId ?? null;
     dto.name = entity.name;
     dto.filename = entity.name;

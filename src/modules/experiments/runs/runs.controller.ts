@@ -38,6 +38,7 @@ import {
   SyncFigureToPageDto,
   SyncLatexToPageDto,
   UpdateRunDto,
+  normalizeLatexFormatStyle,
 } from './run.dto';
 import {
   CompareRunsResponseDto,
@@ -184,7 +185,7 @@ export class RunsController {
   ) {
     const resolved = await this.resolveSpace(userId, spaceId, 'read');
     return this.analyticsService.exportLatex(resolved, dto.runIds, {
-      style: dto.style ?? 'booktabs',
+      style: normalizeLatexFormatStyle(dto.style),
       metricKeys: dto.metricKeys,
       caption: dto.caption,
       label: dto.label,
@@ -214,7 +215,7 @@ export class RunsController {
       dto.pageId,
       dto.runIds,
       {
-        style: dto.style ?? 'booktabs',
+        style: normalizeLatexFormatStyle(dto.style),
         metricKeys: dto.metricKeys,
         caption: dto.caption,
         label: dto.label,
@@ -343,7 +344,7 @@ export class RunsController {
     @Body() dto: UpdateRunDto,
   ) {
     const resolved = await this.resolveSpace(userId, spaceId, 'write');
-    return this.runService.update(resolved, id, dto);
+    return this.runService.update(resolved, id, dto, userId);
   }
 
   @Delete(':id')

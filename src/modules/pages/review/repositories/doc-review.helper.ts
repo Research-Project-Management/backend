@@ -19,9 +19,6 @@ function extractPageSpaceId(page: unknown): string | undefined {
   if ('spaceId' in page && typeof page.spaceId === 'string') {
     return page.spaceId;
   }
-  if ('projectId' in page && typeof page.projectId === 'string') {
-    return page.projectId;
-  }
   return undefined;
 }
 

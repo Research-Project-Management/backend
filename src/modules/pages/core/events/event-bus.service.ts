@@ -1,4 +1,4 @@
-﻿/**
+/**
  * modules/pages/core/events/event-bus.service.ts
  *
  * Centralized Domain Event Bus for the Pages Subsystem.
@@ -31,7 +31,7 @@ export type PageMutationSource = ExplicitPolicyMutationSource | 'yjs-flush';
 
 interface PageDocumentMutatedBase {
   type: 'page.document.mutated';
-  projectId: string;
+  spaceId: string;
   docId: string;
   lines: string[];
   rev?: number;
@@ -51,7 +51,7 @@ export type PageDocumentMutatedEvent =
 
 export interface PageNodesDeletedEvent {
   type: 'page.nodes.deleted';
-  projectId: string;
+  spaceId: string;
   deletedDocIds: string[];
   deletedFileIds: string[];
   hadRootDoc: boolean;
@@ -60,7 +60,7 @@ export interface PageNodesDeletedEvent {
 
 export interface PageHistoryRestoredEvent {
   type: 'page.history.restored';
-  projectId: string;
+  spaceId: string;
   pageId?: string;
   version?: number;
   snapshotId?: string;
@@ -112,7 +112,7 @@ export class PageDomainEventBus {
         if (event.source === 'yjs-flush') return;
         if (typeof this.liveCollab.applyExternalText === 'function') {
           await this.liveCollab.applyExternalText(
-            event.projectId,
+            event.spaceId,
             event.docId,
             (event.lines || ['']).join('\n'),
             event.policy,
@@ -128,7 +128,7 @@ export class PageDomainEventBus {
         if (typeof this.liveCollab.evictDoc === 'function') {
           await Promise.all(
             event.deletedDocIds.map((docId) =>
-              this.liveCollab.evictDoc(event.projectId, docId),
+              this.liveCollab.evictDoc(event.spaceId, docId),
             ),
           );
         }
@@ -139,14 +139,14 @@ export class PageDomainEventBus {
       'page.history.restored',
       async (event) => {
         this.logger.debug(
-          `Processed page.history.restored for space ${event.projectId} (v${event.version ?? event.snapshotId}, ${event.restoredDocIds.length} docs)`,
+          `Processed page.history.restored for space ${event.spaceId} (v${event.version ?? event.snapshotId}, ${event.restoredDocIds.length} docs)`,
         );
         const docsToEvict = event.evictedDocIds ?? [];
         if (docsToEvict.length === 0) return;
         if (typeof this.liveCollab.evictDoc === 'function') {
           await Promise.all(
             docsToEvict.map((docId) =>
-              this.liveCollab.evictDoc(event.projectId, docId),
+              this.liveCollab.evictDoc(event.spaceId, docId),
             ),
           );
         }
@@ -181,7 +181,7 @@ export class PageDomainEventBus {
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.warn(
-          `Domain event handler warning on '${event.type}' for project ${event.projectId}: ${msg}`,
+          `Domain event handler warning on '${event.type}' for project ${event.spaceId}: ${msg}`,
         );
       }
     }

@@ -23,7 +23,7 @@ import {
   ensureCanonicalPageId,
   getRecordSpaceId,
   isRecordDeleted,
-  resolveActiveProjectId,
+  resolveActiveSpaceId,
 } from '@/modules/pages/core';
 import {
   DocstoreService,
@@ -93,7 +93,7 @@ export class PageDuplicateService {
       });
     }
 
-    const targetProjectId = resolveActiveProjectId(authorizedProjectId);
+    const targetProjectId = resolveActiveSpaceId(authorizedProjectId);
 
     const directPageRow = this.prisma.page?.findUnique
       ? await Promise.resolve(
@@ -473,7 +473,7 @@ export class PageDuplicateService {
     const content = rootLines.join('\n');
 
     this.eventEmitter?.emit('pages.file-tree.change', {
-      projectId: spaceId,
+      spaceId,
       change: {
         action: 'page_duplicated',
         pageId: newPageId,
@@ -488,7 +488,7 @@ export class PageDuplicateService {
         description: sourcePageRow?.description ?? '',
         content,
         status: 'draft',
-        projectId: spaceId,
+        spaceId,
         mainFile: { id: newPageId, title: rootFileName },
         mainFileId: newPageId,
         rootPageId: newPageId,

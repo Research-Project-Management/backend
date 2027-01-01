@@ -142,7 +142,7 @@ export class LiveCollaborationAdapter extends LiveCollaborationPort {
   ): Promise<LivePresenceUser[]> {
     const sessions = docId
       ? await this.rooms.getDocSessions(projectId, docId)
-      : await this.rooms.getProjectSessions(projectId);
+      : await this.rooms.getSpaceSessions(projectId);
 
     return sessions.map((p) => ({
       id: p.userId,
@@ -158,7 +158,7 @@ export class LiveCollaborationAdapter extends LiveCollaborationPort {
 
   async flushDocs(projectId: string, docIds: string[]): Promise<string[]> {
     if (!docIds || docIds.length === 0) {
-      return await this.yjs.flushProjectDocs(projectId);
+      return await this.yjs.flushSpaceDocs(projectId);
     }
 
     const flushed = new Set<string>();
@@ -521,10 +521,10 @@ export class AccessRevocationListener implements OnModuleInit, OnModuleDestroy {
         }
       }
       if (this.yjs) {
-        if (typeof this.yjs.evictProjectDocs === 'function') {
-          await this.yjs.evictProjectDocs(projectId, { skipFlush: true });
-        } else if (typeof this.yjs.flushProjectDocs === 'function') {
-          await this.yjs.flushProjectDocs(projectId).catch(() => []);
+        if (typeof this.yjs.evictSpaceDocs === 'function') {
+          await this.yjs.evictSpaceDocs(projectId, { skipFlush: true });
+        } else if (typeof this.yjs.flushSpaceDocs === 'function') {
+          await this.yjs.flushSpaceDocs(projectId).catch(() => []);
         }
       }
     } catch (err: unknown) {

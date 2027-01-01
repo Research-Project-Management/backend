@@ -92,6 +92,19 @@ export class GithubPageSyncService {
     return await this.githubProvider.listBranches(token, repoFullName);
   }
 
+  async getGithubBranchCommit(
+    userId: string,
+    repoFullName: string,
+    branch: string,
+  ): Promise<string> {
+    const { token } = await this.getDecryptedGithubToken(userId);
+    return await this.githubProvider.getBranchCommit(
+      token,
+      repoFullName,
+      branch,
+    );
+  }
+
   async createGithubRepo(userId: string, dto: CreateGithubRepoDto) {
     const { token } = await this.getDecryptedGithubToken(userId);
     return await this.githubProvider.createRepository(

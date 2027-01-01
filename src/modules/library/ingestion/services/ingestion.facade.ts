@@ -51,24 +51,24 @@ export class IngestionFacade implements IIngestionFacade {
 
   async findDuplicates(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<DuplicateClusterResult[]> {
-    return this.duplicateDetector.detectDuplicates(userId, projectId);
+    return this.duplicateDetector.detectDuplicates(userId, spaceId);
   }
 
   async getQualityAudit(
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<QualityAuditReport> {
-    return this.qualityService.getQualityAudit(userId, projectId);
+    return this.qualityService.getQualityAudit(userId, spaceId);
   }
 
   async checkRetraction(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<RetractionCheckResult> {
-    return this.retractionService.checkItem(userId, itemId, projectId);
+    return this.retractionService.checkItem(userId, itemId, spaceId);
   }
 
   async reResolveMetadata(
@@ -83,13 +83,13 @@ export class IngestionFacade implements IIngestionFacade {
       forceRefresh?: boolean;
       expectedVersion?: number;
     },
-    projectId?: string,
+    spaceId?: string,
   ): Promise<Awaited<ReturnType<IngestionService['reResolveMetadata']>>> {
     return this.ingestionService.reResolveMetadata(
       userId,
       itemId,
       options,
-      projectId,
+      spaceId,
     );
   }
 

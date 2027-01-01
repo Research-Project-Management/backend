@@ -1,12 +1,29 @@
 // ============================================================================
-// Pure Domain: Metric Direction Inference & Overrides (6 ACM CCS IT Domains)
+// Pure Domain: Metric Direction Inference & Overrides
 // ============================================================================
 
-import { ALL_ACM_MINIMIZE_KEYS } from '../../core/domain/experiment.domain';
 import type { MetricDirection } from '../../core/types/experiments.type';
 
+// Direction inference is a sorting convenience, not a domain taxonomy.
+// Explicit caller overrides remain authoritative.
 const BASE_MINIMIZE_KEYS: ReadonlySet<string> = new Set([
-  ...ALL_ACM_MINIMIZE_KEYS,
+  'loss',
+  'train_loss',
+  'val_loss',
+  'eval_loss',
+  'test_loss',
+  'perplexity',
+  'wer',
+  'cer',
+  'p50_latency_ms',
+  'p95_latency_ms',
+  'p99_latency_ms',
+  'latency_ms',
+  'error_rate',
+  'mem_mb',
+  'rtt_ms',
+  'jitter_ms',
+  'convergence_time',
   'ppl',
   'mae',
   'rmse',
@@ -22,6 +39,9 @@ const BASE_MINIMIZE_KEYS: ReadonlySet<string> = new Set([
   'ram_mb',
   'gpu_memory',
   'peak_memory',
+  'avg_rtt_ms',
+  'packet_loss_pct',
+  'false_positive_rate',
 ]);
 
 const DEFAULT_MINIMIZE_SUFFIXES: readonly string[] = [

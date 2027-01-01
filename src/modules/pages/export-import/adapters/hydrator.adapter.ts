@@ -69,7 +69,7 @@ export class PageArchiveHydratorAdapter {
   }
 
   public async hydrateProjectEntries(
-    projectId: string,
+    spaceId: string,
     entries: ArchiveEntryVo[],
     userId?: string | null,
     preferredRootDocOrOptions?: string | HydrateProjectOptions,
@@ -81,7 +81,7 @@ export class PageArchiveHydratorAdapter {
         : (preferredRootDocOrOptions ?? {});
 
     const canonicalSpaceId = this.pageProvisioning.resolveCanonicalSpaceId(
-      projectId,
+      spaceId,
       userId,
     );
     const explicitPageId = pageId?.trim() || undefined;
@@ -185,7 +185,7 @@ export class PageArchiveHydratorAdapter {
       }
       return new ImportSummaryVo({
         pageId: effectivePageId || resolvedRootDocId,
-        projectId: canonicalSpaceId,
+        spaceId: canonicalSpaceId,
         totalEntries: entries.length,
         totalDocs: session.totalDocs,
         totalFiles: session.totalFiles,
@@ -215,7 +215,7 @@ export class PageArchiveHydratorAdapter {
     }
   }
   private async openHydrationSession(
-    projectId: string,
+    spaceId: string,
     pageId: string | undefined,
     isNewPage: boolean,
     preExtractedTitle: string | null,
@@ -230,8 +230,8 @@ export class PageArchiveHydratorAdapter {
       nodesByPath = new Map();
     } else if (typeof this.structureService.getAllNodes === 'function') {
       const allNodes = await (pageId
-        ? this.structureService.getAllNodes(projectId, undefined, pageId)
-        : this.structureService.getAllNodes(projectId));
+        ? this.structureService.getAllNodes(spaceId, undefined, pageId)
+        : this.structureService.getAllNodes(spaceId));
       if (Array.isArray(allNodes)) {
         prefetched = true;
         nodesByPath = new Map();
@@ -244,7 +244,7 @@ export class PageArchiveHydratorAdapter {
       }
     }
     return {
-      projectId,
+      spaceId,
       pageId,
       isNewPage,
       preExtractedTitle,
@@ -282,7 +282,7 @@ export class PageArchiveHydratorAdapter {
       )
       .sort((a, b) => countPosixPathDepth(b[0]) - countPosixPathDepth(a[0]));
     for (const [dirPath, folderNode] of staleFolders) {
-      await this.structureService.deleteNode(session.projectId, folderNode.id);
+      await this.structureService.deleteNode(session.spaceId, folderNode.id);
       session.nodesByPath.delete(dirPath);
       session.createdDirs.delete(dirPath);
     }
@@ -296,24 +296,24 @@ export class PageArchiveHydratorAdapter {
       typeof this.structureService.getNodeByPath === 'function'
         ? await (session.pageId
             ? this.structureService.getNodeByPath(
-                session.projectId,
+                session.spaceId,
                 dirPath,
                 session.pageId,
               )
-            : this.structureService.getNodeByPath(session.projectId, dirPath))
+            : this.structureService.getNodeByPath(session.spaceId, dirPath))
         : null;
     if (existing?.type === 'FOLDER') {
       session.createdDirs.add(dirPath);
       return;
     }
     const createdNode = await (session.pageId
-      ? this.structureService.mkdirp(session.projectId, dirPath, session.pageId)
-      : this.structureService.mkdirp(session.projectId, dirPath));
+      ? this.structureService.mkdirp(session.spaceId, dirPath, session.pageId)
+      : this.structureService.mkdirp(session.spaceId, dirPath));
     await session.saga.step(
       `directory ${dirPath}`,
       async () => createdNode,
       async (node) => {
-        await this.structureService.deleteNode(session.projectId, node.id);
+        await this.structureService.deleteNode(session.spaceId, node.id);
       },
     );
     let cur = dirPath;
@@ -332,11 +332,11 @@ export class PageArchiveHydratorAdapter {
       return session.nodesByPath.get(normalizedPath) ?? null;
     return session.pageId
       ? this.structureService.getNodeByPath(
-          session.projectId,
+          session.spaceId,
           normalizedPath,
           session.pageId,
         )
-      : this.structureService.getNodeByPath(session.projectId, normalizedPath);
+      : this.structureService.getNodeByPath(session.spaceId, normalizedPath);
   }
   private createScopedNode(
     session: FileHydrationSession,
@@ -350,11 +350,11 @@ export class PageArchiveHydratorAdapter {
   ): Promise<PageNodeEntity> {
     return session.pageId
       ? this.structureService.createNode(
-          session.projectId,
+          session.spaceId,
           { ...dto, pageId: session.pageId },
           session.pageId,
         )
-      : this.structureService.createNode(session.projectId, dto);
+      : this.structureService.createNode(session.spaceId, dto);
   }
   private async removeConflictingNode(
     session: FileHydrationSession,
@@ -363,18 +363,18 @@ export class PageArchiveHydratorAdapter {
   ): Promise<void> {
     if (existingNode.fileId) {
       await this.filestoreService.deleteFile?.(
-        session.projectId,
+        session.spaceId,
         existingNode.fileId,
         true,
         session.pageId,
       );
     }
-    await this.structureService.deleteNode(session.projectId, existingNode.id);
+    await this.structureService.deleteNode(session.spaceId, existingNode.id);
     session.nodesByPath?.delete(normalizedPath);
   }
 
   private async publishDocMutation(
-    projectId: string,
+    spaceId: string,
     docId: string,
     lines: string[],
     version: number,
@@ -384,7 +384,7 @@ export class PageArchiveHydratorAdapter {
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
         type: 'page.document.mutated',
-        projectId,
+        spaceId,
         docId,
         lines,
         version,
@@ -394,7 +394,7 @@ export class PageArchiveHydratorAdapter {
       });
     } else if (fallbackCollab) {
       await this.liveCollab?.applyExternalText(
-        projectId,
+        spaceId,
         docId,
         lines.join('\n'),
         policy,
@@ -413,7 +413,7 @@ export class PageArchiveHydratorAdapter {
     if (existingNode && existingNode.type === 'DOC' && existingNode.docId) {
       const existingDocId = existingNode.docId;
       const current = await this.docstoreService.getDoc(
-        session.projectId,
+        session.spaceId,
         existingDocId,
       );
       if (!current) {
@@ -427,24 +427,20 @@ export class PageArchiveHydratorAdapter {
       const update = await session.saga.step(
         `update document ${existingDocId}`,
         () =>
-          this.docstoreService.updateDoc(session.projectId, existingDocId, {
+          this.docstoreService.updateDoc(session.spaceId, existingDocId, {
             lines,
             ...(ranges ? { ranges } : {}),
           }),
         async () => {
-          await this.docstoreService.updateDoc(
-            session.projectId,
-            existingDocId,
-            {
-              lines: current.lines,
-              ...(current.ranges ? { ranges: current.ranges } : {}),
-            },
-          );
+          await this.docstoreService.updateDoc(session.spaceId, existingDocId, {
+            lines: current.lines,
+            ...(current.ranges ? { ranges: current.ranges } : {}),
+          });
         },
       );
       if (initialTitle) session.titledDocIds.add(existingDocId);
       await this.publishDocMutation(
-        session.projectId,
+        session.spaceId,
         existingDocId,
         lines,
         update.doc.version,
@@ -467,7 +463,7 @@ export class PageArchiveHydratorAdapter {
     const doc = await session.saga.step(
       `document ${task.normalizedPath}`,
       () =>
-        this.docstoreService.createDoc(session.projectId, {
+        this.docstoreService.createDoc(session.spaceId, {
           ...(assignPageId ? { id: session.pageId } : {}),
           path: task.normalizedPath,
           lines,
@@ -476,7 +472,7 @@ export class PageArchiveHydratorAdapter {
         }),
       async (created) => {
         if (created.id) {
-          await this.docstoreService.deleteDoc(session.projectId, created.id, {
+          await this.docstoreService.deleteDoc(session.spaceId, created.id, {
             soft: false,
           });
         }
@@ -498,14 +494,14 @@ export class PageArchiveHydratorAdapter {
           docId,
         }),
       async (node) => {
-        await this.structureService.deleteNode(session.projectId, node.id);
+        await this.structureService.deleteNode(session.spaceId, node.id);
       },
     );
     if (createdNode && session.nodesByPath)
       session.nodesByPath.set(task.normalizedPath, createdNode);
 
     await this.publishDocMutation(
-      session.projectId,
+      session.spaceId,
       docId,
       lines,
       doc.version ?? 1,
@@ -532,7 +528,7 @@ export class PageArchiveHydratorAdapter {
       );
       if (match && match.type === 'DOC') {
         const updated = await this.structureService.setRootDoc(
-          session.projectId,
+          session.spaceId,
           match.id,
         );
         rootDocId = updated.docId || updated.id;
@@ -542,13 +538,13 @@ export class PageArchiveHydratorAdapter {
     if (!rootDocId) {
       const detected = session.pageId
         ? await this.structureService.autoDetectRootDoc(
-            session.projectId,
+            session.spaceId,
             session.docContents,
             undefined,
             session.pageId,
           )
         : await this.structureService.autoDetectRootDoc(
-            session.projectId,
+            session.spaceId,
             session.docContents,
           );
       if (detected) {
@@ -565,7 +561,7 @@ export class PageArchiveHydratorAdapter {
       : null;
     if (rootLines && extractedTitle && !session.titledDocIds.has(rootDocId)) {
       const current = await this.docstoreService.getDoc(
-        session.projectId,
+        session.spaceId,
         rootDocId,
       );
       if (!current) {
@@ -576,19 +572,19 @@ export class PageArchiveHydratorAdapter {
       const update = await session.saga.step(
         `set root document title ${rootDocId}`,
         () =>
-          this.docstoreService.updateDoc(session.projectId, rootDocId, {
+          this.docstoreService.updateDoc(session.spaceId, rootDocId, {
             lines: rootLines,
             ranges: { ...(current.ranges ?? {}), title: extractedTitle },
           }),
         async () => {
-          await this.docstoreService.updateDoc(session.projectId, rootDocId, {
+          await this.docstoreService.updateDoc(session.spaceId, rootDocId, {
             lines: current.lines,
             ...(current.ranges ? { ranges: current.ranges } : {}),
           });
         },
       );
       await this.publishDocMutation(
-        session.projectId,
+        session.spaceId,
         rootDocId,
         rootLines,
         update.doc.version,

@@ -140,7 +140,12 @@ export class IngestionService {
     payload: Omit<CreateRunInput, 'spaceId' | 'userId'>,
   ) {
     const ctx = await this.authenticateToken(rawToken);
-    return this.runService.create({ ...payload, ...ctx, status: 'running' });
+    return this.runService.create({
+      ...payload,
+      ...ctx,
+      captureSource: 'sdk',
+      status: 'running',
+    });
   }
   async heartbeatRun(rawToken: string | undefined, runId: string) {
     const ctx = await this.authenticateToken(rawToken);

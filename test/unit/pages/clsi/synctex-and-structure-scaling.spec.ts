@@ -13,7 +13,7 @@ import {
 } from '@/modules/pages/clsi/domain/synctex.parser';
 import { CompileSourceService } from '@/modules/pages/clsi/services/compile-source.service';
 import { WordCountService } from '@/modules/pages/clsi/services/wordcount.service';
-import { resolveProjectIdByEntityId } from '@/modules/pages/core';
+import { resolveSpaceIdByEntityId } from '@/modules/pages/core';
 import type { DocResponseDto, DocstoreService } from '@/modules/pages/docstore';
 import type { FilestoreService } from '@/modules/pages/filestore';
 import { PageService } from '@/modules/pages/page';
@@ -220,7 +220,6 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
             _id: docId,
             id: docId,
             spaceId: SPACE_ID,
-            projectId: SPACE_ID,
             pageId: PAGE_ID,
             path: relPath,
             lines,
@@ -232,7 +231,6 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
         nodes.push(
           new PageNodeEntity({
             id: `node-${i}`,
-            projectId: SPACE_ID,
             spaceId: SPACE_ID,
             pageId: PAGE_ID,
             type: 'DOC',
@@ -304,7 +302,6 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
         );
         nodes[mutatedIdx] = new PageNodeEntity({
           id: `node-${mutatedIdx}`,
-          projectId: SPACE_ID,
           spaceId: SPACE_ID,
           pageId: PAGE_ID,
           type: 'DOC',
@@ -342,7 +339,7 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
         nodes.push(
           new PageNodeEntity({
             id: `chain-${i}`,
-            projectId: SPACE_ID,
+            spaceId: SPACE_ID,
             parentId: i === 0 ? null : `chain-${i - 1}`,
             type: i < 1499 ? 'FOLDER' : 'DOC',
             name: i < 1499 ? `d_${i}` : 'leaf.tex',
@@ -354,7 +351,7 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
         nodes.push(
           new PageNodeEntity({
             id: `cyc-${c}`,
-            projectId: SPACE_ID,
+            spaceId: SPACE_ID,
             parentId: c < 250 ? `cyc-${(c + 1) % 250}` : `cyc-${c - 250}`,
             type: 'FOLDER',
             name: `cyc_${c}`,
@@ -617,7 +614,7 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
       await structureRepo.deleteSubtree(SPACE_ID, '/sec', PAGE_ID);
       expect(executeRaw).toHaveBeenCalledTimes(1);
 
-      const resolvedSpace = await resolveProjectIdByEntityId(
+      const resolvedSpace = await resolveSpaceIdByEntityId(
         fromPartial<PrismaService>({
           page: { findUnique: jest.fn().mockResolvedValue(null) },
           pageDoc: {
@@ -680,7 +677,7 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
           pageGithubLink: { findFirst: jest.fn().mockResolvedValue(null) },
         }),
         fromPartial<PageService>({
-          resolveActiveProjectId: () => SPACE_ID,
+          resolveActiveSpaceId: () => SPACE_ID,
           getLiveCollaboration: () =>
             fromPartial({ flushDocs: async () => [] }),
         }),
@@ -689,7 +686,7 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
           getAllNodes: jest.fn().mockResolvedValue([
             new PageNodeEntity({
               id: 'n-main',
-              projectId: SPACE_ID,
+              spaceId: SPACE_ID,
               pageId: PAGE_ID,
               type: 'DOC',
               name: 'main.tex',
@@ -701,7 +698,7 @@ describe('CLSI, Structure, Bootstrap & Page Lifecycle — Big-O & GoF Verificati
             }),
             new PageNodeEntity({
               id: 'n-del',
-              projectId: SPACE_ID,
+              spaceId: SPACE_ID,
               pageId: PAGE_ID,
               type: 'DOC',
               name: 'old.tex',

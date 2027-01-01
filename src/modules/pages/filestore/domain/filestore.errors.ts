@@ -14,10 +14,10 @@ export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 export class FileNotFoundException extends PagesDomainError {
   constructor(
     public readonly fileId: string,
-    public readonly projectId?: string,
+    public readonly spaceId?: string,
   ) {
     super(
-      `Binary asset '${fileId}' was not found in space '${projectId ?? 'unknown'}'.`,
+      `Binary asset '${fileId}' was not found in space '${spaceId ?? 'unknown'}'.`,
       {
         code: 'FILE_NOT_FOUND',
         statusCode: 404,
@@ -46,10 +46,10 @@ export class InvalidByteRangeException extends PagesDomainError {
 export class DuplicateFileException extends PagesDomainError {
   constructor(
     public readonly filename: string,
-    public readonly projectId: string,
+    public readonly spaceId: string,
   ) {
     super(
-      `A binary asset or node at '${filename}' already exists in space '${projectId}'.`,
+      `A binary asset or node at '${filename}' already exists in space '${spaceId}'.`,
       {
         code: 'DUPLICATE_FILE',
         statusCode: 409,

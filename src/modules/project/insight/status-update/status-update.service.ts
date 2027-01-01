@@ -57,7 +57,10 @@ export class ProjectUpdateService {
         lifecycle_status: 'active',
       };
     });
-    this.eventEmitter.emit('project.timeline.updated', { projectId, events });
+    this.eventEmitter.emit('project.timeline.updated', {
+      spaceId: projectId,
+      events,
+    });
   }
 
   private mapProjectUpdate(item: {

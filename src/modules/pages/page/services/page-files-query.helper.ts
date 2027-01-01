@@ -21,10 +21,10 @@ export async function resolvePageFilesList(
   prisma: PrismaService,
   docstoreService: DocstoreService,
   pageId: string,
-  targetProjectId?: string,
+  targetSpaceId?: string,
   options?: { includeContent?: boolean },
 ) {
-  let projectId: string | null = targetProjectId ?? null;
+  let spaceId: string | null = targetSpaceId ?? null;
   let rootDoc: PageDoc | null = null;
 
   const [directDoc, pageRow, directNode] = await Promise.all([
@@ -45,14 +45,14 @@ export async function resolvePageFilesList(
 
   if (!record && pageRow && !isRecordDeleted(pageRow)) {
     const pageSpaceId = getRecordSpaceId(pageRow);
-    if (targetProjectId && pageSpaceId !== targetProjectId) {
+    if (targetSpaceId && pageSpaceId !== targetSpaceId) {
       throw new NotFoundException({
         statusCode: 404,
         code: 'RESOURCE_NOT_FOUND',
         message: `Document ${pageId} not found`,
       });
     }
-    if (!targetProjectId) projectId = pageSpaceId;
+    if (!targetSpaceId) spaceId = pageSpaceId;
     if (pageRow.rootDocId) {
       record = await prisma.pageDoc.findUnique({
         where: { id: pageRow.rootDocId },
@@ -64,32 +64,32 @@ export async function resolvePageFilesList(
     const nodeSpaceId = getRecordSpaceId(directNode);
     if (directNode.doc) {
       record = directNode.doc;
-      if (!targetProjectId) projectId = nodeSpaceId;
+      if (!targetSpaceId) spaceId = nodeSpaceId;
       rootDoc = directNode.doc;
     } else {
-      if (targetProjectId && nodeSpaceId !== targetProjectId) {
+      if (targetSpaceId && nodeSpaceId !== targetSpaceId) {
         throw new NotFoundException({
           statusCode: 404,
           code: 'RESOURCE_NOT_FOUND',
           message: `Document ${pageId} not found`,
         });
       }
-      projectId = nodeSpaceId;
+      spaceId = nodeSpaceId;
     }
   }
 
   if (record) {
     const recordSpaceId = getRecordSpaceId(record);
-    if (targetProjectId && recordSpaceId !== targetProjectId) {
+    if (targetSpaceId && recordSpaceId !== targetSpaceId) {
       throw new NotFoundException({
         statusCode: 404,
         code: 'RESOURCE_NOT_FOUND',
         message: `Document ${pageId} not found`,
       });
     }
-    projectId = recordSpaceId;
+    spaceId = recordSpaceId;
     rootDoc = record;
-  } else if (!projectId) {
+  } else if (!spaceId) {
     const [space, project] = await Promise.all([
       prisma.space?.findUnique
         ? Promise.resolve(
@@ -102,9 +102,9 @@ export async function resolvePageFilesList(
           ).catch(() => null)
         : Promise.resolve(null),
     ]);
-    if (space) projectId = space.id;
-    else if (project) projectId = project.id;
-  } else if (targetProjectId && pageId !== targetProjectId) {
+    if (space) spaceId = space.id;
+    else if (project) spaceId = project.id;
+  } else if (targetSpaceId && pageId !== targetSpaceId) {
     throw new NotFoundException({
       statusCode: 404,
       code: 'RESOURCE_NOT_FOUND',
@@ -112,22 +112,22 @@ export async function resolvePageFilesList(
     });
   }
 
-  if (!projectId) return { files: [] };
+  if (!spaceId) return { files: [] };
 
   const shouldHydrate = Boolean(options?.includeContent);
   const canonicalPageId =
     (record as { pageId?: string | null } | null)?.pageId ||
     (rootDoc as { pageId?: string | null } | null)?.pageId ||
-    (pageId !== projectId ? pageId : undefined);
+    (pageId !== spaceId ? pageId : undefined);
   const pageFilter = canonicalPageId ? { pageId: canonicalPageId } : {};
 
   const [rawNodes, rawAllDocs, rootDocIds] = await Promise.all([
     prisma.pageNode.findMany({
-      where: { spaceId: projectId, ...pageFilter },
+      where: { spaceId, ...pageFilter },
       orderBy: { sortOrder: 'asc' },
     }),
     prisma.pageDoc.findMany({
-      where: { spaceId: projectId, ...pageFilter, deletedAt: null },
+      where: { spaceId, ...pageFilter, deletedAt: null },
       select: {
         id: true,
         spaceId: true,
@@ -141,14 +141,14 @@ export async function resolvePageFilesList(
       },
       orderBy: { createdAt: 'asc' },
     }),
-    resolveSpaceRootDocIds(prisma, projectId, canonicalPageId),
+    resolveSpaceRootDocIds(prisma, spaceId, canonicalPageId),
   ]);
 
-  const nodes = filterRecordsByPageScope(rawNodes, canonicalPageId, projectId);
+  const nodes = filterRecordsByPageScope(rawNodes, canonicalPageId, spaceId);
   const allDocs = filterRecordsByPageScope(
     rawAllDocs,
     canonicalPageId,
-    projectId,
+    spaceId,
   );
 
   const docMap = new Map(allDocs.map((d) => [d.id, d]));
@@ -167,7 +167,7 @@ export async function resolvePageFilesList(
       if (shouldHydrate && targetDoc) {
         const docLines = await hydratePageDocLines(docstoreService, {
           id: targetDoc.id,
-          spaceId: getRecordSpaceId(targetDoc) || projectId,
+          spaceId: getRecordSpaceId(targetDoc) || spaceId,
           lines:
             'lines' in targetDoc && Array.isArray(targetDoc.lines)
               ? targetDoc.lines
@@ -225,7 +225,7 @@ export async function resolvePageFilesList(
 
 export async function formatRootNodesAsProjectPages(
   docstoreService: DocstoreService,
-  projectId: string,
+  spaceId: string,
   authorName: string,
   rootNodes: Array<PageNode & { doc: PageDoc | null }>,
   search?: string,
@@ -248,7 +248,7 @@ export async function formatRootNodesAsProjectPages(
       const docLines = d
         ? await hydratePageDocLines(docstoreService, {
             id: d.id,
-            spaceId: getRecordSpaceId(d) || projectId,
+            spaceId: getRecordSpaceId(d) || spaceId,
             lines: d.lines,
             inStorage: d.inStorage,
           })
@@ -265,7 +265,7 @@ export async function formatRootNodesAsProjectPages(
         description: pageDescription,
         content,
         status: pageStatus,
-        projectId,
+        spaceId,
         author: { name: authorName },
         labels: pageLabels,
         mainFile: { id: resolvedId, title },

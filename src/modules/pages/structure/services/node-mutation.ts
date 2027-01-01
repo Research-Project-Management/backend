@@ -28,7 +28,7 @@ export {
 
 export async function createNodeHelper(
   ctx: NodeMutationContext,
-  projectId: string,
+  spaceId: string,
   dto: CreateNodeDto,
   pageId?: string,
 ): Promise<PageNodeEntity> {
@@ -41,7 +41,7 @@ export async function createNodeHelper(
   const resolvedInputPageId = candidatePageId;
 
   const currentCount = await ctx.repository.countNodes(
-    projectId,
+    spaceId,
     resolvedInputPageId,
   );
   FileTreeBuilder.validateProjectFileLimit(currentCount);
@@ -55,7 +55,7 @@ export async function createNodeHelper(
 
   const { parentNode, computedPath } = await resolveOrMaterializeParentFolder(
     ctx.repository,
-    projectId,
+    spaceId,
     {
       parentId: dto.parentId,
       explicitPath,
@@ -69,13 +69,13 @@ export async function createNodeHelper(
   const effectivePageId = resolvedInputPageId || parentScopedPageId;
 
   const existing = await ctx.repository.findByPath(
-    projectId,
+    spaceId,
     computedPath,
     effectivePageId,
   );
   if (existing) {
     if (dto.type === 'FILE' && dto.fileId && existing.fileId === dto.fileId) {
-      ctx.realtimeService?.broadcastFileTreeChange(projectId, {
+      ctx.realtimeService?.broadcastFileTreeChange(spaceId, {
         action: 'create',
         node: existing,
       });
@@ -86,22 +86,22 @@ export async function createNodeHelper(
 
   if (dto.type === 'FILE' && dto.fileId && ctx.repository.findByFileId) {
     const preSyncedNode = await ctx.repository.findByFileId(
-      projectId,
+      spaceId,
       dto.fileId,
       effectivePageId,
     );
     if (preSyncedNode) {
       await ctx.repository.moveSubtree(
-        projectId,
+        spaceId,
         preSyncedNode.path,
         computedPath,
         parentNode ? parentNode.id : null,
         { nodeId: preSyncedNode.id, pageId: effectivePageId },
       );
       const movedNode =
-        (await ctx.repository.findById(projectId, preSyncedNode.id)) ??
+        (await ctx.repository.findById(spaceId, preSyncedNode.id)) ??
         preSyncedNode;
-      ctx.realtimeService?.broadcastFileTreeChange(projectId, {
+      ctx.realtimeService?.broadcastFileTreeChange(spaceId, {
         action: 'create',
         node: movedNode,
       });
@@ -115,7 +115,7 @@ export async function createNodeHelper(
 
   if (resolvedDocId && ctx.repository.docExistsInProject) {
     const exists = await ctx.repository.docExistsInProject(
-      projectId,
+      spaceId,
       resolvedDocId,
       effectivePageId,
     );
@@ -129,7 +129,7 @@ export async function createNodeHelper(
   } else if (dto.type === 'DOC' && !resolvedDocId && ctx.docstoreService) {
     const initialLines =
       dto.content && dto.content.length > 0 ? dto.content.split(/\r?\n/) : [''];
-    const createdDoc = await ctx.docstoreService.createDoc(projectId, {
+    const createdDoc = await ctx.docstoreService.createDoc(spaceId, {
       ...(effectivePageId ? { pageId: effectivePageId } : {}),
       path: NodePathVo.toRelative(computedPath),
       lines: initialLines,
@@ -141,7 +141,7 @@ export async function createNodeHelper(
 
   if (dto.fileId && ctx.repository.fileExistsInProject) {
     const exists = await ctx.repository.fileExistsInProject(
-      projectId,
+      spaceId,
       dto.fileId,
       effectivePageId,
     );
@@ -162,14 +162,14 @@ export async function createNodeHelper(
       /\.(tex|rtex|rnw)$/i.test(leafName)
     ) {
       const existingRoot = await ctx.repository
-        .getRootDoc(projectId, effectivePageId)
+        .getRootDoc(spaceId, effectivePageId)
         .catch(() => null);
       if (!existingRoot) {
         shouldSetRootDoc = true;
       }
     }
     const node = await ctx.repository.createNode({
-      projectId,
+      spaceId,
       ...(effectivePageId ? { pageId: effectivePageId } : {}),
       parentId: parentNode ? parentNode.id : null,
       type: dto.type,
@@ -186,16 +186,16 @@ export async function createNodeHelper(
 
     if (shouldSetRootDoc) {
       try {
-        await ctx.repository.setRootDoc(projectId, node.id);
+        await ctx.repository.setRootDoc(spaceId, node.id);
         node.markAsRootDoc(true);
       } catch (rootErr: unknown) {
         ctx.logger.warn(
-          `Failed to set root doc for newly created node ${node.id} in project ${projectId}: ${String(rootErr)}`,
+          `Failed to set root doc for newly created node ${node.id} in project ${spaceId}: ${String(rootErr)}`,
         );
       }
     }
 
-    ctx.realtimeService?.broadcastFileTreeChange(projectId, {
+    ctx.realtimeService?.broadcastFileTreeChange(spaceId, {
       action: 'create',
       node,
     });
@@ -205,11 +205,11 @@ export async function createNodeHelper(
       try {
         if (ctx.docstoreService) {
           if (typeof ctx.docstoreService.deleteDoc === 'function') {
-            await ctx.docstoreService.deleteDoc(projectId, resolvedDocId, {
+            await ctx.docstoreService.deleteDoc(spaceId, resolvedDocId, {
               soft: false,
             });
           } else {
-            await ctx.docstoreService.patchDoc(projectId, resolvedDocId, {
+            await ctx.docstoreService.patchDoc(spaceId, resolvedDocId, {
               deleted: true,
               deletedAt: new Date().toISOString(),
             });

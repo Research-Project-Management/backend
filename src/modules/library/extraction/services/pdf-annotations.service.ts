@@ -60,7 +60,7 @@ export class PdfAnnotationImporterService {
   async importFromAttachment(
     userId: string,
     attachmentId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ImportAnnotationsResult> {
     const flightKey = `${attachmentId}:${userId}`;
     const existingFlight = this.inFlightImports.get(flightKey);
@@ -71,7 +71,7 @@ export class PdfAnnotationImporterService {
     const promise = this.runImportFromAttachment(
       userId,
       attachmentId,
-      projectId,
+      spaceId,
     ).finally(() => {
       this.inFlightImports.delete(flightKey);
     });
@@ -82,7 +82,7 @@ export class PdfAnnotationImporterService {
   private async runImportFromAttachment(
     userId: string,
     attachmentId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ImportAnnotationsResult> {
     const attachment = await this.attachmentsRepo.findUnique(attachmentId, {
       item: true,
@@ -92,28 +92,25 @@ export class PdfAnnotationImporterService {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
     }
 
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const itemRec = attachment.item as
       | {
           spaceId?: string;
           createdById?: string;
-          projectId?: string | null;
           userId?: string;
         }
       | null
       | undefined;
     if (itemRec) {
       if (itemRec.spaceId) {
-        if (itemRec.spaceId !== (effectiveProjectId || userId)) {
+        if (itemRec.spaceId !== (effectiveSpaceId || userId)) {
           throw new NotFoundException(`Attachment ${attachmentId} not found`);
         }
-      } else if (effectiveProjectId) {
-        if (itemRec.projectId !== effectiveProjectId) {
+      } else if (effectiveSpaceId) {
+        if (itemRec.spaceId !== effectiveSpaceId) {
           throw new NotFoundException(`Attachment ${attachmentId} not found`);
         }
       } else if (itemRec.userId && itemRec.userId !== userId) {
-        throw new NotFoundException(`Attachment ${attachmentId} not found`);
-      } else if (itemRec.projectId && !itemRec.userId) {
         throw new NotFoundException(`Attachment ${attachmentId} not found`);
       }
     }
@@ -126,19 +123,19 @@ export class PdfAnnotationImporterService {
       );
     }
 
-    const itemProjectId =
-      itemRec?.projectId ??
+    const itemSpaceId =
+      itemRec?.spaceId ??
       (itemRec?.spaceId && itemRec.spaceId !== itemRec.createdById
         ? itemRec.spaceId
         : undefined);
-    const resolvedProjectId =
-      effectiveProjectId || normalizeSpaceId(itemProjectId ?? undefined);
+    const resolvedSpaceId =
+      effectiveSpaceId || normalizeSpaceId(itemSpaceId ?? undefined);
     const existingAnnotationsPromise =
       this.annotationsRepo.findExistingForImport(attachmentId);
     const storageFile = await this.filesPort.readOwnedFile({
       fileId,
       userId,
-      ...(resolvedProjectId ? { spaceId: resolvedProjectId } : {}),
+      ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
     });
     const buffer = storageFile.buffer;
 
@@ -418,7 +415,7 @@ export class PdfAnnotationImporterService {
             upserts: annotationsToCreate,
             deletes: [],
           },
-          projectId,
+          spaceId,
         );
       }
 

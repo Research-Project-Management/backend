@@ -27,8 +27,8 @@ import {
   getRecordSpaceId,
   isPrismaUniqueConstraintError,
   isRecordDeleted,
-  resolveActiveProjectId,
-  resolveProjectIdByEntityId,
+  resolveActiveSpaceId,
+  resolveSpaceIdByEntityId,
 } from '@/modules/pages/core';
 import { DocstoreService, hydratePageDocLines } from '@/modules/pages/docstore';
 import {
@@ -60,17 +60,17 @@ export class PageFileService {
   public async createPageFile(
     pageId: string,
     body: CreatePageFileParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
   ) {
     const fileName = body?.title || body?.name || 'untitled.tex';
     const content = body?.content || '';
 
-    const projectId =
-      resolveActiveProjectId(authorizedProjectId) ||
-      (await resolveProjectIdByEntityId(this.prisma, pageId));
+    const spaceId =
+      resolveActiveSpaceId(authorizedSpaceId) ||
+      (await resolveSpaceIdByEntityId(this.prisma, pageId));
     const parentDocId = pageId;
 
-    if (!projectId) {
+    if (!spaceId) {
       throw new NotFoundException(
         `Project not found for document or page ${pageId}`,
       );
@@ -87,17 +87,17 @@ export class PageFileService {
         : Promise.resolve(null),
       this.prisma.pageDoc
         .findFirst({
-          where: { id: parentDocId, spaceId: projectId },
+          where: { id: parentDocId, spaceId },
           select: { pageId: true },
         })
         .catch(() => null),
     ]);
     const persistedPageId =
-      (existingPage && existingPage.spaceId === projectId
+      (existingPage && existingPage.spaceId === spaceId
         ? existingPage.id
         : undefined) ||
       (parentDoc as { pageId?: string | null } | null)?.pageId ||
-      (await ensureCanonicalPageId(this.prisma, projectId, parentDocId));
+      (await ensureCanonicalPageId(this.prisma, spaceId, parentDocId));
 
     const parsed = NodePathVo.parse(fileName, 'untitled.tex');
 
@@ -108,17 +108,17 @@ export class PageFileService {
       const txResult = await this.prisma.$transaction(async (tx) => {
         const txPageId = await ensureCanonicalPageId(
           tx,
-          projectId,
+          spaceId,
           persistedPageId,
         );
         const parentId = await ensurePrismaFolderChain(
           tx,
-          projectId,
+          spaceId,
           parsed.folderChain,
           txPageId,
         );
 
-        const doc = await this.docstoreService.createDoc(projectId, {
+        const doc = await this.docstoreService.createDoc(spaceId, {
           path: parsed.relativePath,
           text: content,
           version: 1,
@@ -128,7 +128,7 @@ export class PageFileService {
 
         const node = await tx.pageNode.create({
           data: {
-            spaceId: projectId,
+            spaceId,
             pageId: txPageId,
             parentId,
             name: parsed.leafName,
@@ -159,7 +159,7 @@ export class PageFileService {
     const nodeId = createdNodeResult.id;
 
     this.eventEmitter?.emit('pages.file-tree.change', {
-      projectId,
+      spaceId,
       change: {
         action: 'create',
         node: {
@@ -189,9 +189,9 @@ export class PageFileService {
   }
 
   public async importFileFromProject(
-    targetProjectOrPageId: string,
+    targetSpaceOrPageId: string,
     body: ImportFromProjectParams,
-    authorizedProjectId?: string | { id: string } | null,
+    authorizedSpaceId?: string | { id: string } | null,
     userId?: string | null,
   ) {
     const sourceFileId = (body?.sourceFileId || '').trim();
@@ -199,13 +199,13 @@ export class PageFileService {
       throw new BadRequestException('sourceFileId is required');
     }
 
-    const targetProjectId =
-      resolveActiveProjectId(authorizedProjectId) ||
-      (await resolveProjectIdByEntityId(this.prisma, targetProjectOrPageId));
+    const targetSpaceId =
+      resolveActiveSpaceId(authorizedSpaceId) ||
+      (await resolveSpaceIdByEntityId(this.prisma, targetSpaceOrPageId));
 
-    if (!targetProjectId) {
+    if (!targetSpaceId) {
       throw new NotFoundException(
-        `Target project not found for ${targetProjectOrPageId}`,
+        `Target space not found for ${targetSpaceOrPageId}`,
       );
     }
 
@@ -241,19 +241,19 @@ export class PageFileService {
       throw new NotFoundException(`Source file ${sourceFileId} not found`);
     }
 
-    const resolvedSourceProjectId =
+    const resolvedSourceSpaceId =
       getRecordSpaceId(sourceDoc) || getRecordSpaceId(sourceBinaryFile);
     if (
       body.sourceProjectId &&
       isUuid(body.sourceProjectId) &&
-      resolvedSourceProjectId &&
-      body.sourceProjectId !== resolvedSourceProjectId
+      resolvedSourceSpaceId &&
+      body.sourceProjectId !== resolvedSourceSpaceId
     ) {
-      const altSourceProjectId = await resolveProjectIdByEntityId(
+      const altSourceProjectId = await resolveSpaceIdByEntityId(
         this.prisma,
         body.sourceProjectId,
       );
-      if (altSourceProjectId && altSourceProjectId !== resolvedSourceProjectId) {
+      if (altSourceProjectId && altSourceProjectId !== resolvedSourceSpaceId) {
         throw new ForbiddenException(
           'Source file does not belong to specified sourceProjectId',
         );
@@ -262,9 +262,9 @@ export class PageFileService {
 
     // Fail-closed cross-tenant authorization when importing from another space
     if (
-      resolvedSourceProjectId &&
-      resolvedSourceProjectId !== targetProjectId &&
-      resolvedSourceProjectId !== userId
+      resolvedSourceSpaceId &&
+      resolvedSourceSpaceId !== targetSpaceId &&
+      resolvedSourceSpaceId !== userId
     ) {
       if (!userId) {
         throw new ForbiddenException(
@@ -273,7 +273,7 @@ export class PageFileService {
       }
       const sourceProject = await this.prisma.project.findFirst({
         where: {
-          id: resolvedSourceProjectId,
+          id: resolvedSourceSpaceId,
           OR: [{ createdById: userId }, { members: { some: { userId } } }],
         },
         select: { id: true },
@@ -286,20 +286,20 @@ export class PageFileService {
     }
 
     if (sourceDoc) {
-      return this.importTextDocument(targetProjectId, body, sourceDoc);
+      return this.importTextDocument(targetSpaceId, body, sourceDoc);
     }
-    return this.importBinaryFile(targetProjectId, body, sourceBinaryFile!);
+    return this.importBinaryFile(targetSpaceId, body, sourceBinaryFile!);
   }
 
   private async importTextDocument(
-    targetProjectId: string,
+    targetSpaceId: string,
     body: ImportFromProjectParams,
     sourceDoc: SourcePageDocRecord,
   ) {
-    const sourceDocProjectId = getRecordSpaceId(sourceDoc);
-    if (sourceDocProjectId) {
+    const sourceDocSpaceId = getRecordSpaceId(sourceDoc);
+    if (sourceDocSpaceId) {
       await this.liveCollab
-        .flushDocs(sourceDocProjectId, [sourceDoc.id])
+        .flushDocs(sourceDocSpaceId, [sourceDoc.id])
         .catch(() => []);
     }
     const lines = await hydratePageDocLines(this.docstoreService, sourceDoc);
@@ -313,18 +313,18 @@ export class PageFileService {
       'imported.tex';
 
     return this.createPageFile(
-      body.parentPageId || targetProjectId,
+      body.parentPageId || targetSpaceId,
       {
         title: rawTargetName.replace(/^\/+/, ''),
         name: rawTargetName.replace(/^\/+/, ''),
         content,
       },
-      targetProjectId,
+      targetSpaceId,
     );
   }
 
   private async importBinaryFile(
-    targetProjectId: string,
+    targetSpaceId: string,
     body: ImportFromProjectParams,
     bin: PageFile,
   ) {
@@ -335,19 +335,19 @@ export class PageFileService {
     const createdRecord = await this.prisma.$transaction(async (tx) => {
       const targetPageId = await ensureCanonicalPageId(
         tx,
-        targetProjectId,
+        targetSpaceId,
         body.parentPageId,
       );
       const parentId = await ensurePrismaFolderChain(
         tx,
-        targetProjectId,
+        targetSpaceId,
         parsed.folderChain,
         targetPageId,
       );
 
       const newFile = await tx.pageFile.create({
         data: {
-          spaceId: targetProjectId,
+          spaceId: targetSpaceId,
           pageId: targetPageId,
           blobId: bin.blobId ?? null,
           lastKnownPath: parsed.relativePath || parsed.leafName,
@@ -362,7 +362,7 @@ export class PageFileService {
 
       const node = await tx.pageNode.create({
         data: {
-          spaceId: targetProjectId,
+          spaceId: targetSpaceId,
           pageId: targetPageId,
           parentId,
           name: parsed.leafName,
@@ -383,13 +383,13 @@ export class PageFileService {
       const importedBytes = Number(bin.sizeBytes ?? 0);
       if (importedBytes > 0 && this.filesPort?.reserveQuota) {
         await this.filesPort
-          .reserveQuota(targetProjectId, BigInt(importedBytes))
+          .reserveQuota(targetSpaceId, BigInt(importedBytes))
           .catch(() => undefined);
       }
     }
 
     this.eventEmitter?.emit('pages.file-tree.change', {
-      projectId: targetProjectId,
+      spaceId: targetSpaceId,
       change: {
         action: 'create',
         node: {

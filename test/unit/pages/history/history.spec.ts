@@ -58,7 +58,7 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
         _count: { files: 1 },
       });
       const label = VersionLabel.create({
-        projectId: SPACE_ID,
+        spaceId: SPACE_ID,
         pageId: PAGE_B_ID,
         snapshotId: 'snap-2',
         version: 4,
@@ -155,7 +155,6 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
 
       const saved = await repo.saveSnapshot(
         Snapshot.create({
-          projectId: SPACE_ID,
           spaceId: SPACE_ID,
           pageId: PAGE_A_ID,
           version: 1,
@@ -197,7 +196,6 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
       );
 
       const v1Snapshot = Snapshot.create({
-        projectId: SPACE_ID,
         spaceId: SPACE_ID,
         pageId: PAGE_A_ID,
         version: 1,
@@ -238,7 +236,6 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
     it('forwards pageId on RestoreService.restoreSingleFile and records a non-destructive new version', async () => {
       const targetSnapshot = Snapshot.create({
         id: 'snap-v2',
-        projectId: SPACE_ID,
         spaceId: SPACE_ID,
         pageId: PAGE_A_ID,
         version: 2,
@@ -419,7 +416,6 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
       );
 
       const v1Snapshot = Snapshot.create({
-        projectId: SPACE_ID,
         spaceId: SPACE_ID,
         pageId: PAGE_A_ID,
         version: 1,
@@ -506,7 +502,6 @@ describe('Pages History, CAS Pinning & Restore Seam', () => {
       const sha256Hello =
         '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824';
       const latestSnap = Snapshot.create({
-        projectId: SPACE_ID,
         spaceId: SPACE_ID,
         pageId: PAGE_A_ID,
         version: 1,

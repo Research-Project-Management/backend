@@ -109,7 +109,7 @@ export class SnapshotRestorerAdapter {
   }
 
   public async restoreToState(
-    projectId: string,
+    spaceId: string,
     snapshot: Snapshot,
     pageId?: string,
   ): Promise<RestoreResult> {
@@ -117,15 +117,15 @@ export class SnapshotRestorerAdapter {
       pageId ??
       snapshot.pageId ??
       (this.prisma
-        ? await ensureCanonicalPageId(this.prisma, projectId).catch(
+        ? await ensureCanonicalPageId(this.prisma, spaceId).catch(
             () => undefined,
           )
         : undefined);
     const restoreAction = async () =>
-      this.executeRestoreWorkflow(projectId, snapshot, resolvedPageId);
+      this.executeRestoreWorkflow(spaceId, snapshot, resolvedPageId);
 
     if (this.distributedLock) {
-      const lockResource = `pages:restore:${projectId}:${resolvedPageId ?? 'default'}`;
+      const lockResource = `pages:restore:${spaceId}:${resolvedPageId ?? 'default'}`;
       const lockedResult = await this.distributedLock.withLock(
         lockResource,
         60_000,
@@ -133,11 +133,11 @@ export class SnapshotRestorerAdapter {
       );
       if (lockedResult === null) {
         throw new PagesDomainError(
-          `Another snapshot restore is already in progress for page "${resolvedPageId ?? projectId}"`,
+          `Another snapshot restore is already in progress for page "${resolvedPageId ?? spaceId}"`,
           {
             code: 'RESTORE_LOCK_CONTENDED',
             statusCode: 409,
-            details: { projectId, pageId: resolvedPageId ?? null },
+            details: { spaceId, pageId: resolvedPageId ?? null },
           },
         );
       }
@@ -147,14 +147,14 @@ export class SnapshotRestorerAdapter {
   }
 
   private async executeRestoreWorkflow(
-    projectId: string,
+    spaceId: string,
     snapshot: Snapshot,
     pageId?: string,
   ): Promise<RestoreResult> {
     const deps = this.getDeps();
     const targetPageId = pageId ?? snapshot.pageId;
     const currentNodes = await this.structureService.getAllNodes(
-      projectId,
+      spaceId,
       undefined,
       targetPageId,
     );
@@ -162,19 +162,14 @@ export class SnapshotRestorerAdapter {
       .filter((n) => n.docId)
       .map((n) => n.docId as string);
 
-    await this.liveCollab.flushDocs(projectId, activeDocIds).catch((err) => {
+    await this.liveCollab.flushDocs(spaceId, activeDocIds).catch((err) => {
       this.logger.warn(
-        `Failed to flush project ${projectId} prior to restore: ${err}`,
+        `Failed to flush project ${spaceId} prior to restore: ${err}`,
       );
       return [];
     });
 
-    await createPreRestoreSafetySnapshot(
-      deps,
-      projectId,
-      snapshot,
-      targetPageId,
-    );
+    await createPreRestoreSafetySnapshot(deps, spaceId, snapshot, targetPageId);
 
     const currentByPath = new Map<string, PageNodeEntity>(
       currentNodes.map((n: PageNodeEntity) => [n.path, n]),
@@ -204,7 +199,7 @@ export class SnapshotRestorerAdapter {
         RESTORE_CONCURRENCY,
         async (node) => {
           try {
-            await deleteTreeNodeSilent(deps, projectId, node, targetPageId);
+            await deleteTreeNodeSilent(deps, spaceId, node, targetPageId);
           } catch (err) {
             this.logger.warn(
               `Could not delete post-snapshot node ${node.path} (${node.id}): ${err}`,
@@ -240,7 +235,7 @@ export class SnapshotRestorerAdapter {
           RESTORE_CONCURRENCY,
           async (folder) => {
             try {
-              await deleteTreeNodeSilent(deps, projectId, folder, targetPageId);
+              await deleteTreeNodeSilent(deps, spaceId, folder, targetPageId);
             } catch (err) {
               this.logger.warn(
                 `Could not delete post-snapshot folder ${folder.path} (${folder.id}): ${err}`,
@@ -268,7 +263,7 @@ export class SnapshotRestorerAdapter {
       try {
         await ensureParentDirSilent(
           deps,
-          projectId,
+          spaceId,
           dir,
           targetPageId,
           folderIdByPath,
@@ -299,12 +294,12 @@ export class SnapshotRestorerAdapter {
           let syncedVersion: number | undefined;
           let evictedDocId: string | null = null;
 
-          await undeleteDocRecord(this.prisma, projectId, fileVo.docId);
+          await undeleteDocRecord(this.prisma, spaceId, fileVo.docId);
 
           if (existingNode && existingNode.isDoc() && existingNode.docId) {
-            await undeleteDocRecord(this.prisma, projectId, existingNode.docId);
+            await undeleteDocRecord(this.prisma, spaceId, existingNode.docId);
             const updated = await this.docstoreService.updateDoc(
-              projectId,
+              spaceId,
               existingNode.docId,
               { lines },
             );
@@ -317,7 +312,7 @@ export class SnapshotRestorerAdapter {
               if (existingNode.docId) evictedDocId = existingNode.docId;
               await deleteTreeNodeSilent(
                 deps,
-                projectId,
+                spaceId,
                 existingNode,
                 targetPageId,
               );
@@ -325,7 +320,7 @@ export class SnapshotRestorerAdapter {
 
             const { docId, rev, version } = await restoreOrCreateDoc(
               this.docstoreService,
-              projectId,
+              spaceId,
               filePath,
               lines,
               fileVo.docId,
@@ -337,7 +332,7 @@ export class SnapshotRestorerAdapter {
 
             const newNode = await createTreeNodeSilent(
               deps,
-              projectId,
+              spaceId,
               {
                 name: fileName,
                 path: filePath,
@@ -354,7 +349,7 @@ export class SnapshotRestorerAdapter {
           if (docIdToSync) {
             await publishOrSyncRestoredDoc(
               deps,
-              projectId,
+              spaceId,
               docIdToSync,
               lines,
               syncedRev,
@@ -368,7 +363,7 @@ export class SnapshotRestorerAdapter {
         if (fileVo.type === 'file' && (fileVo.fileId || fileVo.storageKey)) {
           const restoredFileId = await restorePinnedBinaryFile(
             deps,
-            projectId,
+            spaceId,
             filePath,
             fileVo,
             targetPageId,
@@ -383,7 +378,7 @@ export class SnapshotRestorerAdapter {
               evictedDocId = existingNode.docId;
             }
             await syncRestoredFileNode(deps, {
-              projectId,
+              spaceId,
               fileName,
               filePath,
               parentId,
@@ -402,7 +397,7 @@ export class SnapshotRestorerAdapter {
     );
 
     if (rootNodeIdToSet) {
-      await setRootDocSilent(deps, projectId, rootNodeIdToSet);
+      await setRootDocSilent(deps, spaceId, rootNodeIdToSet);
     }
 
     const restoredDocIds: string[] = [];
@@ -414,7 +409,7 @@ export class SnapshotRestorerAdapter {
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
         type: 'page.history.restored',
-        projectId,
+        spaceId,
         pageId: targetPageId,
         version: snapshot.version,
         restoredDocIds,
@@ -423,7 +418,7 @@ export class SnapshotRestorerAdapter {
       });
     }
 
-    this.realtimeService?.broadcastFileTreeChange(projectId, {
+    this.realtimeService?.broadcastFileTreeChange(spaceId, {
       action: 'restore',
       node: {
         pageId: targetPageId ?? null,
@@ -438,7 +433,7 @@ export class SnapshotRestorerAdapter {
   }
 
   public async restoreSingleFileToState(
-    projectId: string,
+    spaceId: string,
     snapshot: Snapshot,
     pathname: string,
     hintFileId?: string,
@@ -446,7 +441,7 @@ export class SnapshotRestorerAdapter {
   ): Promise<RestoreSingleFileResult> {
     return restoreSingleFileToStateHelper(
       this.getDeps(),
-      projectId,
+      spaceId,
       snapshot,
       pathname,
       hintFileId,

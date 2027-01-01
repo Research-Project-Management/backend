@@ -44,7 +44,7 @@ const REJECTABLE_IDENTIFIER_FIELDS = new Set([
 const SYSTEM_RESERVED_KEYS = new Set([
   'id',
   'userId',
-  'projectId',
+  'spaceId',
   'deletedAt',
   'createdAt',
   'updatedAt',
@@ -1171,21 +1171,14 @@ export function mapPayloadToSource(kind: string): LibraryItemSource {
 export async function materializeDeduplicatedNotes(params: {
   catalogFacade?: ICatalogFacade;
   userId: string;
-  projectId?: string;
+  spaceId?: string;
   itemId: string;
   notes?: unknown[];
   createdItem?: Record<string, unknown> | null;
   logger?: DomainLogger;
 }): Promise<void> {
-  const {
-    catalogFacade,
-    userId,
-    projectId,
-    itemId,
-    notes,
-    createdItem,
-    logger,
-  } = params;
+  const { catalogFacade, userId, spaceId, itemId, notes, createdItem, logger } =
+    params;
   if (!Array.isArray(notes) || notes.length === 0 || !catalogFacade?.createNote)
     return;
 
@@ -1240,7 +1233,7 @@ export async function materializeDeduplicatedNotes(params: {
         itemId,
         contentMd: trimmed,
         title: noteSource || 'Imported Note',
-        spaceId: projectId,
+        spaceId,
         createdById: userId,
       });
       logger?.log(
@@ -1259,7 +1252,7 @@ export async function executeDuplicateItemEnrichment<
 >(params: {
   catalogFacade?: ICatalogFacade;
   userId: string;
-  projectId?: string;
+  spaceId?: string;
   existingItem: TItem;
   candidateData: Record<string, unknown>;
   collectionIds?: string[];
@@ -1271,11 +1264,11 @@ export async function executeDuplicateItemEnrichment<
     syncRelationsForCommittedItem?: (
       itemId: string,
       metadata: Record<string, unknown>,
-      scope: { userId: string; projectId?: string },
+      scope: { userId: string; spaceId?: string },
     ) => Promise<unknown>;
     materializeNotes?: (
       userId: string,
-      projectId: string | undefined,
+      spaceId: string | undefined,
       itemId: string,
       notes?: unknown[],
       createdItem?: Record<string, unknown> | null,
@@ -1289,7 +1282,7 @@ export async function executeDuplicateItemEnrichment<
   const {
     catalogFacade,
     userId,
-    projectId,
+    spaceId,
     existingItem,
     candidateData,
     collectionIds,
@@ -1308,7 +1301,7 @@ export async function executeDuplicateItemEnrichment<
           userId,
           existingItem.id,
           patch,
-          { spaceId: projectId },
+          { spaceId: spaceId },
         );
         if (updated) resultItem = updated;
       }
@@ -1341,13 +1334,13 @@ export async function executeDuplicateItemEnrichment<
       sideEffects?.syncRelationsForCommittedItem?.(
         existingItem.id,
         candidateData,
-        { userId, projectId },
+        { userId, spaceId },
       ),
       rawNotes && rawNotes.length > 0
         ? sideEffects?.materializeNotes
           ? sideEffects.materializeNotes(
               userId,
-              projectId,
+              spaceId,
               existingItem.id,
               rawNotes,
               existingRec,
@@ -1355,7 +1348,7 @@ export async function executeDuplicateItemEnrichment<
           : materializeDeduplicatedNotes({
               catalogFacade,
               userId,
-              projectId,
+              spaceId: spaceId,
               itemId: existingItem.id,
               notes: rawNotes,
               createdItem: existingRec,
@@ -1367,7 +1360,7 @@ export async function executeDuplicateItemEnrichment<
           userId,
           colId,
           [existingItem.id],
-          projectId,
+          spaceId,
         ),
       ),
     ]);

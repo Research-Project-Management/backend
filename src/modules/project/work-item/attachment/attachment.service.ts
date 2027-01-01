@@ -96,8 +96,20 @@ export class AttachmentService {
     userId: string,
   ): Promise<void> {
     if (!spaceId || !userId || !this.accessService) return;
+    const space = await this.prismaService.space.findUnique({
+      where: { id: spaceId },
+      select: { type: true, ownerUserId: true, projectId: true },
+    });
+    if (space?.type === 'personal') {
+      if (space.ownerUserId === userId) return;
+      throw new ForbiddenException('You do not have access to this space');
+    }
+    const projectId = space?.projectId;
+    if (!projectId) {
+      throw new ForbiddenException('Project space is not linked to a project');
+    }
     const context = await this.accessService.getMemberAccessContext(
-      spaceId,
+      projectId,
       userId,
     );
     if (!context) {

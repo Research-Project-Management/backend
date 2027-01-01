@@ -38,7 +38,7 @@ export interface ClientSocketData {
 export interface ActiveDocSession {
   doc: Y.Doc;
   yText: Y.Text;
-  projectId: string;
+  spaceId: string;
   docId: string;
   flushTimeout?: NodeJS.Timeout;
   lastActiveAt: number;
@@ -58,13 +58,13 @@ export interface SyncMessageResult {
 export type YjsClusterRelayCommand =
   | {
       readonly type: 'yjs-update';
-      readonly projectId: string;
+      readonly spaceId: string;
       readonly docId: string;
       readonly updateBase64: string;
     }
   | {
       readonly type: 'external-text';
-      readonly projectId: string;
+      readonly spaceId: string;
       readonly docId: string;
       readonly text: string;
       readonly policy: ExternalTextSyncPolicy;
@@ -73,7 +73,7 @@ export type YjsClusterRelayCommand =
     }
   | {
       readonly type: 'evict';
-      readonly projectId: string;
+      readonly spaceId: string;
       readonly docId: string;
     };
 
@@ -81,6 +81,6 @@ export type YjsClusterRelayMessage = YjsClusterRelayCommand & {
   readonly instanceId: string;
 };
 
-export function yjsDocKey(projectId: string, docId: string): string {
-  return `${projectId}:${docId}`;
+export function yjsDocKey(spaceId: string, docId: string): string {
+  return `${spaceId}:${docId}`;
 }

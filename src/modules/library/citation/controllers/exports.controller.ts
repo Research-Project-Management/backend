@@ -44,18 +44,16 @@ export class ExportsController {
   async exportAnnotatedPdf(
     @CurrentUser('id') userId: string,
     @Param('itemId') itemId: string,
-    @Param('spaceId') routeProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
     @Query('attachmentId') attachmentId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      routeProjectId || queryProjectId,
-    );
+    const effectiveSpaceId = normalizeSpaceId(routeSpaceId || querySpaceId);
     return this.exportsService.exportAnnotatedItemPdf(
       userId,
       itemId,
       undefined,
-      effectiveProjectId,
+      effectiveSpaceId,
       attachmentId,
     );
   }
@@ -69,10 +67,10 @@ export class ExportsController {
   async exportLibrary(
     @CurrentUser('id') userId: string,
     @Body() dto: ExportLibraryDto,
-    @Param('spaceId') routeProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
   ) {
-    if (routeProjectId !== undefined) {
-      dto.spaceId = normalizeSpaceId(routeProjectId);
+    if (routeSpaceId !== undefined) {
+      dto.spaceId = normalizeSpaceId(routeSpaceId);
     }
     return this.exportsService.exportLibrary(userId, dto);
   }
@@ -84,16 +82,16 @@ export class ExportsController {
   async exportCitationsBibtex(
     @CurrentUser('id') userId: string,
     @Body() body: ExportByKeysDto,
-    @Param('spaceId') routeProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      routeProjectId || body.spaceId || queryProjectId,
+    const effectiveSpaceId = normalizeSpaceId(
+      routeSpaceId || body.spaceId || querySpaceId,
     );
     const result = await this.exportsService.exportByCitationKeys(
       userId,
       body.keys || [],
-      effectiveProjectId,
+      effectiveSpaceId,
       body.format || 'bibtex',
     );
     return {
@@ -112,16 +110,14 @@ export class ExportsController {
   @ApiEnvelopeResponse(ExportLibraryResponseDto)
   async exportLibraryGet(
     @CurrentUser('id') userId: string,
-    @Param('spaceId') routeProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
     @Query('format') format?: ExportFormatType,
     @Query('collectionId') collectionIdQuery?: string,
     @Query('tagId') tagId?: string,
-    @Query('spaceId') projectIdQuery?: string,
+    @Query('spaceId') spaceIdQuery?: string,
     @Query('includeNotes') includeNotesQuery?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(
-      routeProjectId || projectIdQuery,
-    );
+    const effectiveSpaceId = normalizeSpaceId(routeSpaceId || spaceIdQuery);
     const effectiveFormat = format || 'bibtex';
     const includeNotes =
       includeNotesQuery === 'false' || includeNotesQuery === '0'
@@ -131,7 +127,7 @@ export class ExportsController {
       format: effectiveFormat,
       collectionId: collectionIdQuery,
       tagId,
-      spaceId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
       ...(includeNotes !== undefined ? { includeNotes } : {}),
     });
 
@@ -154,13 +150,13 @@ export class ExportsController {
   async getCollectionBundle(
     @CurrentUser('id') userId: string,
     @Param('collectionId') collectionId: string,
-    @Param('spaceId') routeProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') routeSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     return this.exportsService.exportBundle(
       userId,
       collectionId,
-      normalizeSpaceId(routeProjectId || queryProjectId),
+      normalizeSpaceId(routeSpaceId || querySpaceId),
     );
   }
 }

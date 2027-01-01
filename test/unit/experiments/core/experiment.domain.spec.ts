@@ -2,6 +2,7 @@ import {
   ACM_DOMAIN_SPECS,
   normalizeExperimentCode,
 } from '@/modules/experiments/core/domain/experiment.domain';
+import { EVALUATION_CAPABILITIES } from '@/modules/experiments/core/domain/evaluation-capability.domain';
 import {
   asExperimentId,
   asRunId,
@@ -76,6 +77,32 @@ describe('Experiments Core Domain & Taxonomy', () => {
       summaryMetrics: {},
     };
     expect(sample.id).toBe('run-brand');
+  });
+
+  it('keeps evaluation capabilities independent from ACM group taxonomy', () => {
+    expect(EVALUATION_CAPABILITIES.map((capability) => capability.id)).toEqual([
+      'confusion_matrix',
+      'pr_curve',
+      'roc_curve',
+      'calibration',
+      'histogram',
+      'media_step',
+      'eval_samples',
+    ]);
+    expect(
+      EVALUATION_CAPABILITIES.find(
+        (capability) => capability.id === 'media_step',
+      ),
+    ).toMatchObject({
+      acceptedSignalTypes: ['artifact'],
+      manualInputSupported: false,
+      rendererAvailable: true,
+    });
+    expect(
+      EVALUATION_CAPABILITIES.every(
+        (capability) => capability.status === 'available',
+      ),
+    ).toBe(true);
   });
 
   it('parses dynamic run sortBy fields including status, metric:*, and param:*', () => {

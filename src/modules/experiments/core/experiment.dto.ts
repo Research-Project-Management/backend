@@ -27,10 +27,9 @@ export class CreateExperimentDto {
   @ApiProperty()
   name!: string;
 
-  @IsOptional()
   @IsIn(ACM_DOMAINS)
-  @ApiPropertyOptional()
-  domain?: AcmDomain;
+  @ApiProperty({ enum: ACM_DOMAINS })
+  domain!: AcmDomain;
 
   @IsOptional()
   @IsString()

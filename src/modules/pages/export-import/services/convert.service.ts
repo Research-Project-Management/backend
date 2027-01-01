@@ -11,7 +11,7 @@ import {
   LIVE_COLLABORATION_PORT,
   LiveCollaborationPort,
   NOOP_LIVE_COLLABORATION,
-  resolveActiveProjectId,
+  resolveActiveSpaceId,
 } from '@/modules/pages/core';
 import { DocstoreService } from '@/modules/pages/docstore';
 import { ArchiveEntryVo } from '../domain/archive.domain';
@@ -62,7 +62,7 @@ export class ConvertService {
   public async convertDocument(
     input: ConvertDocumentInput,
   ): Promise<PageImportSummaryResponseDto> {
-    const { projectId, fileBuffer, fileName, userId, pageId } = input;
+    const { spaceId, fileBuffer, fileName, userId, pageId } = input;
     if (!fileBuffer || fileBuffer.length === 0) {
       throw new BadRequestException('Uploaded document payload is empty.');
     }
@@ -75,7 +75,7 @@ export class ConvertService {
     }
 
     this.logger.log(
-      `Converting ${format.toUpperCase()} document "${fileName}" (${fileBuffer.length} bytes) for project ${projectId}`,
+      `Converting ${format.toUpperCase()} document "${fileName}" (${fileBuffer.length} bytes) for space ${spaceId}`,
     );
 
     const transpiled = await this.convertToLatexEntries(
@@ -96,7 +96,7 @@ export class ConvertService {
 
     const explicitPageId = pageId?.trim() || undefined;
     const summary = await this.hydrator.hydrateProjectEntries(
-      projectId,
+      spaceId,
       transpiled.entries,
       userId,
       {
@@ -205,7 +205,7 @@ export class ConvertService {
       );
     }
 
-    const activeProjectId = resolveActiveProjectId(params.project);
+    const activeProjectId = resolveActiveSpaceId(params.project);
     let targetDocId = pageId;
     let doc = activeProjectId
       ? await this.docstoreService
@@ -239,17 +239,17 @@ export class ConvertService {
       throw new NotFoundException(`Document ${pageId} not found`);
     }
 
-    const docProjectId = doc.projectId || activeProjectId;
+    const docSpaceId = doc.spaceId || activeProjectId;
     const docPageId = (doc as { pageId?: string | null }).pageId ?? undefined;
 
-    if (docProjectId) {
+    if (docSpaceId) {
       const flushed = await this.liveCollab
-        .flushDocs(docProjectId, [targetDocId])
+        .flushDocs(docSpaceId, [targetDocId])
         .catch(() => []);
       if (flushed.length > 0) {
         doc =
           (await this.docstoreService
-            .getDoc(docProjectId, targetDocId)
+            .getDoc(docSpaceId, targetDocId)
             .catch(() => null)) || doc;
       }
     }
@@ -272,13 +272,13 @@ export class ConvertService {
     );
 
     if (
-      docProjectId &&
+      docSpaceId &&
       !explicitExclude &&
       (explicitInclude || hasIncludeMacros)
     ) {
       try {
         const projectDocs = await this.docstoreService.getAllDocs(
-          docProjectId,
+          docSpaceId,
           docPageId,
         );
         if (projectDocs.length > 0) {

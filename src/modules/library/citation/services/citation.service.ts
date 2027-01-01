@@ -288,21 +288,21 @@ export class CitationService {
     itemId: string,
     styleId: CitationStyleId = 'apa-7th',
     index: number = 1,
-    projectId?: string,
+    spaceId?: string,
     context?: CitationContextOptions,
   ): Promise<FormattedCitationResult> {
     const normalizedStyleId = normalizeCitationStyleId(styleId);
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const spaceId = effectiveProjectId || userId;
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const effectiveScopeId = effectiveSpaceId || userId;
     const [item, styleLoaded] = await Promise.all([
       this.catalogFacade
         ? this.catalogFacade.getItem<CatalogItemRecord>(
             userId,
             itemId,
-            effectiveProjectId,
+            effectiveSpaceId,
           )
         : Promise.resolve(null),
-      this.cslEngine.ensureTemplate(normalizedStyleId, spaceId),
+      this.cslEngine.ensureTemplate(normalizedStyleId, effectiveScopeId),
     ]);
 
     if (!item) {
@@ -312,7 +312,7 @@ export class CitationService {
     if (
       !styleLoaded &&
       !this.registry.has(normalizedStyleId) &&
-      !this.cslEngine.isStyleSupported(normalizedStyleId, spaceId)
+      !this.cslEngine.isStyleSupported(normalizedStyleId, effectiveScopeId)
     ) {
       throw new BadRequestException(
         `Unsupported citation style: ${normalizedStyleId}`,
@@ -324,7 +324,7 @@ export class CitationService {
       cslItem,
       normalizedStyleId,
       index,
-      spaceId,
+      effectiveScopeId,
       context,
     );
     return {
@@ -343,21 +343,21 @@ export class CitationService {
     userId: string,
     itemIds: string[],
     styleId: CitationStyleId = 'apa-7th',
-    projectId?: string,
+    spaceId?: string,
   ) {
     const normalizedStyleId = normalizeCitationStyleId(styleId);
-    const effectiveProjectId = normalizeSpaceId(projectId);
-    const spaceId = effectiveProjectId || userId;
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const effectiveScopeId = effectiveSpaceId || userId;
     const [rawItems] = await Promise.all([
       this.catalogFacade
         ? this.catalogFacade.findByIds<CatalogItemRecord>(
             userId,
             itemIds,
-            effectiveProjectId,
+            effectiveSpaceId,
           )
         : Promise.resolve([]),
       itemIds.length > 0
-        ? this.cslEngine.ensureTemplate(normalizedStyleId, spaceId)
+        ? this.cslEngine.ensureTemplate(normalizedStyleId, effectiveScopeId)
         : Promise.resolve(false),
     ]);
     const itemMap = new Map<string, CatalogItemRecord>();

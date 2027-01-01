@@ -24,7 +24,6 @@ export type ItemId = Brand<string, 'ItemId'>;
 export type AttachmentId = Brand<string, 'AttachmentId'>;
 export type TagId = Brand<string, 'TagId'>;
 export type UserId = Brand<string, 'UserId'>;
-export type ProjectId = Brand<string, 'ProjectId'>;
 export type SpaceId = Brand<string, 'SpaceId'>;
 
 /**
@@ -282,7 +281,6 @@ export interface PublishOutboxInput {
 export interface SyncScope {
   userId?: string;
   spaceId?: string | null;
-  projectId?: never;
 }
 
 export interface TransactionHelpers {
@@ -317,7 +315,6 @@ export interface TransactionHelpers {
       userId: string;
       spaceId?: string | null;
       dedupeKey?: string | null;
-      projectId?: never;
     },
     aggregateId: string,
     eventType: string,
@@ -398,7 +395,6 @@ export type SubmissionPayload =
   | ConnectorSubmissionInput;
 
 export interface IngestionSubmissionEnvelope {
-  projectId?: string;
   spaceId?: string;
   userId?: string;
   idempotencyKey?: string;
@@ -477,7 +473,7 @@ interface IngestionDecisionSnapshot {
 interface IngestionReviewCaseSnapshot {
   id: string;
   userId?: string | null;
-  projectId?: string | null;
+  spaceId?: string | null;
   ingestionRunId: string;
   targetItemId?: string | null;
   reason: string;
@@ -492,8 +488,7 @@ interface IngestionReviewCaseSnapshot {
 
 export interface IngestionRunSnapshot {
   id: string;
-  projectId: string;
-  spaceId?: string;
+  spaceId: string;
   sourceType: string;
   status: IngestionStatus;
   currentStage?: string | null;

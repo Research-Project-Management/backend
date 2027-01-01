@@ -70,8 +70,8 @@ export class CitationController {
       Number.isFinite(parsedLimit) && parsedLimit > 0
         ? Math.min(parsedLimit, 200)
         : 30;
-    const effectiveProjectId = normalizeSpaceId(spaceId);
-    const resolvedSpaceId = effectiveProjectId || userId;
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const resolvedSpaceId = effectiveSpaceId || userId;
     const styles = await this.citationService.searchStyles(
       query || '',
       numLimit,
@@ -98,8 +98,8 @@ export class CitationController {
     @Body('title') title?: string,
     @Param('spaceId') spaceId?: string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(spaceId);
-    const resolvedSpaceId = effectiveProjectId || userId;
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
+    const resolvedSpaceId = effectiveSpaceId || userId;
     return this.citationService.registerCustomStyle(
       xml,
       title,
@@ -274,7 +274,7 @@ export class CitationController {
     const parsedIndex = index ? parseInt(index, 10) : 1;
     const numIndex =
       Number.isFinite(parsedIndex) && parsedIndex > 0 ? parsedIndex : 1;
-    const projectId =
+    const spaceId =
       normalizeSpaceId(querySpaceId) || normalizeSpaceId(routeSpaceId);
     const isSuppressAuthor =
       suppressAuthor === 'true' || suppressAuthor === '1';
@@ -286,7 +286,7 @@ export class CitationController {
       itemId,
       style,
       numIndex,
-      projectId,
+      spaceId,
       hasContext
         ? {
             locator,
@@ -331,7 +331,7 @@ export class CitationController {
         'itemIds must contain at most 100 unique IDs per batch citation request',
       );
     }
-    const projectId =
+    const spaceId =
       normalizeSpaceId(bodySpaceId) ||
       normalizeSpaceId(querySpaceId) ||
       normalizeSpaceId(routeSpaceId);
@@ -339,7 +339,7 @@ export class CitationController {
       userId,
       uniqueIds,
       style,
-      projectId,
+      spaceId,
     );
   }
 }

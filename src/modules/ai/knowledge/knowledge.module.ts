@@ -13,6 +13,7 @@ import { KnowledgeEventListener } from './processors/knowledge.listener';
 import { KnowledgeQueueProcessor } from './processors/knowledge.processor';
 import { KnowledgeQueueProducer } from './processors/knowledge.producer';
 import { KnowledgeIngestService } from './services/ingest.service';
+import { EphemeralUploadCleanupService } from './services/ephemeral-upload-cleanup.service';
 import { KnowledgeService } from './services/knowledge.service';
 
 const workerProviders = shouldRunWorkerConsumers()
@@ -33,6 +34,7 @@ const workerProviders = shouldRunWorkerConsumers()
   providers: [
     KnowledgeRepository,
     KnowledgeIngestService,
+    EphemeralUploadCleanupService,
     KnowledgeService,
     KnowledgeQueueProducer,
     KnowledgeEventListener,

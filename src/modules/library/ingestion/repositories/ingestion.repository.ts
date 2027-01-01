@@ -53,9 +53,9 @@ function toReviewCaseFromRecord(
       typeof obj.userId === 'string' || obj.userId === null
         ? obj.userId
         : undefined,
-    projectId:
-      typeof obj.projectId === 'string' || obj.projectId === null
-        ? obj.projectId
+    spaceId:
+      typeof obj.spaceId === 'string' || obj.spaceId === null
+        ? obj.spaceId
         : undefined,
     ingestionRunId:
       typeof obj.ingestionRunId === 'string' ? obj.ingestionRunId : '',
@@ -173,9 +173,12 @@ export class IngestionRepository {
     data: CreateIngestionRunData,
     tx?: Prisma.TransactionClient,
   ): Promise<IngestionRun> {
-    const { userId, projectId } = parseRunScope(scope, data.userId);
-    const spaceId = projectId || userId;
-    const scopeKey = projectId ? `proj:${projectId}` : `user:${userId}`;
+    const { userId, spaceId: parsedSpaceId } = parseRunScope(
+      scope,
+      data.userId,
+    );
+    const spaceId = parsedSpaceId || userId;
+    const scopeKey = spaceId ? `space:${spaceId}` : `user:${userId}`;
     if (data.idempotencyKey) {
       const lockToken = `idemp:${scopeKey}:${data.idempotencyKey}`;
       const idempWhere: Prisma.IngestionRunWhereInput = {
@@ -240,8 +243,8 @@ export class IngestionRepository {
   ): Prisma.IngestionRunWhereInput {
     if (!scope) return { id: runId };
     if (typeof scope === 'object') {
-      if (scope.projectId && isUUID(scope.projectId))
-        return { id: runId, spaceId: scope.projectId };
+      if (scope.spaceId && isUUID(scope.spaceId))
+        return { id: runId, spaceId: scope.spaceId };
       if (scope.userId && scope.userId !== 'system' && isUUID(scope.userId))
         return { id: runId, spaceId: scope.userId };
       return { id: runId, spaceId: '00000000-0000-0000-0000-000000000000' };
@@ -260,7 +263,7 @@ export class IngestionRepository {
   }
 
   async findRunById(
-    scope: { userId?: string; projectId?: string } | string,
+    scope: { userId?: string; spaceId?: string } | string,
     runId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<
@@ -312,8 +315,8 @@ export class IngestionRepository {
     tx?: Prisma.TransactionClient,
   ): Promise<IngestionRun | null> {
     const client = this.getClient(tx);
-    const { userId, projectId } = parseRunScope(scope);
-    const spaceId = projectId || userId;
+    const { userId, spaceId: parsedSpaceId } = parseRunScope(scope);
+    const spaceId = parsedSpaceId || userId;
     return client.ingestionRun.findFirst({
       where: { spaceId, idempotencyKey },
     });
@@ -516,25 +519,19 @@ export class IngestionRepository {
   async findOrphanedRuns(
     olderThan: Date,
     options?: {
-      spaceId?: string;
       userId?: string;
-      projectId?: string;
+      spaceId?: string;
       limit?: number;
     },
     tx?: Prisma.TransactionClient,
   ): Promise<IngestionRun[]> {
     const client = this.getClient(tx);
-    let projectId = options?.projectId;
-    let userId = options?.userId;
-    if (options?.spaceId && !projectId && !userId) {
-      const parsed = parseRunScope(options.spaceId);
-      projectId = parsed.projectId || undefined;
-      userId = parsed.userId !== 'system' ? parsed.userId : undefined;
-    }
-    const spaceId = projectId || userId;
+    const spaceId = options?.spaceId;
+    const userId = options?.userId;
+    const resolvedSpaceId = spaceId || userId;
     return client.ingestionRun.findMany({
       where: {
-        ...(spaceId ? { spaceId } : {}),
+        ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
         status: { in: [IngestionStatus.PENDING, IngestionStatus.RUNNING] },
         updatedAt: { lt: olderThan },
         completedAt: null,
@@ -649,7 +646,7 @@ export class IngestionRepository {
         getStringField(existingRun, 'userId') ?? existingRun?.createdById;
       if (runUserId) fallbackUserId = runUserId;
     }
-    const { userId, projectId } = parseRunScope(scope, fallbackUserId);
+    const { userId, spaceId } = parseRunScope(scope, fallbackUserId);
     const existingCases = parseReviewCases(existingRun?.reviewData);
     const caseId =
       existingCases.length > 0
@@ -658,7 +655,7 @@ export class IngestionRepository {
     const reviewCase: IngestionReviewCase = {
       id: caseId,
       userId: userId !== 'system' ? userId : null,
-      projectId,
+      spaceId,
       ingestionRunId,
       targetItemId: data.targetItemId ?? null,
       reason: data.reason,
@@ -688,9 +685,9 @@ export class IngestionRepository {
     tx?: Prisma.TransactionClient,
   ): Promise<IngestionReviewCase[]> {
     const client = this.getClient(tx);
-    const { userId, projectId } = parseRunScope(scope);
+    const { userId, spaceId: parsedSpaceId } = parseRunScope(scope);
     const spaceId =
-      projectId || (userId && userId !== 'system' ? userId : undefined);
+      parsedSpaceId || (userId && userId !== 'system' ? userId : undefined);
     const statusFilter = options?.status?.trim().toUpperCase();
     const runs = await client.ingestionRun.findMany({
       where: {
@@ -838,9 +835,9 @@ export class IngestionRepository {
     }>
   > {
     const client = this.getClient(tx);
-    const { userId, projectId } = parseRunScope(scope);
+    const { userId, spaceId: parsedSpaceId } = parseRunScope(scope);
     const spaceId =
-      projectId || (userId && userId !== 'system' ? userId : undefined);
+      parsedSpaceId || (userId && userId !== 'system' ? userId : undefined);
     const runs = await client.ingestionRun.findMany({
       where: {
         ...(spaceId ? { spaceId } : {}),

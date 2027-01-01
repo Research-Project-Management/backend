@@ -20,7 +20,7 @@ export class LabelService {
   }
 
   public async labelVersion(
-    projectId: string,
+    spaceId: string,
     version: number,
     label: string,
     userId?: string | null,
@@ -28,22 +28,21 @@ export class LabelService {
   ): Promise<VersionLabelDto> {
     const cleanLabel = label.trim();
     const [snapshot, existing] = await Promise.all([
-      this.repository.findByVersion(projectId, version, pageId),
-      this.repository.findLabelByName(projectId, cleanLabel, pageId),
+      this.repository.findByVersion(spaceId, version, pageId),
+      this.repository.findLabelByName(spaceId, cleanLabel, pageId),
     ]);
     if (!snapshot) {
-      throw new VersionNotFoundException(projectId, version);
+      throw new VersionNotFoundException(spaceId, version);
     }
 
     if (existing && existing.version !== version) {
-      throw new DuplicateLabelException(projectId, cleanLabel);
+      throw new DuplicateLabelException(spaceId, cleanLabel);
     }
 
     const versionLabel =
       existing ??
       VersionLabel.create({
-        projectId,
-        spaceId: projectId,
+        spaceId: spaceId,
         pageId: snapshot.pageId ?? pageId,
         snapshotId: snapshot.id,
         version,
@@ -60,10 +59,10 @@ export class LabelService {
   }
 
   public async deleteLabel(
-    projectId: string,
+    spaceId: string,
     labelId: string,
     pageId?: string,
   ): Promise<void> {
-    await this.repository.deleteLabel(projectId, labelId, pageId);
+    await this.repository.deleteLabel(spaceId, labelId, pageId);
   }
 }

@@ -58,31 +58,31 @@ function inferMimeFromPath(filePath: string): string {
 
 export async function deleteTreeNodeSilent(
   deps: RestorerDeps,
-  projectId: string,
+  spaceId: string,
   node: PageNodeEntity,
   targetPageId?: string,
 ): Promise<void> {
   if (deps.structureRepository) {
     await deps.structureRepository.deleteSubtree(
-      projectId,
+      spaceId,
       node.path,
       targetPageId ?? node.pageId ?? null,
     );
     return;
   }
-  await deps.structureService.deleteNode(projectId, node.id);
+  await deps.structureService.deleteNode(spaceId, node.id);
 }
 
 export async function ensureParentDirSilent(
   deps: RestorerDeps,
-  projectId: string,
+  spaceId: string,
   parentDir: string,
   targetPageId: string | undefined,
   folderIdByPath: Map<string, string>,
   ensuredParentDirs: Set<string>,
 ): Promise<void> {
   if (!deps.structureRepository) {
-    await deps.structureService.mkdirp(projectId, parentDir, targetPageId);
+    await deps.structureService.mkdirp(spaceId, parentDir, targetPageId);
     let cur = parentDir;
     while (cur && cur !== '.' && cur !== '/') {
       ensuredParentDirs.add(cur);
@@ -105,13 +105,13 @@ export async function ensureParentDirSilent(
     }
 
     let found = await deps.structureRepository.findByPath(
-      projectId,
+      spaceId,
       curPath,
       targetPageId,
     );
     if (!found) {
       found = await deps.structureRepository.createNode({
-        projectId,
+        spaceId,
         ...(targetPageId ? { pageId: targetPageId } : {}),
         parentId,
         type: 'FOLDER',
@@ -127,7 +127,7 @@ export async function ensureParentDirSilent(
 
 export async function createTreeNodeSilent(
   deps: RestorerDeps,
-  projectId: string,
+  spaceId: string,
   input: {
     name: string;
     path: string;
@@ -141,7 +141,7 @@ export async function createTreeNodeSilent(
 ): Promise<PageNodeEntity> {
   if (deps.structureRepository) {
     return deps.structureRepository.createNode({
-      projectId,
+      spaceId,
       ...(targetPageId ? { pageId: targetPageId } : {}),
       parentId: input.parentId ?? null,
       type: input.type,
@@ -153,7 +153,7 @@ export async function createTreeNodeSilent(
     });
   }
   return deps.structureService.createNode(
-    projectId,
+    spaceId,
     {
       name: input.name,
       path: input.path,
@@ -168,22 +168,22 @@ export async function createTreeNodeSilent(
 
 export async function setRootDocSilent(
   deps: RestorerDeps,
-  projectId: string,
+  spaceId: string,
   nodeId: string,
 ): Promise<void> {
   if (deps.structureRepository) {
-    await deps.structureRepository.setRootDoc(projectId, nodeId);
+    await deps.structureRepository.setRootDoc(spaceId, nodeId);
     return;
   }
   if (typeof deps.structureService.setRootDoc === 'function') {
-    await deps.structureService.setRootDoc(projectId, nodeId);
+    await deps.structureService.setRootDoc(spaceId, nodeId);
   }
 }
 
 export async function syncRestoredFileNode(
   deps: RestorerDeps,
   params: {
-    projectId: string;
+    spaceId: string;
     fileName: string;
     filePath: string;
     parentId?: string | null;
@@ -195,7 +195,7 @@ export async function syncRestoredFileNode(
   },
 ): Promise<void> {
   const {
-    projectId,
+    spaceId,
     fileName,
     filePath,
     parentId,
@@ -212,10 +212,10 @@ export async function syncRestoredFileNode(
       existingNode.fileId !== restoredFileId
     ) {
       if (silent) {
-        await deleteTreeNodeSilent(deps, projectId, existingNode, targetPageId);
+        await deleteTreeNodeSilent(deps, spaceId, existingNode, targetPageId);
         await createTreeNodeSilent(
           deps,
-          projectId,
+          spaceId,
           {
             name: fileName,
             path: filePath,
@@ -226,9 +226,9 @@ export async function syncRestoredFileNode(
           targetPageId,
         );
       } else {
-        await deps.structureService.deleteNode(projectId, existingNode.id);
+        await deps.structureService.deleteNode(spaceId, existingNode.id);
         await deps.structureService.createNode(
-          projectId,
+          spaceId,
           {
             name: fileName,
             path: filePath,
@@ -244,7 +244,7 @@ export async function syncRestoredFileNode(
     if (silent && deps.structureRepository) {
       await deps.structureRepository
         .updateNodeFileId(
-          projectId,
+          spaceId,
           existingNode.id,
           restoredFileId,
           fileVo.sizeBytes,
@@ -254,7 +254,7 @@ export async function syncRestoredFileNode(
     } else if (typeof deps.structureService.updateNodeFileId === 'function') {
       await deps.structureService
         .updateNodeFileId(
-          projectId,
+          spaceId,
           existingNode.id,
           restoredFileId,
           fileVo.sizeBytes,
@@ -268,7 +268,7 @@ export async function syncRestoredFileNode(
   if (silent) {
     await createTreeNodeSilent(
       deps,
-      projectId,
+      spaceId,
       {
         name: fileName,
         path: filePath,
@@ -280,7 +280,7 @@ export async function syncRestoredFileNode(
     );
   } else {
     await deps.structureService.createNode(
-      projectId,
+      spaceId,
       {
         name: fileName,
         path: filePath,
@@ -294,13 +294,13 @@ export async function syncRestoredFileNode(
 
 export async function undeleteDocRecord(
   prisma: PrismaService | undefined,
-  projectId: string,
+  spaceId: string,
   docId?: string | null,
 ): Promise<void> {
   if (!docId || !prisma?.pageDoc?.updateMany) return;
   await prisma.pageDoc
     .updateMany({
-      where: { id: docId, spaceId: projectId },
+      where: { id: docId, spaceId: spaceId },
       data: { deletedAt: null },
     })
     .catch(() => undefined);
@@ -308,20 +308,20 @@ export async function undeleteDocRecord(
 
 export async function undeleteFileRecord(
   deps: Pick<RestorerDeps, 'prisma' | 'filestoreService'>,
-  projectId: string,
+  spaceId: string,
   fileId?: string | null,
 ): Promise<void> {
   if (!fileId) return;
   if (deps.filestoreService?.restoreFile) {
     const restored = await deps.filestoreService
-      .restoreFile(projectId, fileId)
+      .restoreFile(spaceId, fileId)
       .catch(() => false);
     if (restored) return;
   }
   if (!deps.prisma?.pageFile?.updateMany) return;
   await deps.prisma.pageFile
     .updateMany({
-      where: { id: fileId, spaceId: projectId },
+      where: { id: fileId, spaceId: spaceId },
       data: { deletedAt: null },
     })
     .catch(() => undefined);
@@ -329,7 +329,7 @@ export async function undeleteFileRecord(
 
 export async function restorePinnedBinaryFile(
   deps: RestorerDeps,
-  projectId: string,
+  spaceId: string,
   filePath: string,
   fileVo: FileSnapshotVo,
   targetPageId?: string,
@@ -344,7 +344,7 @@ export async function restorePinnedBinaryFile(
     deps.historyRepository?.findBlobInSpace
   ) {
     const blobRecord = await deps.historyRepository
-      .findBlobInSpace(projectId, pinnedHash)
+      .findBlobInSpace(spaceId, pinnedHash)
       .catch(() => null);
     if (blobRecord?.storageKey) {
       pinnedStorageKey = blobRecord.storageKey.trim();
@@ -353,7 +353,7 @@ export async function restorePinnedBinaryFile(
   }
 
   if (!pinnedStorageKey || !deps.prisma?.pageFile) {
-    await undeleteFileRecord(deps, projectId, fileVo.fileId);
+    await undeleteFileRecord(deps, spaceId, fileVo.fileId);
     return fileVo.fileId ?? null;
   }
 
@@ -368,7 +368,7 @@ export async function restorePinnedBinaryFile(
     fileVo.fileId && isUuid(fileVo.fileId) && deps.prisma.pageFile.findFirst
       ? await Promise.resolve(
           deps.prisma.pageFile.findFirst({
-            where: { id: fileVo.fileId, spaceId: projectId },
+            where: { id: fileVo.fileId, spaceId: spaceId },
             select: {
               id: true,
               blobId: true,
@@ -398,14 +398,14 @@ export async function restorePinnedBinaryFile(
       typeof deps.filesPort?.reserveQuota === 'function'
     ) {
       await deps.filesPort
-        .reserveQuota(projectId, netBytesDelta)
+        .reserveQuota(spaceId, netBytesDelta)
         .catch(() => undefined);
     } else if (
       netBytesDelta < 0n &&
       typeof deps.filesPort?.releaseQuota === 'function'
     ) {
       await deps.filesPort
-        .releaseQuota(projectId, -netBytesDelta)
+        .releaseQuota(spaceId, -netBytesDelta)
         .catch(() => undefined);
     }
 
@@ -433,7 +433,7 @@ export async function restorePinnedBinaryFile(
     }
 
     await deps.prisma.pageFile.updateMany({
-      where: { id: existingFile.id, spaceId: projectId },
+      where: { id: existingFile.id, spaceId: spaceId },
       data: {
         storageKey: pinnedStorageKey,
         hash: pinnedHash || existingFile.hash,
@@ -450,7 +450,7 @@ export async function restorePinnedBinaryFile(
   if (deps.prisma.pageFile.create) {
     const canonicalPageId = await ensureCanonicalPageId(
       deps.prisma,
-      projectId,
+      spaceId,
       targetPageId,
     );
     const newFileId =
@@ -463,7 +463,7 @@ export async function restorePinnedBinaryFile(
       typeof deps.filesPort?.reserveQuota === 'function'
     ) {
       await deps.filesPort
-        .reserveQuota(projectId, BigInt(pinnedSizeBytes))
+        .reserveQuota(spaceId, BigInt(pinnedSizeBytes))
         .catch(() => undefined);
     }
     if (targetBlobId && typeof deps.filesPort?.acquireBlob === 'function') {
@@ -473,7 +473,7 @@ export async function restorePinnedBinaryFile(
     await deps.prisma.pageFile.create({
       data: {
         id: newFileId,
-        spaceId: projectId,
+        spaceId: spaceId,
         pageId: canonicalPageId,
         blobId: targetBlobId,
         lastKnownPath: relPath,

@@ -82,6 +82,39 @@ export class KnowledgeRepository {
       .catch(() => undefined);
   }
 
+  async findExpiredEphemeralUploads(
+    cutoff: Date,
+    limit: number,
+  ): Promise<
+    Array<{
+      id: string;
+      spaceId: string;
+      blobId: string | null;
+      metadata: unknown;
+    }>
+  > {
+    if (!this.prisma.fileNode?.findMany) return [];
+    return this.prisma.fileNode
+      .findMany({
+        where: {
+          linkedToType: 'ai_upload',
+          deletedAt: null,
+          createdAt: { lt: cutoff },
+          metadata: { path: ['aiUploaded'], equals: true },
+          AND: [{ metadata: { path: ['ragStatus'], equals: 'ephemeral' } }],
+        },
+        select: {
+          id: true,
+          spaceId: true,
+          blobId: true,
+          metadata: true,
+        },
+        orderBy: { createdAt: 'asc' },
+        take: Math.max(1, limit),
+      })
+      .catch(() => []);
+  }
+
   async countChatFiles(chatId: string, spaceId: string): Promise<number> {
     if (!this.prisma.fileNode?.count) return 0;
     return this.prisma.fileNode

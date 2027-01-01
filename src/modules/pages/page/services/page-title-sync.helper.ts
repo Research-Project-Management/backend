@@ -25,8 +25,7 @@ export async function applyPageMetadataAndTitleUpdates(
   prisma: PrismaService,
   pageId: string,
   record: {
-    spaceId?: string;
-    projectId?: string;
+    spaceId: string;
     pageId?: string | null;
     lastKnownPath?: string;
     path?: string;
@@ -35,7 +34,7 @@ export async function applyPageMetadataAndTitleUpdates(
   body: UpdatePageMetadataParams,
   eventEmitter?: EventEmitter2,
 ): Promise<{ cleanTitle: string | undefined; existingRanges: PageDocRanges }> {
-  const recordProjectId = getRecordSpaceId(record);
+  const recordSpaceId = getRecordSpaceId(record);
   const currentDocPath = record.lastKnownPath || record.path || 'document.tex';
   const rawTitleTrimmed = body.title
     ? body.title.trim().replace(/\\/g, '/')
@@ -66,7 +65,7 @@ export async function applyPageMetadataAndTitleUpdates(
       const owningRootPage = await Promise.resolve(
         prisma.page.findFirst({
           where: {
-            spaceId: recordProjectId,
+            spaceId: recordSpaceId,
             deletedAt: null,
             OR: [{ id: pageId }, { rootDocId: pageId }],
           },
@@ -99,13 +98,13 @@ export async function applyPageMetadataAndTitleUpdates(
       ) => {
         const parentId = await ensurePrismaFolderChain(
           db,
-          recordProjectId,
+          recordSpaceId,
           targetParsed.folderChain,
           record.pageId,
         );
         await db.pageNode?.updateMany({
           where: {
-            spaceId: recordProjectId,
+            spaceId: recordSpaceId,
             OR: [{ docId: pageId }, { id: pageId }],
           },
           data: {
@@ -131,7 +130,7 @@ export async function applyPageMetadataAndTitleUpdates(
           await runTitleSync(prisma);
         }
         eventEmitter?.emit('pages.file-tree.change', {
-          projectId: recordProjectId,
+          spaceId: recordSpaceId,
           change: {
             action: 'rename',
             node: {
@@ -190,7 +189,7 @@ export async function applyPageMetadataAndTitleUpdates(
     const targetCanonicalPageId = record.pageId || undefined;
     await prisma.page.updateMany({
       where: {
-        spaceId: recordProjectId,
+        spaceId: recordSpaceId,
         OR: [
           { id: pageId },
           { rootDocId: pageId },

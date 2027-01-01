@@ -11,6 +11,14 @@ import type {
 export class ApprovalRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async resolveProjectId(spaceId: string): Promise<string | null> {
+    const space = await this.prisma.space.findUnique({
+      where: { id: spaceId },
+      select: { projectId: true },
+    });
+    return space?.projectId ?? null;
+  }
+
   findRules(spaceId: string) {
     return this.prisma.transitionApprovalRule.findMany({
       where: { spaceId },
@@ -79,10 +87,14 @@ export class ApprovalRepository {
   }
 
   findSpaceMemberRole(spaceId: string, userId: string) {
-    return this.prisma.projectMember.findFirst({
-      where: { projectId: spaceId, userId },
-      select: { role: true },
-    });
+    return this.resolveProjectId(spaceId).then((projectId) =>
+      projectId
+        ? this.prisma.projectMember.findFirst({
+            where: { projectId, userId },
+            select: { role: true },
+          })
+        : null,
+    );
   }
 
   async findRequests(
@@ -110,13 +122,18 @@ export class ApprovalRepository {
     const requesterIds = Array.from(
       new Set(requests.map((request) => request.requestedById)),
     );
-    const members = await this.prisma.projectMember.findMany({
-      where: { projectId: spaceId, userId: { in: requesterIds } },
-      select: {
-        userId: true,
-        user: { select: { email: true, profile: { select: { name: true } } } },
-      },
-    });
+    const projectId = await this.resolveProjectId(spaceId);
+    const members = projectId
+      ? await this.prisma.projectMember.findMany({
+          where: { projectId, userId: { in: requesterIds } },
+          select: {
+            userId: true,
+            user: {
+              select: { email: true, profile: { select: { name: true } } },
+            },
+          },
+        })
+      : [];
     const requesterMap = new Map(
       members.map((member) => [member.userId, member.user]),
     );
@@ -127,13 +144,15 @@ export class ApprovalRepository {
   }
 
   async enableReviewModule(spaceId: string) {
+    const projectId = await this.resolveProjectId(spaceId);
+    if (!projectId) return;
     const project = await this.prisma.project.findUnique({
-      where: { id: spaceId },
+      where: { id: projectId },
       select: { modules: true },
     });
     if (!project || project.modules.includes('review')) return;
     await this.prisma.project.update({
-      where: { id: spaceId },
+      where: { id: projectId },
       data: { modules: Array.from(new Set([...project.modules, 'review'])) },
     });
   }

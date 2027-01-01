@@ -81,7 +81,7 @@ export class CitationsRepository {
     if (this.domainEventBus) {
       await this.domainEventBus.publish({
         type: 'page.document.mutated',
-        projectId: spaceId,
+        spaceId,
         docId,
         lines,
         policy,

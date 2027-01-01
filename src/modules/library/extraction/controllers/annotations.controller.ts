@@ -74,8 +74,8 @@ export class AnnotationsController {
     @Param('attachmentId') attachmentId: string,
     @Query('pageIndex') pageIndexRaw?: string,
     @Query('type') type?: AnnotationType,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     let pageIndex: number | undefined;
     if (pageIndexRaw !== undefined) {
@@ -98,15 +98,15 @@ export class AnnotationsController {
       );
     }
 
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const spaceId = normalizeSpaceId(paramSpaceId || querySpaceId);
 
-    if (projectId !== undefined) {
+    if (spaceId !== undefined) {
       return this.annotationsService.getAnnotationsByAttachment(
         userId,
         attachmentId,
         pageIndex,
         normalizedType,
-        projectId,
+        spaceId,
       );
     }
 
@@ -129,8 +129,8 @@ export class AnnotationsController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
     @Body() body: CreateAnnotationDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     if (!userId) {
       throw new UnauthorizedException(
@@ -158,13 +158,13 @@ export class AnnotationsController {
       authorId: userId,
     };
 
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const spaceId = normalizeSpaceId(paramSpaceId || querySpaceId);
 
-    if (projectId !== undefined) {
+    if (spaceId !== undefined) {
       return this.annotationsService.createAnnotation(
         userId,
         createData,
-        projectId,
+        spaceId,
       );
     }
 
@@ -187,8 +187,8 @@ export class AnnotationsController {
     @Param('id') id: string,
     @Headers('if-match') ifMatch: string | undefined,
     @Body() body: UpdateAnnotationDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     const rawVersion =
       body.expectedVersion ??
@@ -220,14 +220,14 @@ export class AnnotationsController {
         : {}),
     };
 
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const spaceId = normalizeSpaceId(paramSpaceId || querySpaceId);
 
     return this.annotationsService.updateAnnotation(
       userId,
       id,
       rawVersion,
       updateData,
-      projectId,
+      spaceId,
       attachmentId,
     );
   }
@@ -245,8 +245,8 @@ export class AnnotationsController {
     @Param('id') id: string,
     @Query('expectedVersion') expectedVersionQuery?: string,
     @Headers('if-match') ifMatch?: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     let expectedVersion: number | undefined;
     if (expectedVersionQuery !== undefined) {
@@ -265,13 +265,13 @@ export class AnnotationsController {
       }
     }
 
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const spaceId = normalizeSpaceId(paramSpaceId || querySpaceId);
 
     const deleted = await this.annotationsService.deleteAnnotation(
       userId,
       id,
       expectedVersion,
-      projectId,
+      spaceId,
       attachmentId,
     );
 
@@ -290,14 +290,14 @@ export class AnnotationsController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
     @Body() body: BatchAnnotationsDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     if (!userId) {
       throw new UnauthorizedException('Authentication required');
     }
 
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const spaceId = normalizeSpaceId(paramSpaceId || querySpaceId);
 
     const normalizedUpserts = (body.upserts ?? []).map((u) => ({
       id: u.id,
@@ -323,12 +323,12 @@ export class AnnotationsController {
       expectedVersion: u.expectedVersion,
     }));
 
-    if (projectId !== undefined) {
+    if (spaceId !== undefined) {
       return this.annotationsService.batchUpsertAnnotations(
         userId,
         attachmentId,
         { upserts: normalizedUpserts, deletes: body.deletes },
-        projectId,
+        spaceId,
       );
     }
 
@@ -350,15 +350,15 @@ export class AnnotationsController {
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
     @Body() body: BatchAnnotationsDto,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     return this.batchUpsertAnnotations(
       userId,
       attachmentId,
       body,
-      paramProjectId,
-      queryProjectId,
+      paramSpaceId,
+      querySpaceId,
     );
   }
 
@@ -374,20 +374,20 @@ export class AnnotationsController {
   async importExternalAnnotations(
     @CurrentUser('id') userId: string,
     @Param('attachmentId') attachmentId: string,
-    @Param('spaceId') paramProjectId?: string,
-    @Query('spaceId') queryProjectId?: string,
+    @Param('spaceId') paramSpaceId?: string,
+    @Query('spaceId') querySpaceId?: string,
   ) {
     if (!userId) {
       throw new UnauthorizedException('Authentication required');
     }
 
-    const projectId = normalizeSpaceId(paramProjectId || queryProjectId);
+    const spaceId = normalizeSpaceId(paramSpaceId || querySpaceId);
 
-    if (projectId !== undefined) {
+    if (spaceId !== undefined) {
       return this.pdfAnnotationImporterService.importFromAttachment(
         userId,
         attachmentId,
-        projectId,
+        spaceId,
       );
     }
 

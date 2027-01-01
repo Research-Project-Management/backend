@@ -305,7 +305,6 @@ export async function resolveSpaceRootDocIds(
 export function resolvePageControllerCoordinates(
   params: {
     spaceId?: string;
-    projectId?: string;
     pageId?: string;
     docId?: string;
   },
@@ -333,7 +332,6 @@ export function resolvePageControllerCoordinates(
     authorized ||
     reqSpaceId ||
     params.spaceId ||
-    params.projectId ||
     params.pageId ||
     params.docId ||
     '';
@@ -348,13 +346,11 @@ export function resolvePageControllerCoordinates(
     (authorized && params.spaceId && params.spaceId !== authorized
       ? params.spaceId
       : undefined) ||
-    (authorized && params.projectId && params.projectId !== authorized
-      ? params.projectId
-      : undefined);
+    undefined;
   return { spaceId, pageId };
 }
 
-export function resolveActiveProjectId(
+export function resolveActiveSpaceId(
   spaceOrProject?: string | { id: string; spaceId?: string } | null,
 ): string | undefined {
   if (!spaceOrProject) return undefined;
@@ -362,10 +358,8 @@ export function resolveActiveProjectId(
   return spaceOrProject.spaceId ?? spaceOrProject.id;
 }
 
-export function getRecordSpaceId(
-  record?: { spaceId?: string; projectId?: string } | null,
-): string {
-  return record?.spaceId ?? record?.projectId ?? '';
+export function getRecordSpaceId(record?: { spaceId?: string } | null): string {
+  return record?.spaceId ?? '';
 }
 
 export function isRecordDeleted(
@@ -454,7 +448,7 @@ export async function resolveCanonicalPageId(
   return undefined;
 }
 
-export async function resolveProjectIdByEntityId(
+export async function resolveSpaceIdByEntityId(
   prisma: PrismaService,
   entityId: string,
 ): Promise<string | null> {

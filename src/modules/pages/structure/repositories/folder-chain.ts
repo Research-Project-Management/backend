@@ -15,7 +15,9 @@ export { isPrismaUniqueError, ensurePrismaFolderChain };
 
 export const NODE_HYDRATION_INCLUDE = {
   doc: { select: { sizeBytes: true, hash: true, rev: true, deletedAt: true } },
-  file: { select: { sizeBytes: true, hash: true, blobId: true, deletedAt: true } },
+  file: {
+    select: { sizeBytes: true, hash: true, blobId: true, deletedAt: true },
+  },
   page: { select: { rootDocId: true, deletedAt: true } },
 } as const;
 
@@ -41,7 +43,7 @@ export type HydratedPageNodeRow = PageNode & {
 
 export async function syncBackingAssetPath(
   db: Pick<Prisma.TransactionClient, 'pageDoc' | 'pageFile'>,
-  projectId: string,
+  spaceId: string,
   node: { docId?: string | null; fileId?: string | null } | null | undefined,
   virtualPath: string,
   promotedPageId?: string | null,
@@ -50,7 +52,7 @@ export async function syncBackingAssetPath(
   const relativePath = NodePathVo.toRelative(virtualPath);
   if (node.docId) {
     await db.pageDoc?.updateMany({
-      where: { id: node.docId, spaceId: projectId },
+      where: { id: node.docId, spaceId: spaceId },
       data: {
         lastKnownPath: relativePath,
         ...(promotedPageId ? { pageId: promotedPageId } : {}),
@@ -59,7 +61,7 @@ export async function syncBackingAssetPath(
   }
   if (node.fileId) {
     await db.pageFile?.updateMany({
-      where: { id: node.fileId, spaceId: projectId },
+      where: { id: node.fileId, spaceId: spaceId },
       data: {
         lastKnownPath: relativePath,
         ...(promotedPageId ? { pageId: promotedPageId } : {}),
@@ -77,8 +79,7 @@ export function mapHydratedRowToPageNodeEntity(
     rev?: number | null;
   },
 ): PageNodeEntity {
-  const projectId =
-    raw.spaceId ?? (raw as { projectId?: string }).projectId ?? '';
+  const spaceId = raw.spaceId ?? (raw as { spaceId?: string }).spaceId ?? '';
   const pageRootDocId = raw.page?.rootDocId;
   const isRootDoc =
     raw.type === 'DOC' &&
@@ -108,9 +109,8 @@ export function mapHydratedRowToPageNodeEntity(
 
   return new PageNodeEntity({
     id: raw.id,
-    projectId,
-    spaceId: projectId,
-    pageId: raw.pageId ?? projectId,
+    spaceId: spaceId,
+    pageId: raw.pageId ?? spaceId,
     parentId: raw.parentId,
     type: raw.type,
     name: raw.name,

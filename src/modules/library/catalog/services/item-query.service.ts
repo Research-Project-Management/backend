@@ -316,7 +316,7 @@ export class ItemQueryService {
     const fetchCountsData = async () => {
       if (validSpaceId) {
         const sharedProjectKey = LIBRARY_REDIS_KEYS.counts(
-          `proj:${validSpaceId}`,
+          `space:${validSpaceId}`,
         );
         const [sharedCounts, starred] = await Promise.all([
           this.singleFlight.execute(sharedProjectKey, fetchProjectSharedCounts),
@@ -479,7 +479,7 @@ export class ItemQueryService {
     const limit = Math.min(options.limit ?? 50, 1000);
     const validSpaceId = normalizeSpaceId(options.spaceId);
     const validCheckInSpaceId = normalizeSpaceId(options.checkInSpaceId);
-    const scopeKey = validSpaceId ? `proj:${validSpaceId}` : userId;
+    const scopeKey = validSpaceId ? `space:${validSpaceId}` : userId;
     const canCache = !options.search && !options.cursor && !validCheckInSpaceId;
     const extraCacheParts = [
       validSpaceId ? `u=${userId}` : '',

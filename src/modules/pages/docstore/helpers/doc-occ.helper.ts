@@ -19,7 +19,6 @@ export async function hydratePageDocLines(
   doc: {
     id: string;
     spaceId?: string;
-    projectId?: string;
     lines: unknown;
     inStorage?: boolean;
   },
@@ -180,27 +179,27 @@ export async function formatPageByIdResponse(
   docstoreService: DocstoreService,
   record: PageDoc & { node: PageNode | null; path?: string },
 ) {
-  const projectId = getRecordSpaceId(record);
+  const spaceId = getRecordSpaceId(record);
   const pageId = (record as { pageId?: string | null }).pageId ?? record.id;
   const recordPath =
     record.node?.path || record.lastKnownPath || record.path || 'document.tex';
   const storedDoc = record.inStorage
-    ? await docstoreService.getDoc(projectId, record.id)
+    ? await docstoreService.getDoc(spaceId, record.id)
     : null;
   const doc = storedDoc
     ? (() => {
-        const { projectId: _legacyProjectId, ...withoutLegacyProjectId } =
+        const { spaceId: _legacyProjectId, ...withoutLegacyProjectId } =
           storedDoc;
         return {
           ...withoutLegacyProjectId,
-          spaceId: projectId,
+          spaceId: spaceId,
           pageId,
         };
       })()
     : {
         _id: record.id,
         id: record.id,
-        spaceId: projectId,
+        spaceId: spaceId,
         pageId,
         path: recordPath,
         lines: await hydratePageDocLines(docstoreService, record),
@@ -222,14 +221,14 @@ export async function formatPageByIdResponse(
 
   return {
     ...doc,
-    spaceId: projectId,
+    spaceId: spaceId,
     pageId,
     page: {
       id: doc._id,
       title,
       content,
       status: 'ready',
-      spaceId: projectId,
+      spaceId: spaceId,
       pageId,
       mainFile: { id: doc._id, title },
       mainFileId: doc._id,
@@ -278,7 +277,6 @@ export async function assertExpectedVersionAndRev(
   record: {
     id: string;
     spaceId?: string;
-    projectId?: string;
     rev: number;
     version: number;
     lines?: unknown;
@@ -322,7 +320,6 @@ export async function executeDocstoreUpdateWithOcc(
   record: {
     id: string;
     spaceId?: string;
-    projectId?: string;
     rev: number;
     version: number;
     lines?: unknown;

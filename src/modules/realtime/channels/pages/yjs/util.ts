@@ -197,7 +197,11 @@ function resolveSingleStructClient(
   const [clientId, structs] = firstEntry;
   if (structs.length !== 1) return null;
   const sole = structs[0];
-  if (sole.deleted || sole.id.clock !== 0 || sole.length !== sessionTextLength) {
+  if (
+    sole.deleted ||
+    sole.id.clock !== 0 ||
+    sole.length !== sessionTextLength
+  ) {
     return null;
   }
   return clientId;
@@ -357,7 +361,7 @@ export async function resolveColdRedisRelativeRangesBatch(
   redis: RedisCacheService | undefined,
   logger: Logger,
   applySnapshot: (doc: Y.Doc, rawBuffer: Uint8Array, origin: string) => void,
-  projectId: string,
+  spaceId: string,
   docId: string,
   items: ReadonlyArray<RelativeRangeBatchItem>,
   targetText?: string,
@@ -373,7 +377,7 @@ export async function resolveColdRedisRelativeRangesBatch(
   }
   try {
     const rawBuffer = await redis.getBuffer(
-      PAGES_REDIS_KEYS.yjsBinary(projectId, docId),
+      PAGES_REDIS_KEYS.yjsBinary(spaceId, docId),
     );
     if (!rawBuffer || rawBuffer.byteLength === 0) return empty;
 
@@ -392,7 +396,7 @@ export async function resolveColdRedisRelativeRangesBatch(
     }
   } catch (err: unknown) {
     logger.warn(
-      `Failed cold Redis RelativePosition batch resolution for ${projectId}:${docId}: ${err instanceof Error ? err.message : String(err)}`,
+      `Failed cold Redis RelativePosition batch resolution for ${spaceId}:${docId}: ${err instanceof Error ? err.message : String(err)}`,
     );
     return empty;
   }
@@ -402,7 +406,7 @@ export async function resolveColdRedisRelativeRange(
   redis: RedisCacheService | undefined,
   logger: Logger,
   applySnapshot: (doc: Y.Doc, rawBuffer: Uint8Array, origin: string) => void,
-  projectId: string,
+  spaceId: string,
   docId: string,
   anchorStart: Uint8Array,
   anchorEnd?: Uint8Array | null,
@@ -413,7 +417,7 @@ export async function resolveColdRedisRelativeRange(
     redis,
     logger,
     applySnapshot,
-    projectId,
+    spaceId,
     docId,
     [
       {

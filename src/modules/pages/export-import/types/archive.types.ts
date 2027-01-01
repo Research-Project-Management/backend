@@ -43,7 +43,7 @@ export interface HydrateProjectOptions {
 }
 
 export interface ConvertDocumentInput {
-  projectId: string;
+  spaceId: string;
   fileBuffer: Buffer;
   fileName: string;
   format?: 'docx' | 'md';

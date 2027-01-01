@@ -10,7 +10,7 @@ import { ArchiveTextCodec } from './text-encoding.codec';
 export type { EntryStorageType };
 
 export interface ArchiveManifestProps {
-  projectId: string;
+  spaceId: string;
   projectName?: string;
   generatedAt?: Date;
   fileCount: number;
@@ -19,7 +19,7 @@ export interface ArchiveManifestProps {
 }
 
 export class ArchiveManifest {
-  public readonly projectId: string;
+  public readonly spaceId: string;
   public readonly projectName: string;
   public readonly generatedAt: Date;
   public readonly fileCount: number;
@@ -27,8 +27,8 @@ export class ArchiveManifest {
   public readonly hasCompiledPdf: boolean;
 
   constructor(props: ArchiveManifestProps) {
-    this.projectId = props.projectId;
-    this.projectName = props.projectName || `page-${props.projectId}`;
+    this.spaceId = props.spaceId;
+    this.projectName = props.projectName || `page-${props.spaceId}`;
     this.generatedAt = props.generatedAt ?? new Date();
     this.fileCount = props.fileCount;
     this.totalSizeBytes = props.totalSizeBytes;
@@ -37,7 +37,7 @@ export class ArchiveManifest {
 
   public toJSON(): Record<string, unknown> {
     return {
-      projectId: this.projectId,
+      spaceId: this.spaceId,
       projectName: this.projectName,
       generatedAt: this.generatedAt.toISOString(),
       fileCount: this.fileCount,
@@ -49,7 +49,7 @@ export class ArchiveManifest {
 
 export interface ImportSummaryProps {
   pageId?: string;
-  projectId: string;
+  spaceId: string;
   totalEntries: number;
   totalDocs: number;
   totalFiles: number;
@@ -75,7 +75,7 @@ export interface ImportSummaryJson {
 
 export class ImportSummaryVo {
   public readonly pageId: string;
-  public readonly projectId: string;
+  public readonly spaceId: string;
   public readonly totalEntries: number;
   public readonly totalDocs: number;
   public readonly totalFiles: number;
@@ -86,8 +86,8 @@ export class ImportSummaryVo {
   public readonly skippedFiles: string[];
 
   constructor(props: ImportSummaryProps) {
-    this.projectId = props.projectId;
-    this.pageId = props.pageId || props.rootDocId || props.projectId;
+    this.spaceId = props.spaceId;
+    this.pageId = props.pageId || props.rootDocId || props.spaceId;
     this.totalEntries = props.totalEntries;
     this.totalDocs = props.totalDocs;
     this.totalFiles = props.totalFiles;
@@ -101,7 +101,7 @@ export class ImportSummaryVo {
   public toJSON(): ImportSummaryJson {
     return {
       pageId: this.pageId,
-      spaceId: this.projectId,
+      spaceId: this.spaceId,
       rootDocId: this.rootDocId,
       rootDocPath: this.rootDocPath,
       title: this.title,

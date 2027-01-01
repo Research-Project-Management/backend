@@ -71,7 +71,7 @@ const EXCLUDED_RAW_METADATA_KEYS = new Set([
   'relations',
   'provenance',
   'uploadedById',
-  'projectId',
+  'spaceId',
   'collectionId',
   'collectionIds',
   'conferenceName',
@@ -324,11 +324,11 @@ interface CommitMatchedSideEffectsPort {
   syncRelationsForCommittedItem?: (
     itemId: string,
     candidateMeta: Record<string, unknown>,
-    spaceId?: string | { userId?: string; projectId?: string },
+    spaceId?: string | { userId?: string; spaceId?: string },
   ) => Promise<unknown>;
   materializeNotes?: (
     userId: string,
-    projectId: string | undefined,
+    spaceId: string | undefined,
     itemId: string,
     notes?: unknown[],
     createdItem?: Record<string, unknown> | null,
@@ -337,7 +337,7 @@ interface CommitMatchedSideEffectsPort {
     userId: string,
     collectionId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ) => Promise<unknown>;
 }
 
@@ -380,11 +380,11 @@ export class CommitStage implements IWorkflowStage<
     const createData = toItemData(actualMetadata, actualOptions, primaryRole);
 
     let effectiveUserId: string;
-    let effectiveProjectId: string | undefined;
+    let effectiveSpaceId: string | undefined;
 
     if (typeof scope === 'object' && scope !== null) {
       effectiveUserId = scope.userId || actualOptions?.userId || '';
-      effectiveProjectId = normalizeSpaceId(scope.spaceId);
+      effectiveSpaceId = normalizeSpaceId(scope.spaceId);
     } else {
       const normalizedScopeProj = normalizeSpaceId(scope);
       const isProject =
@@ -392,7 +392,7 @@ export class CommitStage implements IWorkflowStage<
         normalizedScopeProj !== actualOptions?.userId;
       effectiveUserId =
         actualOptions?.userId || (scope && !isProject ? scope : '');
-      effectiveProjectId = isProject ? normalizedScopeProj : undefined;
+      effectiveSpaceId = isProject ? normalizedScopeProj : undefined;
     }
 
     if (!effectiveUserId) {
@@ -402,8 +402,8 @@ export class CommitStage implements IWorkflowStage<
     }
 
     createData.uploadedById = effectiveUserId;
-    if (effectiveProjectId) {
-      createData.projectId = effectiveProjectId;
+    if (effectiveSpaceId) {
+      createData.spaceId = effectiveSpaceId;
     }
 
     if (
@@ -416,7 +416,7 @@ export class CommitStage implements IWorkflowStage<
     ) {
       try {
         const preMatch = await this.catalogFacade.findMatchCandidates(
-          { userId: effectiveUserId, spaceId: effectiveProjectId },
+          { userId: effectiveUserId, spaceId: effectiveSpaceId },
           {
             doi: createData.doi,
             arxivId: createData.arxivId,
@@ -440,12 +440,12 @@ export class CommitStage implements IWorkflowStage<
           const existingItem = await this.catalogFacade.getItem(
             effectiveUserId,
             existingId,
-            effectiveProjectId,
+            effectiveSpaceId,
           );
           if (existingItem) {
             return await this.enrichMatchedExistingItem(
               effectiveUserId,
-              effectiveProjectId,
+              effectiveSpaceId,
               existingItem,
               createData,
             );
@@ -461,7 +461,7 @@ export class CommitStage implements IWorkflowStage<
 
     try {
       return await this.catalogFacade.createItem(effectiveUserId, createData, {
-        projectId: effectiveProjectId,
+        spaceId: effectiveSpaceId,
         source: actualOptions?.source,
       });
     } catch (err: unknown) {
@@ -470,7 +470,7 @@ export class CommitStage implements IWorkflowStage<
       if (code === 'P2002' || msg.includes('Unique constraint failed')) {
         if (this.catalogFacade.findMatchCandidates) {
           const match = await this.catalogFacade.findMatchCandidates(
-            { userId: effectiveUserId, spaceId: effectiveProjectId },
+            { userId: effectiveUserId, spaceId: effectiveSpaceId },
             {
               doi: createData.doi,
               arxivId: createData.arxivId,
@@ -492,12 +492,12 @@ export class CommitStage implements IWorkflowStage<
             const existing = await this.catalogFacade.getItem(
               effectiveUserId,
               matchedId,
-              effectiveProjectId,
+              effectiveSpaceId,
             );
             if (existing) {
               return await this.enrichMatchedExistingItem(
                 effectiveUserId,
-                effectiveProjectId,
+                effectiveSpaceId,
                 existing,
                 createData,
               );
@@ -511,14 +511,14 @@ export class CommitStage implements IWorkflowStage<
 
   public async enrichMatchedExistingItem(
     userId: string,
-    projectId: string | undefined,
+    spaceId: string | undefined,
     existingItem: ItemDetail,
     createData: CreateItemData,
   ): Promise<CommittedItemDetail> {
     const { item } = await executeDuplicateItemEnrichment({
       catalogFacade: this.catalogFacade,
       userId,
-      projectId,
+      spaceId,
       existingItem,
       candidateData: createData,
       collectionIds: createData.collectionIds ?? undefined,

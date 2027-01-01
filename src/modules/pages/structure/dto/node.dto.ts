@@ -107,9 +107,6 @@ export class TreeNodeDto implements TreeNode {
   id!: string;
 
   @ApiPropertyOptional()
-  projectId?: string;
-
-  @ApiPropertyOptional()
   spaceId?: string;
 
   @ApiPropertyOptional()

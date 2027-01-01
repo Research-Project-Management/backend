@@ -460,7 +460,7 @@ describe('AI Session Lifecycle, Intent Routing & PaperChat', () => {
       expect(mockIngest.purgeDeletedSpace).toHaveBeenCalledWith(mockProjectId);
 
       await listener.handleProjectTimelineUpdated({
-        projectId: mockProjectId,
+        spaceId: mockProjectId,
         events: [
           {
             source_id: 'upd-1',

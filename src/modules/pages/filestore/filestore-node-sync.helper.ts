@@ -16,7 +16,6 @@ import { DuplicateFileException } from './domain/filestore.errors';
 export interface SyncFileNodePayload {
   id: string;
   spaceId: string;
-  projectId: string;
   pageId: string;
   lastKnownPath: string;
   sizeBytes: number;
@@ -142,24 +141,21 @@ export async function syncFileNodeHelper(
 
 export async function assertUploadPathAvailableHelper(
   prisma: PrismaService,
-  projectId: string,
+  spaceId: string,
   relativePath: string,
   pageId?: string | null,
 ): Promise<void> {
   if (!prisma.pageNode?.findFirst) return;
   const parsed = NodePathVo.parse(relativePath);
-  const effectivePageId = await ensureCanonicalPageId(
-    prisma,
-    projectId,
-    pageId,
-    { autoCreate: false },
-  );
+  const effectivePageId = await ensureCanonicalPageId(prisma, spaceId, pageId, {
+    autoCreate: false,
+  });
   const pageFilter = effectivePageId ? { pageId: effectivePageId } : {};
 
   const existingAtTarget = await Promise.resolve(
     prisma.pageNode.findFirst({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         ...pageFilter,
         path: parsed.normalizedPath,
       },
@@ -167,14 +163,14 @@ export async function assertUploadPathAvailableHelper(
     }),
   ).catch(() => null);
   if (existingAtTarget && existingAtTarget.type !== 'FILE') {
-    throw new DuplicateFileException(relativePath, projectId);
+    throw new DuplicateFileException(relativePath, spaceId);
   }
 
   if (parsed.folderChain.length > 0) {
     const blockingAncestor = await Promise.resolve(
       prisma.pageNode.findFirst({
         where: {
-          spaceId: projectId,
+          spaceId: spaceId,
           ...pageFilter,
           path: { in: parsed.folderChain.map((seg) => seg.path) },
           type: { not: 'FOLDER' },
@@ -183,19 +179,19 @@ export async function assertUploadPathAvailableHelper(
       }),
     ).catch(() => null);
     if (blockingAncestor) {
-      throw new DuplicateFileException(relativePath, projectId);
+      throw new DuplicateFileException(relativePath, spaceId);
     }
   }
 }
 
 export async function resolveFilestorePageIdHelper(
   prisma: PrismaService,
-  projectId: string,
+  spaceId: string,
   candidatePageId?: string | null,
 ): Promise<string | undefined> {
   const trimmedCandidate = candidatePageId?.trim() || undefined;
   if (!trimmedCandidate || !isUuid(trimmedCandidate)) {
-    return ensureCanonicalPageId(prisma, projectId, undefined, {
+    return ensureCanonicalPageId(prisma, spaceId, undefined, {
       autoCreate: false,
     });
   }
@@ -208,14 +204,14 @@ export async function resolveFilestorePageIdHelper(
       }),
     ).catch(() => null);
     if (page?.id && !page.deletedAt) {
-      return !page.spaceId || page.spaceId === projectId ? page.id : undefined;
+      return !page.spaceId || page.spaceId === spaceId ? page.id : undefined;
     }
   }
 
   if (prisma.pageDoc?.findFirst) {
     const doc = await Promise.resolve(
       prisma.pageDoc.findFirst({
-        where: { id: trimmedCandidate, spaceId: projectId },
+        where: { id: trimmedCandidate, spaceId: spaceId },
         select: { id: true, pageId: true },
       }),
     ).catch(() => null);
@@ -226,12 +222,12 @@ export async function resolveFilestorePageIdHelper(
 
   const canonical = await resolveCanonicalPageId(
     prisma,
-    projectId,
+    spaceId,
     trimmedCandidate,
   ).catch(() => undefined);
   if (canonical) return canonical;
 
-  return ensureCanonicalPageId(prisma, projectId, trimmedCandidate, {
+  return ensureCanonicalPageId(prisma, spaceId, trimmedCandidate, {
     autoCreate: false,
   });
 }

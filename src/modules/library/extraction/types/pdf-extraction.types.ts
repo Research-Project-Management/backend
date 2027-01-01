@@ -6,7 +6,7 @@ export interface ExtractionSyncAttachmentInput {
     | (Record<string, unknown> & {
         id?: string;
         userId?: string;
-        projectId?: string | null;
+        spaceId?: string | null;
         title?: string;
         doi?: string | null;
         arxivId?: string | null;

@@ -32,32 +32,28 @@ export class CitationFacade implements ICitationFacade {
     itemId: string,
     styleId: CitationStyleId = 'apa-7th',
     index: number = 1,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<FormattedCitationResult> {
     return this.citationService.formatItemById(
       userId,
       itemId,
       styleId,
       index,
-      projectId,
+      spaceId,
     );
   }
 
   async exportByCitationKeys(
     userId: string,
     citeKeys: string[],
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     content: string;
     count: number;
     foundKeys: string[];
     missingKeys: string[];
   }> {
-    return this.exportsService.exportByCitationKeys(
-      userId,
-      citeKeys,
-      projectId,
-    );
+    return this.exportsService.exportByCitationKeys(userId, citeKeys, spaceId);
   }
 
   async exportLibrary(

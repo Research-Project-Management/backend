@@ -40,7 +40,10 @@ import {
 describe('Library Ingestion Pipeline — Claim Check, CAS PDF Cache, Verifier, Re-Resolve & Saga', () => {
   describe('Claim Check Offload & IdentifyFileResolver SHA-256 CAS Cache', () => {
     it('keeps <=32KB records inline, offloads >32KB records via gzip Claim Check, and hydrates them in IdentifyStage', async () => {
-      const storedFiles = new Map<string, { buffer: Buffer; filename: string }>();
+      const storedFiles = new Map<
+        string,
+        { buffer: Buffer; filename: string }
+      >();
       const storagePort = fromPartial<jest.Mocked<IFilesPort>>({
         uploadFile: jest.fn(async (input) => {
           const fileId = `claim-${storedFiles.size + 1}`;
@@ -75,7 +78,7 @@ describe('Library Ingestion Pipeline — Claim Check, CAS PDF Cache, Verifier, R
         findRunByIdempotencyKey: jest.fn().mockResolvedValue(null),
         createRun: jest.fn(
           (
-            scope: { userId?: string; projectId?: string },
+            scope: { userId?: string; spaceId?: string },
             data: {
               inputParams: { payload: Record<string, unknown> };
               inputHash?: string;
@@ -83,7 +86,7 @@ describe('Library Ingestion Pipeline — Claim Check, CAS PDF Cache, Verifier, R
           ) => ({
             id: 'run-uuid-1234',
             userId: scope.userId,
-            projectId: scope.projectId,
+            spaceId: scope.spaceId,
             status: 'PENDING',
             inputParams: data.inputParams,
             inputHash: data.inputHash,
@@ -105,7 +108,7 @@ describe('Library Ingestion Pipeline — Claim Check, CAS PDF Cache, Verifier, R
       const smallBib = `@article{einstein1905, title={Relativity}, author={Einstein, Albert}, year={1905}}`;
       await ingestionService.submit({
         userId: 'user-1',
-        projectId: 'proj-1',
+        spaceId: 'proj-1',
         payload: { kind: 'RECORD', format: 'BIBTEX', content: smallBib },
       });
       expect(storagePort.uploadFile).not.toHaveBeenCalled();
@@ -119,7 +122,7 @@ describe('Library Ingestion Pipeline — Claim Check, CAS PDF Cache, Verifier, R
 
       await ingestionService.submit({
         userId: 'user-1',
-        projectId: 'proj-1',
+        spaceId: 'proj-1',
         payload: { kind: 'RECORD', format: 'BIBTEX', content: largeBib },
       });
       expect(storagePort.uploadFile).toHaveBeenCalledTimes(1);
@@ -311,7 +314,8 @@ describe('Library Ingestion Pipeline — Claim Check, CAS PDF Cache, Verifier, R
           doi: '10.48550/arXiv.1706.03762',
           year: 2017,
           journal: 'NeurIPS',
-          abstract: 'Long enough abstract describing sequence transduction models.',
+          abstract:
+            'Long enough abstract describing sequence transduction models.',
         }).status,
       ).toBe('COMPLETE');
 
@@ -456,7 +460,7 @@ describe('Library Ingestion Pipeline — Claim Check, CAS PDF Cache, Verifier, R
             }),
           ]),
         }),
-        { expectedVersion: 1, projectId: undefined },
+        { expectedVersion: 1, spaceId: undefined },
       );
 
       const lockedFiveAuthorItem = {

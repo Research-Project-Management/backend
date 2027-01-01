@@ -16,7 +16,7 @@ interface StorageFileReaderPort {
   readOwnedFile(params: {
     fileId: string;
     userId: string;
-    projectId?: string;
+    spaceId?: string;
   }): Promise<{ buffer: Buffer }>;
 }
 
@@ -105,7 +105,7 @@ export class KnowledgeIngestService {
         ? await this.experimentsPort.readOwnedFile({
             fileId: data.fileId,
             userId: data.authorId,
-            projectId: data.projectId ?? undefined,
+            spaceId: data.spaceId ?? undefined,
           })
         : await this.filesPort!.readOwnedFile({
             fileId: blobLookupId,
@@ -209,7 +209,7 @@ export class KnowledgeIngestService {
           data.fileId,
           ragDocId,
           data.authorId,
-          data.projectId ?? undefined,
+          data.spaceId ?? undefined,
         );
       }
     } catch (err: unknown) {
@@ -477,7 +477,7 @@ export class KnowledgeIngestService {
   async removeStorageFileKnowledge(params: {
     fileId: string;
     authorId: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<void> {
     const file = await this.repo.findFileById(params.fileId);
     const meta = readMetadataRecord(file?.metadata);
@@ -566,11 +566,11 @@ export class KnowledgeIngestService {
     fileId: string,
     ragDocId: string,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     if (!this.libraryFacade) return;
     try {
-      const scope = { userId, projectId };
+      const scope = { userId, spaceId };
       const attachment = await this.libraryFacade.findAttachmentByFileId(
         fileId,
         scope,

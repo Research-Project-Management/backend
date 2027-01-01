@@ -319,28 +319,16 @@ export class IdentifyFileResolver {
 
   async resolve(
     payload: SubmissionPayload & { kind: 'FILE' },
-    scopeOrContext?:
-      string | { userId?: string; projectId?: string; spaceId?: string },
+    scopeOrContext?: string | { userId?: string; spaceId?: string },
   ): Promise<MetadataCandidate> {
     const context =
       typeof scopeOrContext === 'string'
         ? {
             spaceId: scopeOrContext,
-            projectId:
-              scopeOrContext && scopeOrContext !== 'user'
-                ? scopeOrContext
-                : undefined,
           }
         : {
             spaceId: scopeOrContext?.spaceId,
             userId: scopeOrContext?.userId,
-            projectId:
-              scopeOrContext?.projectId ??
-              (scopeOrContext?.spaceId &&
-              scopeOrContext.spaceId !== 'user' &&
-              scopeOrContext.spaceId !== scopeOrContext?.userId
-                ? scopeOrContext.spaceId
-                : undefined),
           };
     let extractedMetadata: ExtractedPdfMetadata = {};
     let fileBuffer: Buffer | undefined;
@@ -374,8 +362,7 @@ export class IdentifyFileResolver {
       : undefined;
     const filenameArxivId = explicitArxivMatch || bareArxivMatch;
 
-    const effectiveSpaceId =
-      context.spaceId ?? context.projectId ?? context.userId;
+    const effectiveSpaceId = context.spaceId ?? context.userId;
     if (payload.fileId && this.filesPort?.verifyBlobOwnership) {
       const owned = await this.filesPort.verifyBlobOwnership({
         fileId: payload.fileId,

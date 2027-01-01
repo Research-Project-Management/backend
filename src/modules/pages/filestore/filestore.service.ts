@@ -55,26 +55,26 @@ export class FilestoreService {
   }
 
   public async openReadStream(
-    projectId: string,
+    spaceId: string,
     fileId: string,
   ): Promise<{ file: PageBinaryAsset; stream: Readable }> {
-    const result = await this.streamFile(projectId, fileId);
+    const result = await this.streamFile(spaceId, fileId);
     return { file: result.file, stream: result.stream };
   }
 
   public async streamFile(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     rangeHeader?: string,
     pageId?: string | null,
   ): Promise<StreamPageBinaryAssetOutput> {
     const file = await this.repository.findByProjectAndId(
-      projectId,
+      spaceId,
       fileId,
       pageId,
     );
     if (!file || file.deleted) {
-      throw new FileNotFoundException(fileId, projectId);
+      throw new FileNotFoundException(fileId, spaceId);
     }
 
     const byteRange = ByteRange.parse(rangeHeader, file.sizeBytes);
@@ -98,14 +98,14 @@ export class FilestoreService {
   }
 
   public async uploadFileFromBuffer(
-    projectId: string,
+    spaceId: string,
     name: string,
     buffer: Buffer,
     mimeType?: string,
     options?: { syncStructureNode?: boolean; pageId?: string | null },
   ): Promise<PageBinaryAsset> {
     return this.uploadFileFromStream(
-      projectId,
+      spaceId,
       name,
       Readable.from(buffer),
       mimeType,
@@ -118,7 +118,7 @@ export class FilestoreService {
   }
 
   public async uploadFileFromStream(
-    projectId: string,
+    spaceId: string,
     name: string,
     stream: Readable,
     mimeType?: string,
@@ -133,7 +133,7 @@ export class FilestoreService {
     let effectivePageId = validCandidatePageId;
     if (typeof this.repository.resolvePageId === 'function') {
       effectivePageId = await this.repository.resolvePageId(
-        projectId,
+        spaceId,
         validCandidatePageId,
       );
     }
@@ -156,27 +156,27 @@ export class FilestoreService {
         typeof this.repository.assertUploadPathAvailable === 'function'
       ) {
         await this.repository.assertUploadPathAvailable(
-          projectId,
+          spaceId,
           sanitizedName,
           effectivePageId,
         );
       }
 
       existing = await this.repository.findByProjectAndName(
-        projectId,
+        spaceId,
         sanitizedName,
         effectivePageId,
       );
 
       quotaDeltaApplied = await applyUploadQuotaDelta(
         this.filesPort,
-        projectId,
+        spaceId,
         sizeBytes,
         existing?.sizeBytes ?? 0,
       );
 
       const casResolved = await resolveOrRegisterCasBlob(this.casContext, {
-        projectId,
+        spaceId,
         sanitizedName,
         bucketName,
         mimeType,
@@ -194,7 +194,7 @@ export class FilestoreService {
         id:
           existing?.id ??
           PageBinaryAsset.create({
-            projectId,
+            spaceId,
             pageId: targetPageId,
             blobId: resolvedBlobId,
             name: sanitizedName,
@@ -204,7 +204,7 @@ export class FilestoreService {
             storageKey,
             bucketName,
           }).id,
-        projectId,
+        spaceId,
         pageId: targetPageId,
         blobId: resolvedBlobId,
         name: sanitizedName,
@@ -239,7 +239,7 @@ export class FilestoreService {
     } catch (err) {
       await rollbackUploadQuotaAndBlob(
         this.filesPort,
-        projectId,
+        spaceId,
         quotaDeltaApplied,
         acquiredNewBlobId,
         existing?.blobId,
@@ -255,7 +255,7 @@ export class FilestoreService {
         'unnamed.bin',
       );
       this.eventEmitter?.emit('pages.file-tree.change', {
-        projectId,
+        spaceId,
         change: {
           action: 'create',
           node: {
@@ -273,17 +273,17 @@ export class FilestoreService {
   }
 
   public async getFileHead(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     pageId?: string | null,
   ): Promise<GetFileHeadOutput> {
     const file = await this.repository.findByProjectAndId(
-      projectId,
+      spaceId,
       fileId,
       pageId,
     );
     if (!file || file.deleted) {
-      throw new FileNotFoundException(fileId, projectId);
+      throw new FileNotFoundException(fileId, spaceId);
     }
 
     let storageMetadata: StorageObjectMetadata | undefined;
@@ -300,60 +300,60 @@ export class FilestoreService {
   }
 
   public async getFileMetadata(
-    projectId: string,
+    spaceId: string,
     fileId: string,
   ): Promise<PageBinaryAsset> {
-    const result = await this.getFileHead(projectId, fileId);
+    const result = await this.getFileHead(spaceId, fileId);
     return result.file;
   }
 
   public listFiles(
-    projectId: string,
+    spaceId: string,
     includeDeleted = false,
     pageId?: string | null,
   ): Promise<PageBinaryAsset[]> {
-    return this.repository.listByProject(projectId, includeDeleted, pageId);
+    return this.repository.listByProject(spaceId, includeDeleted, pageId);
   }
 
   public findByProjectAndName(
-    projectId: string,
+    spaceId: string,
     name: string,
     pageId?: string | null,
   ): Promise<PageBinaryAsset | null> {
-    return this.repository.findByProjectAndName(projectId, name, pageId);
+    return this.repository.findByProjectAndName(spaceId, name, pageId);
   }
 
   public findFileByPathFlexible(
-    projectId: string,
+    spaceId: string,
     rawPath: string,
     pageId?: string | null,
   ): Promise<PageBinaryAsset | null> {
-    return this.repository.findFileByPathFlexible(projectId, rawPath, pageId);
+    return this.repository.findFileByPathFlexible(spaceId, rawPath, pageId);
   }
 
   public async deleteFile(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     permanent = false,
     pageId?: string | null,
   ): Promise<void> {
     const file = await this.repository.findByProjectAndId(
-      projectId,
+      spaceId,
       fileId,
       pageId,
     );
     if (!file || (!permanent && file.deleted)) {
-      throw new FileNotFoundException(fileId, projectId);
+      throw new FileNotFoundException(fileId, spaceId);
     }
 
     if (!permanent) {
       const atomicDeleteResult =
         typeof this.repository.markDeletedIfActive === 'function'
-          ? await this.repository.markDeletedIfActive(projectId, fileId, pageId)
+          ? await this.repository.markDeletedIfActive(spaceId, fileId, pageId)
           : null;
 
       if (atomicDeleteResult === false) {
-        throw new FileNotFoundException(fileId, projectId);
+        throw new FileNotFoundException(fileId, spaceId);
       }
       if (atomicDeleteResult === true) {
         file.markDeleted();
@@ -363,7 +363,7 @@ export class FilestoreService {
       }
 
       this.eventEmitter?.emit('pages.file-tree.change', {
-        projectId,
+        spaceId,
         change: { action: 'delete', node: { id: fileId, fileId } },
       });
       return;
@@ -371,7 +371,7 @@ export class FilestoreService {
 
     await purgeFileAndReleaseCasHelper(
       this.casContext,
-      projectId,
+      spaceId,
       fileId,
       file,
       pageId,
@@ -379,7 +379,7 @@ export class FilestoreService {
   }
 
   public reclaimDeletedFilesQuotaAndBlobs(
-    projectId: string,
+    spaceId: string,
     fileIds: string[],
     deletedNodes?: Array<{
       fileId?: string | null;
@@ -390,23 +390,20 @@ export class FilestoreService {
   ): Promise<void> {
     return reclaimDeletedFilesQuotaAndBlobsHelper(
       this.casContext,
-      projectId,
+      spaceId,
       fileIds,
       deletedNodes,
     );
   }
 
-  public async restoreFile(
-    projectId: string,
-    fileId: string,
-  ): Promise<boolean> {
-    const file = await this.repository.findByProjectAndId(projectId, fileId);
+  public async restoreFile(spaceId: string, fileId: string): Promise<boolean> {
+    const file = await this.repository.findByProjectAndId(spaceId, fileId);
     if (!file) return false;
     if (!file.deleted) return true;
 
     if (typeof this.repository.markRestoredIfDeleted === 'function') {
       const wonAtomicRestore = await this.repository.markRestoredIfDeleted(
-        projectId,
+        spaceId,
         fileId,
       );
       if (!wonAtomicRestore) return true;
@@ -419,18 +416,18 @@ export class FilestoreService {
   }
 
   public async getSignedUrl(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     expiresIn = 3600,
     pageId?: string | null,
   ): Promise<string | null> {
     const file = await this.repository.findByProjectAndId(
-      projectId,
+      spaceId,
       fileId,
       pageId,
     );
     if (!file || file.deleted) {
-      throw new FileNotFoundException(fileId, projectId);
+      throw new FileNotFoundException(fileId, spaceId);
     }
 
     const signedUrl = await this.repository.getSignedDownloadUrl(
@@ -438,6 +435,6 @@ export class FilestoreService {
       file.storageKey.getValue(),
       expiresIn,
     );
-    return signedUrl || `/api/v1/spaces/${projectId}/pages/files/${file.id}`;
+    return signedUrl || `/api/v1/spaces/${spaceId}/pages/files/${file.id}`;
   }
 }

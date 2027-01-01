@@ -44,11 +44,10 @@ export class PageBinaryAssetMapper {
   public static toDomain(
     row: PrismaPageFile & { name?: string },
   ): PageBinaryAsset {
-    const projectId =
-      row.spaceId ?? (row as { projectId?: string }).projectId ?? '';
+    const spaceId = row.spaceId ?? (row as { spaceId?: string }).spaceId ?? '';
     return PageBinaryAsset.reconstitute({
       id: row.id,
-      projectId,
+      spaceId,
       pageId: row.pageId ?? null,
       blobId: row.blobId ?? null,
       name: row.lastKnownPath ?? row.name ?? 'unnamed.bin',
@@ -68,7 +67,6 @@ export class PageBinaryAssetMapper {
   public static toPersistence(entity: PageBinaryAsset): {
     id: string;
     spaceId: string;
-    projectId: string;
     pageId?: string | null;
     blobId?: string | null;
     lastKnownPath: string;
@@ -83,8 +81,7 @@ export class PageBinaryAssetMapper {
   } {
     return {
       id: entity.id,
-      spaceId: entity.projectId,
-      projectId: entity.projectId,
+      spaceId: entity.spaceId,
       ...(entity.pageId ? { pageId: entity.pageId } : {}),
       blobId: entity.blobId,
       lastKnownPath: entity.name,
@@ -215,31 +212,27 @@ export class FilestoreRepository {
   }
 
   public assertUploadPathAvailable(
-    projectId: string,
+    spaceId: string,
     relativePath: string,
     pageId?: string | null,
   ): Promise<void> {
     return assertUploadPathAvailableHelper(
       this.prisma,
-      projectId,
+      spaceId,
       relativePath,
       pageId,
     );
   }
 
   public resolvePageId(
-    projectId: string,
+    spaceId: string,
     candidatePageId?: string | null,
   ): Promise<string | undefined> {
-    return resolveFilestorePageIdHelper(
-      this.prisma,
-      projectId,
-      candidatePageId,
-    );
+    return resolveFilestorePageIdHelper(this.prisma, spaceId, candidatePageId);
   }
 
   public async findByProjectAndId(
-    projectId: string,
+    spaceId: string,
     id: string,
     pageId?: string | null,
   ): Promise<PageBinaryAsset | null> {
@@ -247,7 +240,7 @@ export class FilestoreRepository {
     const record = await this.prisma.pageFile.findFirst({
       where: {
         id,
-        spaceId: projectId,
+        spaceId: spaceId,
         ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
       },
     });
@@ -255,18 +248,18 @@ export class FilestoreRepository {
   }
 
   public async findManyByProjectAndIds(
-    projectId: string,
+    spaceId: string,
     ids: string[],
   ): Promise<PageBinaryAsset[]> {
     if (!ids.length || !this.prisma?.pageFile?.findMany) return [];
     const records = await this.prisma.pageFile.findMany({
-      where: { spaceId: projectId, id: { in: ids } },
+      where: { spaceId: spaceId, id: { in: ids } },
     });
     return records.map(PageBinaryAssetMapper.toDomain);
   }
 
   public async markDeletedIfActive(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     pageId?: string | null,
   ): Promise<boolean | null> {
@@ -275,7 +268,7 @@ export class FilestoreRepository {
     const result = await this.prisma.pageFile.updateMany({
       where: {
         id: fileId,
-        spaceId: projectId,
+        spaceId: spaceId,
         ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
         deletedAt: null,
       },
@@ -283,28 +276,28 @@ export class FilestoreRepository {
     });
     if (result.count > 0 && this.prisma.pageNode?.deleteMany) {
       await this.prisma.pageNode.deleteMany({
-        where: { spaceId: projectId, fileId },
+        where: { spaceId: spaceId, fileId },
       });
     }
     return result.count > 0;
   }
 
   public async purge(
-    projectId: string,
+    spaceId: string,
     fileId: string,
     pageId?: string | null,
   ): Promise<boolean> {
     const trimmedPageId = pageId?.trim() || undefined;
     if (this.prisma?.pageNode?.deleteMany) {
       await this.prisma.pageNode.deleteMany({
-        where: { spaceId: projectId, fileId },
+        where: { spaceId: spaceId, fileId },
       });
     }
     if (this.prisma?.pageFile?.deleteMany) {
       const res = await this.prisma.pageFile.deleteMany({
         where: {
           id: fileId,
-          spaceId: projectId,
+          spaceId: spaceId,
           ...(trimmedPageId ? { pageId: trimmedPageId } : {}),
         },
       });
@@ -318,19 +311,19 @@ export class FilestoreRepository {
   }
 
   public async findByProjectAndName(
-    projectId: string,
+    spaceId: string,
     name: string,
     pageId?: string | null,
   ): Promise<PageBinaryAsset | null> {
     const effectivePageId = await ensureCanonicalPageId(
       this.prisma,
-      projectId,
+      spaceId,
       pageId,
       { autoCreate: false },
     );
     const record = await this.prisma.pageFile.findFirst({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         pageId: effectivePageId,
         lastKnownPath: name,
         deletedAt: null,
@@ -340,7 +333,7 @@ export class FilestoreRepository {
   }
 
   public async findFileByPathFlexible(
-    projectId: string,
+    spaceId: string,
     rawPath: string,
     pageId?: string | null,
   ): Promise<PageBinaryAsset | null> {
@@ -357,14 +350,14 @@ export class FilestoreRepository {
 
     const records = await this.prisma.pageFile.findMany({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         deletedAt: null,
         lastKnownPath: { in: candidates },
       },
     });
 
     const scopedRecords = pageId
-      ? filterRecordsByPageScope(records, pageId, projectId)
+      ? filterRecordsByPageScope(records, pageId, spaceId)
       : records;
     if (scopedRecords.length === 0) return null;
 
@@ -387,31 +380,31 @@ export class FilestoreRepository {
   }
 
   public async markRestoredIfDeleted(
-    projectId: string,
+    spaceId: string,
     fileId: string,
   ): Promise<boolean> {
     if (!this.prisma?.pageFile?.updateMany) return false;
     const result = await this.prisma.pageFile.updateMany({
-      where: { id: fileId, spaceId: projectId, deletedAt: { not: null } },
+      where: { id: fileId, spaceId: spaceId, deletedAt: { not: null } },
       data: { deletedAt: null },
     });
     return result.count > 0;
   }
 
   public async listByProject(
-    projectId: string,
+    spaceId: string,
     includeDeleted = false,
     pageId?: string | null,
   ): Promise<PageBinaryAsset[]> {
     const records = await this.prisma.pageFile.findMany({
       where: {
-        spaceId: projectId,
+        spaceId: spaceId,
         ...(includeDeleted ? {} : { deletedAt: null }),
       },
       orderBy: { createdAt: 'desc' },
     });
     const scopedRecords = pageId
-      ? filterRecordsByPageScope(records, pageId, projectId)
+      ? filterRecordsByPageScope(records, pageId, spaceId)
       : records;
     return scopedRecords.map(PageBinaryAssetMapper.toDomain);
   }

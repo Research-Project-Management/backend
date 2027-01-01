@@ -27,7 +27,7 @@ export interface ActivePresenceUser {
   color: string;
   lastSeen: number;
   fileId: string | null;
-  projectId?: string | null;
+  spaceId?: string | null;
   cursor?: Record<string, unknown> | null;
   lastHeartbeat?: number;
   transport?: string;
@@ -69,14 +69,14 @@ export class PresenceService implements OnModuleDestroy {
   private static readonly HTTP_PRESENCE_TTL_MS = 60_000;
   private static readonly MAX_HTTP_PRESENCE_ENTRIES = 5000;
   private static readonly MAX_CACHE_ENTRIES = 2000;
-  private static readonly PROJECT_ID_CACHE_TTL_MS = 300_000;
+  private static readonly SPACE_ID_CACHE_TTL_MS = 300_000;
   private static readonly PRESENCE_CACHE_TTL_MS = 1_000;
 
   private readonly httpPresence = new Map<string, ActivePresenceUser>();
   private readonly httpKeysByPage = new Map<string, Set<string>>();
-  private readonly projectIdCache = new Map<
+  private readonly spaceIdCache = new Map<
     string,
-    { projectId: string | null; expiresAt: number }
+    { spaceId: string | null; expiresAt: number }
   >();
   private readonly presenceCache = new Map<
     string,
@@ -104,7 +104,7 @@ export class PresenceService implements OnModuleDestroy {
     this.presenceCache.clear();
     this.httpPresence.clear();
     this.httpKeysByPage.clear();
-    this.projectIdCache.clear();
+    this.spaceIdCache.clear();
     this.liveCollab = undefined;
   }
 
@@ -126,7 +126,9 @@ export class PresenceService implements OnModuleDestroy {
     if (this.httpPresence.has(key)) {
       this.deleteHttpPresenceKey(key);
     } else {
-      while (this.httpPresence.size >= PresenceService.MAX_HTTP_PRESENCE_ENTRIES) {
+      while (
+        this.httpPresence.size >= PresenceService.MAX_HTTP_PRESENCE_ENTRIES
+      ) {
         const oldestKey = this.httpPresence.keys().next().value;
         if (oldestKey === undefined) break;
         this.deleteHttpPresenceKey(oldestKey);
@@ -146,26 +148,26 @@ export class PresenceService implements OnModuleDestroy {
 
   private invalidatePresenceCache(
     pageId: string,
-    authorizedProjectId?: string,
+    authorizedSpaceId?: string,
   ): void {
     this.presenceCache.delete(pageId);
-    if (authorizedProjectId) {
-      this.presenceCache.delete(`${authorizedProjectId}:${pageId}`);
+    if (authorizedSpaceId) {
+      this.presenceCache.delete(`${authorizedSpaceId}:${pageId}`);
     }
   }
 
-  private async resolveProjectId(id: string): Promise<string | null> {
+  private async resolveSpaceId(id: string): Promise<string | null> {
     if (!isUuid(id)) return null;
 
     const now = Date.now();
-    const cached = this.projectIdCache.get(id);
+    const cached = this.spaceIdCache.get(id);
     if (cached) {
       if (cached.expiresAt > now) {
-        this.projectIdCache.delete(id);
-        this.projectIdCache.set(id, cached);
-        return cached.projectId;
+        this.spaceIdCache.delete(id);
+        this.spaceIdCache.set(id, cached);
+        return cached.spaceId;
       }
-      this.projectIdCache.delete(id);
+      this.spaceIdCache.delete(id);
     }
 
     let resolved: string | null = null;
@@ -186,9 +188,7 @@ export class PresenceService implements OnModuleDestroy {
         select: { spaceId: true },
       });
       resolved =
-        doc?.spaceId ??
-        (doc as { projectId?: string } | null)?.projectId ??
-        null;
+        doc?.spaceId ?? (doc as { spaceId?: string } | null)?.spaceId ?? null;
     }
     if (!resolved) {
       const node = await this.prisma.pageNode.findFirst({
@@ -196,53 +196,51 @@ export class PresenceService implements OnModuleDestroy {
         select: { spaceId: true },
       });
       resolved =
-        node?.spaceId ??
-        (node as { projectId?: string } | null)?.projectId ??
-        null;
+        node?.spaceId ?? (node as { spaceId?: string } | null)?.spaceId ?? null;
     }
 
-    while (this.projectIdCache.size >= PresenceService.MAX_CACHE_ENTRIES) {
-      const oldestKey = this.projectIdCache.keys().next().value;
+    while (this.spaceIdCache.size >= PresenceService.MAX_CACHE_ENTRIES) {
+      const oldestKey = this.spaceIdCache.keys().next().value;
       if (oldestKey === undefined) break;
-      this.projectIdCache.delete(oldestKey);
+      this.spaceIdCache.delete(oldestKey);
     }
-    this.projectIdCache.set(id, {
-      projectId: resolved,
-      expiresAt: Date.now() + PresenceService.PROJECT_ID_CACHE_TTL_MS,
+    this.spaceIdCache.set(id, {
+      spaceId: resolved,
+      expiresAt: Date.now() + PresenceService.SPACE_ID_CACHE_TTL_MS,
     });
 
     return resolved;
   }
 
-  private async verifyPageInProject(
+  private async verifyPageInSpace(
     pageId: string,
-    authorizedProjectId?: string,
+    authorizedSpaceId?: string,
   ): Promise<string | null> {
-    if (!authorizedProjectId) {
-      return this.resolveProjectId(pageId);
+    if (!authorizedSpaceId) {
+      return this.resolveSpaceId(pageId);
     }
-    if (pageId === authorizedProjectId) {
-      return authorizedProjectId;
+    if (pageId === authorizedSpaceId) {
+      return authorizedSpaceId;
     }
-    const resolved = await this.resolveProjectId(pageId);
-    if (!resolved || resolved !== authorizedProjectId) {
-      throw new NotFoundException(`Document ${pageId} not found in project`);
+    const resolved = await this.resolveSpaceId(pageId);
+    if (!resolved || resolved !== authorizedSpaceId) {
+      throw new NotFoundException(`Document ${pageId} not found in space`);
     }
     return resolved;
   }
 
   public async collectPresence(
     pageId: string,
-    authorizedProjectId?: string,
+    authorizedSpaceId?: string,
   ): Promise<{
     users: Array<LivePresenceUser | ActivePresenceUser>;
     realtimeAvailable: boolean;
   }> {
-    if (authorizedProjectId) {
-      await this.verifyPageInProject(pageId, authorizedProjectId);
+    if (authorizedSpaceId) {
+      await this.verifyPageInSpace(pageId, authorizedSpaceId);
     }
-    const cacheKey = authorizedProjectId
-      ? `${authorizedProjectId}:${pageId}`
+    const cacheKey = authorizedSpaceId
+      ? `${authorizedSpaceId}:${pageId}`
       : pageId;
     const now = Date.now();
     const cached = this.presenceCache.get(cacheKey);
@@ -253,7 +251,7 @@ export class PresenceService implements OnModuleDestroy {
       this.presenceCache.delete(cacheKey);
     }
 
-    const promise = this.fetchPresence(pageId, authorizedProjectId).catch(
+    const promise = this.fetchPresence(pageId, authorizedSpaceId).catch(
       (err: unknown) => {
         this.presenceCache.delete(cacheKey);
         throw err;
@@ -275,7 +273,7 @@ export class PresenceService implements OnModuleDestroy {
 
   private async fetchPresence(
     pageId: string,
-    authorizedProjectId?: string,
+    authorizedSpaceId?: string,
   ): Promise<{
     users: Array<LivePresenceUser | ActivePresenceUser>;
     realtimeAvailable: boolean;
@@ -294,9 +292,9 @@ export class PresenceService implements OnModuleDestroy {
         if (now - user.lastSeen > PresenceService.HTTP_PRESENCE_TTL_MS) {
           this.deleteHttpPresenceKey(key);
         } else if (
-          !authorizedProjectId ||
-          !user.projectId ||
-          user.projectId === authorizedProjectId
+          !authorizedSpaceId ||
+          !user.spaceId ||
+          user.spaceId === authorizedSpaceId
         ) {
           byUser.set(user.id, {
             ...user,
@@ -313,11 +311,10 @@ export class PresenceService implements OnModuleDestroy {
 
     const live = this.liveCollab ?? null;
     if (live) {
-      const projectId =
-        authorizedProjectId ?? (await this.resolveProjectId(pageId));
-      if (projectId) {
+      const spaceId = authorizedSpaceId ?? (await this.resolveSpaceId(pageId));
+      if (spaceId) {
         try {
-          for (const u of await live.getPresence(projectId, pageId)) {
+          for (const u of await live.getPresence(spaceId, pageId)) {
             byUser.set(u.userId, {
               ...u,
               lastHeartbeat: u.lastSeen,
@@ -338,46 +335,46 @@ export class PresenceService implements OnModuleDestroy {
     userId: string | undefined,
     userName: string,
     body?: HeartbeatBody,
-    authorizedProjectId?: string,
+    authorizedSpaceId?: string,
   ): Promise<{ success: true }> {
     if (!userId) {
       throw new BadRequestException('Authenticated user required');
     }
-    if (authorizedProjectId) {
-      await this.verifyPageInProject(pageId, authorizedProjectId);
+    if (authorizedSpaceId) {
+      await this.verifyPageInSpace(pageId, authorizedSpaceId);
     }
 
-    const presenceKey = authorizedProjectId
-      ? `${authorizedProjectId}:${pageId}:${userId}`
+    const presenceKey = authorizedSpaceId
+      ? `${authorizedSpaceId}:${pageId}:${userId}`
       : `${pageId}:${userId}`;
     this.upsertHttpPresence(presenceKey, {
       id: userId,
       name: String(userName || 'Collaborator').slice(0, 120),
       color: sanitizePresenceColor(body?.color),
       fileId: pageId,
-      projectId: authorizedProjectId ?? null,
+      spaceId: authorizedSpaceId ?? null,
       cursor: sanitizeCursorPayload(body?.cursor),
       lastSeen: Date.now(),
     });
-    this.invalidatePresenceCache(pageId, authorizedProjectId);
+    this.invalidatePresenceCache(pageId, authorizedSpaceId);
     return { success: true };
   }
 
   public async leaveRoom(
     pageId: string,
     userId?: string,
-    authorizedProjectId?: string,
+    authorizedSpaceId?: string,
   ): Promise<{ success: true }> {
-    if (authorizedProjectId) {
-      await this.verifyPageInProject(pageId, authorizedProjectId);
+    if (authorizedSpaceId) {
+      await this.verifyPageInSpace(pageId, authorizedSpaceId);
     }
     if (userId) {
       this.deleteHttpPresenceKey(`${pageId}:${userId}`);
-      if (authorizedProjectId) {
-        this.deleteHttpPresenceKey(`${authorizedProjectId}:${pageId}:${userId}`);
+      if (authorizedSpaceId) {
+        this.deleteHttpPresenceKey(`${authorizedSpaceId}:${pageId}:${userId}`);
       }
     }
-    this.invalidatePresenceCache(pageId, authorizedProjectId);
+    this.invalidatePresenceCache(pageId, authorizedSpaceId);
     return { success: true };
   }
 }

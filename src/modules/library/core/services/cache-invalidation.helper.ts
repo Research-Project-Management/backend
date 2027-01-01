@@ -156,7 +156,7 @@ export async function invalidateLibraryScopeCaches(
     }
 
     for (const validSpaceId of projectScopes) {
-      const projScope = `proj:${validSpaceId}`;
+      const projScope = `space:${validSpaceId}`;
       tasks.push(
         rawCache.del(LIBRARY_REDIS_KEYS.savedSearches(validSpaceId)),
         rawCache.del(LIBRARY_REDIS_KEYS.searchVersion(validSpaceId)),

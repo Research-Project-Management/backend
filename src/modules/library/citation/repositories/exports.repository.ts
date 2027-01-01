@@ -19,16 +19,16 @@ export class ExportsRepository {
   private normalizeScopeToSpaceId(
     scopeKey: string,
     userId?: string,
-    projectId?: string,
+    spaceId?: string,
     explicitSpaceId?: string,
   ): string {
     if (explicitSpaceId && isUuid(explicitSpaceId)) return explicitSpaceId;
-    const rawProjectId =
-      projectId || (scopeKey.startsWith('proj:') ? scopeKey.slice(5) : null);
-    if (rawProjectId && isUuid(rawProjectId)) return rawProjectId;
+    const rawSpaceId =
+      spaceId || (scopeKey.startsWith('space:') ? scopeKey.slice(6) : null);
+    if (rawSpaceId && isUuid(rawSpaceId)) return rawSpaceId;
     if (
       !scopeKey.startsWith('user:') &&
-      !scopeKey.startsWith('proj:') &&
+      !scopeKey.startsWith('space:') &&
       isUuid(scopeKey)
     ) {
       return scopeKey;
@@ -48,28 +48,27 @@ export class ExportsRepository {
   }
 
   async upsertCustomStyle(params: {
-    spaceId?: string;
     scopeKey: string;
     slug: string;
     title: string;
     xmlContent: string;
     sha256: string;
     userId?: string;
-    projectId?: string;
+    spaceId?: string;
   }) {
     if (!this.prisma?.citationStyle?.upsert) return null;
     const { scopeKey, slug, title, xmlContent, sha256 } = params;
     const spaceId = this.normalizeScopeToSpaceId(
       scopeKey,
       params.userId,
-      params.projectId,
+      params.spaceId,
       params.spaceId,
     );
     const rawUserId =
       params.userId ||
       (scopeKey.startsWith('user:')
         ? scopeKey.slice(5)
-        : !scopeKey.startsWith('proj:') && isUuid(scopeKey)
+        : !scopeKey.startsWith('space:') && isUuid(scopeKey)
           ? scopeKey
           : null);
     const safeUserId =
@@ -156,16 +155,16 @@ export class ExportsRepository {
     return { items: collected, truncated };
   }
 
-  async findProjectMember(projectId: string, userId: string) {
+  async findProjectMember(spaceId: string, userId: string) {
     const [member, ownedProject] = await Promise.all([
       this.prisma.projectMember.findUnique({
         where: {
-          projectId_userId: { projectId, userId },
+          projectId_userId: { projectId: spaceId, userId },
         },
         select: { role: true },
       }),
       this.prisma.project.findFirst({
-        where: { id: projectId, createdById: userId, deletedAt: null },
+        where: { id: spaceId, createdById: userId, deletedAt: null },
         select: { id: true },
       }),
     ]);
@@ -202,10 +201,10 @@ export class ExportsRepository {
     });
   }
 
-  async findItemById(userId: string, itemId: string, projectId?: string) {
-    const effectiveProjectId = normalizeSpaceId(projectId);
+  async findItemById(userId: string, itemId: string, spaceId?: string) {
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const scopeWhere: Prisma.LibraryItemWhereInput = {
-      spaceId: effectiveProjectId || userId,
+      spaceId: effectiveSpaceId || userId,
     };
     return this.prisma.libraryItem.findFirst({
       where: {

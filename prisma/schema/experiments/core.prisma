@@ -45,7 +45,7 @@ model Experiment {
   space             Space               @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_experiments_space_id")
   code              String              @db.VarChar(32)
   name              String              @db.VarChar(255)
-  domain            String              @default("ai-ml") @db.VarChar(32)
+  domain            String              @db.VarChar(32)
   hypothesis        String?             @db.Text
   conclusionStatus  String              @default("open") @map("conclusion_status") @db.VarChar(24)
   conclusionSummary String?             @map("conclusion_summary") @db.Text
@@ -78,8 +78,10 @@ model ExperimentRun {
   protocol     ExperimentProtocol? @relation(fields: [protocolId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_experiment_runs_protocol_id")
 
   name             String    @db.VarChar(255)
+  captureSource    String    @default("manual") @map("capture_source") @db.VarChar(16)
   status           RunStatus @default(running)
   device           String?   @db.VarChar(128)
+  gitRepository    String?   @map("git_repository") @db.VarChar(255)
   gitBranch        String?   @map("git_branch") @db.VarChar(128)
   gitCommit        String?   @map("git_commit") @db.VarChar(64)
   durationMs       Int?      @map("duration_ms")

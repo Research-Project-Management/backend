@@ -98,7 +98,7 @@ export class IngestionService {
    * Computes deterministic SHA-256 request payload hash including overrides, collections, and tags.
    */
   public computeRequestHash(envelope: IngestionSubmissionEnvelope): string {
-    const projectId = envelope.projectId ?? '';
+    const spaceId = envelope.spaceId ?? '';
     const userId = envelope.userId;
     if (!userId) {
       throw new BadRequestException(
@@ -108,7 +108,7 @@ export class IngestionService {
     return createHash('sha256')
       .update(
         JSON.stringify({
-          projectId,
+          spaceId,
           payload: envelope.payload,
           overrides: envelope.overrides,
           collectionIds: envelope.collectionIds,
@@ -121,7 +121,7 @@ export class IngestionService {
   private verifyAndMapExistingRun(
     existingRun: IngestionRun,
     requestHash: string,
-    effectiveProjectId?: string | null,
+    effectiveSpaceId?: string | null,
     personalSpaceId?: string,
   ): IngestionAcceptedResult {
     if (existingRun.inputHash !== requestHash) {
@@ -130,11 +130,11 @@ export class IngestionService {
       );
     }
 
-    const resolvedProjectId =
-      normalizeSpaceId(effectiveProjectId) || normalizeSpaceId(personalSpaceId);
+    const resolvedSpaceId =
+      normalizeSpaceId(effectiveSpaceId) || normalizeSpaceId(personalSpaceId);
     return {
       runId: existingRun.id,
-      statusUrl: `/api/v1/spaces/${resolvedProjectId || personalSpaceId}/library/ingestion/runs/${existingRun.id}`,
+      statusUrl: `/api/v1/spaces/${resolvedSpaceId || personalSpaceId}/library/ingestion/runs/${existingRun.id}`,
       acceptedAt: existingRun.startedAt
         ? existingRun.startedAt.toISOString()
         : new Date().toISOString(),
@@ -153,7 +153,7 @@ export class IngestionService {
   async submitFromDto(params: {
     dto: IngestionSubmissionDto;
     userId: string;
-    projectId?: string;
+    spaceId?: string;
     idempotencyKey?: string;
   }): Promise<IngestionAcceptedResult> {
     const envelope = SubmissionEnvelopeFactory.fromSubmissionDto(params);
@@ -163,7 +163,7 @@ export class IngestionService {
   async ingestUnifiedDto(params: {
     dto: UnifiedIngestionDto;
     userId: string;
-    projectId?: string;
+    spaceId?: string;
     idempotencyKey?: string;
   }): Promise<IngestionResult> {
     const command = SubmissionEnvelopeFactory.mapUnifiedDtoToCommand(params);
@@ -187,7 +187,7 @@ export class IngestionService {
     if (idempotencyKey) {
       const lockKey = LIBRARY_REDIS_KEYS.ingestionLock(
         envelope.userId,
-        envelope.projectId,
+        envelope.spaceId,
         idempotencyKey,
       );
 
@@ -197,14 +197,14 @@ export class IngestionService {
           // Lock held by concurrent pod/process: wait briefly for existing run to be committed
           await new Promise((resolve) => setTimeout(resolve, 300));
           const existingRun = await this.repo.findRunByIdempotencyKey(
-            { userId: envelope.userId, projectId: envelope.projectId ?? null },
+            { userId: envelope.userId, spaceId: envelope.spaceId ?? null },
             idempotencyKey,
           );
           if (existingRun) {
             return this.verifyAndMapExistingRun(
               existingRun,
               this.computeRequestHash(envelope),
-              envelope.projectId,
+              envelope.spaceId,
               envelope.userId,
             );
           }
@@ -238,7 +238,7 @@ export class IngestionService {
     idempotencyKey?: string,
     options?: { enqueue?: boolean; skipAsyncDispatch?: boolean },
   ): Promise<IngestionAcceptedResult> {
-    const projectId = envelope.projectId ?? '';
+    const spaceId = envelope.spaceId ?? '';
     const userId = envelope.userId;
     if (!userId) {
       throw new BadRequestException(
@@ -252,7 +252,7 @@ export class IngestionService {
     // 1. Idempotency Check & Atomic Claim
     if (idempotencyKey) {
       const existingRun = await this.repo.findRunByIdempotencyKey(
-        { userId: envelope.userId, projectId: envelope.projectId ?? null },
+        { userId: envelope.userId, spaceId: envelope.spaceId ?? null },
         idempotencyKey,
       );
 
@@ -260,14 +260,14 @@ export class IngestionService {
         return this.verifyAndMapExistingRun(
           existingRun,
           requestHash,
-          envelope.projectId,
+          envelope.spaceId,
           envelope.userId,
         );
       }
     }
 
     // Claim Check Pattern: If record payload exceeds 32KB, offload compressed payload to Storage
-    const targetSpaceId = envelope.projectId || userId;
+    const targetSpaceId = envelope.spaceId || userId;
     let effectivePayload = envelope.payload;
     if (
       envelope.payload.kind === 'RECORD' &&
@@ -319,7 +319,7 @@ export class IngestionService {
     let run: IngestionRun;
     try {
       run = await this.repo.createRun(
-        { userId: envelope.userId, projectId },
+        { userId: envelope.userId, spaceId },
         {
           inputParams: toInputJsonValue(envelopeToPersist),
           inputHash: requestHash,
@@ -334,7 +334,7 @@ export class IngestionService {
           err.code === 'P2002') ||
         (err instanceof Error && err.message.includes('Unique constraint'));
 
-      // If a concurrent request inserted with the exact same (userId, projectId, idempotencyKey), Prisma throws P2002
+      // If a concurrent request inserted with the exact same (userId, spaceId, idempotencyKey), Prisma throws P2002
       if (idempotencyKey && isP2002) {
         if (offloadedFileId && this.filesPort?.deleteFile) {
           this.filesPort
@@ -342,14 +342,14 @@ export class IngestionService {
             .catch(() => {});
         }
         const raceRun = await this.repo.findRunByIdempotencyKey(
-          { userId: envelope.userId, projectId: envelope.projectId ?? null },
+          { userId: envelope.userId, spaceId: envelope.spaceId ?? null },
           idempotencyKey,
         );
         if (raceRun) {
           return this.verifyAndMapExistingRun(
             raceRun,
             requestHash,
-            envelope.projectId,
+            envelope.spaceId,
             envelope.userId,
           );
         }
@@ -363,8 +363,8 @@ export class IngestionService {
     }
 
     const runId = run?.id || randomUUID();
-    const resolvedProjectId = normalizeSpaceId(envelope.projectId);
-    const statusUrl = `/api/v1/spaces/${resolvedProjectId || envelope.userId}/library/ingestion/runs/${runId}`;
+    const resolvedSpaceId = normalizeSpaceId(envelope.spaceId);
+    const statusUrl = `/api/v1/spaces/${resolvedSpaceId || envelope.userId}/library/ingestion/runs/${runId}`;
 
     // 3. Return the durable run immediately and dispatch to IngestionQueueService
     // for bounded concurrency and worker resilience (unless direct synchronous execution is requested).
@@ -373,7 +373,7 @@ export class IngestionService {
     let finalStatus = run?.status || IngestionStatus.PENDING;
     if (shouldEnqueue) {
       try {
-        await this.queue.enqueue(runId, projectId, envelopeToPersist);
+        await this.queue.enqueue(runId, spaceId, envelopeToPersist);
       } catch (enqueueErr: unknown) {
         const errMsg =
           enqueueErr instanceof Error ? enqueueErr.message : String(enqueueErr);
@@ -383,7 +383,7 @@ export class IngestionService {
         finalStatus = IngestionStatus.FAILED_RETRYABLE;
         await this.repo
           .updateRunStatus(
-            { userId: envelope.userId, projectId: envelope.projectId },
+            { userId: envelope.userId, spaceId: envelope.spaceId },
             runId,
             IngestionStatus.FAILED_RETRYABLE,
             {
@@ -417,38 +417,38 @@ export class IngestionService {
    */
   async executePipeline(
     runId: string,
-    projectId: string,
+    spaceId: string,
     envelope: IngestionSubmissionEnvelope,
   ): Promise<void> {
-    return this.pipeline.executePipeline(runId, projectId, envelope);
+    return this.pipeline.executePipeline(runId, spaceId, envelope);
   }
 
   async getRunStatus(
     userIdOrSpaceId: string,
     runId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<IngestionRunSnapshot> {
-    return this.runReporter.getRunStatus(userIdOrSpaceId, runId, projectId);
+    return this.runReporter.getRunStatus(userIdOrSpaceId, runId, spaceId);
   }
 
   async getRunProgress(
     userIdOrSpaceId: string,
     runId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<IngestionRunProgressResult> {
-    return this.runReporter.getRunProgress(userIdOrSpaceId, runId, projectId);
+    return this.runReporter.getRunProgress(userIdOrSpaceId, runId, spaceId);
   }
 
   async retryRun(
     userIdOrSpaceId: string,
     runId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     runId: string;
     status: IngestionStatus;
     message: string;
   }> {
-    return this.runReporter.retryRun(userIdOrSpaceId, runId, projectId);
+    return this.runReporter.retryRun(userIdOrSpaceId, runId, spaceId);
   }
 
   /**
@@ -457,8 +457,8 @@ export class IngestionService {
    */
   async ingest(
     commandOrUserId: IngestionCommand | string,
-    payloadOrOptions?: IngestionCommand | { projectId?: string },
-    options?: { projectId?: string },
+    payloadOrOptions?: IngestionCommand | { spaceId?: string },
+    options?: { spaceId?: string },
   ): Promise<IngestionResult> {
     let command: IngestionCommand;
     if (typeof commandOrUserId === 'string') {
@@ -470,8 +470,7 @@ export class IngestionService {
         command = {
           ...payloadOrOptions,
           userId: payloadOrOptions.userId || commandOrUserId,
-          projectId:
-            options?.projectId ?? payloadOrOptions.projectId ?? undefined,
+          spaceId: options?.spaceId ?? payloadOrOptions.spaceId ?? undefined,
         };
       } else {
         throw new BadRequestException(
@@ -482,12 +481,12 @@ export class IngestionService {
       command = commandOrUserId;
     }
 
-    const rawProjectId =
-      command.projectId && command.projectId !== command.userId
-        ? command.projectId
-        : options?.projectId;
-    const projectId = rawProjectId || '';
-    const envelope = SubmissionEnvelopeFactory.fromCommand(projectId, command);
+    const rawSpaceId =
+      command.spaceId && command.spaceId !== command.userId
+        ? command.spaceId
+        : options?.spaceId;
+    const spaceId = rawSpaceId || '';
+    const envelope = SubmissionEnvelopeFactory.fromCommand(spaceId, command);
 
     const submissionRes = await this.submit(envelope, {
       enqueue: false,
@@ -515,7 +514,7 @@ export class IngestionService {
             .getItem(
               envelope.userId!,
               submissionRes.existingItemId,
-              projectId || undefined,
+              spaceId || undefined,
             )
             .catch(() => undefined)
         : undefined;
@@ -537,10 +536,10 @@ export class IngestionService {
         typeof this.queue.runWithConcurrencySlot === 'function'
       ) {
         await this.queue.runWithConcurrencySlot(runId, () =>
-          this.pipeline.executePipeline(runId, projectId, envelope),
+          this.pipeline.executePipeline(runId, spaceId, envelope),
         );
       } else {
-        await this.pipeline.executePipeline(runId, projectId, envelope);
+        await this.pipeline.executePipeline(runId, spaceId, envelope);
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -551,7 +550,7 @@ export class IngestionService {
       const targetStatus = isRetryable
         ? IngestionStatus.FAILED_RETRYABLE
         : IngestionStatus.FAILED_FINAL;
-      const runScope = projectId || envelope.userId || '';
+      const runScope = spaceId || envelope.userId || '';
       await this.runReporter.transitionRunToFailedIfActive(
         runScope,
         runId,
@@ -569,14 +568,14 @@ export class IngestionService {
     }
 
     const updatedRun = await this.repo.findRunById(
-      { userId: envelope.userId, projectId: projectId || undefined },
+      { userId: envelope.userId, spaceId: spaceId || undefined },
       runId,
     );
     const itemId = updatedRun?.itemId ?? undefined;
     const item =
       itemId && this.catalogFacade
         ? await this.catalogFacade
-            .getItem(envelope.userId!, itemId, projectId || undefined)
+            .getItem(envelope.userId!, itemId, spaceId || undefined)
             .catch(() => undefined)
         : undefined;
 
@@ -604,22 +603,22 @@ export class IngestionService {
 
   async captureUrl(
     url: string,
-    contextOrProjectId:
+    contextOrSpaceId:
       | string
       | {
-          projectId?: string;
+          spaceId?: string;
           userId?: string;
         },
   ) {
-    return this.urlCapture.captureUrl(url, contextOrProjectId);
+    return this.urlCapture.captureUrl(url, contextOrSpaceId);
   }
 
   async confirmCapturedUrl(
-    projectId: string,
+    spaceId: string,
     userId: string,
     dto: ConfirmCapturedUrlDto,
   ) {
-    return this.urlCapture.confirmCapturedUrl(projectId, userId, dto);
+    return this.urlCapture.confirmCapturedUrl(spaceId, userId, dto);
   }
 
   async cleanupExpiredPreviews(retentionDays = 7): Promise<number> {
@@ -660,13 +659,13 @@ export class IngestionService {
     userId: string,
     itemId: string,
     options?: ReResolveMetadataOptions,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ReResolveMetadataResult> {
     return this.metadataResolver.reResolveMetadata(
       userId,
       itemId,
       options,
-      projectId,
+      spaceId,
     );
   }
 
@@ -677,14 +676,14 @@ export class IngestionService {
   }
 
   async findReviewCases(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     options?: { status?: string; limit?: number },
   ) {
     return this.repo.findReviewCases(scope, options);
   }
 
   async updateReviewCaseStatus(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     id: string,
     status:
       'OPEN' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'DISMISSED' | 'RESOLVED',

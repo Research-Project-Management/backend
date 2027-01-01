@@ -176,7 +176,7 @@ export class MetadataResolverService {
     userId: string,
     itemId: string,
     options?: ReResolveMetadataOptions,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<ReResolveMetadataResult> {
     if (!this.catalogFacade) {
       throw new BadRequestException(
@@ -186,7 +186,7 @@ export class MetadataResolverService {
     const existingItem = await this.catalogFacade.getItem(
       userId,
       itemId,
-      projectId,
+      spaceId,
     );
     if (!existingItem) {
       throw new NotFoundException(`Item "${itemId}" not found in library`);
@@ -244,7 +244,7 @@ export class MetadataResolverService {
       query,
       queryType,
       forceRefresh: options?.forceRefresh ?? options?.aggressive ?? true,
-      spaceId: projectId || userId,
+      spaceId: spaceId || userId,
       ...(authorHint ? { authorHint } : {}),
       ...(yearHint !== undefined ? { yearHint } : {}),
     });
@@ -322,7 +322,7 @@ export class MetadataResolverService {
         updateData,
         {
           expectedVersion,
-          spaceId: projectId,
+          spaceId: spaceId,
         },
       );
     }
@@ -361,7 +361,7 @@ export class MetadataResolverService {
     ) {
       try {
         const scraped = await this.urlScraper.scrape(candidateOaPdfUrl, {
-          spaceId: projectId || userId,
+          spaceId: spaceId || userId,
           userId,
         });
         if (scraped?.isPdf && scraped.fileId) {
@@ -406,12 +406,12 @@ export class MetadataResolverService {
               size: scraped.fileBuffer?.length || 0,
               userId,
             },
-            projectId,
+            spaceId,
           );
           oaPdfAttached = true;
           updated =
             (await this.catalogFacade
-              .getItem(userId, itemId, projectId)
+              .getItem(userId, itemId, spaceId)
               .catch(() => updated)) || updated;
         }
       } catch (oaErr: unknown) {
@@ -466,9 +466,9 @@ export class MetadataResolverService {
       return { updated: false, updatedFields: [] };
     }
 
-    const { userId, spaceId: projectId, itemId, extractedMetadata } = payload;
+    const { userId, spaceId, itemId, extractedMetadata } = payload;
     const existingItem = await this.catalogFacade
-      .getItem(userId, itemId, projectId || undefined)
+      .getItem(userId, itemId, spaceId || undefined)
       .catch(() => null);
     if (!existingItem) return { updated: false, updatedFields: [] };
 
@@ -547,7 +547,7 @@ export class MetadataResolverService {
             },
             {
               expectedVersion: existingItem.version,
-              spaceId: projectId || undefined,
+              spaceId: spaceId || undefined,
             },
           )
           .catch(() => undefined);
@@ -564,7 +564,7 @@ export class MetadataResolverService {
         query,
         queryType,
         forceRefresh: false,
-        spaceId: projectId || userId,
+        spaceId: spaceId || userId,
       })
       .catch(() => null);
     if (!resolved?.metadata) return { updated: false, updatedFields: [] };
@@ -744,7 +744,7 @@ export class MetadataResolverService {
             },
             {
               expectedVersion: existingItem.version,
-              spaceId: projectId || undefined,
+              spaceId: spaceId || undefined,
             },
           )
           .catch(() => undefined);
@@ -789,7 +789,7 @@ export class MetadataResolverService {
 
     await this.catalogFacade.updateItem(userId, itemId, enrichPatch, {
       expectedVersion: existingItem.version,
-      spaceId: projectId || undefined,
+      spaceId: spaceId || undefined,
     });
     return { updated: true, updatedFields };
   }

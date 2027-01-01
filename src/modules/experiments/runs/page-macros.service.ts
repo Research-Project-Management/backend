@@ -169,13 +169,19 @@ export class PageMacrosService {
         });
         syncedPaths.push(item.targetPath);
       } else if (item.artifactType === 'figure') {
+        const metricKey = item.metricKeys[0]?.trim();
+        if (!metricKey) {
+          throw new BadRequestException(
+            `Cannot resync figure ${item.id}: no metric key is recorded`,
+          );
+        }
         await this.analyticsService.syncFigureToPage(
           params.spaceId,
           params.userId,
           params.pageId,
           item.runIds,
           {
-            metricKey: item.metricKeys[0] ?? 'loss',
+            metricKey,
             format:
               opts.format === 'svg' || item.targetPath.endsWith('.svg')
                 ? 'svg'
@@ -194,10 +200,7 @@ export class PageMacrosService {
         );
         syncedPaths.push(item.targetPath);
       } else {
-        const style =
-          opts.style === 'ieee' || opts.style === 'plain'
-            ? opts.style
-            : 'booktabs';
+        const style = opts.style === 'booktabs' ? 'booktabs' : 'standard';
         const metricDirections =
           typeof opts.metricDirections === 'object' &&
           opts.metricDirections !== null &&

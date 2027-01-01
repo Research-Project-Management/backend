@@ -17,12 +17,13 @@ import {
 import { IDocPersistor } from '@/modules/pages/docstore';
 
 interface ProjectDeletedEvent {
+  spaceId?: string;
   projectId?: string;
   entityId?: string;
 }
 
 interface PageDeletedEvent {
-  projectId: string;
+  spaceId: string;
   pageId: string;
   deletedFiles?: Array<{
     id: string;
@@ -81,7 +82,7 @@ export class CleanupListener {
 
   @OnEvent('pages.page.deleted', { async: true })
   public async handlePageDeleted(event: PageDeletedEvent): Promise<void> {
-    if (!event?.projectId) return;
+    if (!event?.spaceId) return;
     try {
       if (event.deletedFiles?.length) {
         const filestoreService = this.resolveFilestoreService();
@@ -94,7 +95,7 @@ export class CleanupListener {
             hash: f.hash,
           }));
           await filestoreService.reclaimDeletedFilesQuotaAndBlobs(
-            event.projectId,
+            event.spaceId,
             fileIds,
             deletedNodes,
           );
@@ -125,12 +126,21 @@ export class CleanupListener {
 
   @OnEvent('project.deleted', { async: true })
   public async handleProjectDeleted(event: ProjectDeletedEvent): Promise<void> {
-    const projectId = event?.projectId || event?.entityId;
-    if (!projectId) return;
+    const spaceId =
+      event?.spaceId ||
+      (event?.projectId || event?.entityId
+        ? (
+            await this.prisma.space?.findUnique?.({
+              where: { projectId: event.projectId || event.entityId },
+              select: { id: true },
+            })
+          )?.id
+        : undefined);
+    if (!spaceId) return;
 
     try {
       this.logger.log(
-        `Starting cascading cleanup for deleted project ${projectId} across pages stores...`,
+        `Starting cascading cleanup for deleted space ${spaceId} across pages stores...`,
       );
 
       const filestoreRepo = this.resolveFilestoreRepository();
@@ -155,7 +165,7 @@ export class CleanupListener {
         this.prisma.pageDoc?.findMany
           ? Promise.resolve(
               this.prisma.pageDoc.findMany({
-                where: { spaceId: projectId },
+                where: { spaceId },
                 select: { id: true, inStorage: true, storageKey: true },
               }),
             ).catch(() => [])
@@ -163,7 +173,7 @@ export class CleanupListener {
         (filestoreRepo || filestoreService) && this.prisma.pageFile?.findMany
           ? Promise.resolve(
               this.prisma.pageFile.findMany({
-                where: { spaceId: projectId },
+                where: { spaceId },
                 select: {
                   id: true,
                   sizeBytes: true,
@@ -183,7 +193,7 @@ export class CleanupListener {
       if (this.workspaceCollector && projectDocs.length > 0) {
         await Promise.all(
           projectDocs.map((d) =>
-            this.workspaceCollector!.evictDoc(projectId, d.id).catch(
+            this.workspaceCollector!.evictDoc(spaceId, d.id).catch(
               () => undefined,
             ),
           ),
@@ -192,27 +202,27 @@ export class CleanupListener {
 
       const operations = [
         this.prisma.docChange.deleteMany({
-          where: { doc: { spaceId: projectId } },
+          where: { doc: { spaceId } },
         }),
         this.prisma.docComment.deleteMany({
-          where: { doc: { spaceId: projectId } },
+          where: { doc: { spaceId } },
         }),
         ...(this.prisma.docReview
           ? [
               this.prisma.docReview.deleteMany({
-                where: { doc: { spaceId: projectId } },
+                where: { doc: { spaceId } },
               }),
             ]
           : []),
-        this.prisma.pageNode.deleteMany({ where: { spaceId: projectId } }),
-        this.prisma.pageFile.deleteMany({ where: { spaceId: projectId } }),
-        this.prisma.pageSnapshot.deleteMany({ where: { spaceId: projectId } }),
+        this.prisma.pageNode.deleteMany({ where: { spaceId } }),
+        this.prisma.pageFile.deleteMany({ where: { spaceId } }),
+        this.prisma.pageSnapshot.deleteMany({ where: { spaceId } }),
         this.prisma.spellingWord.deleteMany({
-          where: { spaceId: projectId },
+          where: { spaceId },
         }),
-        this.prisma.pageDoc.deleteMany({ where: { spaceId: projectId } }),
+        this.prisma.pageDoc.deleteMany({ where: { spaceId } }),
         ...(this.prisma.page
-          ? [this.prisma.page.deleteMany({ where: { spaceId: projectId } })]
+          ? [this.prisma.page.deleteMany({ where: { spaceId } })]
           : []),
       ];
       await this.prisma.$transaction(operations);
@@ -243,7 +253,7 @@ export class CleanupListener {
           hash: f.hash,
         }));
         await filestoreService
-          .reclaimDeletedFilesQuotaAndBlobs(projectId, fileIds, deletedNodes)
+          .reclaimDeletedFilesQuotaAndBlobs(spaceId, fileIds, deletedNodes)
           .catch(() => undefined);
       }
 
@@ -276,11 +286,11 @@ export class CleanupListener {
       }
 
       this.logger.log(
-        `Successfully cascaded cleanup for deleted project ${projectId}`,
+        `Successfully cascaded cleanup for deleted space ${spaceId}`,
       );
     } catch (err: unknown) {
       this.logger.error(
-        `Error during pages cascading cleanup for project ${projectId}: ${err}`,
+        `Error during pages cascading cleanup for space ${spaceId}: ${err}`,
       );
     }
   }

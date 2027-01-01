@@ -50,10 +50,17 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
 
   @OnEvent('project.deleted', { async: true })
   public async onProjectDeleted(ev: {
+    spaceId?: string;
     projectId?: string;
     entityId?: string;
   }): Promise<void> {
-    const spaceId = ev?.projectId || ev?.entityId;
+    const spaceId =
+      ev?.spaceId ||
+      (ev?.projectId || ev?.entityId
+        ? await this.repo.findSpaceIdByProjectId(
+            ev.projectId || ev.entityId || '',
+          )
+        : null);
     if (!spaceId) return;
     const pageIds = await this.repo.findSpacePageIds(spaceId);
     const ids = new Set([spaceId, ...pageIds]);

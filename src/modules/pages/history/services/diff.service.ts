@@ -27,26 +27,26 @@ export class DiffService {
   }
 
   public async compareVersions(
-    projectId: string,
+    spaceId: string,
     baseVersion: number,
     targetVersion: number,
     pageId?: string,
   ): Promise<DiffResponseDto> {
-    const cacheKey = `${projectId}:${pageId ?? '*'}:${baseVersion}:${targetVersion}`;
+    const cacheKey = `${spaceId}:${pageId ?? '*'}:${baseVersion}:${targetVersion}`;
     const cached = this.getCachedDiff(cacheKey);
     if (cached) {
       return cached;
     }
 
     const [baseSnapshot, targetSnapshot] = await Promise.all([
-      this.repository.findByVersion(projectId, baseVersion, pageId),
-      this.repository.findByVersion(projectId, targetVersion, pageId),
+      this.repository.findByVersion(spaceId, baseVersion, pageId),
+      this.repository.findByVersion(spaceId, targetVersion, pageId),
     ]);
     if (!baseSnapshot) {
-      throw new VersionNotFoundException(projectId, baseVersion);
+      throw new VersionNotFoundException(spaceId, baseVersion);
     }
     if (!targetSnapshot) {
-      throw new VersionNotFoundException(projectId, targetVersion);
+      throw new VersionNotFoundException(spaceId, targetVersion);
     }
 
     const fileDiffs = this.diffEngine.compareSnapshots(
@@ -96,7 +96,8 @@ export class DiffService {
 
     while (
       this.diffCache.size >= DIFF_CACHE_MAX_ENTRIES ||
-      (this.cachedBytes + bytes > DIFF_CACHE_MAX_BYTES && this.diffCache.size > 0)
+      (this.cachedBytes + bytes > DIFF_CACHE_MAX_BYTES &&
+        this.diffCache.size > 0)
     ) {
       const oldestKey = this.diffCache.keys().next().value;
       if (oldestKey === undefined) break;

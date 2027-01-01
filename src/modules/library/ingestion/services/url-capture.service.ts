@@ -110,29 +110,29 @@ export class UrlCaptureService {
       | string
       | {
           spaceId?: string;
-          projectId?: string;
           userId?: string;
         },
   ): Promise<CapturedItemMetadata> {
-    const spaceId =
+    const requestedSpaceId =
       typeof contextOrSpaceId === 'string'
         ? contextOrSpaceId
-        : contextOrSpaceId.spaceId || contextOrSpaceId.projectId || '';
+        : contextOrSpaceId.spaceId || '';
     const userId =
       typeof contextOrSpaceId === 'object'
         ? contextOrSpaceId.userId
         : undefined;
-    const projectId =
+    const spaceId =
       typeof contextOrSpaceId === 'object'
-        ? contextOrSpaceId.projectId ||
+        ? contextOrSpaceId.spaceId ||
           (contextOrSpaceId.spaceId &&
           contextOrSpaceId.spaceId !== contextOrSpaceId.userId
             ? contextOrSpaceId.spaceId
             : undefined)
-        : spaceId && spaceId !== userId
-          ? spaceId
+        : requestedSpaceId && requestedSpaceId !== userId
+          ? requestedSpaceId
           : undefined;
-    const effectiveSpaceId = projectId || spaceId || userId || 'unassigned';
+    const effectiveSpaceId =
+      spaceId || requestedSpaceId || userId || 'unassigned';
 
     if (!this.urlCaptureProvider?.captureFromUrl) {
       throw new SubsystemUnavailableException(
@@ -142,8 +142,7 @@ export class UrlCaptureService {
     }
 
     const result = await this.urlCaptureProvider.captureFromUrl(url, {
-      spaceId: effectiveSpaceId,
-      projectId,
+      spaceId,
       userId,
     });
 
@@ -157,13 +156,12 @@ export class UrlCaptureService {
     const boundCanonicalMetadata = {
       ...metaWithoutToken,
       userId: userId || effectiveSpaceId,
-      ...(projectId ? { projectId } : {}),
       spaceId: effectiveSpaceId,
     };
 
     await this.repo.createCapturePreview({
       sourceUrl: result.url || url,
-      spaceId: projectId || userId || effectiveSpaceId,
+      spaceId: spaceId || userId || effectiveSpaceId,
       createdById: userId || effectiveSpaceId,
       canonicalMetadata: toInputJsonValue(boundCanonicalMetadata),
       metadataDigest,
@@ -187,7 +185,8 @@ export class UrlCaptureService {
     dto: ConfirmCapturedUrlDto,
   ): Promise<ItemDetail> {
     const targetUserId = userId || spaceId || '';
-    const projectId = spaceId && spaceId !== targetUserId ? spaceId : undefined;
+    const resolvedSpaceId =
+      spaceId && spaceId !== targetUserId ? spaceId : undefined;
     if (!dto?.previewToken) {
       throw new BadRequestException('previewToken is required');
     }
@@ -216,20 +215,20 @@ export class UrlCaptureService {
     if (boundUserId && boundUserId !== targetUserId) {
       throw new ForbiddenException('Access denied to capture preview');
     }
-    const boundProjectId =
-      getStringField(previewRec, 'projectId') ||
+    const boundSpaceId =
+      getStringField(previewRec, 'spaceId') ||
       (preview.spaceId && preview.spaceId !== preview.createdById
         ? preview.spaceId
         : undefined) ||
-      getStringField(rawCanonical, 'projectId');
-    if (boundProjectId && projectId && boundProjectId !== projectId) {
+      getStringField(rawCanonical, 'spaceId');
+    if (boundSpaceId && resolvedSpaceId && boundSpaceId !== resolvedSpaceId) {
       throw new ForbiddenException(
         'Capture preview project scope does not match confirmation project scope',
       );
     }
-    if (boundProjectId && !projectId) {
+    if (boundSpaceId && !resolvedSpaceId) {
       throw new ForbiddenException(
-        'Capture preview is bound to a project scope and cannot be confirmed without matching projectId',
+        'Capture preview is bound to a project scope and cannot be confirmed without matching spaceId',
       );
     }
 
@@ -272,15 +271,8 @@ export class UrlCaptureService {
         canonicalMeta,
         dto.previewToken,
         {
-          spaceId:
-            boundProjectId ||
-            projectId ||
-            getStringField(rawCanonical, 'spaceId') ||
-            spaceId ||
-            targetUserId ||
-            'unassigned',
           userId: targetUserId,
-          projectId: boundProjectId || projectId,
+          spaceId: boundSpaceId || spaceId,
         },
       );
       if (!verifyRes.valid) {
@@ -341,7 +333,7 @@ export class UrlCaptureService {
         'previewToken',
         'spaceId',
         'userId',
-        'projectId',
+        'spaceId',
         'collectionId',
         'uploadedById',
         'extraFields',
@@ -494,7 +486,7 @@ export class UrlCaptureService {
         if (scrapedPdfFileId) {
           await this.sideEffects.attachFile(
             targetUserId,
-            projectId,
+            spaceId,
             targetItem.id,
             scrapedPdfFileId,
             scrapedPdfFilename,
@@ -507,13 +499,13 @@ export class UrlCaptureService {
             targetUserId,
             effectiveCollectionId,
             targetItem.id,
-            projectId,
+            spaceId,
           );
         }
         void this.sideEffects
           .autoCaptureWebAssets({
             userId: targetUserId,
-            projectId,
+            spaceId: spaceId,
             itemId: targetItem.id,
             payloadKind: 'URL',
             sourceUrl: itemData.url || preview.sourceUrl,
@@ -527,7 +519,7 @@ export class UrlCaptureService {
         try {
           const itemDataRec: Record<string, unknown> = { ...itemData };
           const match = await this.duplicateDetector.checkDuplicates(
-            { userId: targetUserId, projectId },
+            { userId: targetUserId, spaceId: spaceId },
             {
               doi: itemData.doi,
               title: itemData.title,
@@ -572,7 +564,7 @@ export class UrlCaptureService {
                     const existing = await this.catalogFacade.getItem(
                       targetUserId,
                       match.exactMatch.id,
-                      projectId,
+                      spaceId,
                     );
                     enrichedExisting = existing ?? undefined;
                     if (existing && this.catalogFacade?.updateItem) {
@@ -582,7 +574,7 @@ export class UrlCaptureService {
                           targetUserId,
                           match.exactMatch.id,
                           patch,
-                          { spaceId: projectId },
+                          { spaceId: spaceId },
                         );
                         enrichedExisting = updated ?? existing;
                       }
@@ -633,8 +625,8 @@ export class UrlCaptureService {
       const createdItem = await this.catalogFacade.createItem(
         targetUserId,
         itemData,
-        { source: 'url', projectId },
-        projectId,
+        { source: 'url', spaceId },
+        spaceId,
       );
 
       await runPostCommitSideEffects(createdItem, false);

@@ -49,7 +49,7 @@ describe('library ingestion controller canonical space scope', () => {
     );
 
     expect(submitFromDto).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: USER_ID, projectId: PROJECT_SPACE }),
+      expect.objectContaining({ userId: USER_ID, spaceId: PROJECT_SPACE }),
     );
   });
 
@@ -70,7 +70,7 @@ describe('library ingestion controller canonical space scope', () => {
     );
 
     expect(submitFromDto).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: USER_ID, projectId: undefined }),
+      expect.objectContaining({ userId: USER_ID, spaceId: undefined }),
     );
   });
 
@@ -119,12 +119,10 @@ describe('library ingestion controller canonical space scope', () => {
 
     expect(captureUrl).toHaveBeenNthCalledWith(1, dto.url, {
       spaceId: USER_SPACE,
-      projectId: undefined,
       userId: USER_ID,
     });
     expect(captureUrl).toHaveBeenNthCalledWith(2, dto.url, {
       spaceId: PROJECT_SPACE,
-      projectId: PROJECT_SPACE,
       userId: USER_ID,
     });
   });

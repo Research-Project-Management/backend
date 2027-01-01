@@ -650,7 +650,7 @@ describe('Backend Big-O & GoF Architecture — Batch Yjs, Flyweight LinePatcher,
             }),
         }),
       );
-      const sessions = await roomStore.getProjectSessions(SPACE_ID);
+      const sessions = await roomStore.getSpaceSessions(SPACE_ID);
       expect(sessions).toHaveLength(1_200);
       expect(mgetSizes).toEqual([500, 500, 200]);
 

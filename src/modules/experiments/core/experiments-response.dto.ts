@@ -74,15 +74,29 @@ export class AcmDomainSpecResponseDto {
 
   @ApiProperty({ type: [AcmSubfieldResponseDto] })
   subfields!: AcmSubfieldResponseDto[];
+}
 
-  @ApiProperty({ type: 'object', additionalProperties: true })
-  sampleParams!: Record<string, unknown>;
+export class EvaluationCapabilityResponseDto {
+  @ApiProperty()
+  id!: string;
 
-  @ApiProperty({ type: 'object', additionalProperties: true })
-  sampleMetrics!: Record<string, unknown>;
+  @ApiProperty()
+  label!: string;
+
+  @ApiProperty()
+  description!: string;
 
   @ApiProperty({ type: [String] })
-  minimizeKeys!: string[];
+  acceptedSignalTypes!: string[];
+
+  @ApiProperty()
+  manualInputSupported!: boolean;
+
+  @ApiProperty()
+  rendererAvailable!: boolean;
+
+  @ApiProperty({ enum: ['available', 'planned'] })
+  status!: string;
 }
 
 export class LibraryPaperSummaryResponseDto {

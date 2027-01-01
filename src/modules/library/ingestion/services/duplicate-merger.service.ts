@@ -27,7 +27,7 @@ import {
 import { IngestionRepository } from '@/modules/library/ingestion/repositories/ingestion.repository';
 import { MergeDuplicatesDto } from '@/modules/library/ingestion/dto/curation.dto';
 import { PrismaMergeAuditTrail } from '@/modules/library/ingestion/types/ingestion.types';
-import { UserId, ProjectId } from '@/modules/library/core';
+import { UserId, SpaceId } from '@/modules/library/core';
 import { asMetaObject } from '@/modules/library/ingestion/domain/duplicate-clustering.domain';
 import { IFilesPort } from '@/modules/files/types/files.type';
 import { FILES_PORT } from '@/modules/files/files.constant';
@@ -94,7 +94,7 @@ export class DuplicateMergerService {
   async mergeDuplicates(
     userId: UserId | string,
     dto: MergeDuplicatesDto,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
     if (!dto.primaryItemId) {
       throw new BadRequestException('primaryItemId is required');
@@ -134,14 +134,10 @@ export class DuplicateMergerService {
       }
     }
 
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const allItemIds = [dto.primaryItemId, ...uniqueDupIds];
     const items = this.catalogFacade
-      ? await this.catalogFacade.findByIds(
-          userId,
-          allItemIds,
-          effectiveProjectId,
-        )
+      ? await this.catalogFacade.findByIds(userId, allItemIds, effectiveSpaceId)
       : [];
 
     if (items.length !== allItemIds.length) {
@@ -151,11 +147,11 @@ export class DuplicateMergerService {
     }
 
     for (const item of items) {
-      if ('projectId' in item) {
-        const itemProjectId = normalizeSpaceId(
-          (item as { projectId?: string | null }).projectId,
+      if ('spaceId' in item) {
+        const itemSpaceId = normalizeSpaceId(
+          (item as { spaceId?: string | null }).spaceId,
         );
-        if (itemProjectId !== effectiveProjectId) {
+        if (itemSpaceId !== effectiveSpaceId) {
           throw new BadRequestException(
             'Cannot merge items across different library scopes (Personal vs Project or different Projects)',
           );
@@ -227,7 +223,7 @@ export class DuplicateMergerService {
           }
         }
 
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveSpaceId };
 
         const [rawInitialNotes, rawInitialAttachments] = await Promise.all([
           tx.libraryNote?.findMany?.({
@@ -267,7 +263,7 @@ export class DuplicateMergerService {
         await recordMergedAssetSyncEventsInTx({
           tx,
           helpers,
-          eventScope: { userId: String(userId), spaceId: effectiveProjectId },
+          eventScope: { userId: String(userId), spaceId: effectiveSpaceId },
           initialNotes,
           initialAttachments,
         });
@@ -484,18 +480,18 @@ export class DuplicateMergerService {
             duplicateItemIds: activeDupIds,
             mergedCount: activeDuplicates.length,
             mergedAt: now.toISOString(),
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
           },
         );
 
         await softDeleteDuplicatesAndRecordOutboxInTx({
           tx,
           helpers,
-          eventScope: { userId: String(userId), spaceId: effectiveProjectId },
+          eventScope: { userId: String(userId), spaceId: effectiveSpaceId },
           primaryId: activePrimary.id,
           duplicates: activeDuplicates,
           userId: String(userId),
-          effectiveProjectId,
+          effectiveSpaceId,
           now,
         });
 
@@ -512,7 +508,7 @@ export class DuplicateMergerService {
         const finalPrimary = reloadedPrimary ?? updatedPrimary;
         const domainPrimary = ItemsMapper.stripPersonalOverlayForSharedScope(
           ItemsMapper.toDomain(finalPrimary, String(userId)),
-          effectiveProjectId,
+          effectiveSpaceId,
         );
         await helpers.appendChange(eventScope, {
           entityType: 'Item',
@@ -542,7 +538,7 @@ export class DuplicateMergerService {
               primaryId: activePrimary.id,
               uniqueDupIds: activeDupIds,
               userId: String(userId),
-              effectiveProjectId,
+              effectiveSpaceId,
             }),
           );
         }
@@ -565,7 +561,7 @@ export class DuplicateMergerService {
         primaryId: txResult.primaryItem.id,
         uniqueDupIds: txResult.softDeletedItemIds,
         userId: String(userId),
-        effectiveProjectId,
+        effectiveSpaceId,
       });
     }
 
@@ -575,7 +571,7 @@ export class DuplicateMergerService {
     if (filesToCleanup.length > 0) {
       const targetSpaceId = resolveSpaceId({
         userId: String(userId),
-        spaceId: effectiveProjectId,
+        spaceId: effectiveSpaceId,
       });
       if (this.extractionFacade?.cleanupOrphanedFiles) {
         await this.extractionFacade.cleanupOrphanedFiles(filesToCleanup, {
@@ -602,7 +598,7 @@ export class DuplicateMergerService {
   async mergeDuplicatesBatch(
     userId: UserId | string,
     merges: MergeDuplicatesDto[],
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
     if (!Array.isArray(merges) || merges.length === 0) {
       throw new BadRequestException(
@@ -617,7 +613,7 @@ export class DuplicateMergerService {
     const failedGroups: Array<{ primaryItemId: string; error: string }> = [];
     for (const dto of merges.slice(0, 50)) {
       try {
-        const res = await this.mergeDuplicates(userId, dto, projectId);
+        const res = await this.mergeDuplicates(userId, dto, spaceId);
         results.push({
           primaryItem: res.primaryItem,
           mergedCount: res.mergedCount,

@@ -20,6 +20,7 @@ import {
 } from './domain/figure-export.domain';
 import {
   exportRunsToLatex,
+  normalizeLatexFormatStyle,
   type LatexExportOptions,
 } from './domain/latex-export.domain';
 import { exportRunsToLatexMacros } from './domain/latex-macros.domain';
@@ -414,10 +415,7 @@ export class AnalyticsService {
       const activeSummaries = activeRows.map(toRunSummary);
 
       const optsObj = isRecord(rec.optionsJson) ? rec.optionsJson : {};
-      const style =
-        optsObj.style === 'ieee' || optsObj.style === 'plain'
-          ? optsObj.style
-          : 'booktabs';
+      const style = normalizeLatexFormatStyle(optsObj.style);
       const metricDirections = isRecord(optsObj.metricDirections)
         ? (optsObj.metricDirections as Record<string, MetricDirection>)
         : undefined;
@@ -438,7 +436,12 @@ export class AnalyticsService {
         });
         regeneratedContentHash = sha256Hex(regeneratedMacros);
       } else if (artifactType === 'figure') {
-        const metricKey = rec.metricKeys[0] ?? 'loss';
+        const metricKey = rec.metricKeys[0]?.trim();
+        if (!metricKey) {
+          throw new BadRequestException(
+            `Cannot regenerate figure ${rec.id}: no metric key is recorded`,
+          );
+        }
         const maxPoints =
           typeof optsObj.maxPoints === 'number' ? optsObj.maxPoints : 300;
         const points = await this.loadDownsampledFigurePoints(

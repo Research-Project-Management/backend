@@ -91,7 +91,7 @@ export class PipelineSideEffectsService {
     userId: string,
     collectionId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     if (!this.catalogFacade?.assignItemsToCollection) return;
     try {
@@ -99,7 +99,7 @@ export class PipelineSideEffectsService {
         userId,
         collectionId,
         [itemId],
-        projectId,
+        spaceId,
       );
     } catch (err: unknown) {
       this.logger.debug(
@@ -173,7 +173,7 @@ export class PipelineSideEffectsService {
 
   async attachFile(
     userId: string,
-    projectId: string | undefined,
+    spaceId: string | undefined,
     itemId: string,
     fileId?: string,
     filename?: string,
@@ -293,7 +293,7 @@ export class PipelineSideEffectsService {
           size: size || 0,
           userId,
         },
-        projectId,
+        spaceId,
       );
       this.logger.log(
         `[ATTACHMENT] Attached file ${fileId} ("${resolvedFilename}") to item ${itemId}`,
@@ -314,7 +314,7 @@ export class PipelineSideEffectsService {
    */
   async autoCaptureWebAssets(params: {
     userId: string;
-    projectId?: string;
+    spaceId?: string;
     itemId: string;
     payloadKind: string;
     sourceUrl?: string;
@@ -324,7 +324,7 @@ export class PipelineSideEffectsService {
   }): Promise<{ attachedPdfFileId?: string; capturedSnapshot: boolean }> {
     const {
       userId,
-      projectId,
+      spaceId,
       itemId,
       sourceUrl,
       proposedItem,
@@ -356,14 +356,14 @@ export class PipelineSideEffectsService {
       if (candidateOaUrl && /^https?:\/\//i.test(candidateOaUrl)) {
         try {
           const scraped = await this.urlScraper.scrape(candidateOaUrl, {
-            spaceId: projectId || userId,
+            spaceId: spaceId || userId,
             userId,
           });
           if (scraped?.isPdf && scraped.fileId) {
             attachedPdfFileId = scraped.fileId;
             await this.attachFile(
               userId,
-              projectId,
+              spaceId,
               itemId,
               scraped.fileId,
               scraped.filename || 'document.pdf',
@@ -405,7 +405,7 @@ export class PipelineSideEffectsService {
                   userId,
                   itemId,
                   { keywords: scraped.keywords },
-                  { spaceId: projectId },
+                  { spaceId: spaceId },
                 );
                 this.logger.log(
                   `[IN_HOUSE_EXTRACTION] Auto-synced ${scraped.keywords.length} keywords from PDF into item tags for ${itemId}`,
@@ -460,7 +460,7 @@ export class PipelineSideEffectsService {
             snapshotTargetUrl,
             itemId,
             userId,
-            projectId,
+            spaceId,
           );
           capturedSnapshot = true;
           this.logger.log(
@@ -479,7 +479,7 @@ export class PipelineSideEffectsService {
 
   async materializeNotes(
     userId: string,
-    projectId: string | undefined,
+    spaceId: string | undefined,
     itemId: string,
     notes?: unknown[],
     createdItem?: Record<string, unknown> | null,
@@ -487,7 +487,7 @@ export class PipelineSideEffectsService {
     return materializeDeduplicatedNotes({
       catalogFacade: this.catalogFacade,
       userId,
-      projectId,
+      spaceId,
       itemId,
       notes,
       createdItem,
@@ -504,7 +504,7 @@ export class PipelineSideEffectsService {
     itemId: string,
     context: {
       userId: string;
-      projectId?: string;
+      spaceId?: string;
       envelope: IngestionSubmissionEnvelope;
     },
     candidate: Record<string, unknown>,
@@ -517,7 +517,7 @@ export class PipelineSideEffectsService {
       skipNotes?: boolean;
     },
   ): Promise<void> {
-    const { userId, projectId, envelope } = context;
+    const { userId, spaceId, envelope } = context;
     const {
       fileId,
       filename,
@@ -534,7 +534,7 @@ export class PipelineSideEffectsService {
 
     await this.attachFile(
       userId,
-      projectId,
+      spaceId,
       itemId,
       fileId,
       filename,
@@ -551,7 +551,7 @@ export class PipelineSideEffectsService {
 
     await this.autoCaptureWebAssets({
       userId,
-      projectId,
+      spaceId,
       itemId,
       payloadKind: envelope.payload.kind,
       sourceUrl:
@@ -564,7 +564,7 @@ export class PipelineSideEffectsService {
     if (!skipNotes) {
       await this.materializeNotes(
         userId,
-        projectId,
+        spaceId,
         itemId,
         Array.isArray(candidate.notes) ? candidate.notes : undefined,
         existingRecord,
@@ -577,7 +577,7 @@ export class PipelineSideEffectsService {
       );
       await Promise.all(
         uniqueColIds.map((colId) =>
-          this.assignItemToCollection(userId, colId, itemId, projectId),
+          this.assignItemToCollection(userId, colId, itemId, spaceId),
         ),
       );
     }
@@ -635,21 +635,21 @@ export class PipelineSideEffectsService {
    */
   async enrichExistingMatchedItem(params: {
     userId: string;
-    projectId?: string;
+    spaceId?: string;
     targetItemId: string;
     candidateItem?: Record<string, unknown>;
   }): Promise<{
     existingRecord?: Record<string, unknown> | null;
     patchedFields: string[];
   }> {
-    const { userId, projectId, targetItemId, candidateItem } = params;
+    const { userId, spaceId, targetItemId, candidateItem } = params;
     await this.scanRetraction(candidateItem, { localOnly: true });
     if (!this.catalogFacade?.getItem) return { patchedFields: [] };
 
     const existing = await this.catalogFacade.getItem(
       userId,
       targetItemId,
-      projectId,
+      spaceId,
     );
     const existingRecord: Record<string, unknown> | null | undefined = existing
       ? { ...existing }
@@ -662,7 +662,7 @@ export class PipelineSideEffectsService {
 
     if (patchedFields.length > 0 && this.catalogFacade.updateItem) {
       await this.catalogFacade.updateItem(userId, targetItemId, enrichPatch, {
-        spaceId: projectId,
+        spaceId: spaceId,
       });
       this.logger.log(
         `[EXACT_MERGE] Enriched item ${targetItemId} with ${patchedFields.join(', ')}`,
@@ -681,7 +681,7 @@ export class PipelineSideEffectsService {
    */
   async enrichAndLinkDuplicateItem(params: {
     userId: string;
-    projectId?: string;
+    spaceId?: string;
     targetItemId: string;
     candidateItem?: Record<string, unknown>;
     envelope: IngestionSubmissionEnvelope;
@@ -695,7 +695,7 @@ export class PipelineSideEffectsService {
   }> {
     const {
       userId,
-      projectId,
+      spaceId,
       targetItemId,
       candidateItem = {},
       envelope,
@@ -711,7 +711,7 @@ export class PipelineSideEffectsService {
       try {
         const res = await this.enrichExistingMatchedItem({
           userId,
-          projectId,
+          spaceId,
           targetItemId,
           candidateItem,
         });
@@ -719,7 +719,7 @@ export class PipelineSideEffectsService {
         patchedFields = res.patchedFields;
         await this.materializeNotes(
           userId,
-          projectId,
+          spaceId,
           targetItemId,
           Array.isArray(candidateItem?.notes) ? candidateItem.notes : undefined,
           existingRecord,
@@ -732,7 +732,7 @@ export class PipelineSideEffectsService {
       if (envelope.collectionIds && envelope.collectionIds.length > 0) {
         await Promise.all(
           envelope.collectionIds.map((colId) =>
-            this.assignItemToCollection(userId, colId, targetItemId, projectId),
+            this.assignItemToCollection(userId, colId, targetItemId, spaceId),
           ),
         );
       }
@@ -741,7 +741,7 @@ export class PipelineSideEffectsService {
 
     const res = await this.enrichExistingMatchedItem({
       userId,
-      projectId,
+      spaceId,
       targetItemId,
       candidateItem,
     });
@@ -750,7 +750,7 @@ export class PipelineSideEffectsService {
     if (this.catalogFacade?.getItem) {
       await this.runPostPersistSideEffects(
         targetItemId,
-        { userId, projectId, envelope },
+        { userId, spaceId, envelope },
         candidateItem,
         {
           fileId,
@@ -768,7 +768,7 @@ export class PipelineSideEffectsService {
    * Records a non-blocking human-in-the-loop review case when a PROBABLE fuzzy match is detected.
    */
   async recordProbableMatchReviewCase(params: {
-    scope: { userId: string; projectId?: string };
+    scope: { userId: string; spaceId?: string };
     runId: string;
     matchResult?: DuplicateMatchResult;
     proposedMetadata?: Record<string, unknown>;

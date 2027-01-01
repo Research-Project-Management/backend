@@ -29,8 +29,7 @@ import {
 
 export interface QueuedIngestionJob {
   runId: string;
-  projectId: string;
-  spaceId?: string;
+  spaceId: string;
   envelope: IngestionSubmissionEnvelope;
   enqueuedAt?: number;
 }
@@ -132,15 +131,10 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
               const runRec = run as {
                 spaceId?: string;
                 createdById?: string;
-                projectId?: string | null;
                 userId?: string;
               };
               const targetId =
-                runRec.spaceId ||
-                runRec.projectId ||
-                runRec.userId ||
-                runRec.createdById ||
-                '';
+                runRec.spaceId || runRec.userId || runRec.createdById || '';
               if (typeof this.repo.transitionRunStatusAtomic === 'function') {
                 return this.repo.transitionRunStatusAtomic(
                   run.id,
@@ -180,7 +174,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
    */
   async enqueue(
     runId: string,
-    projectId: string,
+    spaceId: string,
     envelope: IngestionSubmissionEnvelope,
   ): Promise<boolean> {
     if (this.isProcessingSync(runId)) {
@@ -226,7 +220,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         // within a single standard queue — not separate physical queues.
         await this.bullQueue.add(
           LIBRARY_INGESTION_JOB,
-          { runId, projectId, envelope },
+          { runId, spaceId, envelope },
           {
             jobId,
             priority: jobPriority,
@@ -240,7 +234,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
           },
         );
         this.logger.log(
-          `[BullMQ] Enqueued run ${runId} (jobPriority=${jobPriority}, fastPath=${isFastPath}) for project ${projectId}`,
+          `[BullMQ] Enqueued run ${runId} (jobPriority=${jobPriority}, fastPath=${isFastPath}) for project ${spaceId}`,
         );
         return true;
       } catch (err: unknown) {
@@ -251,12 +245,12 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    return this.enqueueFallback(runId, projectId, envelope, isFastPath);
+    return this.enqueueFallback(runId, spaceId, envelope, isFastPath);
   }
 
   private enqueueFallback(
     runId: string,
-    projectId: string,
+    spaceId: string,
     envelope: IngestionSubmissionEnvelope,
     isFastPath: boolean,
   ): boolean {
@@ -281,13 +275,13 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
 
     const job: QueuedIngestionJob = {
       runId,
-      projectId,
+      spaceId,
       envelope,
       enqueuedAt: Date.now(),
     };
 
     this.queuedRunIds.add(runId);
-    const tenantKey = envelope?.userId || projectId || 'anonymous';
+    const tenantKey = envelope?.userId || spaceId || 'anonymous';
     if (isFastPath) {
       // Prioritize fast path jobs ahead of heavy file OCR/parsing jobs to prevent head-of-line blocking
       const insertIdx = this.queue.findIndex(
@@ -303,7 +297,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       // newly arriving users who only uploaded 1-2 files.
       const existingTenantJobs = this.queue.reduce(
         (acc, j) =>
-          (j.envelope?.userId || j.projectId || 'anonymous') === tenantKey
+          (j.envelope?.userId || j.spaceId || 'anonymous') === tenantKey
             ? acc + 1
             : acc,
         0,
@@ -314,7 +308,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         for (let i = 0; i < this.queue.length; i++) {
           const item = this.queue[i];
           if (item.envelope?.payload?.kind !== 'FILE') continue;
-          const tk = item.envelope?.userId || item.projectId || 'anonymous';
+          const tk = item.envelope?.userId || item.spaceId || 'anonymous';
           const count = (seenPerTenant.get(tk) ?? 0) + 1;
           seenPerTenant.set(tk, count);
           if (count > 2) {
@@ -332,7 +326,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.logger.log(
-      `[In-Memory] Enqueued run ${runId} (fastPath=${isFastPath}) for project ${projectId} (queue length: ${this.queue.length}, active: ${this.activeCount}/${this.maxConcurrency})`,
+      `[In-Memory] Enqueued run ${runId} (fastPath=${isFastPath}) for project ${spaceId} (queue length: ${this.queue.length}, active: ${this.activeCount}/${this.maxConcurrency})`,
     );
 
     this.pump();
@@ -463,7 +457,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
    * Executes an individual ingestion run through PipelineService.
    */
   private async executeJob(job: QueuedIngestionJob): Promise<void> {
-    const { runId, projectId, envelope } = job;
+    const { runId, spaceId, envelope } = job;
     const startTime = Date.now();
 
     try {
@@ -472,7 +466,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         `[QUEUE_START] Executing run ${runId} (active: ${this.activeCount}/${this.maxConcurrency}, remaining queued: ${this.queue.length})`,
       );
       await this.repo
-        .updateRunStatus(projectId, runId, IngestionStatus.RUNNING)
+        .updateRunStatus(spaceId, runId, IngestionStatus.RUNNING)
         .catch((statusErr: unknown) => {
           const msg =
             statusErr instanceof Error ? statusErr.message : String(statusErr);
@@ -480,7 +474,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
             `Failed to set RUNNING status for run ${runId}: ${msg}`,
           );
         });
-      await this.pipeline.executePipeline(runId, projectId, envelope, {
+      await this.pipeline.executePipeline(runId, spaceId, envelope, {
         isFinalAttempt: envelope?.isFinalAttempt,
       });
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
@@ -498,7 +492,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         : IngestionStatus.FAILED_FINAL;
       await transitionRunToFailedIfActive({
         repo: this.repo,
-        spaceId: projectId,
+        spaceId: spaceId,
         runId,
         status: targetStatus,
         lastError: msg || 'Ingestion pipeline execution failed',

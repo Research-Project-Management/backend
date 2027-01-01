@@ -44,20 +44,20 @@ export class PageArchiveAggregatorAdapter {
   ) {}
 
   private async resolveDeferredEntries(
-    projectId: string,
+    spaceId: string,
     includePdf: boolean,
     cleanArxiv: boolean,
     pageId?: string,
   ): Promise<DeferredEntry[]> {
     const profile = resolveExportProfile({ cleanArxiv, includePdf });
     const nodes = pageId
-      ? await this.structureService.getAllNodes(projectId, undefined, pageId)
-      : await this.structureService.getAllNodes(projectId);
+      ? await this.structureService.getAllNodes(spaceId, undefined, pageId)
+      : await this.structureService.getAllNodes(spaceId);
     const nonFolderNodes = nodes.filter((n) => n.type !== 'FOLDER');
 
     // Flush active CRDT edits BEFORE batch-prefetching Postgres docs so exports never serve stale content
-    await this.flushLiveWorkspace(projectId, nonFolderNodes);
-    const prefetchedDocsById = await this.batchPrefetchDocs(projectId, pageId);
+    await this.flushLiveWorkspace(spaceId, nonFolderNodes);
+    const prefetchedDocsById = await this.batchPrefetchDocs(spaceId, pageId);
 
     const entries: DeferredEntry[] = [];
 
@@ -76,7 +76,7 @@ export class PageArchiveAggregatorAdapter {
             if (prefetchedLines !== undefined) {
               return Buffer.from(prefetchedLines.join('\n'), 'utf8');
             }
-            const doc = await this.docstoreService.getDoc(projectId, docId);
+            const doc = await this.docstoreService.getDoc(spaceId, docId);
             return Buffer.from((doc.lines || []).join('\n'), 'utf8');
           },
         });
@@ -87,7 +87,7 @@ export class PageArchiveAggregatorAdapter {
           nodeId: node.id,
           loadBuffer: async () => {
             const streamResult = await this.filestoreService.openReadStream(
-              projectId,
+              spaceId,
               fileId,
             );
             return this.streamToBuffer(streamResult.stream);
@@ -99,7 +99,7 @@ export class PageArchiveAggregatorAdapter {
     if (profile.includeBbl && this.clsiService) {
       const hasBbl = entries.some((e) => e.path.toLowerCase().endsWith('.bbl'));
       if (!hasBbl) {
-        entries.push(this.createDeferredBblEntry(projectId, nodes, pageId));
+        entries.push(this.createDeferredBblEntry(spaceId, nodes, pageId));
       }
     }
 
@@ -109,7 +109,7 @@ export class PageArchiveAggregatorAdapter {
         path: 'output.pdf',
         loadBuffer: async () => {
           const buf = await clsi
-            .readAuxFileBuffer(projectId, 'output.pdf', pageId)
+            .readAuxFileBuffer(spaceId, 'output.pdf', pageId)
             .catch(() => null);
           return buf && buf.length > 0 ? buf : null;
         },
@@ -120,13 +120,13 @@ export class PageArchiveAggregatorAdapter {
   }
 
   public async collectLazyProjectEntries(
-    projectId: string,
+    spaceId: string,
     includePdf = false,
     cleanArxiv = false,
     pageId?: string,
   ): Promise<RawZipEntryInput[]> {
     const deferred = await this.resolveDeferredEntries(
-      projectId,
+      spaceId,
       includePdf,
       cleanArxiv,
       pageId,
@@ -138,13 +138,13 @@ export class PageArchiveAggregatorAdapter {
   }
 
   public async collectProjectEntries(
-    projectId: string,
+    spaceId: string,
     includePdf = false,
     cleanArxiv = false,
     pageId?: string,
   ): Promise<ExportableFileEntry[]> {
     const deferred = await this.resolveDeferredEntries(
-      projectId,
+      spaceId,
       includePdf,
       cleanArxiv,
       pageId,
@@ -174,14 +174,14 @@ export class PageArchiveAggregatorAdapter {
    * Batch O(1)-query prefetch of all project documents to eliminate N+1 `getDoc` SQL queries.
    */
   private async batchPrefetchDocs(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<Map<string, string[]> | null> {
     if (typeof this.docstoreService.getAllDocs !== 'function') {
       return null;
     }
     try {
-      const allDocs = await this.docstoreService.getAllDocs(projectId, pageId);
+      const allDocs = await this.docstoreService.getAllDocs(spaceId, pageId);
       if (!Array.isArray(allDocs) || allDocs.length === 0) return null;
       const map = new Map<string, string[]>();
       for (let i = 0; i < allDocs.length; i++) {
@@ -196,7 +196,7 @@ export class PageArchiveAggregatorAdapter {
   }
 
   private async flushLiveWorkspace(
-    projectId: string,
+    spaceId: string,
     nonFolderNodes: PageNodeEntity[],
   ): Promise<void> {
     try {
@@ -204,9 +204,9 @@ export class PageArchiveAggregatorAdapter {
         .filter((n) => n.docId)
         .map((n) => n.docId as string);
       if (this.workspaceCollector) {
-        await this.workspaceCollector.flushProjectWorkspace(projectId, docIds);
+        await this.workspaceCollector.flushSpaceWorkspace(spaceId, docIds);
       } else if (this.liveCollab && docIds.length > 0) {
-        await this.liveCollab.flushDocs(projectId, docIds);
+        await this.liveCollab.flushDocs(spaceId, docIds);
       }
     } catch {
       // Non-blocking flush fallback
@@ -214,7 +214,7 @@ export class PageArchiveAggregatorAdapter {
   }
 
   private createDeferredBblEntry(
-    projectId: string,
+    spaceId: string,
     nodes: PageNodeEntity[],
     pageId?: string,
   ): DeferredEntry {
@@ -231,9 +231,9 @@ export class PageArchiveAggregatorAdapter {
         if (!clsi) return null;
         try {
           const bblBuffer =
-            (await clsi.readAuxFileBuffer(projectId, targetBblPath, pageId)) ||
+            (await clsi.readAuxFileBuffer(spaceId, targetBblPath, pageId)) ||
             (targetBblPath !== 'output.bbl'
-              ? await clsi.readAuxFileBuffer(projectId, 'output.bbl', pageId)
+              ? await clsi.readAuxFileBuffer(spaceId, 'output.bbl', pageId)
               : null);
           return bblBuffer && bblBuffer.length > 0 ? bblBuffer : null;
         } catch {

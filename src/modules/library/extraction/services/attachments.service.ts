@@ -25,7 +25,7 @@ import {
   UserId,
   ItemId,
   AttachmentId,
-  ProjectId,
+  SpaceId,
   getErrorMessage,
   getProp,
   getRecordField,
@@ -74,11 +74,11 @@ export class AttachmentsService {
   public async hasActiveAttachmentForFileInSpace(
     fileId: string,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<boolean> {
     if (!fileId) return false;
-    const validProjectId = normalizeSpaceId(projectId);
-    const targetSpaceId = validProjectId || userId;
+    const validSpaceId = normalizeSpaceId(spaceId);
+    const targetSpaceId = validSpaceId || userId;
     if (!targetSpaceId) return false;
     const found = await this.attachmentsRepo.findFirst({
       fileId,
@@ -121,22 +121,18 @@ export class AttachmentsService {
   public async assertItemExists(
     userId: string,
     itemId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     if (!this.catalogFacade) {
       throw new InternalServerErrorException(
         'Catalog gateway is unavailable for item authorization',
       );
     }
-    const exists = await this.catalogFacade.itemExists(
-      userId,
-      itemId,
-      projectId,
-    );
+    const exists = await this.catalogFacade.itemExists(userId, itemId, spaceId);
     if (!exists) throw new NotFoundException(`Item ${itemId} not found`);
   }
 
-  async createAttachment(input: CreateAttachmentInput, projectId?: string) {
+  async createAttachment(input: CreateAttachmentInput, spaceId?: string) {
     validateAttachmentInvariants({
       url: input.url,
       filename: input.filename,
@@ -152,11 +148,11 @@ export class AttachmentsService {
     }
 
     const userId = input.userId || 'system';
-    const effectiveProjectId = normalizeSpaceId(projectId || input.projectId);
-    await this.assertItemExists(userId, targetItemId, effectiveProjectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId || input.spaceId);
+    await this.assertItemExists(userId, targetItemId, effectiveSpaceId);
 
     let resolvedFileId = input.fileId || extractFileIdFromUrl(input.url);
-    const targetSpaceId = effectiveProjectId || userId;
+    const targetSpaceId = effectiveSpaceId || userId;
     if (resolvedFileId) {
       await this.assertBlobOwnedForAttachment(
         resolvedFileId,
@@ -220,7 +216,7 @@ export class AttachmentsService {
     }
 
     const canonicalFileUrl = resolvedFileId
-      ? `/api/v1/spaces/${effectiveProjectId || targetSpaceId}/library/files/${resolvedFileId}/content`
+      ? `/api/v1/spaces/${effectiveSpaceId || targetSpaceId}/library/files/${resolvedFileId}/content`
       : '';
     const trimmedInputUrl = input.url?.trim() || '';
     const isInternalFileApiUrl =
@@ -352,7 +348,7 @@ export class AttachmentsService {
             tx,
           );
 
-          const eventScope = { userId, spaceId: effectiveProjectId };
+          const eventScope = { userId, spaceId: effectiveSpaceId };
 
           const serializedAttachment = {
             ...attachment,
@@ -388,7 +384,7 @@ export class AttachmentsService {
                 attachmentId: attachment.id,
                 itemId: attachment.itemId,
                 userId,
-                projectId: effectiveProjectId,
+                spaceId: effectiveSpaceId,
               },
             );
           }
@@ -399,7 +395,7 @@ export class AttachmentsService {
               await this.invalidateAttachmentItemCache(
                 targetItemId,
                 userId,
-                effectiveProjectId,
+                effectiveSpaceId,
               );
             });
           }
@@ -412,7 +408,7 @@ export class AttachmentsService {
           await this.invalidateAttachmentItemCache(
             targetItemId,
             userId,
-            effectiveProjectId,
+            effectiveSpaceId,
           );
         }
         return attachment;
@@ -443,13 +439,13 @@ export class AttachmentsService {
   private async invalidateAttachmentItemCache(
     itemId: string,
     userId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<void> {
     if (!itemId) return;
     await executeStandardLibraryCacheInvalidation(
       this.cacheCoordinator ?? this.catalogFacade,
       this.cache,
-      { userId, spaceId: projectId, itemIds: [itemId] },
+      { userId, spaceId: spaceId, itemIds: [itemId] },
       (message) =>
         this.logger.warn(
           `Failed to invalidate item cache after attachment mutation (${itemId}): ${message}`,
@@ -460,9 +456,9 @@ export class AttachmentsService {
   async getItemAttachments(
     userId: UserId | string,
     itemId: ItemId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    await this.assertItemExists(userId, itemId, projectId);
+    await this.assertItemExists(userId, itemId, spaceId);
     const rawAttachments = await this.attachmentsRepo.findManyByItemId(itemId);
     const attachments = (rawAttachments || [])
       .filter((att) => !att.deletedAt)
@@ -482,11 +478,11 @@ export class AttachmentsService {
     userId: UserId | string,
     itemId: ItemId | string | undefined,
     attachmentId: AttachmentId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeItemWhere = {
-      spaceId: validProjectId || userId,
+      spaceId: validSpaceId || userId,
       deletedAt: null,
     };
     const where: Prisma.AttachmentWhereInput = {
@@ -517,13 +513,13 @@ export class AttachmentsService {
   async deleteAttachment(
     userId: UserId | string,
     attachmentId: AttachmentId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
     if (!attachmentId)
       throw new BadRequestException('Attachment ID is required');
-    const validProjectId = normalizeSpaceId(projectId);
+    const validSpaceId = normalizeSpaceId(spaceId);
     const scopeItemWhere = {
-      spaceId: validProjectId || userId,
+      spaceId: validSpaceId || userId,
       deletedAt: null,
     };
     const attachment = await this.attachmentsRepo.findFirst(
@@ -543,21 +539,21 @@ export class AttachmentsService {
       }
     }
     const itemRec = attachment.item;
-    const itemProjectId =
-      getStringField(itemRec, 'projectId') ??
+    const itemSpaceId =
+      getStringField(itemRec, 'spaceId') ??
       (itemRec?.spaceId && itemRec.spaceId !== itemRec.createdById
         ? itemRec.spaceId
         : undefined);
-    const effectiveProjectId =
-      validProjectId || normalizeSpaceId(itemProjectId) || undefined;
+    const effectiveSpaceId =
+      validSpaceId || normalizeSpaceId(itemSpaceId) || undefined;
     const targetSpaceId =
       itemRec?.spaceId ??
-      effectiveProjectId ??
+      effectiveSpaceId ??
       (typeof userId === 'string' ? userId : undefined);
     let postCommitRegistered = false;
     const result = await this.libraryTx.executeInTransaction(
       async (tx: Prisma.TransactionClient, helpers: TransactionHelpers) => {
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveSpaceId };
         await this.attachmentsRepo.delete(attachment.id, tx);
         await helpers.appendChange(eventScope, {
           entityType: 'Attachment',
@@ -577,7 +573,7 @@ export class AttachmentsService {
           {
             attachmentId: attachment.id,
             itemId: attachment.itemId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
           },
         );
         if (attachment.itemId && helpers?.onAfterCommit) {
@@ -586,7 +582,7 @@ export class AttachmentsService {
             this.invalidateAttachmentItemCache(
               attachment.itemId,
               userId,
-              effectiveProjectId,
+              effectiveSpaceId,
             ),
           );
         }
@@ -598,7 +594,7 @@ export class AttachmentsService {
       await this.invalidateAttachmentItemCache(
         attachment.itemId,
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     }
 
@@ -707,7 +703,7 @@ export class AttachmentsService {
     attachmentId: AttachmentId | string,
     userId?: UserId | string,
     tx?: Prisma.TransactionClient,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
     const attachment = await this.attachmentsRepo.findUnique(
       attachmentId,
@@ -726,21 +722,18 @@ export class AttachmentsService {
       const item = attachment.item as {
         spaceId?: string;
         createdById?: string;
-        projectId?: string | null;
         userId?: string;
       };
-      const validProjectId = normalizeSpaceId(projectId);
+      const validSpaceId = normalizeSpaceId(spaceId);
       if (item.spaceId) {
-        const expectedSpaceId = validProjectId || userId;
+        const expectedSpaceId = validSpaceId || userId;
         if (expectedSpaceId && item.spaceId !== expectedSpaceId) {
           throw new NotFoundException(`Attachment ${attachmentId} not found`);
         }
-      } else if (validProjectId) {
-        if (item.projectId !== validProjectId) {
+      } else if (validSpaceId) {
+        if (item.spaceId !== validSpaceId) {
           throw new NotFoundException(`Attachment ${attachmentId} not found`);
         }
-      } else if (item.projectId) {
-        throw new NotFoundException(`Attachment ${attachmentId} not found`);
       } else if (userId && item.userId && item.userId !== userId) {
         throw new NotFoundException(`Attachment ${attachmentId} not found`);
       }
@@ -753,11 +746,11 @@ export class AttachmentsService {
     userId: UserId | string,
     itemId: ItemId | string,
     attachmentId: AttachmentId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const scopeItemWhere = {
-      spaceId: effectiveProjectId || userId,
+      spaceId: effectiveSpaceId || userId,
       deletedAt: null,
     };
     const attachment = await this.attachmentsRepo.findFirst(
@@ -785,7 +778,7 @@ export class AttachmentsService {
           attachmentId,
           tx,
         );
-        const eventScope = { userId, spaceId: effectiveProjectId };
+        const eventScope = { userId, spaceId: effectiveSpaceId };
         const payload = {
           id: attachmentId,
           itemId,
@@ -810,7 +803,7 @@ export class AttachmentsService {
             this.invalidateAttachmentItemCache(
               itemId,
               userId,
-              effectiveProjectId,
+              effectiveSpaceId,
             ),
           );
         }
@@ -821,7 +814,7 @@ export class AttachmentsService {
       await this.invalidateAttachmentItemCache(
         itemId,
         userId,
-        effectiveProjectId,
+        effectiveSpaceId,
       );
     }
 
@@ -831,13 +824,13 @@ export class AttachmentsService {
   async getThumbnail(
     userId: string,
     attachmentId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{ buffer: Buffer; mimeType: string }> {
     const { attachment } = await this.getItemAttachment(
       userId,
       undefined,
       attachmentId,
-      projectId,
+      spaceId,
     );
     if (!attachment)
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
@@ -848,7 +841,7 @@ export class AttachmentsService {
     }
     const thumbBuffer = await this.filesPort.ensurePdfThumbnail({
       fileId: attachment.fileId,
-      spaceId: normalizeSpaceId(projectId) || userId,
+      spaceId: normalizeSpaceId(spaceId) || userId,
       userId,
     });
     if (!thumbBuffer) {
@@ -876,20 +869,20 @@ export class AttachmentsService {
     userId: UserId | string,
     attachmentId: AttachmentId | string,
     dto: RenameAttachmentDto,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ) {
     return this.getRenamerService().renameAttachment(
       userId,
       attachmentId,
       dto,
-      projectId,
+      spaceId,
     );
   }
 
   async batchRenameAttachments(
     userId: string,
     dto: BatchRenameAttachmentsDto,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{
     renamedCount: number;
     results: Array<{
@@ -902,17 +895,17 @@ export class AttachmentsService {
     return this.getRenamerService().batchRenameAttachments(
       userId,
       dto,
-      projectId,
+      spaceId,
     );
   }
 
   async resolveItemUrl(
     itemId: ItemId | string,
     userId: UserId | string,
-    projectId?: ProjectId | string,
+    spaceId?: SpaceId | string,
   ): Promise<string> {
     const item = this.catalogFacade
-      ? await this.catalogFacade.getItem(userId, itemId, projectId)
+      ? await this.catalogFacade.getItem(userId, itemId, spaceId)
       : null;
     if (!item) throw new NotFoundException(`Item ${itemId} not found`);
     const directUrl = typeof item.url === 'string' ? item.url : undefined;
@@ -933,7 +926,7 @@ export class AttachmentsService {
 
   async getExtractionStatusBreakdown(scope?: {
     userId?: string;
-    projectId?: string | null;
+    spaceId?: string | null;
   }): Promise<Record<string, number>> {
     return this.extractionRepo?.getExtractionStatusBreakdown
       ? this.extractionRepo.getExtractionStatusBreakdown(scope)
@@ -943,9 +936,9 @@ export class AttachmentsService {
   async reExtractAttachment(
     userId: string,
     attachmentId: string,
-    projectId?: string,
+    spaceId?: string,
   ): Promise<{ status: string; attachmentId: string; message: string }> {
-    const effectiveProjectId = normalizeSpaceId(projectId);
+    const effectiveSpaceId = normalizeSpaceId(spaceId);
     const attachment = await this.attachmentsRepo.findUnique(attachmentId, {
       item: true,
     });
@@ -953,7 +946,6 @@ export class AttachmentsService {
       | {
           spaceId?: string;
           createdById?: string;
-          projectId?: string | null;
           userId?: string;
           deletedAt?: Date | null;
         }
@@ -965,10 +957,10 @@ export class AttachmentsService {
       itemRec &&
       !itemRec.deletedAt &&
       (itemRec.spaceId
-        ? itemRec.spaceId === (effectiveProjectId || userId)
-        : effectiveProjectId
-          ? itemRec.projectId === effectiveProjectId
-          : itemRec.userId === userId && !itemRec.projectId);
+        ? itemRec.spaceId === (effectiveSpaceId || userId)
+        : effectiveSpaceId
+          ? itemRec.spaceId === effectiveSpaceId
+          : itemRec.userId === userId && !itemRec.spaceId);
     if (!isAuthorized)
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
     if (
@@ -979,8 +971,8 @@ export class AttachmentsService {
         `Attachment ${attachmentId} is not a PDF file`,
       );
     }
-    const eventScope = effectiveProjectId
-      ? { spaceId: effectiveProjectId, userId }
+    const eventScope = effectiveSpaceId
+      ? { spaceId: effectiveSpaceId, userId }
       : { userId };
 
     return this.libraryTx.executeInTransaction(
@@ -999,7 +991,7 @@ export class AttachmentsService {
             attachmentId: attachment.id,
             itemId: attachment.itemId,
             userId,
-            projectId: effectiveProjectId,
+            spaceId: effectiveSpaceId,
           },
         );
         return {

@@ -109,7 +109,7 @@ export class PagesSessionService {
     };
   }
 
-  public async joinProject(
+  public async joinSpace(
     client: Socket,
     dto: JoinProjectDto,
     server: Server | undefined,
@@ -138,7 +138,7 @@ export class PagesSessionService {
         clientData.activeDocId = null;
       }
       try {
-        await this.leaveProject(client, prevSpaceId, server, {
+        await this.leaveSpace(client, prevSpaceId, server, {
           leaveSocketRoom: true,
           broadcastLeave: true,
         });
@@ -168,7 +168,7 @@ export class PagesSessionService {
 
     await this.roomStore.addProjectSession(session);
     const projectPresence =
-      await this.roomStore.getProjectSessions(targetSpaceId);
+      await this.roomStore.getSpaceSessions(targetSpaceId);
 
     clientData.spaceId = targetSpaceId;
     const maybePageId = (dto as { pageId?: string }).pageId;
@@ -192,7 +192,7 @@ export class PagesSessionService {
     };
   }
 
-  public async leaveProject(
+  public async leaveSpace(
     client: Socket,
     spaceId: string,
     server: Server | undefined,
@@ -409,7 +409,7 @@ export class PagesSessionService {
 
     if (spaceId) {
       try {
-        await this.leaveProject(client, spaceId, server, {
+        await this.leaveSpace(client, spaceId, server, {
           leaveSocketRoom: false,
           broadcastLeave: true,
         });
@@ -421,8 +421,8 @@ export class PagesSessionService {
     }
   }
 
-  public async getProjectPresence(spaceId: string): Promise<UserPresence[]> {
-    return this.roomStore.getProjectSessions(spaceId);
+  public async getSpacePresence(spaceId: string): Promise<UserPresence[]> {
+    return this.roomStore.getSpaceSessions(spaceId);
   }
 
   public async getDocPresence(

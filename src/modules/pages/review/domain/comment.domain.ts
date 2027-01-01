@@ -68,8 +68,7 @@ export class CommentReply {
 
 export interface CommentThreadProps {
   id?: string;
-  spaceId?: string;
-  projectId?: string;
+  spaceId: string;
   pageId?: string | null;
   docId: string;
   quote?: string | null;
@@ -105,8 +104,7 @@ export class CommentThread {
   private _updatedAt: Date;
 
   private constructor(props: CommentThreadProps) {
-    const spaceId = props.spaceId ?? props.projectId;
-    if (!spaceId || !spaceId.trim()) {
+    if (!props.spaceId.trim()) {
       throw new InvalidThreadError('Space ID cannot be empty.');
     }
     if (!props.docId || !props.docId.trim()) {
@@ -114,7 +112,7 @@ export class CommentThread {
     }
 
     this._id = props.id ?? crypto.randomUUID();
-    this._spaceId = spaceId;
+    this._spaceId = props.spaceId;
     this._pageId = props.pageId ?? null;
     this._docId = props.docId;
     this._quote = props.quote ?? null;

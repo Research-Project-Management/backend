@@ -32,14 +32,14 @@ export class SnapshotService {
   ) {}
 
   public async createSnapshot(
-    projectId: string,
+    spaceId: string,
     dto: CreateSnapshotDto,
     userId?: string | null,
     pageId?: string,
   ): Promise<SnapshotDetailDto> {
     const resolvedPageId = pageId ?? dto.pageId;
     const snapshot = await this.createSnapshotDirect({
-      projectId,
+      spaceId,
       pageId: resolvedPageId,
       summary: dto.summary,
       createdById: userId,
@@ -47,7 +47,7 @@ export class SnapshotService {
       label: dto.label,
     });
 
-    this.realtimeService?.broadcastSnapshotCreated(projectId, {
+    this.realtimeService?.broadcastSnapshotCreated(spaceId, {
       version: snapshot.version,
       summary: snapshot.summary,
       label:
@@ -58,10 +58,10 @@ export class SnapshotService {
   }
 
   public async listVersions(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<VersionListItemDto[]> {
-    const snapshots = await this.repository.listVersions(projectId, pageId);
+    const snapshots = await this.repository.listVersions(spaceId, pageId);
 
     const authorMap = this.userResolver
       ? await this.userResolver.resolveUserNames(
@@ -81,17 +81,13 @@ export class SnapshotService {
   }
 
   public async getSnapshot(
-    projectId: string,
+    spaceId: string,
     version: number,
     pageId?: string,
   ): Promise<SnapshotDetailDto> {
-    const found = await this.repository.findByVersion(
-      projectId,
-      version,
-      pageId,
-    );
+    const found = await this.repository.findByVersion(spaceId, version, pageId);
     if (!found) {
-      throw new VersionNotFoundException(projectId, version);
+      throw new VersionNotFoundException(spaceId, version);
     }
     return this.toDetailDto(found);
   }
@@ -148,7 +144,7 @@ export class SnapshotService {
     }
 
     const saved = await this.createSnapshotDirect({
-      projectId: spaceId,
+      spaceId: spaceId,
       pageId,
       summary,
       createdById: userId,
@@ -219,7 +215,7 @@ export class SnapshotService {
   }
 
   public async exportVersionZipStream(
-    projectId: string,
+    spaceId: string,
     version: number,
     projectName?: string,
     pageId?: string,
@@ -229,16 +225,16 @@ export class SnapshotService {
     fileCount: number;
   }> {
     const snapshot = await this.repository.findByVersion(
-      projectId,
+      spaceId,
       version,
       pageId,
     );
     if (!snapshot) {
-      throw new VersionNotFoundException(projectId, version);
+      throw new VersionNotFoundException(spaceId, version);
     }
 
     const { zipStream, fileCount } = this.collector.createSnapshotZipStream(
-      projectId,
+      spaceId,
       snapshot,
     );
 
@@ -263,7 +259,7 @@ export class SnapshotService {
   }
 
   public async createSnapshotDirect(input: {
-    projectId: string;
+    spaceId: string;
     pageId?: string;
     summary?: string | null;
     createdById?: string | null;
@@ -272,7 +268,7 @@ export class SnapshotService {
     files?: Map<string, FileSnapshotVo>;
   }): Promise<Snapshot> {
     const {
-      projectId,
+      spaceId,
       pageId,
       summary,
       createdById,
@@ -283,28 +279,27 @@ export class SnapshotService {
 
     if (label && label.trim()) {
       const existingLabel = await this.repository.findLabelByName(
-        projectId,
+        spaceId,
         label.trim(),
         pageId,
       );
       if (existingLabel) {
-        throw new DuplicateLabelException(projectId, label.trim());
+        throw new DuplicateLabelException(spaceId, label.trim());
       }
     }
 
     const files =
       precollectedFiles ??
-      (await this.collector.collectCurrentState(projectId, pageId));
+      (await this.collector.collectCurrentState(spaceId, pageId));
     const maxAttempts = 3;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const latestVersion = await this.repository.getLatestVersion(
-        projectId,
+        spaceId,
         pageId,
       );
       const snapshot = Snapshot.create({
-        projectId,
-        spaceId: projectId,
+        spaceId: spaceId,
         pageId,
         version: latestVersion + 1,
         summary: summary || null,
@@ -317,8 +312,7 @@ export class SnapshotService {
         const saved = await this.repository.saveSnapshot(snapshot);
         if (label && label.trim()) {
           const versionLabel = VersionLabel.create({
-            projectId,
-            spaceId: projectId,
+            spaceId: spaceId,
             pageId: saved.pageId ?? pageId,
             snapshotId: saved.id,
             version: saved.version,
@@ -339,7 +333,7 @@ export class SnapshotService {
     }
 
     throw new ConflictException(
-      `Failed to create snapshot for project ${projectId} after ${maxAttempts} attempts`,
+      `Failed to create snapshot for project ${spaceId} after ${maxAttempts} attempts`,
     );
   }
 
@@ -349,7 +343,6 @@ export class SnapshotService {
   ): VersionListItemDto {
     return {
       id: snapshot.id,
-      projectId: snapshot.projectId,
       spaceId: snapshot.spaceId,
       pageId: snapshot.pageId,
       version: snapshot.version,

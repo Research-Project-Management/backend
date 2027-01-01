@@ -699,19 +699,19 @@ export class AnnotationsRepository {
 
   async isProjectAdmin(
     userId: string,
-    projectId: string,
+    spaceId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
-    if (!isUuid(userId) || !isUuid(projectId)) return false;
+    if (!isUuid(userId) || !isUuid(spaceId)) return false;
     const client = this.getClient(tx);
     try {
       const [member, project] = await Promise.all([
         client.projectMember.findFirst({
-          where: { projectId, userId, project: { deletedAt: null } },
+          where: { projectId: spaceId, userId, project: { deletedAt: null } },
           select: { role: true },
         }),
         client.project.findFirst({
-          where: { id: projectId, deletedAt: null },
+          where: { id: spaceId, deletedAt: null },
           select: { createdById: true },
         }),
       ]);

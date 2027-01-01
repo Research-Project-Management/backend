@@ -43,14 +43,14 @@ export class ImportService {
   }
 
   public async hydrateProjectEntries(
-    projectId: string,
+    spaceId: string,
     entries: ArchiveEntryVo[],
     userId?: string | null,
     preferredRootDocOrOptions?: string | HydrateProjectOptions,
     pageId?: string,
   ): Promise<ImportSummaryVo> {
     return this.hydrator.hydrateProjectEntries(
-      projectId,
+      spaceId,
       entries,
       userId,
       preferredRootDocOrOptions,
@@ -59,7 +59,7 @@ export class ImportService {
   }
 
   public async importProjectZip(
-    projectId: string,
+    spaceId: string,
     zipBuffer: Buffer,
     userId?: string | null,
     preferredRootDoc?: string,
@@ -76,7 +76,7 @@ export class ImportService {
     const entries = validateExtractedArchiveEntries(rawEntries);
     const explicitPageId = pageId?.trim() || undefined;
     const summary = await this.hydrator.hydrateProjectEntries(
-      projectId,
+      spaceId,
       entries,
       userId,
       {
@@ -269,7 +269,7 @@ export class ImportService {
     const convertibleFormat = resolveImportFormat(undefined, fileName);
     if (convertibleFormat && this.convertService) {
       await this.convertService.convertDocument({
-        projectId: spaceId,
+        spaceId,
         fileBuffer: buffer,
         fileName,
         format: convertibleFormat,

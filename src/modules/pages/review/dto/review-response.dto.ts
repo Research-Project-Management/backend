@@ -218,7 +218,7 @@ export class ResolvedPageSummaryDto {
   rev!: number;
 
   @ApiProperty()
-  projectId!: string;
+  spaceId!: string;
 }
 
 export class SuggestionResolveResponseDto {
@@ -289,7 +289,7 @@ export class ReviewStatusResponseDto {
   docId!: string;
 
   @ApiProperty()
-  projectId!: string;
+  spaceId!: string;
 
   @ApiProperty({ type: ReviewRoundResponseDto })
   review!: ReviewRoundResponseDto;
@@ -349,7 +349,7 @@ export class ReviewOverviewFileResponseDto {
 
 export class ReviewOverviewResponseDto {
   @ApiProperty()
-  projectId!: string;
+  spaceId!: string;
 
   @ApiProperty({ type: [ReviewOverviewFileResponseDto] })
   files!: ReviewOverviewFileResponseDto[];

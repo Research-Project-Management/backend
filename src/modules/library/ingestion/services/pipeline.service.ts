@@ -208,7 +208,7 @@ export class PipelineService {
         : undefined;
 
     if (claimCheckFileId && this.filesPort?.deleteFile) {
-      const targetSpaceId = envelope?.projectId || envelope?.userId;
+      const targetSpaceId = envelope?.spaceId || envelope?.userId;
       try {
         await this.filesPort.deleteFile(
           claimCheckFileId,
@@ -279,24 +279,24 @@ export class PipelineService {
     const existingRunRec: Record<string, unknown> | undefined = existingRun
       ? { ...existingRun }
       : undefined;
-    const rawExistingProjectId = existingRunRec
-      ? Reflect.get(existingRunRec, 'projectId')
+    const rawExistingSpaceId = existingRunRec
+      ? Reflect.get(existingRunRec, 'spaceId')
       : undefined;
     const existingRunUserId =
       (existingRunRec ? getStringField(existingRunRec, 'userId') : undefined) ??
       existingRun?.createdById ??
       resolvedScope.userId;
-    const existingRunProjectId =
-      typeof rawExistingProjectId === 'string' || rawExistingProjectId === null
-        ? rawExistingProjectId
+    const existingRunSpaceId =
+      typeof rawExistingSpaceId === 'string' || rawExistingSpaceId === null
+        ? rawExistingSpaceId
         : existingRun?.spaceId && existingRun.spaceId !== existingRunUserId
           ? existingRun.spaceId
-          : resolvedScope.projectId;
+          : resolvedScope.spaceId;
     const aggregate = existingRun
       ? IngestionRunAggregate.reconstitute({
           id: existingRun.id,
           userId: existingRunUserId,
-          projectId: existingRunProjectId,
+          spaceId: existingRunSpaceId,
           sourceType:
             (existingInputParams
               ? getStringField(existingInputParams, 'sourceType')
@@ -313,7 +313,7 @@ export class PipelineService {
       : IngestionRunAggregate.create({
           id: runId,
           userId: resolvedScope.userId,
-          projectId: resolvedScope.projectId,
+          spaceId: resolvedScope.spaceId,
           sourceType: envelope.payload.kind,
           totalItems: 1,
         });
@@ -332,7 +332,6 @@ export class PipelineService {
             payload: envelope.payload,
             spaceId,
             userId: resolvedScope.userId,
-            projectId: resolvedScope.projectId,
           });
           const overrides = sanitizeOverrides(envelope.overrides);
           const candidates = identifiedCandidates.map((candidate) =>
@@ -602,7 +601,7 @@ export class PipelineService {
           const { patchedFields } =
             await this.sideEffects.enrichAndLinkDuplicateItem({
               userId: resolvedScope.userId,
-              projectId: resolvedScope.projectId,
+              spaceId: resolvedScope.spaceId,
               targetItemId,
               candidateItem,
               envelope,
@@ -667,7 +666,7 @@ export class PipelineService {
       'COMMIT',
       async () =>
         this.commit.execute({
-          spaceId: resolvedScope.projectId || resolvedScope.userId,
+          spaceId: resolvedScope.spaceId || resolvedScope.userId,
           item: itemToCommit,
           options: {
             collectionIds: envelope.collectionIds,
@@ -695,7 +694,7 @@ export class PipelineService {
             await this.catalogFacade.deleteItem(
               resolvedScope.userId,
               item.id,
-              resolvedScope.projectId,
+              resolvedScope.spaceId,
             );
           }
         },
@@ -720,7 +719,7 @@ export class PipelineService {
           createdItem.id,
           {
             userId: resolvedScope.userId,
-            projectId: resolvedScope.projectId,
+            spaceId: resolvedScope.spaceId,
             envelope,
           },
           itemToCommit || {},

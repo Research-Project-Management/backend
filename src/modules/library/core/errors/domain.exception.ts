@@ -220,7 +220,7 @@ export type LibraryItemSource =
 interface ItemCreatedOutboxPayload {
   itemId: string;
   userId?: string;
-  projectId?: string;
+  spaceId?: string;
   title: string;
   source: LibraryItemSource;
   doi?: string | null;
@@ -230,7 +230,7 @@ interface ItemCreatedOutboxPayload {
 export function buildItemCreatedOutboxPayload(input: {
   itemId: string;
   userId?: string;
-  projectId?: string;
+  spaceId?: string;
   title: string;
   source: LibraryItemSource;
   doi?: string | null;
@@ -239,7 +239,7 @@ export function buildItemCreatedOutboxPayload(input: {
   return {
     itemId: input.itemId,
     userId: input.userId,
-    projectId: input.projectId,
+    spaceId: input.spaceId,
     title: input.title,
     source: input.source,
     ...(input.doi ? { doi: input.doi } : {}),
@@ -249,7 +249,6 @@ export function buildItemCreatedOutboxPayload(input: {
 export interface DomainEventEnvelope<T = unknown> {
   eventId: string;
   userId?: string;
-  projectId?: string;
   spaceId?: string;
   aggregateId: string;
   eventType: string;

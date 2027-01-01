@@ -361,6 +361,38 @@ export class GithubProvider implements IIntegrationProvider {
     return branches.map((b) => b.name);
   }
 
+  async getBranchCommit(
+    decryptedToken: string,
+    repoFullName: string,
+    branch: string,
+  ): Promise<string> {
+    const safeRepo = this.validateRepoFullName(repoFullName);
+    const ref = encodeURIComponent(branch.trim());
+    const commitRes = await fetch(
+      `https://api.github.com/repos/${safeRepo}/commits/${ref}`,
+      {
+        headers: {
+          Authorization: `Bearer ${decryptedToken}`,
+          Accept: 'application/vnd.github.v3+json',
+          'User-Agent': 'FluxResearchPlatform/1.0',
+        },
+      },
+    );
+    if (!commitRes.ok) {
+      const errText = await commitRes.text();
+      throw new Error(
+        `Failed to resolve commit for ${repoFullName}@${branch}: HTTP ${commitRes.status} ${errText}`,
+      );
+    }
+    const commit = (await commitRes.json()) as { sha?: string };
+    if (!commit.sha) {
+      throw new Error(
+        `GitHub returned no commit SHA for ${repoFullName}@${branch}`,
+      );
+    }
+    return commit.sha;
+  }
+
   async createRepository(
     decryptedToken: string,
     name: string,

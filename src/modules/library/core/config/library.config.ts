@@ -251,14 +251,13 @@ export const LIBRARY_REDIS_KEYS = {
     `library:${spaceId}:collections:v${version}`,
   collectionTree: (spaceId: string, version: number | string = 0) =>
     `library:${spaceId}:collections:tree:v${version}`,
-  collectionsPattern: (projectId: string) =>
-    `library:${escapeRedisGlob(projectId)}:collections*`,
+  collectionsPattern: (spaceId: string) =>
+    `library:${escapeRedisGlob(spaceId)}:collections*`,
 
   // Tags (supports versioned key)
   tags: (spaceId: string, version: number | string = 0) =>
     `library:${spaceId}:tags:v${version}`,
-  tagsPattern: (projectId: string) =>
-    `library:${escapeRedisGlob(projectId)}:tags*`,
+  tagsPattern: (spaceId: string) => `library:${escapeRedisGlob(spaceId)}:tags*`,
 
   // Saved Searches
   savedSearches: (spaceId: string) => `library:${spaceId}:saved-searches`,
@@ -291,10 +290,10 @@ export const LIBRARY_REDIS_KEYS = {
   itemsPattern: (scopeKey: string) =>
     `library:${escapeRedisGlob(scopeKey)}:items*`,
   itemPattern: (itemId: string) => `library:item:${escapeRedisGlob(itemId)}*`,
-  counts: (userId: string, projectId?: string | null) =>
-    projectId
-      ? `library:counts:proj:${projectId}:u:${userId}`
-      : userId.startsWith('proj:') || userId.startsWith('user:')
+  counts: (userId: string, spaceId?: string | null) =>
+    spaceId
+      ? `library:counts:space:${spaceId}:u:${userId}`
+      : userId.startsWith('space:') || userId.startsWith('user:')
         ? `library:counts:${userId}`
         : `library:counts:user:${userId}`,
   countsPattern: (spaceId: string) =>
@@ -347,10 +346,9 @@ export const LIBRARY_REDIS_KEYS = {
     `flux:lock:extraction:${attachmentId}`,
   ingestionLock: (
     userId: string,
-    projectId: string | null | undefined,
+    spaceId: string | null | undefined,
     idempotencyKey: string,
-  ) =>
-    `flux:lock:ingest:${userId}:${projectId ?? 'personal'}:${idempotencyKey}`,
+  ) => `flux:lock:ingest:${userId}:${spaceId ?? 'personal'}:${idempotencyKey}`,
 };
 
 export const LIBRARY_OUTBOX_QUEUE = libraryConfig().outbox.queue;

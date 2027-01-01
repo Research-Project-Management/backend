@@ -45,21 +45,21 @@ export interface YjsPersistenceContext {
   readonly prisma?: PrismaService;
   readonly server: Server | null;
   readonly activeDocs: Map<string, YjsSizeTrackedSession>;
-  readonly projectDocKeys: Map<string, Set<string>>;
+  readonly spaceDocKeys: Map<string, Set<string>>;
   readonly inFlightFlushes: Map<string, Promise<void>>;
   readonly flushDebounceMs: number;
   readonly flushRetryDelayMs: number;
   readonly flushLockTtlMs: number;
   readonly redisSnapshotTtlSeconds: number;
   readonly compactionThresholdBytes?: number;
-  readonly flushDoc: (projectId: string, docId: string) => Promise<void>;
+  readonly flushDoc: (spaceId: string, docId: string) => Promise<void>;
   readonly evictDoc: (
-    projectId: string,
+    spaceId: string,
     docId: string,
     options?: { skipFlush?: boolean; compactionThresholdBytes?: number },
   ) => Promise<void>;
   readonly onDocUpdated: (
-    projectId: string,
+    spaceId: string,
     docId: string,
     session: YjsSizeTrackedSession,
   ) => void;
@@ -67,10 +67,10 @@ export interface YjsPersistenceContext {
 
 export async function hydrateOrInitYDocSessionHelper(
   ctx: YjsPersistenceContext,
-  projectId: string,
+  spaceId: string,
   docId: string,
 ): Promise<YjsSizeTrackedSession> {
-  const key = yjsDocKey(projectId, docId);
+  const key = yjsDocKey(spaceId, docId);
   const doc = new Y.Doc();
   const yText = doc.getText('latex');
 
@@ -84,7 +84,7 @@ export async function hydrateOrInitYDocSessionHelper(
   if (ctx.redis && ctx.redis.isReady()) {
     try {
       const rawBuffer = await ctx.redis.getBuffer(
-        PAGES_REDIS_KEYS.yjsBinary(projectId, docId),
+        PAGES_REDIS_KEYS.yjsBinary(spaceId, docId),
       );
       if (rawBuffer && rawBuffer.length > 0) {
         let redisIsStale = false;
@@ -92,10 +92,12 @@ export async function hydrateOrInitYDocSessionHelper(
           const meta =
             typeof ctx.redis.get === 'function'
               ? await ctx.redis
-                  .get<{ rev?: number }>(PAGES_REDIS_KEYS.yjsMeta(projectId, docId))
+                  .get<{ rev?: number }>(
+                    PAGES_REDIS_KEYS.yjsMeta(spaceId, docId),
+                  )
                   .catch(() => null)
               : null;
-          baselineDocRecord = await ctx.docstoreService.getDoc(projectId, docId);
+          baselineDocRecord = await ctx.docstoreService.getDoc(spaceId, docId);
           if (
             !meta ||
             typeof meta.rev !== 'number' ||
@@ -107,7 +109,12 @@ export async function hydrateOrInitYDocSessionHelper(
             ctx.logger.warn(
               `Discarding stale/unversioned Redis Y.Doc snapshot for ${key} (redis rev=${meta?.rev ?? 'none'} < docstore rev=${baselineDocRecord?.rev ?? 'unknown'})`,
             );
-            await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId);
+            await deleteRedisSnapshotHelper(
+              ctx.redis,
+              ctx.logger,
+              spaceId,
+              docId,
+            );
           }
         }
 
@@ -118,8 +125,11 @@ export async function hydrateOrInitYDocSessionHelper(
         }
       }
     } catch (err: unknown) {
-      if (err instanceof DocNotFoundError || hasErrorName(err, 'DocNotFoundError')) {
-        await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId);
+      if (
+        err instanceof DocNotFoundError ||
+        hasErrorName(err, 'DocNotFoundError')
+      ) {
+        await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, spaceId, docId);
         throw err;
       }
       ctx.logger.warn(`Failed to read Y.Doc from Redis: ${formatErr(err)}`);
@@ -131,7 +141,7 @@ export async function hydrateOrInitYDocSessionHelper(
     if (baselineDocRecord && Array.isArray(baselineDocRecord.lines)) {
       rawText = baselineDocRecord.lines.join('\n');
     } else if (typeof ctx.docstoreService.getDoc === 'function') {
-      const res = await ctx.docstoreService.getDoc(projectId, docId);
+      const res = await ctx.docstoreService.getDoc(spaceId, docId);
       baselineDocRecord = res;
       rawText = Array.isArray(res?.lines) ? res.lines.join('\n') : '';
     }
@@ -146,7 +156,7 @@ export async function hydrateOrInitYDocSessionHelper(
   const session: YjsSizeTrackedSession = {
     doc,
     yText,
-    projectId,
+    spaceId: spaceId,
     docId,
     lastActiveAt: Date.now(),
     lastFlushedText: yText.toJSON(),
@@ -180,21 +190,21 @@ export async function hydrateOrInitYDocSessionHelper(
         ctx.instanceId,
         {
           type: 'yjs-update',
-          projectId,
+          spaceId: spaceId,
           docId,
           updateBase64: Buffer.from(update).toString('base64'),
         },
         ctx.pubSub,
       );
     }
-    ctx.onDocUpdated(projectId, docId, session);
+    ctx.onDocUpdated(spaceId, docId, session);
   });
 
   ctx.activeDocs.set(key, session);
-  let projSet = ctx.projectDocKeys.get(projectId);
+  let projSet = ctx.spaceDocKeys.get(spaceId);
   if (!projSet) {
     projSet = new Set();
-    ctx.projectDocKeys.set(projectId, projSet);
+    ctx.spaceDocKeys.set(spaceId, projSet);
   }
   projSet.add(key);
   return session;
@@ -202,7 +212,7 @@ export async function hydrateOrInitYDocSessionHelper(
 
 export async function executeFlushDocHelper(
   ctx: YjsPersistenceContext,
-  projectId: string,
+  spaceId: string,
   docId: string,
   key: string,
   session: YjsSizeTrackedSession,
@@ -217,14 +227,14 @@ export async function executeFlushDocHelper(
   const hasLock = await acquireFlushLockHelper(
     ctx.redis,
     ctx.instanceId,
-    projectId,
+    spaceId,
     docId,
     ctx.flushLockTtlMs,
   );
   if (!hasLock) {
     if (!session.flushTimeout) {
       session.flushTimeout = setTimeout(
-        () => void ctx.flushDoc(projectId, docId),
+        () => void ctx.flushDoc(spaceId, docId),
         ctx.flushDebounceMs,
       );
       session.flushTimeout.unref?.();
@@ -244,7 +254,7 @@ export async function executeFlushDocHelper(
         session.lastFlushedRev === undefined
       ) {
         const currentDoc = await ctx.docstoreService
-          .getDoc(projectId, docId)
+          .getDoc(spaceId, docId)
           .catch(() => null);
         session.currentVersion = currentDoc?.version ?? 0;
         session.lastFlushedRev = currentDoc?.rev;
@@ -253,7 +263,7 @@ export async function executeFlushDocHelper(
 
       tasks.push(
         ctx.docstoreService
-          .updateDoc(projectId, docId, {
+          .updateDoc(spaceId, docId, {
             lines,
             version: nextVersion,
             expectedRev: session.lastFlushedRev,
@@ -265,20 +275,25 @@ export async function executeFlushDocHelper(
             session.approxEncodedBytes = 0;
           })
           .catch(async (err: unknown) => {
-            if (err instanceof DocNotFoundError || hasErrorName(err, 'DocNotFoundError')) {
+            if (
+              err instanceof DocNotFoundError ||
+              hasErrorName(err, 'DocNotFoundError')
+            ) {
               docWasDeleted = true;
               throw err;
             }
             if (!hasErrorName(err, 'DocModifiedError')) throw err;
 
             const fresh = await ctx.docstoreService
-              ?.getDoc(projectId, docId)
+              ?.getDoc(spaceId, docId)
               .catch(() => null);
             if (!fresh || fresh.deleted) {
               docWasDeleted = true;
               throw err;
             }
-            const freshText = Array.isArray(fresh.lines) ? fresh.lines.join('\n') : '';
+            const freshText = Array.isArray(fresh.lines)
+              ? fresh.lines.join('\n')
+              : '';
             const currentText = session.yText.toJSON();
             const reconciledText = mergeThreeWayText(
               session.lastFlushedText ?? '',
@@ -306,7 +321,7 @@ export async function executeFlushDocHelper(
                   ctx.instanceId,
                   {
                     type: 'yjs-update',
-                    projectId,
+                    spaceId: spaceId,
                     docId,
                     updateBase64: Buffer.from(captured).toString('base64'),
                   },
@@ -316,9 +331,9 @@ export async function executeFlushDocHelper(
                   const enc = encoding.createEncoder();
                   syncProtocol.writeUpdate(enc, captured);
                   ctx.server
-                    .to(PAGES_ROOMS.doc(projectId, docId))
+                    .to(PAGES_ROOMS.doc(spaceId, docId))
                     .emit(PAGES_EVENTS.YJS_SYNC_UPDATE, {
-                      spaceId: projectId,
+                      spaceId: spaceId,
                       docId,
                       data: Buffer.from(encoding.toUint8Array(enc)),
                     });
@@ -332,7 +347,7 @@ export async function executeFlushDocHelper(
             }
 
             const rebasedRes = await ctx.docstoreService!.updateDoc(
-              projectId,
+              spaceId,
               docId,
               {
                 lines: LineArray.textToLines(reconciledText),
@@ -352,14 +367,16 @@ export async function executeFlushDocHelper(
     await Promise.all(tasks);
 
     if (docWasDeleted) {
-      await ctx.evictDoc(projectId, docId, { skipFlush: true }).catch(() => undefined);
+      await ctx
+        .evictDoc(spaceId, docId, { skipFlush: true })
+        .catch(() => undefined);
       return;
     }
 
     if (ctx.redis && ctx.redis.isReady()) {
       const snapshotBytes = await saveBinaryToRedisHelper(
         ctx.redis,
-        projectId,
+        spaceId,
         docId,
         session.doc,
         session.lastFlushedRev,
@@ -370,18 +387,22 @@ export async function executeFlushDocHelper(
         session.approxEncodedBytes = 0;
       }
     } else if ((session.approxEncodedBytes ?? 0) > 65_536) {
-      session.baselineBinaryBytes = Y.encodeStateAsUpdateV2(session.doc).byteLength;
+      session.baselineBinaryBytes = Y.encodeStateAsUpdateV2(
+        session.doc,
+      ).byteLength;
       session.approxEncodedBytes = 0;
     }
 
     if (ctx.server) {
-      ctx.server.to(PAGES_ROOMS.doc(projectId, docId)).emit(PAGES_EVENTS.DOC_PERSISTED, {
-        spaceId: projectId,
-        docId,
-        rev: session.lastFlushedRev,
-        version: session.currentVersion,
-        savedAt: new Date().toISOString(),
-      });
+      ctx.server
+        .to(PAGES_ROOMS.doc(spaceId, docId))
+        .emit(PAGES_EVENTS.DOC_PERSISTED, {
+          spaceId: spaceId,
+          docId,
+          rev: session.lastFlushedRev,
+          version: session.currentVersion,
+          savedAt: new Date().toISOString(),
+        });
     }
 
     if (session.yText.toJSON() === expectedSettledText) {
@@ -390,21 +411,27 @@ export async function executeFlushDocHelper(
       session.firstUnflushedAt = session.firstUnflushedAt ?? Date.now();
       if (!session.flushTimeout) {
         session.flushTimeout = setTimeout(
-          () => void ctx.flushDoc(projectId, docId),
+          () => void ctx.flushDoc(spaceId, docId),
           ctx.flushDebounceMs,
         );
         session.flushTimeout.unref?.();
       }
     }
   } catch (err: unknown) {
-    if (err instanceof DocNotFoundError || hasErrorName(err, 'DocNotFoundError')) {
-      await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId).catch(
-        () => undefined,
-      );
+    if (
+      err instanceof DocNotFoundError ||
+      hasErrorName(err, 'DocNotFoundError')
+    ) {
+      await deleteRedisSnapshotHelper(
+        ctx.redis,
+        ctx.logger,
+        spaceId,
+        docId,
+      ).catch(() => undefined);
       removeActiveDocSessionHelper(
         ctx.activeDocs,
-        ctx.projectDocKeys,
-        projectId,
+        ctx.spaceDocKeys,
+        spaceId,
         key,
         session,
       );
@@ -414,28 +441,28 @@ export async function executeFlushDocHelper(
     session.firstUnflushedAt = flushedTimestamp ?? Date.now();
     session.currentVersion = undefined;
     ctx.logger.error(
-      `Y.Doc flush failed (projectId=${projectId}, docId=${docId}, reason=${isOccConflict ? 'occ_conflict' : 'db_write_failure'}, expectedRev=${session.lastFlushedRev ?? 'none'}): ${formatErr(err)}`,
+      `Y.Doc flush failed (spaceId=${spaceId}, docId=${docId}, reason=${isOccConflict ? 'occ_conflict' : 'db_write_failure'}, expectedRev=${session.lastFlushedRev ?? 'none'}): ${formatErr(err)}`,
       err instanceof Error ? err.stack : undefined,
     );
     if (!session.flushTimeout) {
       session.flushTimeout = setTimeout(
-        () => void ctx.flushDoc(projectId, docId),
+        () => void ctx.flushDoc(spaceId, docId),
         ctx.flushRetryDelayMs,
       );
       session.flushTimeout.unref?.();
     }
   } finally {
-    await releaseFlushLockHelper(ctx.redis, ctx.instanceId, projectId, docId);
+    await releaseFlushLockHelper(ctx.redis, ctx.instanceId, spaceId, docId);
   }
 }
 
 export async function evictDocHelper(
   ctx: YjsPersistenceContext,
-  projectId: string,
+  spaceId: string,
   docId: string,
   options?: { skipFlush?: boolean; compactionThresholdBytes?: number },
 ): Promise<void> {
-  const key = yjsDocKey(projectId, docId);
+  const key = yjsDocKey(spaceId, docId);
   const inFlight = ctx.inFlightFlushes.get(key);
   if (inFlight) {
     await inFlight.catch(() => undefined);
@@ -444,46 +471,66 @@ export async function evictDocHelper(
   const session = ctx.activeDocs.get(key);
   if (!session) {
     if (options?.skipFlush) {
-      await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId);
+      await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, spaceId, docId);
     }
     return;
   }
 
   if (options?.skipFlush) {
-    await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, projectId, docId);
-    const payload: YjsClusterRelayCommand = { type: 'evict', projectId, docId };
-    publishClusterRelayHelper(ctx.redis, ctx.logger, ctx.instanceId, payload, ctx.pubSub);
+    await deleteRedisSnapshotHelper(ctx.redis, ctx.logger, spaceId, docId);
+    const payload: YjsClusterRelayCommand = {
+      type: 'evict',
+      spaceId: spaceId,
+      docId,
+    };
+    publishClusterRelayHelper(
+      ctx.redis,
+      ctx.logger,
+      ctx.instanceId,
+      payload,
+      ctx.pubSub,
+    );
   } else {
     try {
-      await ctx.flushDoc(projectId, docId);
+      await ctx.flushDoc(spaceId, docId);
     } catch (err: unknown) {
       ctx.logger.warn(
-        `Flush failed during Y.Doc eviction (projectId=${projectId}, docId=${docId}, error=${formatErr(err)})`,
+        `Flush failed during Y.Doc eviction (spaceId=${spaceId}, docId=${docId}, error=${formatErr(err)})`,
       );
     }
-    if (session.firstUnflushedAt !== undefined && ctx.redis && ctx.redis.isReady()) {
+    if (
+      session.firstUnflushedAt !== undefined &&
+      ctx.redis &&
+      ctx.redis.isReady()
+    ) {
       await saveBinaryToRedisHelper(
         ctx.redis,
-        projectId,
+        spaceId,
         docId,
         session.doc,
         session.lastFlushedRev,
         ctx.redisSnapshotTtlSeconds,
       ).catch((err: unknown) => {
         ctx.logger.warn(
-          `Fallback Redis snapshot failed during Y.Doc eviction (projectId=${projectId}, docId=${docId}, error=${formatErr(err)})`,
+          `Fallback Redis snapshot failed during Y.Doc eviction (spaceId=${spaceId}, docId=${docId}, error=${formatErr(err)})`,
         );
       });
     } else {
       await compactColdDocSnapshotIfNeeded(
         ctx,
-        projectId,
+        spaceId,
         docId,
         session,
         options?.compactionThresholdBytes,
       );
     }
   }
-  removeActiveDocSessionHelper(ctx.activeDocs, ctx.projectDocKeys, projectId, key, session);
+  removeActiveDocSessionHelper(
+    ctx.activeDocs,
+    ctx.spaceDocKeys,
+    spaceId,
+    key,
+    session,
+  );
   ctx.logger.debug(`Evicted inactive Y.Doc: ${key}`);
 }

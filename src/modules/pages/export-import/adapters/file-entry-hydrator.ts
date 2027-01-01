@@ -7,7 +7,7 @@ import type { PlannedHydrationTask } from '../domain/hydration-planner.domain';
 import type { SagaRunner } from '@/modules/pages/core';
 
 export interface FileHydrationSession {
-  projectId: string;
+  spaceId: string;
   pageId?: string;
   prefetched: boolean;
   nodesByPath: Map<string, PageNodeEntity> | null;
@@ -62,7 +62,7 @@ export async function hydrateFileEntry(
   if (existingNode && existingNode.type === 'FILE') {
     const prevId = existingNode.fileId;
     const file = await filestoreService.uploadFileFromBuffer(
-      session.projectId,
+      session.spaceId,
       uploadName,
       task.entry.data,
       task.mimeType,
@@ -71,7 +71,7 @@ export async function hydrateFileEntry(
     const hash = file.hash?.getValue() ?? String(file.hash);
     try {
       await structureService.updateNodeFileId(
-        session.projectId,
+        session.spaceId,
         existingNode.id,
         file.id,
         task.entry.data.length,
@@ -84,7 +84,7 @@ export async function hydrateFileEntry(
       );
       if (!recheck) throw firstError;
       await structureService.updateNodeFileId(
-        session.projectId,
+        session.spaceId,
         recheck.id,
         file.id,
         task.entry.data.length,
@@ -93,7 +93,7 @@ export async function hydrateFileEntry(
     }
     if (prevId && prevId !== file.id)
       await filestoreService.deleteFile?.(
-        session.projectId,
+        session.spaceId,
         prevId,
         true,
         session.pageId,
@@ -107,13 +107,13 @@ export async function hydrateFileEntry(
   const previousFile =
     typeof filestoreService.findByProjectAndName === 'function'
       ? await filestoreService.findByProjectAndName(
-          session.projectId,
+          session.spaceId,
           uploadName,
           session.pageId,
         )
       : null;
   const file = await filestoreService.uploadFileFromBuffer(
-    session.projectId,
+    session.spaceId,
     uploadName,
     task.entry.data,
     task.mimeType,
@@ -125,7 +125,7 @@ export async function hydrateFileEntry(
       async () => file,
       (created) =>
         filestoreService.deleteFile?.(
-          session.projectId,
+          session.spaceId,
           created.id,
           true,
           session.pageId,
@@ -147,7 +147,7 @@ export async function hydrateFileEntry(
           fileId: file.id,
         }),
       async (node) => {
-        await structureService.deleteNode(session.projectId, node.id);
+        await structureService.deleteNode(session.spaceId, node.id);
       },
     );
     if (session.nodesByPath)

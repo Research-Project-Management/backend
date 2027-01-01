@@ -16,14 +16,14 @@ export class PageProvisioningRepository {
   }
 
   public resolveCanonicalSpaceId(
-    projectId: string,
+    spaceId: string,
     userId?: string | null,
   ): string {
-    return (!projectId || projectId.trim().toLowerCase() === 'personal') &&
+    return (!spaceId || spaceId.trim().toLowerCase() === 'personal') &&
       userId &&
       isUuid(userId)
       ? userId
-      : projectId;
+      : spaceId;
   }
 
   public async provisionNewPageAggregate(params: {

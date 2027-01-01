@@ -68,10 +68,7 @@ export class IngestionRunSnapshotResponseDto {
   id!: string;
 
   @ApiProperty({ example: 'project-uuid' })
-  projectId!: string;
-
-  @ApiPropertyOptional({ example: 'space-uuid' })
-  spaceId?: string;
+  spaceId!: string;
 
   @ApiProperty({ example: 'doi' })
   sourceType!: string;
@@ -157,7 +154,7 @@ export class IngestionRunProgressResponseDto {
   runId!: string;
 
   @ApiProperty({ example: 'project-uuid' })
-  projectId!: string;
+  spaceId!: string;
 
   @ApiProperty({ example: 'RUNNING' })
   status!: string;

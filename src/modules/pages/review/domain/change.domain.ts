@@ -7,8 +7,7 @@ export type ChangeStatus = 'pending' | 'accepted' | 'rejected';
 
 export interface TrackChangeProps {
   id?: string;
-  spaceId?: string;
-  projectId?: string;
+  spaceId: string;
   pageId?: string | null;
   docId: string;
   groupId?: string | null;
@@ -46,8 +45,7 @@ export class TrackChange {
   private _updatedAt: Date;
 
   public constructor(props: TrackChangeProps) {
-    const spaceId = props.spaceId ?? props.projectId;
-    if (!spaceId || !spaceId.trim()) {
+    if (!props.spaceId.trim()) {
       throw new InvalidChangeError('Space ID cannot be empty.');
     }
     if (!props.docId || !props.docId.trim()) {
@@ -55,7 +53,7 @@ export class TrackChange {
     }
 
     this._id = props.id ?? crypto.randomUUID();
-    this._spaceId = spaceId;
+    this._spaceId = props.spaceId;
     this._pageId = props.pageId ?? null;
     this._docId = props.docId;
     this._groupId = props.groupId ?? null;

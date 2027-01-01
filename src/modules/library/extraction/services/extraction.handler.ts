@@ -63,7 +63,7 @@ interface PostExtractionPipelineContext {
   doc: ExtractedPdfDocument;
   extractionResult: ExtractionResultWithPages;
   effectiveUserId: string;
-  effectiveProjectId?: string;
+  effectiveSpaceId?: string;
   spaceId: string;
   signal?: AbortSignal;
   syncRes?: {
@@ -297,13 +297,12 @@ export class ExtractionHandler implements OutboxDispatchHandler {
             spaceId?: string;
             createdById?: string;
             userId?: string;
-            projectId?: string | null;
           }
         | null
         | undefined;
       const resolvedItemUserId = itemRec?.userId ?? itemRec?.createdById;
-      const resolvedItemProjectId =
-        itemRec?.projectId ??
+      const resolvedItemSpaceId =
+        itemRec?.spaceId ??
         (itemRec?.spaceId && itemRec.spaceId !== itemRec.createdById
           ? itemRec.spaceId
           : undefined);
@@ -320,7 +319,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
         this.filesPort.readOwnedFile({
           fileId,
           userId: resolvedItemUserId,
-          spaceId: itemRec?.spaceId ?? resolvedItemProjectId ?? undefined,
+          spaceId: itemRec?.spaceId ?? resolvedItemSpaceId ?? undefined,
         }),
       ]);
       const rawBuffer =
@@ -358,13 +357,11 @@ export class ExtractionHandler implements OutboxDispatchHandler {
         resolvedItemUserId ||
         (typeof payload.userId === 'string' ? payload.userId : undefined) ||
         'system';
-      const effectiveProjectId = normalizeSpaceId(
-        resolvedItemProjectId ||
-          (typeof payload.projectId === 'string'
-            ? payload.projectId
-            : undefined),
+      const effectiveSpaceId = normalizeSpaceId(
+        resolvedItemSpaceId ||
+          (typeof payload.spaceId === 'string' ? payload.spaceId : undefined),
       );
-      const spaceId = effectiveProjectId || effectiveUserId;
+      const spaceId = effectiveSpaceId || effectiveUserId;
 
       await this.runPostExtractionPipeline({
         event,
@@ -373,7 +370,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
         doc,
         extractionResult,
         effectiveUserId,
-        effectiveProjectId,
+        effectiveSpaceId,
         spaceId,
         signal,
       });
@@ -421,7 +418,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
   }
 
   public async linkInLibraryCitations(
-    scope: { userId?: string; projectId?: string | null } | string,
+    scope: { userId?: string; spaceId?: string | null } | string,
     sourceItemId: string,
     references: Array<{
       title?: string;
@@ -450,7 +447,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
           ? { userId: scope, spaceId: null }
           : {
               userId: scope.userId || 'system',
-              spaceId: normalizeSpaceId(scope.projectId),
+              spaceId: normalizeSpaceId(scope.spaceId),
             };
       try {
         await this.libraryTx.executeInTransaction(async (_tx, helpers) => {
@@ -599,7 +596,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       attachment,
       doc,
       effectiveUserId,
-      effectiveProjectId,
+      effectiveSpaceId,
       spaceId,
       signal,
     } = ctx;
@@ -610,7 +607,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       );
     }
     const hasValidScope = Boolean(
-      effectiveProjectId || (effectiveUserId && effectiveUserId !== 'system'),
+      effectiveSpaceId || (effectiveUserId && effectiveUserId !== 'system'),
     );
     if (
       doc?.references &&
@@ -620,7 +617,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
     ) {
       try {
         await this.linkInLibraryCitations(
-          { userId: effectiveUserId, projectId: effectiveProjectId },
+          { userId: effectiveUserId, spaceId: effectiveSpaceId },
           attachment.itemId,
           doc.references,
         );
@@ -651,7 +648,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
     if (ctx.syncRes?.cacheInvalidated) {
       return;
     }
-    const { attachment, effectiveUserId, effectiveProjectId } = ctx;
+    const { attachment, effectiveUserId, effectiveSpaceId } = ctx;
     const cacheInvalidator = this.cacheCoordinator?.invalidateForWrite
       ? this.cacheCoordinator
       : this.catalogFacade?.invalidateForWrite
@@ -663,7 +660,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       this.cache,
       {
         userId: effectiveUserId,
-        spaceId: effectiveProjectId,
+        spaceId: effectiveSpaceId,
         itemIds: [attachment.itemId],
       },
       (msg) =>
@@ -681,14 +678,14 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       attachment,
       doc,
       effectiveUserId,
-      effectiveProjectId,
+      effectiveSpaceId,
       spaceId,
       syncRes,
     } = ctx;
     const itemUpdatedPayload = {
       itemId: attachment.itemId,
       userId: effectiveUserId,
-      projectId: effectiveProjectId,
+      spaceId: effectiveSpaceId,
       attachmentId: attachment.id,
     };
     const existingMetaObj = isRecord(attachment.item?.metadata)
@@ -734,7 +731,6 @@ export class ExtractionHandler implements OutboxDispatchHandler {
       await this.emitEventDurable(LIBRARY_EVENT_TYPES.ITEM_UPDATED, {
         eventId: event.id,
         userId: effectiveUserId,
-        projectId: effectiveProjectId,
         spaceId,
         aggregateId: attachment.itemId,
         eventType: LIBRARY_EVENT_TYPES.ITEM_UPDATED,
@@ -771,7 +767,7 @@ export class ExtractionHandler implements OutboxDispatchHandler {
         LIBRARY_EVENT_TYPES.ATTACHMENT_METADATA_EXTRACTED,
         {
           userId: effectiveUserId,
-          projectId: effectiveProjectId,
+          spaceId: effectiveSpaceId,
           itemId: attachment.itemId,
           attachmentId: attachment.id,
           extractedMetadata: {

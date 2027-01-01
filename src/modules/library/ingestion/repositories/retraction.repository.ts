@@ -175,17 +175,17 @@ export class RetractionRepository {
     @Optional() @Inject(UNIT_OF_WORK) private readonly libraryTx?: IUnitOfWork,
   ) {}
 
-  private getScopeWhere(userId: string, projectId?: string) {
-    const normalizedProjectId = normalizeSpaceId(projectId);
-    if (normalizedProjectId) {
-      return { spaceId: normalizedProjectId, deletedAt: null };
+  private getScopeWhere(userId: string, spaceId?: string) {
+    const normalizedSpaceId = normalizeSpaceId(spaceId);
+    if (normalizedSpaceId) {
+      return { spaceId: normalizedSpaceId, deletedAt: null };
     }
     return { spaceId: userId, deletedAt: null };
   }
 
-  async findItemById(userId: string, itemId: string, projectId?: string) {
+  async findItemById(userId: string, itemId: string, spaceId?: string) {
     if (!isValidId(itemId) || !isValidId(userId)) return null;
-    const scopeWhere = this.getScopeWhere(userId, projectId);
+    const scopeWhere = this.getScopeWhere(userId, spaceId);
     return this.prisma.libraryItem.findFirst({
       where: {
         id: itemId,
@@ -206,7 +206,6 @@ export class RetractionRepository {
     spaceId?: string;
     createdById?: string;
     userId?: string;
-    projectId?: string | null;
     pmid?: string | null;
     isbn?: string | null;
     isRetracted?: boolean;
@@ -217,18 +216,16 @@ export class RetractionRepository {
       item.retractionCheckedAt ??
       (meta.retractionCheckedAt ? new Date(meta.retractionCheckedAt) : null);
     const resolvedUserId = item.userId ?? item.createdById;
-    const resolvedProjectId =
-      item.projectId !== undefined
-        ? item.projectId
+    const resolvedSpaceId =
+      item.spaceId !== undefined
+        ? item.spaceId
         : item.spaceId && item.createdById && item.spaceId !== item.createdById
           ? item.spaceId
           : null;
     return {
       id: item.id,
       ...(resolvedUserId !== undefined ? { userId: resolvedUserId } : {}),
-      ...(resolvedProjectId !== undefined
-        ? { projectId: resolvedProjectId }
-        : {}),
+      ...(resolvedSpaceId !== undefined ? { spaceId: resolvedSpaceId } : {}),
       title: item.title,
       doi: item.doi ?? findIdentVal(item.identifiers, 'doi'),
       pmid:
@@ -247,12 +244,8 @@ export class RetractionRepository {
     };
   }
 
-  async findItemsForScan(
-    userId: string,
-    itemIds?: string[],
-    projectId?: string,
-  ) {
-    const scopeWhere = this.getScopeWhere(userId, projectId);
+  async findItemsForScan(userId: string, itemIds?: string[], spaceId?: string) {
+    const scopeWhere = this.getScopeWhere(userId, spaceId);
     const items = await this.prisma.libraryItem.findMany({
       where: {
         ...scopeWhere,
@@ -281,10 +274,10 @@ export class RetractionRepository {
   async findStaleItemsForSync(
     userId: string,
     staleBefore: Date,
-    projectId?: string,
+    spaceId?: string,
     limit = 100,
   ) {
-    const scopeWhere = this.getScopeWhere(userId, projectId);
+    const scopeWhere = this.getScopeWhere(userId, spaceId);
     const items = await this.prisma.libraryItem.findMany({
       where: {
         ...scopeWhere,
@@ -371,29 +364,29 @@ export class RetractionRepository {
       });
       const existingUserId = getStringField(existing, 'userId');
       const updatedUserId = getStringField(updated, 'userId');
-      const existingProjectId = getStringField(existing, 'projectId');
-      const updatedProjectId = getStringField(updated, 'projectId');
+      const existingSpaceId = getStringField(existing, 'spaceId');
+      const updatedSpaceId = getStringField(updated, 'spaceId');
       const effectiveUserId =
         existingUserId ??
         existing?.createdById ??
         updatedUserId ??
         updated?.createdById;
-      const rawProjectId =
-        existingProjectId ??
-        updatedProjectId ??
+      const rawSpaceId =
+        existingSpaceId ??
+        updatedSpaceId ??
         (existing?.spaceId && existing.spaceId !== existing.createdById
           ? existing.spaceId
           : updated?.spaceId && updated.spaceId !== updated.createdById
             ? updated.spaceId
             : undefined);
-      const effectiveProjectId = normalizeSpaceId(rawProjectId);
+      const effectiveSpaceId = normalizeSpaceId(rawSpaceId);
       const updatedRecord: Record<string, unknown> = { ...updated };
       const rawDomainUpdated: Record<string, unknown> | null =
         statusChanged && updated
           ? ItemsMapper.mapFlattenedState(updatedRecord, effectiveUserId)
           : updatedRecord;
       const domainUpdated: Record<string, unknown> | null =
-        effectiveProjectId && rawDomainUpdated
+        effectiveSpaceId && rawDomainUpdated
           ? (() => {
               const clone: Record<string, unknown> = { ...rawDomainUpdated };
               delete clone.isStarred;
@@ -416,7 +409,7 @@ export class RetractionRepository {
       if (statusChanged && updated && effectiveUserId && helpers) {
         const eventScope = {
           userId: effectiveUserId,
-          spaceId: effectiveProjectId ?? null,
+          spaceId: effectiveSpaceId ?? null,
         };
         await helpers.appendChange(eventScope, {
           entityType: 'Item',
@@ -452,8 +445,8 @@ export class RetractionRepository {
     return runUpdate(this.prisma);
   }
 
-  async findRetractedItems(userId: string, projectId?: string) {
-    const scopeWhere = this.getScopeWhere(userId, projectId);
+  async findRetractedItems(userId: string, spaceId?: string) {
+    const scopeWhere = this.getScopeWhere(userId, spaceId);
     const items = await this.prisma.libraryItem.findMany({
       where: {
         ...scopeWhere,
@@ -485,8 +478,8 @@ export class RetractionRepository {
       });
   }
 
-  async getStats(userId: string, projectId?: string): Promise<RetractionStats> {
-    const baseWhere = this.getScopeWhere(userId, projectId);
+  async getStats(userId: string, spaceId?: string): Promise<RetractionStats> {
+    const baseWhere = this.getScopeWhere(userId, spaceId);
     const retractedBaseWhere: Prisma.LibraryItemWhereInput = {
       ...baseWhere,
       isRetracted: true,
@@ -592,17 +585,16 @@ export class RetractionRepository {
         const itemRec = item as {
           userId?: string;
           createdById?: string;
-          projectId?: string | null;
-          spaceId?: string;
+          spaceId?: string | null;
         };
         const userId = itemRec.userId ?? itemRec.createdById ?? '';
-        const projectId =
-          itemRec.projectId !== undefined
-            ? itemRec.projectId
+        const spaceId =
+          itemRec.spaceId !== undefined
+            ? itemRec.spaceId
             : itemRec.spaceId && itemRec.spaceId !== userId
               ? itemRec.spaceId
               : null;
-        return Object.assign(mapped, { userId, projectId });
+        return Object.assign(mapped, { userId, spaceId });
       })
       .filter((item) => Boolean(item.doi?.trim() || item.pmid?.trim()))
       .filter(
@@ -701,7 +693,7 @@ export class RetractionRepository {
     Array<{
       id: string;
       userId: string;
-      projectId: string | null;
+      spaceId: string | null;
       doi: string | null;
       isRetracted: boolean;
       retractionNature: string | null;
@@ -734,21 +726,20 @@ export class RetractionRepository {
       const itRec = it as {
         userId?: string;
         createdById?: string;
-        projectId?: string | null;
-        spaceId?: string;
+        spaceId?: string | null;
         isRetracted?: boolean;
       };
       const userId = itRec.userId ?? itRec.createdById ?? '';
-      const projectId =
-        itRec.projectId !== undefined
-          ? itRec.projectId
+      const spaceId =
+        itRec.spaceId !== undefined
+          ? itRec.spaceId
           : itRec.spaceId && itRec.spaceId !== userId
             ? itRec.spaceId
             : null;
       return {
         id: it.id,
         userId,
-        projectId,
+        spaceId,
         doi: it.doi ?? findIdentVal(it.identifiers, 'doi'),
         isRetracted: Boolean(itRec.isRetracted || meta.isRetracted),
         retractionNature: meta.retractionNature ?? null,

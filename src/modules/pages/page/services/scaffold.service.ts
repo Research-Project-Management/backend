@@ -1,6 +1,6 @@
 /**
  * modules/pages/page/services/scaffold.service.ts
- * Domain/Application service encapsulating project page bootstrap and blank LaTeX scaffolding.
+ * Domain/Application service encapsulating space page bootstrap and blank LaTeX scaffolding.
  */
 
 import * as crypto from 'crypto';
@@ -30,8 +30,8 @@ export class PageScaffoldService {
     private readonly docstoreService: DocstoreService,
   ) {}
 
-  private async resolveProjectAndAuthorMetadata(
-    projectId: string,
+  private async resolveSpaceAndAuthorMetadata(
+    spaceId: string,
     title: string,
     userId: string | null,
   ): Promise<{ docTitle: string; authorName: string; dateStr: string }> {
@@ -42,7 +42,7 @@ export class PageScaffoldService {
         this.prisma.space?.findUnique
           ? Promise.resolve(
               this.prisma.space.findUnique({
-                where: { id: projectId },
+                where: { id: spaceId },
                 include: {
                   project: { select: { name: true } },
                   ownerUser: {
@@ -58,7 +58,7 @@ export class PageScaffoldService {
         this.prisma.project?.findUnique
           ? Promise.resolve(
               this.prisma.project.findUnique({
-                where: { id: projectId },
+                where: { id: spaceId },
                 select: { name: true },
               }),
             ).catch(() => null)
@@ -112,15 +112,15 @@ export class PageScaffoldService {
 
   /**
    * Builds the default starter LaTeX document (`main.tex`):
-   *   \title{<project_name>} \author{<first> <last>} \date{<Month> <Year>}
+   *   \title{<space_name>} \author{<first> <last>} \date{<Month> <Year>}
    */
   public async buildBlankProjectTemplate(
-    projectId: string,
+    spaceId: string,
     title: string,
     userId: string | null,
   ): Promise<string> {
     const { docTitle, authorName, dateStr } =
-      await this.resolveProjectAndAuthorMetadata(projectId, title, userId);
+      await this.resolveSpaceAndAuthorMetadata(spaceId, title, userId);
     const unicodePreamble = resolveUnicodePreamblePackages([
       docTitle,
       authorName,
@@ -148,11 +148,11 @@ export class PageScaffoldService {
   }
 
   /**
-   * Initializes a new project page with default blank LaTeX document,
+   * Initializes a new space page with default blank LaTeX document,
    * docstore entry, and root file-tree node.
    */
   public async createProjectPage(
-    projectId: string,
+    spaceId: string,
     body: CreateProjectPageParams,
     userId: string | null,
   ) {
@@ -167,19 +167,19 @@ export class PageScaffoldService {
 
     const attachedLabels = await resolveProjectLabels(
       this.prisma,
-      projectId,
+      spaceId,
       labelIds,
     );
 
-    if (!isUuid(projectId)) {
+    if (!isUuid(spaceId)) {
       throw new BadRequestException(
-        'A valid UUID projectId is required to create a project page',
+        'A valid UUID spaceId is required to create a space page',
       );
     }
 
     if (!content.trim()) {
       content = await this.buildBlankProjectTemplate(
-        projectId,
+        spaceId,
         pageTitle,
         userId,
       );
@@ -191,13 +191,13 @@ export class PageScaffoldService {
         ? Promise.resolve([])
         : Promise.resolve(
             this.prisma.pageNode?.findMany?.({
-              where: { spaceId: projectId, type: 'DOC' },
+              where: { spaceId, type: 'DOC' },
               select: { path: true, docId: true },
             }),
           ).catch(() => []),
       hasPageAggregateModel
         ? Promise.resolve(new Set<string>())
-        : resolveSpaceRootDocIds(this.prisma, projectId),
+        : resolveSpaceRootDocIds(this.prisma, spaceId),
     ]);
 
     const existingNodes = Array.isArray(fetchedExistingNodes)
@@ -243,7 +243,7 @@ export class PageScaffoldService {
       if (db.page?.create || db.page?.upsert) {
         const pagePayload = {
           id: newPageId,
-          spaceId: projectId,
+          spaceId,
           rootDocId: null,
           title: pageTitle,
           description: body?.description ?? null,
@@ -271,7 +271,7 @@ export class PageScaffoldService {
       }
 
       // 2. Persist root PageDoc within the same transaction
-      const createdDoc = await this.docstoreService.createDoc(projectId, {
+      const createdDoc = await this.docstoreService.createDoc(spaceId, {
         id: newPageId,
         pageId: newPageId,
         path: targetPath,
@@ -287,7 +287,7 @@ export class PageScaffoldService {
       if (isRootDoc && (db.page?.updateMany || db.page?.update)) {
         if (db.page.updateMany) {
           await db.page.updateMany({
-            where: { id: newPageId, spaceId: projectId },
+            where: { id: newPageId, spaceId },
             data: { rootDocId: createdDoc._id },
           });
         } else if (db.page.update) {
@@ -301,7 +301,7 @@ export class PageScaffoldService {
       // 4. Create root PageNode
       await db.pageNode.create({
         data: {
-          spaceId: projectId,
+          spaceId,
           pageId: resolvedPageId,
           name: targetName,
           path: targetPath,

@@ -87,11 +87,11 @@ export class SnapshotCollectorAdapter {
   }
 
   public async collectCurrentState(
-    projectId: string,
+    spaceId: string,
     pageId?: string,
   ): Promise<Map<string, FileSnapshotVo>> {
     const nodes = await this.structureService.getAllNodes(
-      projectId,
+      spaceId,
       undefined,
       pageId,
     );
@@ -104,7 +104,7 @@ export class SnapshotCollectorAdapter {
       (n) => n.type === 'FILE' && Boolean(n.fileId),
     );
 
-    await this.liveCollab.flushDocs(projectId, docIds).catch(() => []);
+    await this.liveCollab.flushDocs(spaceId, docIds).catch(() => []);
 
     const prefetchedDocs = new Map<string, DocResponseDto>();
     const prefetchedFiles = new Map<string, PageBinaryAsset>();
@@ -113,7 +113,7 @@ export class SnapshotCollectorAdapter {
       docIds.length > 0 &&
       typeof this.docstoreService?.getAllDocs === 'function'
         ? this.docstoreService
-            .getAllDocs(projectId, pageId)
+            .getAllDocs(spaceId, pageId)
             .then((docs) => {
               for (const doc of docs ?? []) {
                 const key = doc.id;
@@ -124,7 +124,7 @@ export class SnapshotCollectorAdapter {
         : Promise.resolve(),
       hasFileNodes && typeof this.filestoreService?.listFiles === 'function'
         ? this.filestoreService
-            .listFiles(projectId, false, pageId)
+            .listFiles(spaceId, false, pageId)
             .then((files) => {
               for (const f of files ?? []) {
                 if (f.id) prefetchedFiles.set(f.id, f);
@@ -145,7 +145,7 @@ export class SnapshotCollectorAdapter {
           try {
             const doc =
               prefetchedDocs.get(node.docId) ??
-              (await this.docstoreService.getDoc(projectId, node.docId));
+              (await this.docstoreService.getDoc(spaceId, node.docId));
             return FileSnapshotVo.createDoc(
               node.path,
               node.docId,
@@ -164,7 +164,7 @@ export class SnapshotCollectorAdapter {
               prefetchedFiles.get(node.fileId) ??
               (this.filestoreService
                 ? await this.filestoreService.getFileMetadata(
-                    projectId,
+                    spaceId,
                     node.fileId,
                   )
                 : null);
@@ -188,7 +188,7 @@ export class SnapshotCollectorAdapter {
   }
 
   public createSnapshotZipStream(
-    projectId: string,
+    spaceId: string,
     snapshot: Snapshot,
   ): { zipStream: Readable; fileCount: number } {
     const entries: ZipEntry[] = [];
@@ -233,7 +233,7 @@ export class SnapshotCollectorAdapter {
 
               if (fileId && this.filestoreService) {
                 const streamResult = await this.filestoreService.openReadStream(
-                  projectId,
+                  spaceId,
                   fileId,
                 );
                 return await streamToBuffer(streamResult.stream);

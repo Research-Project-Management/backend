@@ -45,7 +45,6 @@ interface FreshItemExtractionTarget {
   userId?: string;
   spaceId?: string;
   createdById?: string;
-  projectId?: string | null;
   citationKey?: string | null;
   title?: string | null;
   doi?: string | null;

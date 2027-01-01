@@ -192,9 +192,23 @@ export async function assertAttachmentAccessHelper(
     return;
   }
   if (effectiveSpaceId) {
+    const space = deps.prismaService.space?.findUnique
+      ? await deps.prismaService.space.findUnique({
+          where: { id: effectiveSpaceId },
+          select: { type: true, ownerUserId: true, projectId: true },
+        })
+      : null;
+    if (space?.type === 'personal') {
+      if (space.ownerUserId === userId) return;
+      throw new ForbiddenException('You do not have access to this space');
+    }
+    const effectiveProjectId = space?.projectId ?? effectiveSpaceId;
+    if (!effectiveProjectId) {
+      throw new ForbiddenException('Project space is not linked to a project');
+    }
     if (deps.accessService) {
       const context = await deps.accessService.getMemberAccessContext(
-        effectiveSpaceId,
+        effectiveProjectId,
         userId,
       );
       if (!context) {
@@ -216,13 +230,13 @@ export async function assertAttachmentAccessHelper(
     const [member, ownedProject] = await Promise.all([
       deps.prismaService.projectMember.findUnique({
         where: {
-          projectId_userId: { projectId: effectiveSpaceId, userId },
+          projectId_userId: { projectId: effectiveProjectId, userId },
         },
         select: { role: true },
       }),
       deps.prismaService.project?.findFirst
         ? deps.prismaService.project.findFirst({
-            where: { id: effectiveSpaceId, deletedAt: null },
+            where: { id: effectiveProjectId, deletedAt: null },
             select: { createdById: true },
           })
         : Promise.resolve(null),

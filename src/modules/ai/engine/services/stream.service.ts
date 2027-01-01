@@ -45,6 +45,9 @@ export class EngineStreamService {
 
     const sseHeaders = this.buildSseHeaders(reply, origin);
     let headersSent = false;
+    let streamCompleted = false;
+    let clientDisconnected = false;
+    let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
     const ensureSseHeaders = () => {
       if (headersSent) return;
       headersSent = true;
@@ -54,9 +57,26 @@ export class EngineStreamService {
         rawRes.socket.setTimeout(0);
       }
     };
+    const startHeartbeat = () => {
+      heartbeatTimer ??= setInterval(() => {
+        if (!streamCompleted && !clientDisconnected && !rawRes.writableEnded) {
+          rawRes.write(': ping\n\n');
+        }
+      }, AI_ENGINE_TIMEOUTS_MS.SSE_HEARTBEAT_INTERVAL);
+      heartbeatTimer.unref?.();
+    };
+    const stopHeartbeat = () => {
+      if (heartbeatTimer !== undefined) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = undefined;
+      }
+    };
 
     if (!isFollowOnly) {
       ensureSseHeaders();
+      // Keep the connection alive while AI prepares retrieval context before
+      // its StreamingResponse becomes available.
+      startHeartbeat();
       if (options?.initialFrames) {
         for (const frame of options.initialFrames) {
           if (!rawRes.writableEnded) {
@@ -67,8 +87,6 @@ export class EngineStreamService {
     }
 
     const abortController = new AbortController();
-    let streamCompleted = false;
-    let clientDisconnected = false;
 
     rawRes.on('close', () => {
       if (!streamCompleted) {
@@ -100,6 +118,7 @@ export class EngineStreamService {
             params.userId,
           );
     } catch (err: unknown) {
+      stopHeartbeat();
       const rawMessage = getErrorMessage(err);
       this.logger.warn(`SSE upstream connection error: ${rawMessage}`);
       if (!clientDisconnected && !rawRes.writableEnded) {
@@ -118,6 +137,7 @@ export class EngineStreamService {
 
     if (isFollowOnly && upstreamResponse.status === 204) {
       streamCompleted = true;
+      stopHeartbeat();
       if (!rawRes.writableEnded) {
         rawRes.writeHead(204, {
           ...(sseHeaders['Access-Control-Allow-Origin']
@@ -137,6 +157,7 @@ export class EngineStreamService {
 
     if (!upstreamResponse.body) {
       streamCompleted = true;
+      stopHeartbeat();
       await this.invokeOnComplete(options, {
         content: '',
         route: 'direct',
@@ -199,13 +220,6 @@ export class EngineStreamService {
       }
     };
 
-    const heartbeatTimer = setInterval(() => {
-      if (!finalized && !clientDisconnected && !rawRes.writableEnded) {
-        rawRes.write(': ping\n\n');
-      }
-    }, AI_ENGINE_TIMEOUTS_MS.SSE_HEARTBEAT_INTERVAL);
-    heartbeatTimer.unref?.();
-
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     const resetIdleTimer = () => {
       if (idleTimer !== undefined) {
@@ -226,7 +240,7 @@ export class EngineStreamService {
         if (finalized) return;
         finalized = true;
         streamCompleted = true;
-        clearInterval(heartbeatTimer);
+        stopHeartbeat();
         if (idleTimer !== undefined) {
           clearTimeout(idleTimer);
           idleTimer = undefined;

@@ -106,7 +106,7 @@ const DocJoinAccessRule: IWsEventAccessRule = {
       );
     }
 
-    const belongs = await ctx.realtimeAccess.validateDocInProject(
+    const belongs = await ctx.realtimeAccess.validateDocInSpace(
       spaceId,
       docId,
       typeof socketData.pageId === 'string' ? socketData.pageId : undefined,

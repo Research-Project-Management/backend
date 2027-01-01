@@ -1,10 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsString,
-  IsOptional,
-  IsBoolean,
-  MaxLength,
-} from 'class-validator';
+import { IsString, IsOptional, IsBoolean, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { VersionLabelDto } from './label.dto';
 
@@ -55,10 +50,7 @@ export class VersionListItemDto {
   id!: string;
 
   @ApiProperty()
-  projectId!: string;
-
-  @ApiPropertyOptional()
-  spaceId?: string;
+  spaceId!: string;
 
   @ApiPropertyOptional()
   pageId?: string;

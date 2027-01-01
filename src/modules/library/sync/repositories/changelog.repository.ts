@@ -33,14 +33,14 @@ export class ChangeLogRepository {
   } {
     if (typeof scope === 'string') {
       const trimmed = scope.trim();
-      if (trimmed.startsWith('proj:')) {
+      if (trimmed.startsWith('space:')) {
         const spaceId = trimmed.slice(5).trim();
         if (!spaceId)
           throw new BadRequestException('Invalid project sync scope');
         return {
           userId: undefined,
           spaceId,
-          scopeKey: `proj:${spaceId}`,
+          scopeKey: `space:${spaceId}`,
         };
       }
       if (trimmed.startsWith('user:')) {
@@ -66,7 +66,7 @@ export class ChangeLogRepository {
       return {
         userId,
         spaceId,
-        scopeKey: `proj:${spaceId}`,
+        scopeKey: `space:${spaceId}`,
       };
     if (userId)
       return {

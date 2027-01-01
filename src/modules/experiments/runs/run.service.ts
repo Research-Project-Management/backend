@@ -5,6 +5,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { GithubPageSyncService } from '@/modules/integrations/github-page-sync.service';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
 import { EXPERIMENTS_REDIS_KEYS } from '../core/types/redis-keys.type';
 import { ExperimentsCacheService } from '../core/experiments-cache.service';
@@ -34,6 +35,14 @@ import {
 } from './run.repository';
 
 export type { CreateRunInput, UpdateRunInput };
+
+type GitReferenceInput = {
+  userId: string;
+  gitRepository?: string | null;
+  gitBranch?: string | null;
+  gitCommit?: string | null;
+};
+
 @Injectable()
 export class RunService {
   constructor(
@@ -43,6 +52,7 @@ export class RunService {
     @Optional() private readonly metricChunksRepo?: MetricChunksRepository,
     @Optional() private readonly events?: EventEmitter2,
     @Optional() private readonly expCache?: ExperimentsCacheService,
+    @Optional() private readonly githubSync?: GithubPageSyncService,
   ) {}
   async list(query: ListRunsQuery) {
     if (
@@ -186,7 +196,8 @@ export class RunService {
       input.protocolId,
     );
 
-    const created = await this.repo.create(buildRunCreateData(input));
+    const resolvedInput = await this.resolveGitReference(input);
+    const created = await this.repo.create(buildRunCreateData(resolvedInput));
     const enriched = enrichRunHealth(created);
     this.events?.emit('experiment.run_created', {
       entityId: created.id,
@@ -204,6 +215,25 @@ export class RunService {
       run: enriched,
     });
     return enriched;
+  }
+
+  private async resolveGitReference<T extends GitReferenceInput>(
+    input: T,
+  ): Promise<T> {
+    if (!this.githubSync || !input.gitRepository || !input.gitBranch)
+      return input;
+    try {
+      const gitCommit = await this.githubSync.getGithubBranchCommit(
+        input.userId,
+        input.gitRepository,
+        input.gitBranch,
+      );
+      return { ...input, gitCommit };
+    } catch (error) {
+      throw new BadRequestException(
+        `Could not verify GitHub reference ${input.gitRepository}@${input.gitBranch}. ${error instanceof Error ? error.message : 'Try again.'}`,
+      );
+    }
   }
   async cloneRun(spaceId: string, userId: string, sourceRunId: string) {
     const source = await this.getById(spaceId, sourceRunId);
@@ -259,7 +289,12 @@ export class RunService {
     return updated;
   }
 
-  async update(spaceId: string, id: string, input: UpdateRunInput) {
+  async update(
+    spaceId: string,
+    id: string,
+    input: UpdateRunInput,
+    userId?: string,
+  ) {
     const existing = await this.getById(spaceId, id);
     await this.assertRunRelationsInSpace(
       spaceId,
@@ -267,6 +302,16 @@ export class RunService {
       input.sweepId,
       input.protocolId,
     );
+    const resolvedInput =
+      userId &&
+      (input.gitRepository !== undefined || input.gitBranch !== undefined)
+        ? await this.resolveGitReference({
+            ...input,
+            userId,
+            gitRepository: input.gitRepository ?? existing.gitRepository,
+            gitBranch: input.gitBranch ?? existing.gitBranch,
+          })
+        : input;
     const patch = buildRunUpdatePatch(
       existing as {
         status: typeof existing.status;
@@ -275,7 +320,7 @@ export class RunService {
         isFrozen?: boolean;
         name?: string;
       },
-      input,
+      resolvedInput,
     );
     if (input.isBaseline) {
       await this.repo.clearBaselineInExperiment(spaceId, existing.experimentId);
@@ -289,7 +334,7 @@ export class RunService {
       experimentId: updated.experimentId,
       sweepId: updated.sweepId,
       run: updated,
-      clearedOtherBaselines: Boolean(input.isBaseline),
+      clearedOtherBaselines: Boolean(resolvedInput.isBaseline),
     });
     return updated;
   }

@@ -7,7 +7,6 @@ import { DocRanges, DocRangeVo } from './doc-range';
 
 export interface TextDocProps {
   id: string;
-  projectId?: string;
   spaceId?: string;
   pageId?: string | null;
   path: string;
@@ -27,7 +26,7 @@ export interface TextDocProps {
 
 export class TextDoc {
   private _id: string;
-  private _projectId: string;
+  private _spaceId: string;
   private _pageId: string | null;
   private _path: string;
   private _lines: string[];
@@ -45,8 +44,8 @@ export class TextDoc {
 
   constructor(props: TextDocProps) {
     this._id = props.id;
-    this._projectId = props.spaceId ?? props.projectId ?? '';
-    this._pageId = props.pageId ?? props.spaceId ?? props.projectId ?? null;
+    this._spaceId = props.spaceId ?? '';
+    this._pageId = props.pageId ?? null;
     this._path = props.path.replace(/\\/g, '/').replace(/^\/+/, '');
     this._lines = props.lines || [];
     this._rev = props.rev ?? 0;
@@ -65,12 +64,8 @@ export class TextDoc {
   public get id(): string {
     return this._id;
   }
-  public get projectId(): string {
-    return this._projectId;
-  }
-
   public get spaceId(): string {
-    return this._projectId;
+    return this._spaceId;
   }
   public get pageId(): string | null {
     return this._pageId;

@@ -20,7 +20,7 @@ export class PresenceUserResponseDto {
   fileId!: string | null;
 
   @ApiProperty({ type: String, nullable: true, required: false })
-  projectId?: string | null;
+  spaceId?: string | null;
 
   @ApiPropertyOptional({
     type: 'object',

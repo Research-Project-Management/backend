@@ -381,8 +381,8 @@ export class ExtractionMetadataSynchronizer {
             }
           }
 
-          const syncProjectId = normalizeSpaceId(
-            attachment.item?.projectId ??
+          const syncSpaceId = normalizeSpaceId(
+            attachment.item?.spaceId ??
               (resolvedOwnerSpaceId &&
               resolvedOwnerSpaceId !== resolvedOwnerUserId
                 ? resolvedOwnerSpaceId
@@ -402,7 +402,7 @@ export class ExtractionMetadataSynchronizer {
                   0,
                   Math.max(1, 25 - existingTagsCount),
                 ),
-                projectId: syncProjectId,
+                spaceId: syncSpaceId,
                 ...(skipVersionIncrement ? { skipVersionIncrement: true } : {}),
               },
               tx,
@@ -419,7 +419,7 @@ export class ExtractionMetadataSynchronizer {
                 userId: resolvedOwnerUserId,
                 itemId: attachment.itemId,
                 notes: notesToSync,
-                projectId: syncProjectId,
+                spaceId: syncSpaceId,
                 ...(skipVersionIncrement ? { skipVersionIncrement: true } : {}),
               },
               tx,
@@ -435,8 +435,8 @@ export class ExtractionMetadataSynchronizer {
           tagsToSync.length > 0 ||
           notesToSync.length > 0;
 
-        const ownerProjectId = normalizeSpaceId(
-          attachment.item?.projectId ??
+        const ownerSpaceId = normalizeSpaceId(
+          attachment.item?.spaceId ??
             (resolvedOwnerSpaceId &&
             resolvedOwnerSpaceId !== resolvedOwnerUserId
               ? resolvedOwnerSpaceId
@@ -444,7 +444,7 @@ export class ExtractionMetadataSynchronizer {
         );
         const eventScope = {
           userId: resolvedOwnerUserId,
-          spaceId: ownerProjectId,
+          spaceId: ownerSpaceId,
         };
 
         const invalidateSyncedItemCache = async () => {
@@ -457,7 +457,7 @@ export class ExtractionMetadataSynchronizer {
           if (invalidator?.invalidateForWrite && resolvedOwnerUserId) {
             await invalidator.invalidateForWrite({
               userId: resolvedOwnerUserId,
-              spaceId: ownerProjectId,
+              spaceId: ownerSpaceId,
               itemIds: [attachment.itemId],
             });
             cacheInvalidated = true;
@@ -483,7 +483,7 @@ export class ExtractionMetadataSynchronizer {
                       ...(attachment.item || {}),
                       ...updatedItem,
                     }),
-                    ownerProjectId,
+                    ownerSpaceId,
                   );
                 await helpers.appendChange(eventScope, {
                   entityType: 'Item',
@@ -500,7 +500,7 @@ export class ExtractionMetadataSynchronizer {
                     {
                       itemId: updatedItem.id,
                       userId: resolvedOwnerUserId,
-                      projectId: ownerProjectId,
+                      spaceId: ownerSpaceId,
                       attachmentId: attachment.id,
                       updatedFields: Object.keys(itemPatch),
                       updatedAt: new Date().toISOString(),

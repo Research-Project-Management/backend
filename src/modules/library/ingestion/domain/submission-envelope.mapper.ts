@@ -102,7 +102,7 @@ const SUBMISSION_DTO_PAYLOAD_STRATEGIES: Readonly<
 interface UnifiedCommandContext {
   dto: UnifiedIngestionInput;
   userId: string;
-  projectId?: string;
+  spaceId?: string;
   collectionId?: string;
   idempotencyKey?: string;
 }
@@ -112,45 +112,45 @@ type UnifiedCommandBuilder = (ctx: UnifiedCommandContext) => IngestionCommand;
 const UNIFIED_SOURCE_COMMAND_STRATEGIES: Readonly<
   Record<string, UnifiedCommandBuilder>
 > = {
-  doi: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  doi: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'doi',
-    projectId,
+    spaceId,
     userId,
     doi: dto.doi || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  arxiv: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  arxiv: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'arxiv',
-    projectId,
+    spaceId,
     userId,
     arxivId: dto.arxivId || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  pmid: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  pmid: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'pmid',
-    projectId,
+    spaceId,
     userId,
     pmid: dto.pmid || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  isbn: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  isbn: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'isbn',
-    projectId,
+    spaceId,
     userId,
     isbn: dto.isbn || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  url: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  url: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'url',
-    projectId,
+    spaceId,
     userId,
     url: dto.url || '',
     previewToken: dto.previewToken,
@@ -158,81 +158,81 @@ const UNIFIED_SOURCE_COMMAND_STRATEGIES: Readonly<
     collectionId,
     idempotencyKey,
   }),
-  bibtex: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  bibtex: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'bibtex',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || dto.bibtex || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  ris: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  ris: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'ris',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || dto.ris || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  csl_json: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  csl_json: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'csl_json',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  endnote_xml: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  endnote_xml: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'endnote_xml',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  mods: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  mods: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'mods',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  zotero_rdf: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  zotero_rdf: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'zotero_rdf',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  medline: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  medline: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'medline',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  csv: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  csv: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'csv',
-    projectId,
+    spaceId,
     userId,
     content: dto.content || '',
     collectionId,
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  pdf: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  pdf: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'pdf',
-    projectId,
+    spaceId,
     userId,
     fileId: dto.fileId,
     filename: dto.filename,
@@ -240,9 +240,9 @@ const UNIFIED_SOURCE_COMMAND_STRATEGIES: Readonly<
     overrides: dto.overrides,
     idempotencyKey,
   }),
-  zotero: ({ dto, userId, projectId, collectionId, idempotencyKey }) => ({
+  zotero: ({ dto, userId, spaceId, collectionId, idempotencyKey }) => ({
     source: 'zotero',
-    projectId,
+    spaceId,
     userId,
     connectionId: dto.connectionId,
     externalItemKey: dto.externalItemKey,
@@ -348,16 +348,16 @@ export const SubmissionEnvelopeFactory = {
   fromSubmissionDto(params: {
     dto: IngestionSubmissionInput;
     userId: string;
-    projectId?: string;
+    spaceId?: string;
     idempotencyKey?: string;
   }): IngestionSubmissionEnvelope {
-    const { dto, userId, projectId, idempotencyKey } = params;
+    const { dto, userId, spaceId, idempotencyKey } = params;
     const payload = SubmissionEnvelopeFactory.buildPayloadFromDto(dto);
     const effectiveCollectionIds =
       dto.collectionIds ?? (dto.collectionId ? [dto.collectionId] : undefined);
 
     return {
-      projectId,
+      spaceId,
       userId,
       idempotencyKey,
       payload,
@@ -371,10 +371,10 @@ export const SubmissionEnvelopeFactory = {
   mapUnifiedDtoToCommand(params: {
     dto: UnifiedIngestionInput;
     userId: string;
-    projectId?: string;
+    spaceId?: string;
     idempotencyKey?: string;
   }): IngestionCommand {
-    const { dto, userId, projectId, idempotencyKey } = params;
+    const { dto, userId, spaceId, idempotencyKey } = params;
     const overrideObj =
       dto.overrides && typeof dto.overrides === 'object' ? dto.overrides : {};
     const effectiveCollectionId =
@@ -388,7 +388,7 @@ export const SubmissionEnvelopeFactory = {
       return strategy({
         dto,
         userId,
-        projectId,
+        spaceId,
         collectionId: effectiveCollectionId,
         idempotencyKey,
       });
@@ -396,7 +396,7 @@ export const SubmissionEnvelopeFactory = {
 
     return {
       source: dto.source,
-      projectId,
+      spaceId,
       userId,
       collectionId: effectiveCollectionId,
       overrides: dto.overrides,
@@ -405,7 +405,7 @@ export const SubmissionEnvelopeFactory = {
   },
 
   fromCommand(
-    projectId: string,
+    spaceId: string,
     command: IngestionCommand,
   ): IngestionSubmissionEnvelope {
     const sourceKey =
@@ -436,7 +436,7 @@ export const SubmissionEnvelopeFactory = {
       : undefined;
 
     return {
-      projectId,
+      spaceId,
       userId: command.userId,
       idempotencyKey: command.idempotencyKey,
       payload,
