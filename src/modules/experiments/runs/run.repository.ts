@@ -14,6 +14,7 @@ import {
   buildStandardRunOrderBy,
 } from './run-cursor.repository';
 import { RunMetricsRepository } from './run-metrics.repository';
+import type { RawMetricRow, RawRunMetricPoint } from './run-metric.types';
 
 export type { ListLogsQuery, ListRunsQuery, RunSortField, SortDirection };
 const RUN_DETAIL_INCLUDE = {
@@ -27,20 +28,7 @@ function asJsonRecord(val: unknown): Record<string, unknown> {
     : {};
 }
 
-export interface RawMetricRow {
-  id: string;
-  runId: string;
-  key: string;
-  step: number;
-  value: number;
-  recordedAt: Date;
-}
-export interface RawRunMetricPoint {
-  runId: string;
-  key: string;
-  step: number;
-  value: number;
-}
+export type { RawMetricRow, RawRunMetricPoint } from './run-metric.types';
 
 @Injectable()
 export class RunRepository {
