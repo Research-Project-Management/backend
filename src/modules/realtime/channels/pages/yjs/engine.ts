@@ -58,6 +58,7 @@ import {
   resolveSessionRelativeRange,
   resolveSessionRelativeRangesBatch,
 } from './util';
+import { scheduleDocFlush } from './flush-scheduler';
 
 export type {
   ActiveDocSession,
@@ -584,31 +585,14 @@ export class YjsService implements OnModuleInit, OnModuleDestroy {
     docId: string,
     session: YjsSizeTrackedSession,
   ): void {
-    const now = Date.now();
-    session.lastActiveAt = now;
-    if (!session.firstUnflushedAt) session.firstUnflushedAt = now;
-
-    if (now - session.firstUnflushedAt >= this.yjsConfig.maxFlushDelayMs) {
-      if (session.flushTimeout) {
-        clearTimeout(session.flushTimeout);
-        session.flushTimeout = undefined;
-      }
-      this.flushDoc(spaceId, docId).catch((err: unknown) => {
-        this.logger.warn(
-          `Bounded flush failed for ${spaceId}:${docId}: ${formatErr(err)}`,
-        );
-      });
-      return;
-    }
-
-    if (session.flushTimeout) clearTimeout(session.flushTimeout);
-    session.flushTimeout = setTimeout(() => {
-      this.flushDoc(spaceId, docId).catch((err: unknown) => {
-        this.logger.warn(
-          `Debounced flush failed for ${spaceId}:${docId}: ${formatErr(err)}`,
-        );
-      });
-    }, this.yjsConfig.flushDebounceMs);
-    session.flushTimeout.unref?.();
+    scheduleDocFlush(
+      this.logger,
+      spaceId,
+      docId,
+      session,
+      this.yjsConfig.maxFlushDelayMs,
+      this.yjsConfig.flushDebounceMs,
+      (flushSpaceId, flushDocId) => this.flushDoc(flushSpaceId, flushDocId),
+    );
   }
 }
