@@ -173,7 +173,7 @@ describe('PDF Annotations — Normalizer, DTO Pipe, Scoping & /Annots Importer',
         fromPartial<AttachmentsService>({
           assertAttachmentExists: jest.fn().mockResolvedValue({
             id: attachmentId,
-            item: { id: 'item-1', projectId },
+            item: { id: 'item-1', spaceId: projectId },
           }),
         }),
         new AnnotationNormalizer(),

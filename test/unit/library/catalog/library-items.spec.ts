@@ -301,7 +301,7 @@ describe('Library Items — CRUD, OCC, Relations, Schema & Mappers', () => {
         expect.objectContaining({ id: mockItemId, version: 2 }),
       );
       expect(cache.delPattern).toHaveBeenCalledWith(
-        LIBRARY_REDIS_KEYS.itemsPattern(`proj:${mockProjectId}`),
+        LIBRARY_REDIS_KEYS.itemsPattern(`space:${mockProjectId}`),
       );
     });
 

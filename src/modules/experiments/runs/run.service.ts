@@ -16,6 +16,7 @@ import {
   resolveStandardRunCursor,
 } from './domain/run-cursor.domain';
 import { MetricChunksRepository } from './metric-chunks.service';
+import { appendRunLogs } from './run-logs.service';
 import { RunFacetsRepository } from './run-facets.repository';
 import type { CreateRunInput, UpdateRunInput } from './run-inputs.type';
 import {
@@ -533,47 +534,7 @@ export class RunService {
       existing as { isFrozen?: boolean; name?: string },
       'appending new logs',
     );
-    const cleaned = entries.map((entry) => ({
-      level: entry.level ?? 'info',
-      message: entry.message,
-    }));
-
-    let res: { count: number };
-    let insertedRows: Array<{ seq: number; level: string; message: string }>;
-
-    if (typeof this.repo.appendLogsAtomically === 'function') {
-      const atomicRes = await this.repo.appendLogsAtomically(runId, cleaned);
-      res = { count: atomicRes.count };
-      insertedRows = atomicRes.rows;
-    } else {
-      const startSeq = await this.repo.getNextLogSeq(runId);
-      const normalizedEntries = cleaned.map((entry, idx) => ({
-        runId,
-        seq: startSeq + idx,
-        level: entry.level,
-        message: entry.message,
-      }));
-      res = await this.repo.appendLogs(normalizedEntries);
-      insertedRows = normalizedEntries;
-    }
-
-    if (typeof this.repo.touchHeartbeat === 'function') {
-      await this.repo.touchHeartbeat(runId);
-    }
-    if (insertedRows.length > 0) {
-      const createdAt = new Date().toISOString();
-      this.events?.emit(EXPERIMENTS_DOMAIN_EVENTS.RUN_LOGS_APPENDED, {
-        spaceId,
-        runId,
-        entries: insertedRows.map((e) => ({
-          seq: e.seq,
-          level: e.level,
-          message: e.message,
-          createdAt,
-        })),
-      });
-    }
-    return res;
+    return appendRunLogs(this.repo, this.events, spaceId, runId, entries);
   }
 
   async listLogs(

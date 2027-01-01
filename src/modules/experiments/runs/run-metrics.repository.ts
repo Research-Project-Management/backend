@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/core';
-import type { RawMetricRow, RawRunMetricPoint } from './run-metric.types';
+import type { RawMetricRow, RawRunMetricPoint } from './run-metric.type';
 
 @Injectable()
 export class RunMetricsRepository {

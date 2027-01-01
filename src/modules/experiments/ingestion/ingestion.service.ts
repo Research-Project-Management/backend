@@ -9,7 +9,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { LRUCache } from 'lru-cache';
 import { FILES_PORT } from '@/modules/files/files.constant';
 import type { IFilesPort } from '@/modules/files/types/files.type';
 import { EXPERIMENTS_DOMAIN_EVENTS } from '@/modules/realtime';
@@ -26,11 +25,7 @@ import { GovernanceService } from '../governance/governance.service';
 import type { EvaluationKind } from '../runs/domain/evaluations.domain';
 import { EvaluationsService } from '../runs/evaluations.service';
 import { type CreateRunInput, RunService } from '../runs/run.service';
-import {
-  buildPythonFluxSdkSource,
-  buildTypeScriptFluxSdkSource,
-} from './domain/sdk-bundle.domain';
-import { buildInstallablePythonSdkZipBuffer } from './domain/sdk-package.domain';
+import { getSdkBundle } from './sdk-bundle.service';
 import {
   completeIngestedArtifact,
   presignIngestedArtifact,
@@ -40,7 +35,6 @@ import { IngestionRepository } from './ingestion.repository';
 
 @Injectable()
 export class IngestionService {
-  private readonly sdkZipCache = new LRUCache<string, Buffer>({ max: 32 });
   constructor(
     private readonly governanceRepo: GovernanceRepository,
     private readonly runService: RunService,
@@ -59,34 +53,7 @@ export class IngestionService {
     private readonly accessService?: ExperimentsAccessService,
   ) {}
   getSdkBundle(filename: string, baseUrl: string) {
-    const clean = filename.trim().toLowerCase();
-    if (clean === 'flux-exp-sdk-python.zip') {
-      let cached = this.sdkZipCache.get(baseUrl);
-      if (!cached) {
-        cached = buildInstallablePythonSdkZipBuffer(baseUrl);
-        this.sdkZipCache.set(baseUrl, cached);
-      }
-      return {
-        filename: 'flux-exp-sdk-python.zip',
-        contentType: 'application/zip',
-        source: cached,
-      };
-    }
-    if (clean === 'flux-exp-sdk-typescript.ts') {
-      return {
-        filename: 'flux-exp-sdk-typescript.ts',
-        contentType: 'text/typescript; charset=utf-8',
-        source: buildTypeScriptFluxSdkSource(baseUrl),
-      };
-    }
-    if (clean === 'flux-exp-sdk-python.py') {
-      return {
-        filename: 'flux-exp-sdk-python.py',
-        contentType: 'text/x-python; charset=utf-8',
-        source: buildPythonFluxSdkSource(baseUrl),
-      };
-    }
-    throw new NotFoundException(`Unknown SDK bundle: ${filename}`);
+    return getSdkBundle(filename, baseUrl);
   }
   async authenticateToken(rawToken: string | undefined) {
     if (!rawToken || !rawToken.startsWith('flx_exp_')) {
